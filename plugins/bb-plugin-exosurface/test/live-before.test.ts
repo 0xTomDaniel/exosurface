@@ -72,11 +72,23 @@ class Host {
     assert.equal(this.try(exo, edits, {round, ...cause === null ? {} : {cause}}), null);
     return `op${String(this.head.revision)}`;
   }
-  /** What the page is told of Exo's latest round. */
-  round() {
-    const read = readSurface({head: this.head, order: this.order, blocks: Object.values(this.blocks)}), latest = latestRound(this.acts);
+  /** What the page is told of Exo's latest round, or of all it did for `cause`. */
+  round(cause?: string) {
+    const read = readSurface({head: this.head, order: this.order, blocks: Object.values(this.blocks)}), latest = latestRound(this.acts, cause);
     assert.ok(read.ok);
     return latest && {rounds: latest.rounds, blocks: roundBlocks(read.surface, latest, ref => this.gone.get(ref), ref => slot => ({last: this.texts.get(`${ref} ${slot}`), earlier: this.earlier.get(`${ref} ${slot}`) ?? []}))};
+  }
+  /** All that Exo did for `cause`: the rounds it did it in, and the blocks in short, as `did` has them. */
+  response(cause: string) {
+    const read = readSurface({head: this.head, order: this.order, blocks: Object.values(this.blocks)}), its = latestRound(this.acts, cause);
+    assert.ok(read.ok);
+    const blocks = its === null ? [] : roundBlocks(read.surface, its, ref => this.gone.get(ref), ref => slot => ({last: this.texts.get(`${ref} ${slot}`), earlier: this.earlier.get(`${ref} ${slot}`) ?? []}));
+    return {rounds: its?.rounds ?? [], did: Object.fromEntries(blocks.map(({ref, before, after}) => [ref, [before?.words[''] ?? null, after?.words[''] ?? null]]))};
+  }
+  /** Takes back all that Exo did for `cause`. */
+  unanswer(author: Author, cause: string): string | null {
+    const {rounds, did} = this.response(cause);
+    return this.try(author, [{do: 'undo', rounds, refs: Object.keys(did), cause}]);
   }
   /** The latest round's blocks in short: what each said before and after, and what else was done. */
   did() {
@@ -325,6 +337,49 @@ void test('rule: a round shares each cause its operations name, also with one th
   assert.deepEqual(host.round()?.rounds, [7, 9], 'what round 7 alone shares with another is not of round 9');
   assert.equal(host.back(ann), null);
   assert.deepEqual([host.words('a', ''), host.words('b', ''), host.words('c', ''), host.order.includes('last')], ['1', '2', '3', false]);
+});
+
+void test('rule: all that Exo did for one cause is one response, in whichever rounds, and goes back whole while the others stay, also under later rounds', () => {
+  const host = day();
+  host.exo(1, 'lunch', text('a', 'one', 'uno'));
+  host.exo(1, 'tram', text('b', 'two', 'due'), line('new', 'more'));
+  host.exo(1, null, line('own', 'by itself'));
+  host.exo(3, 'lunch', take('box'));
+  host.exo(5, 'other', text('c', 'three', 'tre'));
+  assert.deepEqual(host.response('lunch'), {rounds: [1, 3], did: {a: ['one', 'uno'], box: ['', null]}});
+  assert.deepEqual(host.response('tram'), {rounds: [1], did: {b: ['two', 'due'], new: [null, 'more']}});
+  assert.deepEqual(host.response('never'), {rounds: [], did: {}});
+  assert.equal(host.unanswer(ann, 'lunch'), null);
+  assert.deepEqual([host.order.join(' '), host.words('a', ''), host.words('b', ''), host.words('c', '')], ['a b c box in new own', 'one', 'due', 'tre']);
+  assert.deepEqual([host.response('lunch').did, host.response('tram').did], [{}, {b: ['two', 'due'], new: [null, 'more']}]);
+  const id = `op${String(host.head.revision)}`;
+  host.act(ann, {do: 'undo', operation: id});
+  assert.deepEqual(host.response('lunch').did, {a: ['one', 'uno'], box: ['', null]}, 'one undo brings all of it back');
+});
+
+void test('rule: each response has the reasons given for its own cause; the round has the last act\'s, and the one before once that is taken back', () => {
+  const host = day(), why = (cause?: string) => Object.fromEntries((host.round(cause)?.blocks ?? []).map(one => [one.ref, [one.why, one.whyMoved]]));
+  const because = (reason: string) => { Object.assign(host.acts.at(-1) ?? {}, {why: reason}); };
+  host.exo(1, 'lunch', text('a', 'one', 'uno'));
+  because('In Italian');
+  host.exo(1, 'tram', text('a', 'uno', 'eins'));
+  host.exo(1, 'tram', take('c'));
+  because('It rains');
+  assert.deepEqual([why('lunch'), why('tram'), why()], [{a: ['In Italian', undefined]}, {a: [undefined, undefined], c: ['It rains', undefined]}, {a: [undefined, undefined], c: ['It rains', undefined]}]);
+  assert.equal(host.unanswer(ann, 'tram'), null);
+  assert.deepEqual([why('lunch'), why('tram'), why()], [{a: ['In Italian', undefined]}, {}, {a: ['In Italian', undefined]}]);
+});
+
+void test('rule: a response is taken back all or none: not when a person, or Exo for another cause, changed one of its blocks since', () => {
+  const host = day();
+  host.exo(1, 'lunch', text('a', 'one', 'uno'), text('b', 'two', 'due'));
+  host.exo(1, 'tram', text('b', 'due', 'zwei'));
+  assert.match(host.unanswer(ann, 'lunch') ?? '', /b was changed since/);
+  assert.equal(host.words('a', ''), 'uno');
+  assert.equal(host.unanswer(ann, 'tram'), null);
+  host.type('a', 'uno, due');
+  assert.match(host.unanswer(ann, 'lunch') ?? '', /a was changed since/);
+  assert.deepEqual([host.words('a', ''), host.words('b', '')], ['uno, due', 'due']);
 });
 
 void test('rule: of a long past a host reads back no further than the rounds asked for, and those that share a cause also with others between', () => {

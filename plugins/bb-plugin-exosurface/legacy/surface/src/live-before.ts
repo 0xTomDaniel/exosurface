@@ -98,21 +98,29 @@ export function readsOn(rounds?: readonly number[]): (act: OperationRow) => bool
     return past < PAST || missing.size > 0;
   };
 }
-/** Exo's latest round with every round that shares a cause with it, and every operation from the first act of those on, the oldest first. */
-export interface LatestRound {rounds: number[]; acts: readonly OperationRow[]}
+/** Exo's latest round with every round that shares a cause with it, and every operation from the first act of those on, the oldest first. With `cause`: the rounds that did something for it, and of them that alone. */
+export interface LatestRound {rounds: number[]; acts: readonly OperationRow[]; cause?: string}
 /**
  * `acts` is every operation, or as many of the newest as `readsOn` asked for, the oldest first. Null when Exo did nothing. The causes are those its
  * operations name, one by one, since those of one round may differ; one that names none joins no round to another.
+ * With `cause`, all that Exo did for that one instead, however long ago: its response.
  */
-export function latestRound(acts: readonly OperationRow[]): LatestRound | null {
+export function latestRound(acts: readonly OperationRow[], cause?: string): LatestRound | null {
   // A recorded version is a row of Exo's too, with no round.
   const did = acts.filter(({author, round}) => author.kind === 'exo' && round !== null), latest = did.at(-1);
   if (latest === undefined) return null;
+  if (cause !== undefined) {
+    const its = did.filter(act => act.cause === cause), [first] = its;
+    return first === undefined ? null : {rounds: [...new Set(its.flatMap(({round}) => round ?? []))], acts: acts.filter(({revision}) => revision >= first.revision), cause};
+  }
   const causes = new Set(did.flatMap(({round, cause}) => round === latest.round && cause !== null ? [cause] : []));
   const rounds = [...new Set(did.flatMap(({round, cause}) => round !== null && (round === latest.round || (cause !== null && causes.has(cause))) ? [round] : []))];
   const first = did.find(({round}) => round !== null && rounds.includes(round)) ?? latest;
   return {rounds, acts: acts.filter(({revision}) => revision >= first.revision)};
 }
+/** The causes that the latest round's operations name, in the order Exo first did something for each. */
+export const causesIn = ({rounds, acts}: LatestRound): string[] =>
+  [...new Set(acts.flatMap(({author, round, cause}) => author.kind === 'exo' && round !== null && cause !== null && rounds.includes(round) ? [cause] : []))];
 /**
  * What Exo's round did to a block. `before`: as it was before the first act on it, null when the round made it. `after`: as
  * the last act on it left it, null when the round removed it; `place` is then where it would stand if it were put back now.
@@ -128,8 +136,8 @@ export const isSame = (one: unknown, two: unknown): boolean => typeof one !== 'o
  * them with what went inside it as one. What it changed and put back is not among them, nor what someone put back, took
  * away or moved since. `removed` answers the row of a block that is gone.
  */
-export function roundBlocks(surface: Surface, {rounds, acts}: LatestRound, removed: (ref: Ref) => RemovedRow | undefined, texts: (ref: Ref) => TextRows): RoundBlock[] {
-  const counting = standing(acts), its = actsOf(rounds, acts), refs = new Set(its.flatMap(({changed}) => changed.map(({ref}) => ref)));
+export function roundBlocks(surface: Surface, {rounds, acts, cause}: LatestRound, removed: (ref: Ref) => RemovedRow | undefined, texts: (ref: Ref) => TextRows): RoundBlock[] {
+  const counting = standing(acts), its = actsOf(rounds, acts, cause), refs = new Set(its.flatMap(({changed}) => changed.map(({ref}) => ref)));
   const told = (ref: Ref): RoundBlock[] => {
     const of = (some: readonly OperationRow[]) => some.flatMap(act => act.changed.flatMap(one => one.ref === ref ? [{...one, act}] : []));
     const block = surface.blocks.get(ref), did = of(its), [first] = did, last = lastOf(ref, block !== undefined, its, counting);

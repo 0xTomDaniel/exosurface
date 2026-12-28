@@ -3,6 +3,7 @@
 import { allow, deny } from "@earendil-works/pi-roam/v1";
 import { letIn } from "./access.ts";
 import { type Ended, type Report, SurfaceReport } from "./contract.ts";
+import type { ExoPlace } from "./exo-cursor.ts";
 import { type Failed, isFailed, type Reported } from "./dispatch.ts";
 import type { ServerHost } from "./server-host.ts";
 import { StoreObject } from "./surface-store.ts";
@@ -24,12 +25,12 @@ function stateOf({ begun, end }: Reported): Report["causes"][number]["state"] {
 }
 
 /** The report from the listed acts and the words that are not on the surface. */
-function reportOf(acts: readonly Reported[], left: readonly Ended[], paused: boolean): Report {
+function reportOf(acts: readonly Reported[], left: readonly Ended[], paused: boolean, place: ExoPlace | undefined): Report {
   const texts = new Map(left.flatMap(({ causes, text }) => causes.map((cause) => [cause, text] as const)));
   return {
     working: acts.some(({ begun, end }) => begun && end === undefined),
     paused,
-    at: null,
+    at: place === undefined ? null : { ref: place.ref, doing: place.doing, since: at(place.at) },
     causes: acts.map((act) => {
       const { cause, kind, person, name, ref, thread, savedAt, endedAt } = act;
       return {
@@ -51,11 +52,12 @@ export function serveReport(host: ServerHost): void {
   host.serve(
     SurfaceReport,
     ({ session }, _caller, _admitted, self) => {
-      const { acts, pauses, undelivered } = self.get(StoreObject, {});
+      const { acts, exoCursors, pauses, undelivered } = self.get(StoreObject, {});
       const listed = self.liveQuery(acts.listed, { session }, { first: MANY });
       const left = self.liveQuery(undelivered.ofSession, { session }, { first: MANY });
       const paused = self.liveQuery(pauses.of, { session }, { first: 1 });
-      return { exo: self.derive([listed, left, paused], ([{ rows }, words, pause]) => reportOf(rows, words.rows, pause.rows[0]?.paused === true)) };
+      const place = self.liveQuery(exoCursors.of, { session }, { first: 1 });
+      return { exo: self.derive([listed, left, paused, place], ([{ rows }, words, pause, cursor]) => reportOf(rows, words.rows, pause.rows[0]?.paused === true, cursor.rows[0])) };
     },
     {
       admit: ({ session }, caller, self) =>

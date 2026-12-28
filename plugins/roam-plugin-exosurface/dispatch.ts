@@ -166,6 +166,13 @@ export function serveDispatch(host: ServerHost): void {
   }));
 }
 
+/** The line a request was written as, from what goes with its words (acts.ts); null for any other act. */
+const lineIn = (data: string): string | null => {
+  const [, line] = /^\n<surface-line>(.*?)<\/surface-line>/s.exec(data) ?? [];
+  return line === undefined ? null : (JSON.parse(line) as { readonly ref: string }).ref;
+};
+/** An act Exo changed the surface for: whose it was, and the line and thread it was about. */
+export type Changer = Pick<Dispatch, "cause" | "kind" | "name" | "ref" | "thread" | "savedAt">;
 type Act = Pick<Dispatch, "session" | "cause" | "kind" | "person" | "name">;
 /** `again`: the words `text` begins with, when the person asks once more what they asked before. */
 export type Asked = Pick<Dispatch, "ref" | "thread" | "text" | "said"> & { readonly again?: string };
@@ -285,6 +292,14 @@ export function dispatchesOf(self: RowStore) {
       const row = await tx.get(rows, { session, cause });
       return row && { kind: row.kind, ref: row.ref, ...(row.thread !== undefined && { thread: row.thread }) };
     },
+    /** The acts Exo changed the surface for, the oldest first: of `causes`, else every one of the session. */
+    changedFor: async (tx: Tx, session: SessionId, causes?: readonly CauseId[]): Promise<Changer[]> => {
+      const acts: Dispatch[] = [];
+      if (causes !== undefined) for (const cause of new Set(causes)) acts.push(...[await tx.get(rows, { session, cause })].filter((row) => row !== undefined));
+      else for await (const row of tx.rows(rows, query(Dispatches).where((row) => eq(row.session, session)))) acts.push(row);
+      return acts.filter(({ changed }) => changed).sort((one, two) => one.place - two.place)
+        .map(({ cause, kind, name, ref, thread, savedAt, text, said = "" }) => ({ cause, kind, name, ref: ref ?? lineIn(text.slice(said.length)), savedAt, ...(thread !== undefined && { thread }) }));
+    },
     /**
      * Keeps the act's row, once. `ask` reads the surface in the same transaction and says what Exo is asked; an
      * act already kept answers its row and `ask` is not called. Another person's act under the same cause is refused.
@@ -309,14 +324,15 @@ export function dispatchesOf(self: RowStore) {
       tx.start(sending, { session }, { key: session });
       return row;
     },
-    /** Exo began the turn that answers these acts. Again, it changes nothing. */
-    began: async (tx: Tx, session: SessionId, causes: readonly CauseId[]): Promise<void> => {
+    /** Exo began the turn that answers these acts. Again, it changes nothing. Gives the block the first new one with one is about. */
+    began: async (tx: Tx, session: SessionId, causes: readonly CauseId[]): Promise<string | undefined> => {
       const acts = await openOf(tx, session, causes);
       const before = await listed(tx, session);
       // Exo looks at the whole surface again: whoever's changes it did not get to before are in this look.
       const look = Math.max(0, ...acts.filter(({ kind }) => kind === "edit").map(({ place }) => place));
       for (const row of before) if (isCleared(row) && row.kind === "edit" && row.place < look) unlist(tx, row);
       for (const { cause } of acts) tx.update(rows, { session, cause }, { begun: true, listed: true });
+      return acts.find(({ begun, ref }) => !begun && ref !== null)?.ref ?? undefined;
     },
     /** Has Exo go on with what it was at when nobody watched its session, as after it was archived and taken back. */
     goOn: async (tx: Tx, session: SessionId): Promise<void> => {

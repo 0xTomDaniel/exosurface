@@ -321,8 +321,9 @@ for (const [how, viewport] of [["a click", WIDE], ["a tap", NARROW]] as const)
         await press(point);
         await surface.type("x");
         if ((await count()) !== before + 1) lost.push(`${point.hit} at ${String(point.x)}, ${String(point.y)}`);
-        // The lines stay where they are.
         else await surface.press("Backspace");
+        // Typing moves the row above Exo's blocks, and the page scrolls by it to hold the line still: back to where the points were taken.
+        await surface.browser.evaluate(`(() => { for (let one = document.querySelector(".sheet"); one !== null; one = one.parentElement) one.scrollTop = 0; })()`);
       }
       assert.deepEqual(lost, [], "every letter typed then is in a line");
       // The dot of a bullet is at the start of its words; what is marked stays marked, and a tick is a tick.

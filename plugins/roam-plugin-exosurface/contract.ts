@@ -83,7 +83,7 @@ const Failure = obj({ failed: oneOf("notStarted", "broke", "undelivered"), say: 
 const Report = obj({
   working: bool(),
   paused: bool(),
-  at: nullable(obj({ ref: str(), doing: oneOf("reading", "writing", "resting") })),
+  at: nullable(obj({ ref: str(), doing: oneOf("reading", "writing"), since: str() })),
   causes: arr(obj({
     cause: str<CauseState["cause"]>(),
     kind: oneOf("edit", "comment", "request", "choice", "press"),

@@ -1,6 +1,6 @@
 // The surface itself in Exo's app, written on and read as a person does, at the Exo app in a browser on Pi Roam's offline test
-// server: roam-home#acceptance-new, -home and -switch, shared-page#acceptance-new-page-session, -new-page-here, -page-lasts and
-// -no-chat, and the name a surface gets from the first message sent on it (roam-home#naming).
+// server: roam-home#acceptance-new, -home and -switch, shared-page#acceptance-new-page-session, -new-page-here, -page-lasts,
+// -no-chat and -empty-again, and the name a surface gets from the first message sent on it (roam-home#naming).
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
@@ -79,6 +79,7 @@ void describe("the surface in Exo's app", () => {
     assert.deepEqual(shown.sidebar.map(({ current }) => current), [false, true, false, false]);
     assert.deepEqual(await window.asks(), []);
     assert.deepEqual(await window.drawnByStyle(), [], "no placeholder");
+    assert.equal(shown.title, "New surface");
     assert.deepEqual((await window.words()).all, ["Ben", "New surface", "Home", "New surface", "Notes", "Plan", "Exo can edit this surface.", "Clear all but kept", "Pause Exo", "New surface", "Exo"]);
     assert.deepEqual([shown.problem, shown.roamScreens], [null, []]);
     assert.deepEqual(window.browser.errors, []);
@@ -128,6 +129,49 @@ void describe("the surface in Exo's app", () => {
     await savedAs(server, home, "Call the bank");
     await savedAs(server, plan, "Plan it today");
     assert.equal(await window.tabs(), 1);
+    assert.deepEqual(window.browser.errors, []);
+  });
+
+  void it("roam-home#acceptance-switch: letters typed right before New surface, and right before Back, are kept", async () => {
+    const { window, home } = await newcomer("Pia");
+    await window.type("Call the bank");
+    await window.newSurface(); // at once, as below
+    const { session: made } = placeAndSession(await window.inViewBut(home));
+    await window.blank();
+    await window.type("Buy milk");
+    await window.browser.back();
+    await window.inView(home);
+    await window.says("Call the bank");
+    await window.choose(made);
+    await window.inView(made);
+    await window.says("Buy milk");
+    await savedAs(server, home, "Call the bank");
+    await savedAs(server, made, "Buy milk");
+    assert.deepEqual(window.browser.errors, []);
+  });
+
+  void it("shared-page#acceptance-empty-again: a used surface that was emptied has its title and an empty writing area when it is opened again", async () => {
+    const { who, window, home, place } = await newcomer("Eli");
+    const trip = await makeSession(things, place, "Trip", who);
+    await putItinerary(server, trip);
+    await window.listing("Home", "Trip");
+    await window.choose(trip);
+    await window.inView(trip);
+    await window.says(...ITS_LINES);
+    await window.clear();
+    await window.blank();
+    await savedAs(server, trip);
+    await window.choose(home);
+    await window.inView(home);
+    await window.choose(trip);
+    for (const reload of [false, true]) {
+      if (reload) await window.browser.reload();
+      await window.inView(trip);
+      await window.blank();
+      assert.equal((await window.named("Trip")).title, "Trip");
+      assert.deepEqual(await window.drawnByStyle(), [], "no starter line");
+      assert.deepEqual((await window.words()).all, ["Eli", "New surface", "Home", "Trip", "Exo can edit this surface.", "Removed 4", "Clear all but kept", "Pause Exo", "Trip", "Exo"]);
+    }
     assert.deepEqual(window.browser.errors, []);
   });
 

@@ -14,8 +14,12 @@ import { Comments } from "./editor/comments.tsx";
 import "./editor/comments.css";
 import "./editor/comment-marks.css";
 import { linesOf, threadsFrom } from "./editor/live-threads.ts";
+import type { ExoMarks } from "./editor/exo-marks-drawing.ts";
+import { type AskResponses, useResponses } from "./editor/exo-marks-live.tsx";
 import { receiptOf } from "./editor/receipt.ts";
-import { steady } from "./editor/steady.ts";
+import { ResponseRow } from "./editor/response-row.tsx";
+import { type Response, under } from "./editor/responses.ts";
+import { isAtTop, steady } from "./editor/steady.ts";
 import { draftKey, draftOn, isBy, type PersonId, type ThreadId, type Threads, threadsOn, threadToOpen, type Time, unreadIn } from "./editor/threads.ts";
 import type { OwnPlace } from "./own-page.tsx";
 import { SurfaceThreads } from "./surface-threads-contract.ts";
@@ -45,6 +49,14 @@ interface Props {
   readonly notTold: (finished: readonly Ref[]) => void;
   /** Gets what opens a block's comments at a thread, without the focus: for a comment sent from elsewhere on the page, once it was taken. */
   readonly opener?: RefObject<((block: Ref, thread: ThreadId) => void) | null>;
+  /** What Exo did for each act about a line, and the marks that show it. */
+  readonly did: {
+    readonly marks: ExoMarks;
+    readonly responses: AskResponses;
+    /** The newest revision that was more than typing. */
+    readonly newest: number;
+    readonly mayEdit: boolean;
+  };
 }
 
 export function SurfaceComments(props: Props) {
@@ -284,6 +296,11 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
     if (to !== null) show(to.block, to.thread, false);
   });
 
+  const openOn = open?.block ?? null;
+  const { marks, responses, newest: lately, mayEdit } = props.did;
+  const answers = useResponses(responses, openOn, lately);
+  const ofBlock = answers.filter((one) => one.thread === undefined);
+  const rowsOf = (its: readonly Response[], named = false) => its.map((one) => <ResponseRow key={one.cause} marks={marks} response={one} mayEdit={mayEdit} named={named} />);
   const views = onBlock.map((thread) => {
     const receipt = receiptOf(thread, person, props.causes);
     const isTrying = receipt !== null && typeof receipt === "object" && "failed" in receipt && trying.includes(againAfter(receipt.cause));
@@ -292,6 +309,7 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
       newAfter: thread.id === open?.thread ? open.newAfter : readTo(threads, thread.id, person),
       unread: unreadIn(threads, thread, person),
       // None while that message is on its way.
+      did: new Map(Object.entries(Object.groupBy(answers.filter((one) => one.thread === thread.id), (one) => under(one, thread.messages) ?? "")).map(([message, its = []]) => [message, rowsOf(its)])),
       receipt: isTrying || unsent.sent.some((one) => one.thread === thread.id) ? null : receipt,
     };
   });
@@ -333,6 +351,7 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
           <Comments
             about={about?.line.textContent ?? ""}
             threads={views}
+            did={ofBlock.length > 0 && rowsOf(ofBlock, true)}
             open={open.thread}
             person={person}
             agent="Exo"
@@ -486,7 +505,7 @@ interface Anchor {
   readonly element: Element;
   readonly top: number;
 }
-/** Whatever changes inside it, the comments of `open` coming or going too, the line or box the person is in keeps the focus and its place on the screen: the page scrolls by what came in above. */
+/** Whatever changes inside it, the comments of `open` coming or going too, the line or box the person is in keeps the focus and its place on the screen: the page scrolls by what came in above. Not at the page's top while nobody types. */
 class Steady extends Component<{ readonly places: CommentPlaces; readonly open: Ref | null; readonly children: ReactNode }> {
   override getSnapshotBeforeUpdate(): readonly Anchor[] {
     const { host, blocks } = this.props.places;
@@ -497,6 +516,8 @@ class Steady extends Component<{ readonly places: CommentPlaces; readonly open: 
     };
     const active = document.activeElement;
     const line = active instanceof HTMLTextAreaElement && host.contains(active) ? active : active?.closest(".b");
+    const [first] = frames;
+    if (first instanceof HTMLElement && isAtTop(scrollerOf(first))) return [];
     return [line, frames.find(seen)].flatMap((element) => (element && seen(element) ? [{ element, top: element.getBoundingClientRect().top }] : []));
   }
   override componentDidUpdate(was: Readonly<{ open: Ref | null }>, _state: unknown, anchors: readonly Anchor[]): void {

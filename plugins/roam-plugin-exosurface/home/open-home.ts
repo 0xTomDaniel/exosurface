@@ -4,7 +4,7 @@
 // 1. the place's id is saved, before the commit that makes the place (`placeHooks`);
 // 2. the place is made;
 // 3. Home is made inside it;
-// 4. Home's id is saved.
+// 4. Home's id is saved, and its number with it: from then on the server itself makes the thing that keeps it (`stays/`).
 // Stopped before 2: the saved id names nothing, and a new place takes its row. Between 3 and 4: Home is the place's
 // first session.
 import { isChordError, type PersonId, type Reference, type SessionId, sessionOf, until, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
@@ -48,7 +48,8 @@ export async function openHome(person: PersonId, ctx: ServerCtx): Promise<Sessio
 
   const begun = await firstSession(place, ctx);
   const home = begun ?? sessionOf((await makeWorkspace(things, SessionWorkspace, { workspace: place, name: HOME_NAME, input: {}, by }, ctx)).workspace);
-  return (await store.save({ person, place, made: true, home }, ctx)).home;
+  const { home: recorded = home } = await store.save({ person, place, made: true, home }, ctx);
+  return recorded;
 }
 
 /** Whether the caller of `ctx` can read `session` now: not removed, archived or closed to them. */

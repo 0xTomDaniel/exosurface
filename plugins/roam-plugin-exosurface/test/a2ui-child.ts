@@ -5,8 +5,9 @@ import { rmSync } from "node:fs";
 import { cp, mkdir, readdir, readlink, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { DESKTOP, openPage, owner, testServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { DESKTOP, openPage, owner, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { PLUGIN_FOLDER } from "../demo/plugin-folder.ts";
+import { wholeServer } from "./lean-server.ts";
 import { ScreenKind, ScreenView } from "./react-screen/contract.ts";
 
 const PACKAGE = "roam-plugin-exosurface";
@@ -81,7 +82,7 @@ async function pluginsWithScreen() {
 async function bundle(): Promise<void> {
   const { folder, edition } = await pluginsWithScreen();
   await edition("first");
-  const server = await testServer({ plugins: [folder] }, context);
+  const server = await wholeServer({ plugins: [folder] });
   try {
     const read = async (path: string) => (await fetch(new URL(path, `http://127.0.0.1:${String(server.port)}`))).text();
     const script = /[\w/]+\/plugins\.\w+\.js/.exec(await read("/"))?.[0];

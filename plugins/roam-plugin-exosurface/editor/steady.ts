@@ -1,5 +1,11 @@
 // Keeps what the person sees in its place on the screen while the page is drawn anew.
 
+/** At the very top of the page, with the cursor in no line, value or comment: what comes above the lines pushes them down, or the title would go under Exo's bar. `untyped`: as in `steady`, no line yet. */
+export function isAtTop(scroller: HTMLElement | null, untyped?: Element): boolean {
+  const cursor = document.activeElement?.closest(".sheet :is(.txt, .when, .val, textarea)");
+  return (scroller ?? document.documentElement).scrollTop < 1 && (!cursor || untyped?.contains(cursor) === true);
+}
+
 /**
  * Draws, then scrolls by as much as the line the person is in has moved; where they are in none in sight, the first block in
  * sight. A page too short to scroll that far gets the room for it below its last block. `untyped`: an empty line that goes below
