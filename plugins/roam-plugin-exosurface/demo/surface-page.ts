@@ -229,9 +229,11 @@ export async function openSurface(blocks: readonly Insert[], viewport: Viewport 
         const [was, now] = [new URL(page.origin).host, `127.0.0.1:${String(running.port)}`];
         door = createServer((from) => {
           const to = connect(running.port, "127.0.0.1");
-          // Pi Roam answers only what is addressed to its own port.
-          from.on("data", (part) => { to.write(part.toString("latin1").replaceAll(was, now), "latin1"); }).on("close", () => { to.destroy(); }).on("error", () => { to.destroy(); });
-          to.on("error", () => { from.destroy(); }).pipe(from);
+          let live = false;
+          // Pi Roam answers only what is addressed to its own port, and names that one in its security policy: a page opened anew
+          // at the old one would run none of its scripts. Both ports have five digits.
+          from.on("data", (part) => { live ||= /^upgrade: websocket/im.test(part.toString("latin1")); to.write(part.toString("latin1").replaceAll(was, now), "latin1"); }).on("close", () => { to.destroy(); }).on("error", () => { to.destroy(); });
+          to.on("data", (part) => { from.write(live ? part : part.toString("latin1").replaceAll(now, was), "latin1"); }).on("end", () => { from.end(); }).on("error", () => { from.destroy(); });
         });
         await once(door.listen(Number(new URL(page.origin).port), "127.0.0.1"), "listening");
       },
