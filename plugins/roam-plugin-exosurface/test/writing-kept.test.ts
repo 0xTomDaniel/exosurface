@@ -4,7 +4,7 @@ import { it } from "node:test";
 import type { Viewport } from "@earendil-works/pi-roam/v1/testing";
 import { NARROW, WIDE } from "../demo/surface-page.ts";
 import { oneServer } from "./one-server.ts";
-import { drawn, hold, line, same, saved, skip, type Surface, until } from "./writing-live.ts";
+import { drawn, hold, line, offeredBy, same, saved, skip, type Surface, until, watched } from "./writing-live.ts";
 
 const openSurface = await oneServer();
 
@@ -246,3 +246,55 @@ void it("words typed in a line whose text the server refuses to open are offered
     assert.deepEqual(await saved(surface), ["Pack bags", "Call Anna", "and more", "Lock up"]);
     assert.deepEqual(await offered(), ["too "]);
   }));
+
+/** Breaks the page's connection, and what the next one asks of the surface finds nobody until `whole`: the surface goes, and comes back on the same page. What the page was still to send is lost. */
+const BREAKS = `(() => {
+  const links = new Set(), { send } = WebSocket.prototype;
+  let how = "whole";
+  // "surface-documenx": nobody serves that, so the page waits for it.
+  const spoilt = (data) => {
+    const bytes = new Uint8Array(ArrayBuffer.isView(data) ? data.slice() : data.slice(0));
+    const at = new TextDecoder("latin1").decode(bytes).indexOf("surface-document");
+    if (at >= 0) bytes[at + 15] = "x".charCodeAt(0);
+    return bytes;
+  };
+  WebSocket.prototype.send = function (data) {
+    links.add(this);
+    if (how !== "silent") send.call(this, how === "spoilt" ? spoilt(data) : data);
+  };
+  window.link = (now) => {
+    how = now;
+    if (now === "silent") return;
+    for (const one of links) one.close();
+    links.clear();
+  };
+})()`;
+for (const [who, role] of [["someone who may write no more is offered all of a refused paste and what they typed after it", "viewer"], ["someone who may still write has a paste, what they typed after it and in another line saved once", undefined]] as const)
+  void it(`when the connection fails and the surface goes and comes back on the same page, ${who}`, { skip }, async () => {
+    const surface = await openSurface([line("one", "first"), line("two", "")]);
+    try {
+      const bob = await surface.another("Bob");
+      const { browser } = bob;
+      const story = await watched(bob);
+      await browser.evaluate(BREAKS);
+      await bob.putCaret("two");
+      await browser.evaluate(`window.link("silent")`);
+      await bob.paste("Pack bags\nBook the train");
+      await bob.typeEach(" typed after");
+      if (role === undefined) {
+        await bob.putCaret("one");
+        await bob.typeEach(" and more");
+      } else await surface.role(bob, role);
+      await browser.evaluate(`window.link("spoilt")`);
+      await until("the surface goes", () => browser.evaluate<boolean>(`document.querySelector(".sheet") === null`), story);
+      await browser.evaluate(`window.link("whole")`);
+      const all = role === undefined ? ["first and more", "Pack bags", "Book the train typed after"] : ["first", ""];
+      await until("it is back", async () => same(await drawn(bob), all), story);
+      const offered = role === undefined ? [] : ["Pack bags\nBook the train", " typed after"];
+      await until("nothing is lost", async () => same(await offeredBy(bob), offered), story);
+      await until("it is saved", async () => same(await saved(surface), all), story);
+      assert.deepEqual(surface.errors(), []);
+    } finally {
+      await surface.close();
+    }
+  });

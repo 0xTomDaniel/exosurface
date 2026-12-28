@@ -48,9 +48,14 @@ export interface Call<Act, Answer> {
    */
   readonly ready?: (act: Act, context: Context) => Promise<Act>;
   readonly send: (act: Act, context: Context) => Promise<Answer>;
+  /**
+   * The act ends refused, for whatever reason, and leaves the device right after this: here the person gets back the words it
+   * holds. A call without it has no words, or its caller keeps them until the act is settled.
+   */
+  readonly dropped?: (act: Act) => void;
 }
 /** Any call, whatever act it takes: its `ready` gives that act again. */
-type Calls = Readonly<Record<string, { readonly ready?: (act: never, context: Context) => Promise<unknown>; readonly send: (act: never, context: Context) => Promise<unknown> }>>;
+type Calls = Readonly<Record<string, { readonly ready?: (act: never, context: Context) => Promise<unknown>; readonly send: (act: never, context: Context) => Promise<unknown>; readonly dropped?: (act: never) => void }>>;
 type ActOf<C> = C extends { readonly send: (act: infer Act, context: Context) => Promise<unknown> } ? Act : never;
 type AnswerOf<C> = C extends { readonly send: (act: never, context: Context) => Promise<infer Answer> } ? Answer : never;
 
@@ -190,6 +195,7 @@ export function openDelivery<C extends Calls>(
           stop();
           return;
         }
+        if (how.how === "refused") next.call.dropped?.(next.act.act);
         settle(next.act.id, how);
       }
     } finally {
