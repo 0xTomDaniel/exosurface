@@ -29,8 +29,6 @@ const shows = async (browser: Browser, ...names: readonly string[]) => {
   }
 };
 const says = (browser: Browser, words: string) => browser.wait(`document.querySelector(".exo-bar [role=status]").textContent === ${JSON.stringify(words)}`);
-/** So long after a press that another at its place is one of its own. */
-const LATER = "new Promise((done) => setTimeout(done, 600))";
 const FOCUS = "(document.activeElement.ariaLabel ?? document.activeElement.textContent)";
 const LIST = "document.querySelector('.vers[role=dialog]') !== null";
 
@@ -156,7 +154,6 @@ void it("a button that goes under a finger or with the focus: the press lands on
     await press("Pause Exo");
     await shows(browser, "Resume Exo", "Outline", "More. Waiting there: 1 new reply");
     await bob.browser.wait(named("Resume Exo"));
-    await bob.browser.evaluate(LATER);
   };
   for (const [down, up] of [["touchStart", "touchEnd"], ["mousePressed", "mouseReleased"]] as const) {
     await paused();
@@ -373,7 +370,7 @@ for (const by of ["finger", "mouse"] as const) void it(`the second press of a qu
   await ann.typeEach("!");
   await ann.saved((now) => { assert.equal(now.get("l0")?.words[""], "Line 0!"); });
   assert.equal(await browser.evaluate(`${named("Resume Exo")} !== undefined`), true, "still paused");
-  await browser.evaluate(LATER);
+  await browser.evaluate("new Promise((done) => setTimeout(done, 600))");
   await press("Resume Exo");
   await browser.wait(`${named("Resume Exo")} === undefined`);
   assert.deepEqual(ann.errors(), []);
@@ -386,7 +383,6 @@ void it("one who taps on is heard: after Put back a press at 200 ms is none on R
   await press("More");
   await press("Clear all but kept");
   await browser.wait(named("Put the others back"));
-  await browser.evaluate(LATER);
   const place = await browser.evaluate<{ x: number; y: number }>(`((one) => { const { right, top, height } = one.getBoundingClientRect(); return { x: right - 12, y: top + height / 2 }; })(${named("Put the others back")})`);
   await browser.evaluate(`void (window.presses = [], window.addEventListener("click", ({ timeStamp }) => { presses.push(timeStamp); }, true))`);
   const since = (ms: number) => browser.evaluate(`new Promise((done) => setTimeout(done, presses[0] + ${String(ms)} - performance.now()))`);
@@ -426,7 +422,6 @@ void it("on a phone New replies, once all are read, gives its place to Find Exo 
   await shows(browser, "Resume Exo", "Outline", "More. Waiting there: Find Exo");
   await press("Resume Exo");
   await shows(browser, "Find Exo", "Outline", "More");
-  await browser.evaluate(LATER);
   await pressAt(browser, "finger", place);
   await browser.wait(`((at) => at.top > 40 && at.bottom < innerHeight)(document.querySelector('.b[data-id="l49"]').getBoundingClientRect())`);
   assert.deepEqual(ann.errors(), []);
