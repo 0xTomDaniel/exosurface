@@ -27,6 +27,8 @@ export async function ask(pictures: string): Promise<void> {
     await browser.reload();
     await browser.wait(`document.querySelector(".asking .box") !== null`);
     await browser.wait(`${SAYS} !== "closed"`);
+    // The page is looked at once a frame: what came last is in the list from the next one on.
+    await browser.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(null))))");
     console.log(`a moment later, by itself: ${await browser.evaluate<string>(SAYS)}`);
     assert.equal(await browser.evaluate(SAYS), 'About the whole surface / "", the cursor in it');
     const came = await browser.evaluate<readonly string[]>("came");
