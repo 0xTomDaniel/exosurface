@@ -1,0 +1,39 @@
+/* A step of a timeline and a row of a table, of bars and of a list of amounts, each a block with a handle and marks, in the look its drawing has. */
+@scope (.exo-editor){
+.rows .b,.b[data-type=bar],.b[data-type=fill]{padding:0}
+.b textarea:is(.when,.val){display:block;resize:none;overflow:hidden;field-sizing:content;width:auto;min-width:3ch;max-width:none;text-align:left;overflow-wrap:break-word}
+.b:is([data-type=row],[data-type=step],[data-type=bar],[data-type=fill]) .txt{overflow-wrap:break-word}
+.b:is([data-type=row],[data-type=step],[data-type=bar],[data-type=fill]) .cm{height:20px}
+.b:hover>*>.hd,.b:focus-within>*>.hd{opacity:1}
+.b:hover>*>.ln .cm,.b:hover>*>.ln>.rm{opacity:1}
+.chosen>td>.hd{opacity:1;color:var(--you)}
+@media (hover:none){.b>td>.hd{opacity:.6}}
+/* A wide table scrolls by itself, and would cut off what stands beside its rows: it begins where the handles do. */
+.viz .scroll.rows{margin-left:-26px;padding:3px 3px 3px 26px}
+.b[data-type=row] .txt{min-width:min-content}
+.b[data-type=row] td>.txt{min-height:1.4em}
+.b[data-type=row] :is(.when,.val){color:var(--fg)}
+.b[data-type=row] .ln{gap:4px}
+.exo-table .b>td:first-child{font-weight:600}
+.exo-table tbody[class*=exo-tone] td:first-child{box-shadow:inset 3px 0 0 var(--tone)}
+.viz .exo-timeline.rows>li{display:block}
+.b[data-type=step]{display:grid;grid-template-columns:5.2rem 1.4rem minmax(0,1fr);align-items:start}
+.b[data-type=step] .when{width:100%;font-size:inherit;color:inherit;text-align:right}
+.b[data-type=step] .txt{flex:0 1 auto}
+.b[data-type=step] .ln{flex-wrap:nowrap}
+.b[data-type=step]>.exo-did{grid-column:3}
+/* A step without a detail shows the place for one to whoever is in the step. */
+.b[data-type=step]:not(:focus-within) .exo-tl-detail:empty{display:none}
+.b[data-type=step] .exo-tl-detail:empty::before{content:"Detail"}
+.b[data-type=bar]{margin:6px 0}
+.b[data-type=bar] .ln{align-items:center}
+.b[data-type=bar] .txt{flex:0 0 clamp(70px,30%,130px)}
+.b[data-type=bar] .track{padding:0}
+.b[data-type=bar] .track i{height:16px;border-radius:5px;min-width:0}
+.b[data-type=bar] .track i.pi{background:var(--pi)}
+.b[data-type=fill] .ln{font-size:.82rem;color:var(--exo-quiet)}
+.b[data-type=fill] .txt{flex:0 1 auto}
+.b[data-type=fill]>.val{font-family:var(--exo-display);font-size:1.9rem;font-weight:650;line-height:1.1;letter-spacing:-.02em;max-width:100%;color:color-mix(in oklab,var(--tone) 75%,var(--exo-ink))}
+.exo-meter>i{display:block;height:100%;border-radius:99px;background:color-mix(in oklab,var(--tone) 80%,var(--exo-accent))}
+.exo-metric:not([class*=exo-tone]) .exo-meter>i{background:var(--exo-accent)}
+}

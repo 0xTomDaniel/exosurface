@@ -124,7 +124,7 @@ export class ExoMarks {
   /** A block has a new frame. */
   framed(ref: Ref, frame: Frame): void {
     if (!frame.p) return;
-    const remove = this.#button("×", () => ({ do: "remove", ref }));
+    const remove = this.#button("", () => ({ do: "remove", ref }));
     remove.className = "rm";
     const did = element("div", "", "exo-did");
     frame.p.ln.append(remove);
