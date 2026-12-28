@@ -22,9 +22,10 @@ import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
-import { Browser, DESKTOP, type OpenedPage, type PagePerson, type TestServer, openPage, owner, person, targetPath, testServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
+import { Browser, DESKTOP, type OpenedPage, type PagePerson, type TestServer, owner, person, targetPath, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceDocument } from "../document-contract.ts";
 import { surfacesPlugin } from "../plugin.ts";
+import { pageOf, serverOf } from "../test/lean-server.ts";
 import { closing, limited } from "./limits.ts";
 import { PAGE_WORDS } from "./page-words.ts";
 import { PLUGIN_FOLDER } from "./plugin-folder.ts";
@@ -260,7 +261,7 @@ export interface Estimate {
 
 /** Starts Pi Roam's test server with this plugin and a browser: the one place that does. */
 const startRoam = (colorScheme: "light" | "dark", as: typeof owner): Promise<OpenedPage> =>
-  openPage({ plugins: [PLUGIN_FOLDER], as, viewport: DESKTOP, colorScheme }, context);
+  pageOf({ plugins: [PLUGIN_FOLDER], as, viewport: DESKTOP, colorScheme });
 
 /** A Pi Roam server that runs already, with the one scripted model of the estimates on it, one after the other. */
 export interface EstimateServer {
@@ -274,7 +275,7 @@ export async function estimateServer(): Promise<EstimateServer> {
   let now: Script = exo;
   const model = await scriptedModel((request) => now(request));
   try {
-    const server = await testServer({ plugins: [PLUGIN_FOLDER] }, context);
+    const server = await serverOf({ plugins: [PLUGIN_FOLDER] });
     return {
       server,
       plays: (script) => {

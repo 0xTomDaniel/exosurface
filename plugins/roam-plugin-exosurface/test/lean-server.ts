@@ -3,7 +3,7 @@
 // it, everything loaded, calls `testServer` itself, as `plugin.test.ts` does; so does one that finds something of Pi Roam's
 // own not there.
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { type TestServer, testServer, type TestServerOptions } from "@earendil-works/pi-roam/v1/testing";
+import { type OpenedPage, openPage, type OpenPageOptions, type TestServer, testServer, type TestServerOptions } from "@earendil-works/pi-roam/v1/testing";
 
 /**
  * What is left out, by its folder in Pi Roam's `plugins/`. Exosurface imports none of them, and none that stays requires
@@ -23,6 +23,19 @@ const LEFT_OUT: readonly string[] = [
 
 export async function leanServer(options: Omit<TestServerOptions, "leaveOut">): Promise<TestServer> {
   return watched(await testServer({ ...options, leaveOut: LEFT_OUT }, context));
+}
+
+/** Whether this is a test file's process: `node --test` says so there. A demo shows Pi Roam as a person has it, with everything. */
+const inTest = Boolean(process.env["NODE_TEST_CONTEXT"]);
+
+/** For the helpers in demo/ that tests use too: the lean server in a test, the whole one in a demo. */
+export const serverOf = (options: Omit<TestServerOptions, "leaveOut">): Promise<TestServer> => (inTest ? leanServer(options) : testServer(options, context));
+/** The same with a browser on it. */
+export async function pageOf(options: Omit<OpenPageOptions, "leaveOut">): Promise<OpenedPage> {
+  if (!inTest) return openPage(options, context);
+  const page = await openPage({ ...options, leaveOut: LEFT_OUT }, context);
+  const server = watched(page.server);
+  return { ...page, server, close: async (ctx) => { try { await page.browser.close(); } finally { await server.close(ctx); } } };
 }
 
 /**
