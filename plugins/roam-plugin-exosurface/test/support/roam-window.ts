@@ -595,6 +595,8 @@ export interface StoppingCopy {
   stopped(): Promise<void>;
   /** Resolves once `person`'s making has come to the stop; for a stop in `openHome` itself. */
   stoppedFor(person: PersonId): Promise<void>;
+  /** From the first call on, only who is named here stands: each before their `statement`, and again after a `goOn`. */
+  stopAt(person: PersonId, statement: string): void;
   /** Whose makings have come to the stop so far, one entry each time. */
   readonly arrivals: readonly (PersonId | undefined)[];
   /** Lets the copy go on from its stop, and stop there no more. */
@@ -605,10 +607,10 @@ export interface StoppingCopy {
 }
 
 /**
- * A copy of the plugin that stops, until `goOn`, just before `statement` of this package's `file`: what a server that dies there leaves in
- * its data. The product has no such switch, so the test edits a copy; a statement no longer there once is an error.
+ * A copy of the plugin that stops, until `goOn`, just before each of `statements` in this package's `file`: what a server that dies there
+ * leaves in its data. The product has no such switch, so the test edits a copy; a statement no longer there once is an error.
  */
-export async function copyStoppingBefore(file: string, statement: string): Promise<StoppingCopy> {
+export async function copyStoppingBefore(file: string, ...statements: readonly string[]): Promise<StoppingCopy> {
   const root = await realpath(await mkdtemp(join(tmpdir(), "exo-stops-")));
   const dir = join(root, basename(PLUGIN_FOLDER));
   // What Pi Roam loads, its packages with it: Pi Roam builds in no package that lies outside the folder it is handed.
@@ -620,7 +622,8 @@ export async function copyStoppingBefore(file: string, statement: string): Promi
   );
   const target = join(dir, relative(PLUGIN_FOLDER, PACKAGE), file);
   const text = await readFile(target, "utf8");
-  if (text.split(statement).length !== 2) throw new Error(`${file} holds ${JSON.stringify(statement)} ${String(text.split(statement).length - 1)} times, not once`);
+  for (const statement of statements)
+    if (text.split(statement).length !== 2) throw new Error(`${file} holds ${JSON.stringify(statement)} ${String(text.split(statement).length - 1)} times, not once`);
   // The server runs in this process, so the copy says it has stopped through a process event, with what lets it go on.
   const event = `exo-stopped:${root}`;
   const standing = () => {
@@ -629,26 +632,44 @@ export async function copyStoppingBefore(file: string, statement: string): Promi
     return next;
   };
   let going = standing();
+  let isPassing = false;
+  const chosen = new Map<PersonId | undefined, string>();
   const arrivals: (PersonId | undefined)[] = [];
   const arrived = new EventEmitter();
   const until = async (come: () => boolean) => {
     while (!come()) await once(arrived, "stop");
   };
-  const onStop = (goOn: () => void, die: (error: unknown) => void, person?: PersonId) => {
+  const onStop = (statement: string, goOn: () => void, die: (error: unknown) => void, person?: PersonId) => {
+    if (chosen.size > 0 && chosen.get(person) !== statement) {
+      goOn();
+      return;
+    }
     arrivals.push(person);
     arrived.emit("stop");
     going.promise.then(goOn, die);
   };
   process.on(event, onStop);
-  const stop = `await new Promise((goOn, die) => process.emit(${JSON.stringify(event)}, goOn, die, typeof person === "undefined" ? undefined : person));`;
-  await writeFile(target, text.replace(statement, () => `${stop}\n${statement}`));
+  const stopBefore = (statement: string) =>
+    `await new Promise((goOn, die) => process.emit(${JSON.stringify(event)}, atob("${btoa(statement)}"), goOn, die, typeof person === "undefined" ? undefined : person));`;
+  await writeFile(target, statements.reduce((now, statement) => now.replace(statement, () => `${stopBefore(statement)}\n${statement}`), text));
   return {
     dir,
     stopped: () => until(() => arrivals.length > 0),
     stoppedFor: (person) => until(() => arrivals.includes(person)),
+    stopAt: (person, statement) => {
+      if (!statements.includes(statement)) throw new Error(`the copy does not stop before ${JSON.stringify(statement)}`);
+      chosen.set(person, statement);
+      if (!isPassing) return;
+      isPassing = false;
+      going = standing();
+    },
     arrivals,
-    goOn: () => { going.resolve(undefined); },
+    goOn: () => {
+      isPassing = true;
+      going.resolve(undefined);
+    },
     dieThere: () => {
+      isPassing = false;
       going.reject(new Error("the test ended this at its stop"));
       going = standing();
     },

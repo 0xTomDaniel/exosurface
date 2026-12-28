@@ -1,13 +1,13 @@
-// Two people in two real browsers, on Pi Roam's own editor and our store. Runs only when asked, with a Chromium:
-// PI_ROAM_BROWSER_TESTS=1 CHROMIUM_BIN=<path>. The gate has neither; `demo/live-document` is where this is proven.
+// Two people in two real browsers, on Pi Roam's own editor and our store.
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { BROWSER_SKIP } from "@earendil-works/pi-roam/v1/testing";
 import { openLine } from "./browsers.ts";
 import { clientOf, newSurface, personAt, startServer, WITH_PAGE } from "./support.ts";
 
-void it("acceptance-two-type: two people type at the start and the end of one line at once; both see both words in one order", { skip: BROWSER_SKIP }, async () => {
+const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
+
+void it("acceptance-two-type: two people type at the start and the end of one line at once; both see both words in one order", { skip }, async () => {
   const server = await startServer({ facets: WITH_PAGE });
   const pages: Awaited<ReturnType<typeof openLine>>[] = [];
   try {

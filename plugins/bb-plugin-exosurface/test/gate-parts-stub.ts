@@ -13,7 +13,7 @@ const mirror = process.env['GATE_MIRROR'] ?? '';
 const inMirror = relative(mirror, process.cwd()).startsWith('..') ? join(mirror, relative(repo, process.cwd())) : process.cwd();
 
 function run(command: string, argv: string[], cwd: string): void {
-  const result = spawnSync(command, argv, { cwd, stdio: ['ignore', 'ignore', 'inherit'] });
+  const result = spawnSync(command, argv, { cwd, stdio: ['ignore', 'inherit', 'inherit'] });
   process.exitCode = result.status ?? 1;
 }
 
