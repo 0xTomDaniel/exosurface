@@ -111,11 +111,13 @@
         "demo/changed.ts",
         "demo/follow.ts",
         "demo/cleanup.ts",
+        "demo/compaction.ts",
         "demo/insert.ts",
         "demo/keep.ts",
         "demo/moves.ts",
         "demo/turn.ts",
         "demo/update.ts",
+        "demo/surface-update.ts",
         "demo/backup.ts",
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",
@@ -144,6 +146,7 @@
       // build.ts names the others in its list.
       "entry": [
         "build.ts",
+        "compaction-point.ts",
         "limits.ts",
         "shipped-models.ts",
         "view.tsx",
