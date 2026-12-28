@@ -306,31 +306,38 @@ const KEEP_FRAMES = `{
     }
   };
 }`;
+/** `links`, as the page gives them. */
+const Links = z.array(z.array(z.base64()));
 /** Of Pi Roam's messages, those that tell of a call on Home's own object and of its answer. */
 const HomeCall = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("hold"), hold: z.number(), type: z.string() }),
   z.object({ kind: z.literal("call"), hold: z.number(), call: z.number() }),
   z.object({ kind: z.literal("result"), call: z.number(), value: z.union([z.string(), z.instanceof(Uint8Array).transform((bytes) => new TextDecoder().decode(bytes))]).optional() }),
+  z.object({ kind: z.literal("error"), call: z.number(), error: z.unknown() }),
 ]);
 /** What Home's `open` answers when all went well; no other method of Home's answers so. */
-const HomeOpen = z.object({ kind: z.literal("open"), session: z.string() });
+const HomeOpen = z.strictObject({ kind: z.literal("open"), session: z.string() });
 
 /** Waits until the page has got the answer that its Home is open, and gives Home's session. */
 async function homeAnswer({ browser }: RoamWindow): Promise<string> {
-  for (;;) {
-    for (const frames of await browser.evaluate<readonly (readonly string[])[]>("links")) {
+  let last: unknown = "none";
+  const end = performance.now() + 30_000;
+  while (performance.now() < end) {
+    for (const frames of Links.parse(await browser.evaluate("links"))) {
       const [holds, calls] = [new Set<number>(), new Set<number>()];
       for (const frame of frames) {
         const { data: message } = HomeCall.safeParse(binaryCodec.decode(new Uint8Array(Buffer.from(frame, "base64"))));
         if (message?.kind === "hold" && message.type === MyHome.name) holds.add(message.hold);
         if (message?.kind === "call" && holds.has(message.hold)) calls.add(message.call);
-        if (message?.kind !== "result" || !calls.has(message.call) || message.value === undefined) continue;
-        const { data: answer } = HomeOpen.safeParse(JSON.parse(message.value));
+        if ((message?.kind !== "result" && message?.kind !== "error") || !calls.has(message.call)) continue;
+        last = message.kind === "error" ? message.error : message.value;
+        const { data: answer } = HomeOpen.safeParse(typeof last === "string" ? JSON.parse(last) : undefined);
         if (answer !== undefined) return answer.session;
       }
     }
     await sleep(20);
   }
+  throw new Error(`Waited 30 s for the answer that Home is open. The last answer to a call on Home: ${inspect(last)}`);
 }
 
 for (const way of ["Home's row", "Try again"])
