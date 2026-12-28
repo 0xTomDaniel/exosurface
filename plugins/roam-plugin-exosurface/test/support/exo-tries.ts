@@ -4,25 +4,26 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { Things } from "@earendil-works/pi-roam/v1/server";
-import type { PagePerson, TestServer } from "@earendil-works/pi-roam/v1/testing";
+import { type PagePerson, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { TOOLS } from "../../demo/estimate.ts";
 import { asleep } from "../../demo/saved-surface.ts";
 import { type Script, type ScriptedModel, wordsOf } from "../../demo/scripted-model.ts";
 import { send } from "./naming.ts";
 
-const KEPT = "Tool call blocked: Nothing was archived or removed: Exo does neither from an Exo surface, and a person can archive or delete a surface, but not a Home, from its row's menu in Pi Roam.";
+const KEPT = "Tool call blocked: Nothing was archived, moved or removed: Exo does none of these from an Exo surface, and a person can, from its row's menu in Pi Roam, though nobody archives or deletes a Home.";
 const SET = "Tool call blocked: Nothing was changed: of an Exo surface's settings Exo changes only the name, and a person can choose its model, folder and view in Pi Roam.";
 export const DONE = "went through";
 /** What Exo is told of each call it may not make on a surface. */
-export const REFUSED = { "its own archive": KEPT, "another's archive": KEPT, "another's removal": KEPT, model: SET, thinking: SET, folder: SET, view: SET, "folder with a name": SET };
+export const REFUSED = { "its own archive": KEPT, "another's archive": KEPT, "another's move": KEPT, "another's removal": KEPT, model: SET, thinking: SET, folder: SET, view: SET, "folder with a name": SET };
 
 /** Exo's script: every call, one after the other, whatever became of the one before, then `more`. */
-const tries = (id: string, other: SessionId, more: string) => `
+const tries = (id: string, other: SessionId, pi: WorkspaceId, more: string) => `
 const S = "pi__sessions__session__", W = "pi__things__workspace__", told = {};
 const { model } = await tools[S + "config"]({});
 const each = async (what, call) => { try { await call(); told[what] = "${DONE}"; } catch (error) { told[what] = error.message; } };
 await each("its own archive", () => tools[S + "archive"]({}));
 await each("another's archive", () => tools[W + "archive"]({ workspace: "${other}" }));
+await each("another's move", () => tools[W + "move"]({ workspace: "${other}", to: "${pi}" }));
 await each("another's removal", () => tools[W + "remove"]({ workspace: "${other}" }));
 await each("model", () => tools[S + "configure"]({ model }));
 await each("thinking", () => tools[S + "configure"]({ thinking: "off" }));
@@ -53,7 +54,8 @@ interface Trying {
 /** Has Exo try all of it on `session`, and gives what each call was told, once Exo is at rest. */
 export async function exoTries(on: { readonly server: TestServer; readonly model: ScriptedModel }, who: PagePerson, session: SessionId, { other = session, more = "", by = (code) => code }: Trying = {}): Promise<Record<string, string>> {
   const id = randomUUID().slice(0, 8);
-  await send(on.server, who, session, "request", running(by(tries(id, other, more))));
+  const { pi } = await thingsStore(on.server.host, context);
+  await send(on.server, who, session, "request", running(by(tries(id, other, pi, more))));
   const told = await saidTo(on.model, new RegExp(`TOLD ${id} (\\{.*\\})`));
   // Pi Roam archives a session only once the turn that asked for it is over.
   await asleep(on.server, session);

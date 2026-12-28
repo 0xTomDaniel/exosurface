@@ -34,8 +34,8 @@ export const HomeKeeperKind = surfacesPlugin.thing("home-keeper", {
 });
 
 /**
- * Whether Exo is refused to archive, remove and set things in `session` (`exo.ts`), for its own worker. It is on a Home wherever
- * that is, a session directly inside a person's place, and one whose surface was ever written on.
+ * Whether Exo is refused to archive, move, remove and set things in `session` (`exo.ts`), for its own worker. It is on a
+ * Home wherever that is, a session directly inside a person's place, and one whose surface was ever written on.
  */
 export const KeptFromExo = surfacesPlugin.remote("kept-from-exo", {
   version: 1,

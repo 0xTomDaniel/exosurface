@@ -15,7 +15,7 @@ import { MyHome } from "../home/contract.ts";
 import { startServer } from "./start-server.ts";
 import { areArchived, DONE, exoTries, GOES_ON, REFUSED, running, runsWhatIsSaid, saidTo } from "./support/exo-tries.ts";
 import { send } from "./support/naming.ts";
-import { archive, copyStoppingBefore, makeSession, moving, putItinerary, setModel, startRoam } from "./support/roam-window.ts";
+import { archive, childrenOf, copyStoppingBefore, inside, makeSession, moving, putItinerary, setModel, startRoam } from "./support/roam-window.ts";
 
 const UNKNOWN = "Tool call blocked: Nothing was done: Pi Roam does not say now whether this is an Exo surface, so try again later, or a person can do it in Pi Roam.";
 /** What Exo is told on a surface when it goes on after what it was refused. */
@@ -29,6 +29,7 @@ let pi: WorkspaceId;
 let place: WorkspaceId;
 let home: SessionId;
 const surfaceIn = async (workspace: WorkspaceId, name: string) => makeSession(await thingsStore(server.host, context), workspace, name, tom);
+const nameOf = (session: SessionId) => inside(server, tom, workspaceOf(session), (held) => Promise.resolve(held.info.value.name));
 const movedOut = (session: SessionId) => moving(server, tom, place, (move, ctx) => move.moveWorkspace({ workspace: workspaceOf(session), to: pi }, ctx));
 
 before(async () => {
@@ -47,12 +48,15 @@ before(async () => {
 });
 after(async () => { try { await server.close(context); } finally { await model.close(); } });
 
-void it("#670: Exo on a surface archives and removes nothing, its own or another where it is Admin, and changes only the name; a person archives it", async () => {
+void it("#670: Exo on a surface archives, moves and removes nothing, its own or another where it is Admin, and changes only the name; a person archives it", async () => {
   const [surface, other] = [await surfaceIn(place, "Plan"), await surfaceIn(place, "Other")];
   const by = { kind: "person", person: tom.person } as const;
-  await (await thingsStore(server.host, context)).setRole({ workspace: place, party: { kind: "agent", session: surface }, role: "admin", source: by, by }, context);
+  // In the Pi, and so in the place too: Exo could move it from the one to the other.
+  await (await thingsStore(server.host, context)).setRole({ workspace: pi, party: { kind: "agent", session: surface }, role: "admin", source: by, by }, context);
   assert.deepEqual(await exoTries({ server, model }, tom, surface, { other, more: GOES_ON }), ALL);
   assert.deepEqual(await areArchived(server, surface, other), [false, false]);
+  assert.ok((await childrenOf(server, place)).includes(workspaceOf(other)), "it is where it was");
+  assert.equal(await nameOf(surface), "By Exo");
   await archive(server, tom, place, workspaceOf(surface));
   assert.deepEqual(await areArchived(server, surface), [true]);
 });
@@ -62,6 +66,7 @@ void it("#670: Exo is refused the same on a Home, also one moved out of its plac
   await putItinerary(server, written);
   await movedOut(written);
   assert.deepEqual(await exoTries({ server, model }, tom, written), REFUSED);
+  assert.equal(await nameOf(written), "Written", "a name that came with a folder is not set");
   assert.deepEqual(await exoTries({ server, model }, tom, home), REFUSED);
   await movedOut(home);
   assert.deepEqual(await exoTries({ server, model }, tom, home, { more: GOES_ON }), ALL);
