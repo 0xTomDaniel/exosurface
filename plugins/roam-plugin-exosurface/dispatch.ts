@@ -28,6 +28,7 @@ import {
   queries,
   query,
   reportError,
+  Session,
   SessionId,
   sleep,
   type Static,
@@ -491,6 +492,8 @@ const STARTS = 3;
 /** How often the deaths counted so far are looked at. It decides how soon they tell, not how many are seen (`deathsOf`). */
 const LOOK_EVERY = 250;
 const ASK_EVERY = 1_000;
+/** The longest a dead worker rests here: Pi Roam lets one that died often rest up to 10 min, and never starts one again whose start threw. */
+const LONGEST_REST = 5_000;
 /** Pi Roam starts the acts behind a turn that was stopped or broke only with another input. */
 const GO_ON = "The turn before this one broke and is over. Answer only what is new here.";
 
@@ -499,11 +502,14 @@ const GO_ON = "The turn before this one broke and is over. Answer only what is n
  * fails the hold, however short the life was. One that is dead as the count begins counts as one. A hold fails too when the
  * worker is stopped until someone asks for it again, so the runner says whether it died; and it fails anew, with no start in
  * between, when another hold is taken on a dead worker.
+ * One still dead after `LONGEST_REST` is started here, unless its session was stopped, archived or deleted. Of a start that
+ * throws the runner tells nothing: it is counted here.
  */
-function deathsOf({ host, runner }: Pick<ServerRuntime, "host" | "runner">, session: SessionId, ctx: Context): () => number {
+function deathsOf({ host, runner, sessions }: Pick<ServerRuntime, "host" | "runner" | "sessions">, session: SessionId, ctx: Context): () => number {
   ctx.abortSignal?.throwIfAborted();
   let deaths = 0;
-  let wasFailed = false;
+  let fails = 0;
+  let failedAt: number | undefined;
   const held = host.hold(SessionControl, { session }, ctx);
   ctx.abortSignal?.addEventListener("abort", () => { held.release(); }, { once: true }); // Nothing else ends a hold.
   /** The hold may fail just before the runner sees the worker's end, which it then tells for 1 s at least. */
@@ -515,8 +521,9 @@ function deathsOf({ host, runner }: Pick<ServerRuntime, "host" | "runner">, sess
     return false;
   };
   const count = async ({ kind }: typeof held.state.value) => {
-    const isNew = kind === "failed" && !wasFailed;
-    wasFailed = kind === "failed";
+    const isNew = kind === "failed" && failedAt === undefined;
+    if (kind === "failed") fails += 1;
+    failedAt = kind === "failed" ? (failedAt ?? performance.now()) : undefined;
     if (isNew && (await isDead().catch(() => false))) deaths += 1;
   };
   void (async () => {
@@ -524,12 +531,32 @@ function deathsOf({ host, runner }: Pick<ServerRuntime, "host" | "runner">, sess
     await count(states.value);
     states.start(async (call) => { if (call.kind === "value") await count(call.value); });
   })().catch(() => undefined); // Only when `ctx` ended.
+  const startAgain = async () => {
+    const [place] = await host.root(async (root) => (await root.get(Things, {})).archivedOf({ workspaces: [session] }, root), ctx);
+    if (place === undefined || place.archived) return;
+    const before = fails;
+    sessions.recover(Session({ session }));
+    await sleep(LOOK_EVERY, ctx);
+    if (fails === before) return; // It starts; or it was stopped, which `recover` leaves so and `retry` would not.
+    const workers = await runner(ctx);
+    const status = workers?.state()[session]?.status;
+    if (status === "failed") workers?.retry(session);
+    else if (status === undefined) deaths += 1;
+  };
+  void (async () => {
+    for (;;) {
+      await sleep(LOOK_EVERY, ctx);
+      if (failedAt === undefined || performance.now() - failedAt < LONGEST_REST) continue;
+      failedAt = performance.now();
+      await startAgain().catch(() => undefined); // Tried again after as long.
+    }
+  })().catch(() => undefined); // Only when `ctx` ended.
   return () => deaths;
 }
 
 /** Passes an act on, and gives up at the fourth death of the session's worker since it `wakes` it, as in one turn that is let go: held, it would be started again for ever. */
 async function unlessDying(
-  runtime: Pick<ServerRuntime, "host" | "runner">,
+  runtime: Pick<ServerRuntime, "host" | "runner" | "sessions">,
   session: SessionId,
   pass: (ctx: Context, wakes: () => void) => ReturnType<typeof passOn>,
   ctx: Context,
@@ -572,7 +599,7 @@ interface Acts {
  * a stop of the server. Each death counts, however soon after the start (`deathsOf`). One that dies before Pi Roam accepted
  * the act is not counted here but by `unlessDying`.
  */
-function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: SessionId, acts: Acts, ctx: Context): Promise<{ looked: EpochMs }> {
+function watch(runtime: Pick<ServerRuntime, "host" | "runner" | "sessions">, session: SessionId, acts: Acts, ctx: Context): Promise<{ looked: EpochMs }> {
   return runtime.host.root(async (root) => {
     const began = epochNow();
     const things = await root.get(Things, {});
