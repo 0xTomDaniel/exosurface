@@ -151,7 +151,7 @@ void it("the button in focus keeps it while others change the surface", { skip }
 
 void it("shared-page#change-why: Exo's reason stands beside a changed and a moved line and with a removed one, as plain text, and on a phone nothing gets wider or moves aside", { skip }, async () => {
   const why = "Doors open at ten <b>on Sundays</b>, " + "x".repeat(60);
-  const reasoned: Round = { rounds: [4], blocks: FOUR.blocks.map((block) => ({ ...block, why: block.ref === "fado" ? "Nearer to dinner" : why })) };
+  const reasoned: Round = { rounds: [4], blocks: FOUR.blocks.map((block) => ({ ...block, ...(block.moved ? { whyMoved: "Nearer to dinner" } : { why }) })) };
   await told(NOW, reasoned);
   assert.deepEqual(await shown(), [
     "[day] Day 1",
@@ -162,6 +162,14 @@ void it("shared-page#change-why: Exo's reason stands beside a changed and a move
     `- Exo removed Taxi · ${why} <Put back: Taxi>`,
     "[hotel] Hotel",
   ]);
+  // Exo changed a line and then moved it. The mark speaks of the change, and once a person typed in it of the move alone.
+  const both: Round = { rounds: [5], blocks: [did("museum", THEN, line("Museum at 10"), { moved: true, why: "Doors open at ten", whyMoved: "Nearer to the tram" })] };
+  await told(NOW, both);
+  assert.equal((await shown())[1], "[museum]* Museum at 10 / Exo changed and moved this Doors open at ten Was: Museum at 9 <Change back: Museum at 10>");
+  await told({ ...NOW, museum: line("Museum at noon") }, both);
+  assert.equal((await shown())[1], "[museum]* Museum at noon / Exo moved this Nearer to the tram <Move back: Museum at noon>");
+  await told(NOW, { rounds: [6], blocks: [did("taxi", line("Taxi"), null, { place: { parent: null, before: "hotel" } })] });
+  assert.ok((await shown()).includes("- Exo removed Taxi <Put back: Taxi>"), "removed without a reason of its own");
   const sides = () => browser.evaluate<readonly number[]>(`[...document.querySelectorAll(".sheet .b .txt")].flatMap((one) => { const { left, width } = one.getBoundingClientRect(); return [left, width]; })`);
   try {
     for (const width of [390, 1100]) {

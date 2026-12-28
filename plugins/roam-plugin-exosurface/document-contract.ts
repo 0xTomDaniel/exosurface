@@ -72,14 +72,14 @@ const State = nullable(obj({ type: str(), value: map(unknown()), words: map(str(
 /**
  * What Exo's latest round, with every round that shares a cause with it, did that is still its doing: each block as it was
  * before the round's first act on it, null for one it made, and as its last one left it, null for one it removed, which
- * would go back to `place`. `why`: Exo's reason, when it gave one, but for one it made: that is in the block's `added`. In reading order, then the removed ones, each with what it held as one. No `rounds`: Exo did nothing yet.
+ * would go back to `place`. `why`: Exo's reason for its contents now or for its removal, `whyMoved` for its place, when it gave one, but for one it made: that is in the block's `added`. In reading order, then the removed ones, each with what it held as one. No `rounds`: Exo did nothing yet.
  */
 const Round = union([
   obj({
     ok: lit(true),
     revision: int({ min: 0 }),
     rounds: arr(int({ min: 0 })),
-    blocks: arr(obj({ ref: str(), before: State, after: State, moved: bool(), why: opt(str()), place: nullable(obj({ parent: nullable(str()), before: nullable(str()) })) })),
+    blocks: arr(obj({ ref: str(), before: State, after: State, moved: bool(), why: opt(str()), whyMoved: opt(str()), place: nullable(obj({ parent: nullable(str()), before: nullable(str()) })) })),
   }),
   Unread,
 ]);

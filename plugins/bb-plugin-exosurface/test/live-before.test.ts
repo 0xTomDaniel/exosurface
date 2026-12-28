@@ -248,6 +248,16 @@ void test('rule: any run of operations and typing is told as it was: exactly whe
   for (const seed of seeds) anyRun(seed);
 });
 
+void test('rule: a reason saved as anything but words is none', () => {
+  const host = new Host();
+  assert.equal(host.act(ann, line('a', 'one')), 'op1');
+  host.exo(2, null, {do: 'text', ref: 'a', old: 'one', new: '1'});
+  for (const [saved, why] of [['Shorter', 'Shorter'], [7, undefined], [{}, undefined], [null, undefined]] as const) {
+    Object.assign(host.acts[1] ?? {}, {why: saved});
+    assert.deepEqual(host.round()?.blocks.map(one => [one.ref, one.why]), [['a', why]]);
+  }
+});
+
 void test('rule: a removed block is one entry with all that went inside it, in reading order with its words; what was removed before on its own is an entry of its own, also after an undo and a redo', () => {
   const host = new Host();
   const put = (ref: string, type: 'group' | 'items' | 'item' | 'text', value: object, words: Record<string, string>, parent: string | null = null) =>

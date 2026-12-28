@@ -752,9 +752,10 @@ export function finish(surface: Surface, done: {id: string; author: Author; time
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isAdded = (added: unknown) => added === undefined || (isRecord(added) && (added['why'] === undefined || typeof added['why'] === 'string'));
 const isBlock = (row: unknown): row is Block => isRecord(row) && typeof row['ref'] === 'string' && typeof row['type'] === 'string' && isRecord(row['value'])
   && Array.isArray(row['slots']) && row['slots'].every(slot => typeof slot === 'string') && (row['parent'] === null || typeof row['parent'] === 'string')
-  && (row['keep'] === null || isRecord(row['keep'])) && isRecord(row['author']) && isRecord(row['changedBy']) && Array.isArray(row['moves'])
+  && (row['keep'] === null || isRecord(row['keep'])) && isAdded(row['added']) && isRecord(row['author']) && isRecord(row['changedBy']) && Array.isArray(row['moves'])
   && typeof row['typed'] === 'number' && typeof row['other'] === 'number';
 type Read<T> = T | {ok: false; reason: string};
 const unreadable = (reason: string) => ({ok: false as const, reason: `This surface's saved work cannot be read: ${reason}.`});

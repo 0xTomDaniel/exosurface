@@ -19,8 +19,9 @@ export interface RoundBlock {
   /** As the round left it; null: the round removed it, with all that was in it. */
   readonly after: State | null;
   readonly moved: boolean;
-  /** Exo's reason, when it gave one. */
+  /** Exo's reason for what it says now or for its removal, and for its move, when it gave one. */
   readonly why?: string | undefined;
+  readonly whyMoved?: string | undefined;
   /** Of a removed one: where it would stand now. `before` null is the last place in `parent`. */
   readonly place: { readonly parent: Ref | null; readonly before: Ref | null } | null;
 }
@@ -104,14 +105,14 @@ export function marksOf(round: readonly RoundBlock[], blocks: readonly Standing[
 
   /** What still stands of the round: a block whose contents someone changed since is theirs, but it was moved all the same. */
   const standing = new Map<Ref, Omit<Mark, "covers"> & { readonly before: State | null }>();
-  for (const { ref, before, after, moved, why } of round) {
+  for (const { ref, before, after, moved, why, whyMoved } of round) {
     const block = now.get(ref);
     if (block === undefined || after === null || isLayout(block)) continue;
     const isExos = sameContents(after, block);
     if (before === null) {
       if (isExos) standing.set(ref, { what: "added", moved: false, was: null, before });
     } else if (isExos && !sameContents(before, after)) standing.set(ref, { what: "changed", moved, was: lineOf(before) || EMPTY, ...because(why), before });
-    else if (moved) standing.set(ref, { what: "moved", moved, was: null, ...because(why), before });
+    else if (moved) standing.set(ref, { what: "moved", moved, was: null, ...because(whyMoved), before });
   }
 
   const made = new Set(round.filter(({ before }) => before === null).map(({ ref }) => ref));
