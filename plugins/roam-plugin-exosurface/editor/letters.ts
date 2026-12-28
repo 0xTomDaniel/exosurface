@@ -255,6 +255,15 @@ export class Letters {
       }
     });
   }
+  /** The same from a page that went, whose line no field here is for: it is brought home once the act has made the line. */
+  leftFor(ref: string, until: string, steps: Parameters<Letters["typedEarly"]>[2]): void {
+    this.together(() => {
+      this.typedEarly(ref, until, steps);
+      const key = this.#early.get(ref);
+      this.#early.delete(ref);
+      if (key !== undefined) this.leave(key);
+    });
+  }
   /** The text of the line is open, and `use` types its words there. */
   movedIn(ref: string, use: () => void): void {
     use();

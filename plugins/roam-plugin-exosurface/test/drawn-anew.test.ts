@@ -8,7 +8,7 @@ import { editable } from "./applied-again.ts";
 import { skip } from "./one-server.ts";
 import { typedThroughBuilds } from "./typed-through-builds.ts";
 import { undoingOn } from "./undoing-hands.ts";
-import { drawn, line, offeredBy, same, saved, until } from "./writing-live.ts";
+import { drawn, line, same, saved, until } from "./writing-live.ts";
 
 const plugins = await editable();
 // So many that a person has scrolled down to the ones they type in.
@@ -25,13 +25,21 @@ type Hands = ReturnType<typeof handsOn>;
 /** Once the page asks for its place on the surface anew, all it sends waits for `window.letGo()`: it is drawn, and takes no letters. */
 const HOLDS = `(() => {
   const { send } = WebSocket.prototype, late = [];
-  window.waits = false;
+  const says = (data, word) => (typeof data === "string" ? data : new TextDecoder().decode(data)).includes(word);
+  window.waits = window.actsWait = false;
   WebSocket.prototype.send = function (data) {
-    window.waits ||= (typeof data === "string" ? data : new TextDecoder().decode(data)).includes("surface-place");
-    if (window.waits) late.push([this, data]);
+    window.waits ||= says(data, "surface-place");
+    if (window.waits || (window.actsWait && says(data, "\\"edits\\""))) late.push([this, data]);
     else send.call(this, data);
   };
   window.letGo = () => { WebSocket.prototype.send = send; for (const [one, data] of late) send.call(one, data); };
+  // Up to the next page's question.
+  window.letGoButActs = () => {
+    window.waits = false;
+    window.actsWait = true;
+    for (const [one, data] of late.splice(0)) if (says(data, "\\"edits\\"")) late.push([one, data]); else send.call(one, data);
+    return late.length;
+  };
 })()`;
 const isDrawn = ({ browser }: Hands, made: string) => browser.wait(`window.waits && document.querySelector(".exo-editor.${made}") !== null`);
 const isInSight = ({ browser, part }: Hands, ref: string) => browser.evaluate<boolean>(`(({ top, bottom }) => top >= 0 && bottom <= innerHeight)(${part(ref, ".txt")}.getBoundingClientRect())`);
@@ -51,10 +59,18 @@ const pressBelow = async ({ browser }: Hands) => {
   for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
   await browser.wait(`document.activeElement.matches(".b .txt") && document.activeElement.textContent === ""`);
 };
+const offersOf = ({ browser }: Hands) => browser.evaluate<readonly string[]>(`[...document.querySelectorAll('.refused[role="group"] .said')].map((said) => said.textContent)`);
 const isOffered = async (one: Hands, words: string) => {
-  const offered = () => one.browser.evaluate<readonly string[]>(`[...document.querySelectorAll(".refused .said")].map((said) => said.textContent)`);
-  await until("theirs are offered", async () => same(await offered(), [words]), async () => JSON.stringify(await offered()));
-  assert.deepEqual(await offeredBy(one), [words], "and on the device");
+  await until("theirs are offered", async () => same(await offersOf(one), [words]), async () => JSON.stringify(await offersOf(one)));
+  await one.browser.reload();
+  await until("and after they open the surface again", async () => same(await offersOf(one), [words]), async () => JSON.stringify(await offersOf(one)));
+};
+/** Nor after they open the surface again: once a line can be typed in, the page has all that the one before left. */
+const isOfferedNothing = async (one: Hands, ref: string) => {
+  assert.deepEqual(await offersOf(one), []);
+  await one.browser.reload();
+  await one.browser.wait(`document.querySelector('.b[data-id="${ref}"] .txt')?.contentEditable === "plaintext-only"`);
+  assert.deepEqual(await offersOf(one), []);
 };
 /** Types what is in `letters`, with each key that is no letter, and a shortcut, among them. */
 const typesAmongKeys = async (one: Hands, letters: string) => {
@@ -217,9 +233,37 @@ void it("letters typed while the page is away in a line that Enter made, which n
   await cat.browser.evaluate("window.letGo()");
   await areSaved(surface, [...before.slice(0, -1), `${before.at(-1) ?? ""}!`, "abc"]);
   assert.match(await cat.caret(), /: abc\|$/);
-  assert.deepEqual(await offeredBy(cat), []);
+  await isOfferedNothing(cat, "b3");
   const { blocks } = await surface.exo.read();
   assert.ok((await surface.exo.act({ do: "remove", ref: blocks.at(-1)?.ref ?? "" }, { do: "text", ref: "b3", old: "!", new: "" })).ok);
+  assert.deepEqual(surface.errors(), []);
+});
+
+void it("letters typed while the page is away in a line that Enter made go into that line, also when the person goes to another line and the page is drawn anew once more before a server knows it", { skip }, async () => {
+  assert.ok(surface && others);
+  const { cat } = others;
+  const before = await below(surface);
+  await cat.putCaret("b3");
+  await cat.browser.evaluate(HOLDS);
+  const first = await plugins.edit("page");
+  await cat.browser.evaluate("window.actsWait = true");
+  await cat.press("Enter");
+  await surface.page.server.apply(context);
+  await isDrawn(cat, first);
+  await cat.typeEach("abc");
+  await cat.browser.evaluate("window.letGoButActs()");
+  await cat.browser.wait(`document.querySelector('.b[data-id="b2"] .txt')?.contentEditable === "plaintext-only"`);
+  await cat.putCaret("b2");
+  const second = await plugins.edit("page");
+  await surface.page.server.apply(context);
+  await isDrawn(cat, second);
+  assert.deepEqual(await below(surface), before, "her act has not gone yet");
+  await cat.browser.evaluate("window.letGo()");
+  await areSaved(surface, [...before, "abc"]);
+  await isOfferedNothing(cat, "b2");
+  await areSaved(surface, [...before, "abc"]);
+  const { blocks } = await surface.exo.read();
+  assert.ok((await surface.exo.act({ do: "remove", ref: blocks.at(-1)?.ref ?? "" })).ok);
   assert.deepEqual(surface.errors(), []);
 });
 
@@ -250,6 +294,6 @@ void it("letters typed while the page is away go to their own line or are offere
   for (const one of [ann, bob]) {
     await isOffered(one, "abcd");
   }
-  assert.deepEqual(await offeredBy(cat), []);
+  await isOfferedNothing(cat, "b3");
   assert.deepEqual(surface.errors(), []);
 });
