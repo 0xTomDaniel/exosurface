@@ -160,11 +160,14 @@ export class Letters {
   /**
    * Copies what the pages `older` left into this page's record, in one write; theirs stay as they are, since one may be
    * alive and write once more. Pi Roam's page slot reads a record once: a letter written after this goes to the next page
-   * that opens, which finds its number above the noted one.
+   * that opens, which finds its number above the noted one. Again when this page's surface went and came back: then what was
+   * typed early in the lines that went is left too, as nobody there brings it home any more.
    */
   takeOver(older: readonly string[]): void {
-    const seen = new Map<string, number>();
-    const taken: Record<string, number> = {};
+    const gone = new Set(this.#early.values());
+    this.#early.clear();
+    const seen = new Map(Object.entries(this.#now.taken));
+    const taken: Record<string, number> = { ...this.#now.taken };
     const found: Kept[] = [];
     // Newest first: a newer page's note says what of an older one's went into the newer one's record.
     for (const page of [...older].reverse()) {
@@ -192,7 +195,8 @@ export class Letters {
       })),
     );
     const offered = found.flatMap((kept) => kept.offered.map((one) => ({ ...one, id: ++last })));
-    this.#write({ last, taken, sittings: [...sittings, ...this.#now.sittings], offered: [...offered, ...this.#now.offered] });
+    const own = this.#now.sittings.map((one): Sitting => (gone.has(one.key) ? { ...one, left: true } : one));
+    this.#write({ last, taken, sittings: [...sittings, ...own], offered: [...offered, ...this.#now.offered] });
   }
 
   /** Makes every change of `use` one write. */
