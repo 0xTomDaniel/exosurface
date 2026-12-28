@@ -80,7 +80,7 @@ void it("shared-page#acceptance-comment-opens, -comment-unread: Exo's comment op
   }
 });
 
-void it("shared-page#acceptance-comment-waits: with one block's comments open, Exo's comment on another leaves them open and is unread there", { skip }, async () => {
+void it("roam-page-turns#acceptance-answer-here, shared-page#acceptance-comment-waits: with one block's comments open, Exo's comment on another leaves them open and is unread there", { skip }, async () => {
   const { hers, exoSays, close } = await open();
   try {
     await hers.click("Comments on Lunch at one");

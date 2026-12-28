@@ -124,7 +124,7 @@ void it("asks Pi Roam for Exo's own right at each change: a viewer still reads, 
   assert.deepEqual(await change("as viewer", "Work", "Sort", 1), { revision: 2 });
 });
 
-void it("lets neither another session's Exo nor the server itself read, press or change here", async () => {
+void it("roam-page-turns#acceptance-isolation: lets neither another session's Exo nor the server itself read, press or change here", async () => {
   const other = await drawn("Other");
   await assert.rejects(onSurface({ kind: "worker", session: other }), /no access/);
   await assert.rejects(kind.host.root((ctx) => ctx.get(SurfaceActs, { session }), context), /no access/);

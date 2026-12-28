@@ -3,16 +3,14 @@
 import assert from "node:assert/strict";
 import { dataIn, PRESS, receipts } from "./estimate.ts";
 import { changesIn, openItinerary, OUTLINE } from "./itinerary.ts";
-import { limited } from "./limits.ts";
-import { watchWords } from "./outside.ts";
+import { watchPage } from "./outside.ts";
 
 /** Changes the tram's time on the open page and finishes it, once. Gives what Exo got since, but for a later press, and every state of the page's words from the finish on. */
 export async function finishOnce(page: Awaited<ReturnType<typeof openItinerary>>) {
-  const { browser } = page.page;
   const before = page.turns().length;
   await page.retype("Tram to Belem", "12:30");
   await page.savedAs({ tram: "12:30" });
-  await watchWords(page);
+  const watched = await watchPage(page.page.browser);
   await page.finish();
   await receipts(page);
   await page.received(before + 1);
@@ -22,12 +20,8 @@ export async function finishOnce(page: Awaited<ReturnType<typeof openItinerary>>
   const after = page.turns().slice(before);
   const looks = after.filter((words) => !PRESS.test(words));
   assert.equal(after.length - looks.length, 1, "the later press is one turn");
-  const frames = await limited("the words the page showed", async () => {
-    // The watch looks once a frame: the answer may be on the page before it has seen it.
-    await browser.wait('window.shownWords.at(-1).includes("Total: 0")');
-    return browser.evaluate<readonly string[]>("window.shownWords");
-  }, page.page);
-  return { looks, frames };
+  // The watch looks once a frame: the answer may be on the page before it has seen it.
+  return { looks, frames: await watched.until("Total: 0") };
 }
 type Told = Awaited<ReturnType<typeof finishOnce>>;
 

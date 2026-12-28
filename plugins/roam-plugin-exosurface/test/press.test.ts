@@ -11,7 +11,7 @@ import { follow } from "../demo/report-follower.ts";
 import { scriptedModel } from "../demo/scripted-model.ts";
 import { clientOf, exoOf, personAt, startServer } from "./support.ts";
 
-void it("starts one turn of Exo's from one press, and the surface has the new estimate", async () => {
+void it("roam-page-turns#acceptance-answer: starts one turn of Exo's from one press, and the surface has the new estimate", async () => {
   const model = await scriptedModel(estimates);
   const server = await startServer();
   try {

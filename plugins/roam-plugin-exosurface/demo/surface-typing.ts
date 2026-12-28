@@ -23,6 +23,7 @@ export async function typing(): Promise<void> {
     const anew = await surface.openedAnew();
     await anew.says("b1", both);
     console.log(`after a restart of Pi Roam the page shows: "${(await anew.lines())[0]?.words ?? ""}"`);
+    console.log("ok shared-page#acceptance-two-type: one typed at the start of the line while the other typed at its end, and both see both words");
   } finally {
     await surface.close();
   }
@@ -104,7 +105,7 @@ async function captioned(): Promise<void> {
     await surface.putCaret("ways", 5);
     await surface.typeEach("to get ");
     await surface.browser.evaluate(`document.querySelector('.b[data-id="ways"] .marks .cm').click()`);
-    await surface.browser.wait(`document.querySelector(".thread textarea") !== null`);
+    await surface.wait(`document.querySelector(".thread textarea") !== null`);
     await surface.says("ways", "Ways to get there");
     const [chart, isBelow] = await surface.browser.evaluate<readonly [string, boolean]>(`[${surface.part("ways", ".viz")}.textContent, document.querySelector(".thread").getBoundingClientRect().top >= ${surface.part("ways", ".viz")}.getBoundingClientRect().bottom]`);
     assert.deepEqual([chart, isBelow], ["Walk10 minTram5 min", true]);

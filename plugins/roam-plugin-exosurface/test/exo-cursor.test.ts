@@ -9,7 +9,7 @@ const trip = skip === false ? await presence() : undefined;
 after(() => trip?.close());
 const openSurface = await oneServer();
 
-void it("shared-page#acceptance-cursor-reads, acceptance-find-exo: Exo's cursor is at the line it was asked about, then at what it reads and writes; Find Exo brings it into view, and nothing of it moves a person's cursor or page", { skip }, async () => {
+void it("roam-page-turns#acceptance-working, shared-page#acceptance-cursor-reads, acceptance-find-exo: Exo's cursor is at the line it was asked about, then at what it reads and writes; Find Exo brings it into view, and nothing of it moves a person's cursor or page", { skip }, async () => {
   assert.ok(trip);
   const { ann, bob, goOn } = trip;
   for (const one of [ann, bob]) await cursorIs(one, null, false);

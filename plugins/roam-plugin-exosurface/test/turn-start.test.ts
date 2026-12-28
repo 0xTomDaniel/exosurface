@@ -101,7 +101,7 @@ void it("a press in Budget starts with all of Budget, its Keep rules and the ind
     assert.match(second, /A jazz evening/);
   }));
 
-void it("a comment, a finished change and a request start with the same, two sections for changes in two, and the index alone when the block is gone", () =>
+void it("acceptance-turn-context: a comment, a finished change and a request start with the same, two sections for changes in two, and the index alone when the block is gone", () =>
   onTrip(async ({ host, session, mine, turns }) => {
     const { ask } = await host.get(Asking, { session }, context);
     const kept = async (cause: string, kind: "comment" | "edit" | "request", refs: string[]) => {

@@ -162,7 +162,7 @@ void it("rule: a line someone put between those Exo read stays, whatever revisio
   assert.deepEqual(await seen(surface), before);
 });
 
-void it("rule: where a read went on over a changed surface, what someone changed meanwhile stands, and a part with a block that came in between is refused until Exo reads again", async () => {
+void it("rule, roam-page-turns#acceptance-stale: where a read went on over a changed surface, what someone changed meanwhile stands, and a part with a block that came in between is refused until Exo reads again", async () => {
   const lines = Array.from({ length: 45 }, (_, n) => line(`m${String(n)}`, `${String(n)} ${"word ".repeat(100)}`));
   const surface = await turns.surface("Gus", insert("many", heading, { "": "Many" }), ...lines);
   const { page, ask } = surface;

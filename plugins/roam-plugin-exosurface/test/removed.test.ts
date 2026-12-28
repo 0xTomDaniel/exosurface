@@ -9,7 +9,7 @@ import { clientOf, exoOf, newSurface, personAt, startServer } from "./support.ts
 const line = (ref: string, words: string, parent: string | null = null) => insert(ref, plain, { "": words }, parent);
 const card = (ref: string, words: string) => insert(ref, { type: "group", text: true, value: { as: "card" } }, { "": words });
 
-void it("rule: the removed list has each block someone removed once, newest first, with its words then, what it held, its place, who, when and why, from saved rows alone; one put back leaves it", async () => {
+void it("rule, acceptance-line-edit: the removed list has each block someone removed once, newest first, with its words then, what it held, its place, who, when and why, from saved rows alone; one put back leaves it", async () => {
   let server = await startServer();
   try {
     const ann = await personAt(server, "Ann");

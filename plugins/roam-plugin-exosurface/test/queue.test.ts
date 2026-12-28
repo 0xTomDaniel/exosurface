@@ -77,7 +77,7 @@ async function eventually(what: string, done: () => Promise<boolean> | boolean):
 }
 const asleep = () => eventually("no worker", async () => !Object.hasOwn(await server.workers(context), session));
 
-void it("passes on two acts sent while the session starts, in order, each once with its block and thread", async () => {
+void it("roam-page-turns#acceptance-queued-pages: passes on two acts sent while the session starts, in order, each once with its block and thread", async () => {
   await asleep();
   await Promise.all([comment("one", "itinerary", "t-itinerary"), comment("two", "budget", "t-budget")]);
   assert.deepEqual(received(), [], "Exo has begun on neither");
