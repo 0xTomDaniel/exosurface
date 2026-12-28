@@ -87,12 +87,12 @@ async function lookedUp(run: string): Promise<unknown> {
 
 void it("Exo reads Itinerary by its ref and finds a date folded away in it, and no tool gives it the whole surface", async () => {
   const { names, start, days, found, gone, blank } = (await lookedUp(LOOKS)) as Looked;
-  for (const name of ["read", "search", "insert", "change", "remove", "move", "value", "reply"]) assert.ok(names.includes(name), `${name} among ${names.join(", ")}`);
+  for (const name of ["read", "search", "insert", "change", "remove", "move", "value", "write", "reply"]) assert.ok(names.includes(name), `${name} among ${names.join(", ")}`);
   const refs = ({ section }: Read) => section.blocks.map(({ ref }) => ref);
   assert.deepEqual([start.revision, refs(start), start.index?.map(({ ref }) => ref)], [1, ["hello"], [null, "budget", "days"]]);
   assert.deepEqual([days.revision, days.section.ref, days.section.path, refs(days), days.index], [1, "days", ["Itinerary"], ["days", "more", "steps", "belem"], undefined]);
   assert.deepEqual(days.section.blocks[3], { ref: "belem", type: "item", value: { fields: { when: { time: "14 May" } } }, parent: "steps", words: { "": "Belem by tram" } });
-  assert.deepEqual(found, { revision: 1, matches: [{ ref: "belem", section: "days", path: ["Itinerary"], excerpt: "14 May" }] });
+  assert.deepEqual(found, { revision: 1, next: null, matches: [{ ref: "belem", section: "days", path: ["Itinerary"], excerpt: "14 May" }] });
   assert.match(gone, /The block nowhere is not on this surface\./);
   assert.match(blank, /Say which words to look for\./);
 });
