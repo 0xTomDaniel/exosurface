@@ -7,6 +7,7 @@ Criteria:
 - [roam-home#acceptance-working](../../../../docs/specs/roam-home.spec.html#acceptance-working)
 - [roam-home#acceptance-finished](../../../../docs/specs/roam-home.spec.html#acceptance-finished)
 - [roam-home#acceptance-refused](../../../../docs/specs/roam-home.spec.html#acceptance-refused)
+- [roam-home#acceptance-home-stays](../../../../docs/specs/roam-home.spec.html#acceptance-home-stays)
 - [roam-home#acceptance-new](../../../../docs/specs/roam-home.spec.html#acceptance-new)
 - [roam-home#acceptance-home](../../../../docs/specs/roam-home.spec.html#acceptance-home)
 - [roam-home#acceptance-switch](../../../../docs/specs/roam-home.spec.html#acceptance-switch)
@@ -29,6 +30,7 @@ Drive criterion: `roam-home#acceptance-first`
 - `at-once` two windows opened together the first time: one Home. Another person has another Home.
 - `decoy` a session that is only named Home is never taken for it.
 - `unreadable` a Home that is archived or removed is reported, and no other is made.
+- `stays` nobody deletes or archives a Home or the place it is in, through Pi Roam's own screens or an agent's tools; the same Home opens afterwards with its saved work ([home-stays](../../../../docs/specs/roam-home.spec.html#home-stays)).
 - `list` the sidebar: what it lists ([listed](../../../../docs/specs/roam-home.spec.html#listed)), in what order ([order](../../../../docs/specs/roam-home.spec.html#order)), and what happens when access ends.
 - `switch` a row, a link, Back and a reload open the surface in the one tab, each with its title and what was written on it; the start address opens Home.
 - `itinerary` a surface with blocks and values is whole after New surface and back, and reopened it shows them and the Exo circle, with no chat.
@@ -40,7 +42,7 @@ Drive criterion: `roam-home#acceptance-first`
 ## How to get to it (user POV)
 
 - In Pi Roam: an owner picks Exo once as Start app (Preferences, This Pi). From then on, open the Pi's address.
-- On this box: `plugins/roam-plugin-exosurface/demo/home` plays the first five in a real headless Chromium on Pi Roam's offline test server, with the plugin loaded as a Pi loads it. `demo/navigation list` plays `list`, `demo/navigation saved-work` plays `switch`, `demo/navigation itinerary` plays `itinerary`, `demo/navigation emptied` plays `emptied`, `demo/working` plays `working`, `demo/new-surface refused` and `demo/new-surface new` play `new surface`, `demo/naming name` and `demo/naming rename` play `naming`.
+- On this box: `plugins/roam-plugin-exosurface/demo/home` plays the first five in a real headless Chromium on Pi Roam's offline test server, with the plugin loaded as a Pi loads it. `demo/home-stays` plays `stays`, `demo/navigation list` plays `list`, `demo/navigation saved-work` plays `switch`, `demo/navigation itinerary` plays `itinerary`, `demo/navigation emptied` plays `emptied`, `demo/working` plays `working`, `demo/new-surface refused` and `demo/new-surface new` play `new surface`, `demo/naming name` and `demo/naming rename` play `naming`.
 - Which model names surfaces: the Pi's setting Exo's models, on Pi Roam's own settings screen; an Admin changes it.
 
 ## Driving it with verify-app
@@ -55,6 +57,8 @@ Run: `.agents/skills/verify-app/scripts/verify-app drive roam-home`. It runs the
 - **Side effects.** `.files` and `.procs` are empty: the demo removes its data and stops its server and browser.
 
 `list` is not in this drive: run `plugins/roam-plugin-exosurface/demo/navigation list`, the demo qc.toml declares for `roam-home#acceptance-list`. Observe exit 0, one `ok:` line per check with the sidebar, the session in view and the address below it, and `navigation list: ok` at the end.
+
+`stays` is not in this drive: run `plugins/roam-plugin-exosurface/demo/home-stays`, the demo qc.toml declares for `roam-home#acceptance-home-stays`. Observe exit 0, what the person, an owner and an agent with Admin were each told, `ok:` with the same Home after them and below it every line and value on it, and `home-stays: ok` at the end.
 
 `working` is not in this drive either: run `plugins/roam-plugin-exosurface/demo/working`, the demo qc.toml declares for `roam-home#acceptance-working` and `roam-home#acceptance-finished`. Observe exit 0, the selected surface and each row's mark before, during and after, one `ok:` line per criterion, and `working: ok` at the end.
 
@@ -71,5 +75,6 @@ Run: `.agents/skills/verify-app/scripts/verify-app drive roam-home`. It runs the
 ## Gotchas
 
 - A title left blank says nothing: the saved name is back.
+- With her Home in view, a person who deletes it in Pi Roam's coding app reads no refusal: that same Home comes up again, in Exo or in the coding app.
 - The demo sets the Start app through the setting's own owner-only call, not by pressing it in Preferences.
 - No browser found: one line on stderr and exit 1, never a skip.
