@@ -115,6 +115,8 @@
         "demo/cleanup.ts",
         "demo/compaction.ts",
         "demo/insert.ts",
+        "demo/import-bb.ts",
+        "demo/bb-page.tsx",
         "demo/keep.ts",
         "demo/moves.ts",
         "demo/turn.ts",
