@@ -369,7 +369,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   }, [delivery, telling]);
   // A refused act is in its own answer alone, a failed one in the report alone, for as long as that lists it.
   const wrong: readonly Wrong[] = [
-    live.problem ?? unread, pressing.error ?? (unsent ? t("notSent") : said),
+    live.problem === null ? unread : undefined, pressing.error ?? (unsent ? t("notSent") : said),
     ...(me?.kind === "person" ? failuresOf(exo, me.person, (ref) => page?.lines.said(ref) !== null) : []),
     waiting.some(({ kept }) => !kept) ? t("notKept") : undefined,
   ].flatMap((one) => (typeof one === "string" ? [{ why: one }] : one ?? []));
@@ -403,7 +403,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
             ended={(end) => { void pressing.overlap(() => { setSaid(whyNot(end)); return Promise.resolve(); }); }}>
             <ExoCircle exo={exo} t={t} />
           </AskExo>
-          <StatusLine waits={waiting.some(({ kind }) => kind !== "look")} behind={behind} wrong={wrong}>{clearing.offer}</StatusLine>
+          <StatusLine waits={waiting.some(({ kind }) => kind !== "look")} claiming={place.open === null} problem={live.problem} behind={behind} wrong={wrong}>{clearing.offer}</StatusLine>
         </div>
       </KeptLetters>
     </div>

@@ -337,7 +337,8 @@ type Calls = NonNullable<Parameters<typeof useCollabText<"words">>[1]> & NonNull
 async function sendAgain(letters: Letters, key: number, calls: () => Calls | undefined): Promise<boolean> {
   /** The same call until it is answered, never the next one before. */
   const answerOf = async <T,>(call: (on: Calls) => Promise<T>): Promise<T | undefined> => {
-    for (;;) {
+    // Longer each time: on a disk that stays full each try is a store started for nothing.
+    for (let wait = 500; ; wait = Math.min(2 * wait, 8_000)) {
       const on = calls();
       if (on === undefined || letters.state.elsewhere) return undefined;
       try {
@@ -351,7 +352,7 @@ async function sendAgain(letters: Letters, key: number, calls: () => Calls | und
           return undefined;
         }
       }
-      await sleep(500, BACKGROUND_CONTEXT); // Then the call itself waits for the connection.
+      await sleep(wait, BACKGROUND_CONTEXT); // Then the call itself waits for the connection.
     }
   };
   const batches = [...(letters.sitting(key)?.batches ?? [])].sort((one, two) => one.seq - two.seq);

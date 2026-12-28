@@ -2,7 +2,7 @@
 // recorded form the running version does not know, and leaves it as it is.
 import { BACKGROUND_CONTEXT, type Contract, type ParamsOf, type Reference } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, useHost, useMessages, useWatch } from "@earendil-works/pi-roam/v1/web";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useNoField } from "./editor/cursor-back.ts";
 import { messages } from "./messages.ts";
 
@@ -12,7 +12,7 @@ export type Refusal = "newer" | "other" | "halfway";
 // Pi Roam 1.11.0 gives a page no code, reason or details for this, only these words, so they are read, and here alone. An object
 // whose store failed says "waiting for <the store>: <why>". A slow answer, a lost connection and a plugin that is being applied
 // do not say it. test/surface-refused.test.ts names these words when Pi Roam changes them.
-// It says the same of a store whose save failed, which the next call opens again: so only the refusals that stay count, those of
+// It says the same of a store whose save failed, which `useRefused` starts again: so only the refusals that stay count, those of
 // a table's form (Chord's store/table-history.js). They come before anything is written, so what is saved is as it was; but a
 // table that a version stopped changing may be half changed. A stored text of another form is not among them: it stops the
 // store until the next call, and every other surface still opens. No table of ours has a data step; Chord has no words of
@@ -29,9 +29,13 @@ const refusalIn = (message: string): Refusal | undefined => {
   return why === undefined ? undefined : STAYS.find(([words]) => words.test(why))?.[1];
 };
 
+/** Between two tries to start a store again, for a page that waits for it. */
+const AGAIN_MS = 5_000;
+
 /**
  * Whether Pi Roam refuses, for good, the store of this plugin's that `Type(params)` is made from, and why; undefined while it does not, and
  * without `params`. `useHeld` calls a refused store loading, as it does a slow answer: the reference's own state tells them apart.
+ * A store that a refused save stopped is started again from here: nothing else of a page that waits for it can make a call.
  */
 export function useRefused<C extends Contract>(Type: C, params: ParamsOf<C> | undefined): Refusal | undefined {
   const host = useHost();
@@ -48,7 +52,17 @@ export function useRefused<C extends Contract>(Type: C, params: ParamsOf<C> | un
     };
   }, [host, Type, named]);
   const state = useWatch(held?.state);
-  return state?.kind === "failed" ? refusalIn(state.cause.error.message) : undefined;
+  const why = state?.kind === "failed" ? refusalIn(state.cause.error.message) : undefined;
+  const isStopped = state?.kind === "failed" && state.cause.kind === "waiting" && why === undefined;
+  const tried = useRef(false);
+  useEffect(() => {
+    if (held === undefined || !isStopped) return;
+    const again = setInterval(() => { held.retry(); }, AGAIN_MS);
+    if (!tried.current) held.retry();
+    tried.current = true;
+    return () => { clearInterval(again); };
+  }, [held, isStopped]);
+  return why;
 }
 
 /** In place of what cannot be opened: a surface, the person's Home, or the list of their surfaces, which has no room for why. */
