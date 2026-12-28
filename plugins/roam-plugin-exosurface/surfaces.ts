@@ -315,7 +315,8 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
         ),
         operate: ({ edits, ...rest }, ctx) => surfaces.operate({ ...rest, session, edits: edits as Edit[] }, () => mayEdit.value, ctx),
         finish: (asked, ctx) => surfaces.finish({ ...asked, session }, () => mayEdit.value, ctx),
-        endRound: ({ round }, ctx) => surfaces.endRound({ session, round }, () => mayEdit.value, ctx),
+        // It changes nothing on the surface: an Exo that lost the right to edit meanwhile still leaves the version of its changes.
+        endRound: ({ round }, ctx) => surfaces.endRound({ session, round }, () => "yes", ctx),
         version: async ({ id }, ctx) => {
           const held = await holding(ctx);
           return (await store.version(session, id, ctx).finally(() => { held.release(); })) as never;

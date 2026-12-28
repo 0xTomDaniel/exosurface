@@ -4,7 +4,7 @@ import { chord, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import { answered, defineTool, HarnessPlugins, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";
 import { SURFACE_TOOLS, SurfaceActs, SurfaceToolsKind } from "./contract.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
-import { endingExtension, roundIn } from "./ending.ts";
+import { endingExtension, keepSeal, roundIn, sealTask } from "./ending.ts";
 import { Change, Found, GUIDE, Insert, Look, Move, Reading, Remove, Replied, Reply, Revised, SAYS, Search, Value } from "./exo-form.ts";
 import { seeingModels, serveAsking } from "./naming/worker.ts";
 import { surfacesPlugin } from "./plugin.ts";
@@ -18,6 +18,7 @@ export default defineFacet((host) => {
   // A registry is read from an object, so the tools come from one of their own.
   contribute(host, surfacesPlugin.id("tools"), (self) => {
     const runtime = self.registry(WorkerRuntime);
+    const seal = sealTask(() => runtime.value.session);
     /** A tool that changes the surface or its threads. Not for subagents: Exo's turn, which a change names, is not known in theirs. */
     const changing = <Asked extends typeof Insert | typeof Change | typeof Remove | typeof Move | typeof Value | typeof Reply, Told extends typeof Revised | typeof Replied>(
       tool: "insert" | "change" | "remove" | "move" | "value" | "reply",
@@ -35,13 +36,14 @@ export default defineFacet((host) => {
           const round = await roundIn(api, context);
           if (round === undefined)
             throw invalid("args", "Nothing was changed: Pi Roam does not say which turn this change belongs to.");
+          if (tool !== "reply") await keepSeal(seal, round.round, api, context);
           const change = { id: uuidv7(), ...round, asked };
           return answered(
             await chord(async (ctx) => send(await actsOf(runtime.value.session, ctx), change, ctx), context),
           );
         },
       });
-    self.contribute(HarnessPlugins, [endingExtension(() => runtime.value.session), seeingModels]);
+    self.contribute(HarnessPlugins, [endingExtension(() => runtime.value.session, seal), seeingModels]);
     switchedTools(self, SurfaceToolsKind, [
       defineTool({
         name: agentTool(SurfaceToolsKind.name, "read"),

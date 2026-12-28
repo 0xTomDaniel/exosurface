@@ -205,7 +205,8 @@ void it("corrects a turn that answers several presses once, and keeps its words 
     assert.deepEqual(await kept(), [first, both, answered.first], "one answer on the surface answers both");
     // The change names the first of the two; its round, the same as in the transcript, finds the other.
     const operations = [...storedRows(estimate.page.server.dataDir, estimate.session)].filter(([key]) => key.startsWith("operations exo"));
-    const made = operations.map(([, body]) => JSON.parse(body) as { revision: number; round: number; cause: string | null });
+    // The end of each round has a row too, with the version it left.
+    const made = operations.map(([, body]) => JSON.parse(body) as { revision: number; round: number; cause: string | null; version: string | null }).filter(({ version }) => version === null);
     assert.deepEqual(made.map(({ revision, cause }) => ({ revision, cause })).sort((one, two) => one.revision - two.revision), [
       { revision: 1, cause: null }, // Drawn as the person's own chat asked.
       { revision: 2, cause: answered.both.causes[0] },
