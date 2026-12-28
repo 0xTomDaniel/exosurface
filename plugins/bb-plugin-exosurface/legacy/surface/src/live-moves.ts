@@ -3,6 +3,7 @@
 import {groupOf, topsOf} from './live-group.ts';
 import {keptFromExo} from './live-keep.ts';
 import type {Block, ChangedBlock, OperationRow, RemovedRow, Surface} from './live-document.ts';
+import type {Suggestion} from './live-suggestions.ts';
 import type {Ref} from '../../../../roam-plugin-exosurface/editor/blocks.ts';
 import type {Author} from '../../../../roam-plugin-exosurface/editor/exo-on-surface.ts';
 
@@ -13,7 +14,9 @@ interface Acting {by: Author; seen: number; revision: number; words: (ref: Ref, 
 
 export class Refused extends Error {
   readonly code: 'changed' | 'denied' | 'gone' | 'invalid' | 'kept' | 'moved' | 'place';
-  constructor(code: Refused['code'], say: string) { super(`${say} Nothing was changed.`); this.code = code; }
+  /** Exo's values that stand beside a person's by this refusal. */
+  readonly suggests: Suggestion[] | undefined;
+  constructor(code: Refused['code'], say: string, suggests?: Suggestion[]) { super(`${say} Nothing was changed.`); this.code = code; this.suggests = suggests; }
 }
 const movedSince = (ref: Ref) => new Refused('moved', `The block ${ref} was moved by someone else since.`);
 export const changedMeanwhile = (ref: Ref) => new Refused('changed', `The block ${ref} was changed by someone else since.`);
