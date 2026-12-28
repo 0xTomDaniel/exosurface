@@ -5,9 +5,9 @@
   "criteria": {
     "acceptance-no-chat": {
       "status": "built",
-      "pr": 548,
-      "record": "20261227T220801Z-a5de6b4b",
-      "commit": "46bb0fd186d9a4426ebfa7e11fdd0d7e157f0f9a",
+      "pr": 561,
+      "record": "20261228T000451Z-c673888e",
+      "commit": "5e6cb19b404a2cb69aafe3826f6a654b52124965",
       "tests": [
         "plugins/roam-plugin-exosurface/test/surface-in-app.test.ts"
       ]
@@ -382,9 +382,9 @@
     },
     "acceptance-new-page-session": {
       "status": "built",
-      "pr": 548,
-      "record": "20261227T220800Z-be71757e",
-      "commit": "46bb0fd186d9a4426ebfa7e11fdd0d7e157f0f9a",
+      "pr": 561,
+      "record": "20261228T000451Z-7d4c0cc9",
+      "commit": "5e6cb19b404a2cb69aafe3826f6a654b52124965",
       "tests": [
         "plugins/roam-plugin-exosurface/test/surface-in-app.test.ts"
       ]
@@ -395,18 +395,18 @@
     },
     "acceptance-new-page-here": {
       "status": "built",
-      "pr": 548,
-      "record": "20261227T220801Z-16c71f8c",
-      "commit": "46bb0fd186d9a4426ebfa7e11fdd0d7e157f0f9a",
+      "pr": 561,
+      "record": "20261228T000451Z-31286592",
+      "commit": "5e6cb19b404a2cb69aafe3826f6a654b52124965",
       "tests": [
         "plugins/roam-plugin-exosurface/test/surface-in-app.test.ts"
       ]
     },
     "acceptance-page-lasts": {
       "status": "built",
-      "pr": 548,
-      "record": "20261227T220801Z-5e319023",
-      "commit": "46bb0fd186d9a4426ebfa7e11fdd0d7e157f0f9a",
+      "pr": 561,
+      "record": "20261228T000452Z-1c3bde1f",
+      "commit": "5e6cb19b404a2cb69aafe3826f6a654b52124965",
       "tests": [
         "plugins/roam-plugin-exosurface/test/surface-in-app.test.ts"
       ]
@@ -523,6 +523,35 @@
       "tests": [
         "plugins/roam-plugin-exosurface/test/versions.test.ts",
         "plugins/roam-plugin-exosurface/test/live-version.test.ts"
+      ]
+    },
+    "acceptance-safe-update": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-safe-device": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-safe-refused": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-safe-damage": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-safe-damage-told": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-safe-backup": {
+      "status": "built",
+      "pr": 569,
+      "record": "20261228T001641Z-8c4d90f2",
+      "commit": "5d14505a3ed045c75bb77dd9e6b5624c195f320d",
+      "tests": [
+        "plugins/roam-plugin-exosurface/test/backup.test.ts"
       ]
     }
   }
