@@ -6,8 +6,8 @@ import { type ExoCursor, openExoCursor } from "./exo-cursor.ts";
 import type { ExoOnSurface } from "./exo-on-surface.ts";
 import "./exo-cursor.css";
 
-/** `cursor` stands beside the lines in the page, `find` in the bar. `held`: the cursor itself, for whoever draws Exo's words. */
-export function useExoCursor(box: HTMLElement | null, { at, working }: Pick<ExoOnSurface, "at" | "working">): { readonly cursor: ReactNode; readonly find: ReactNode; readonly held: RefObject<ExoCursor | null> } {
+/** `cursor` stands beside the lines in the page, `find` in the bar. `held`: the cursor itself, for whoever draws Exo's words. `scrollerOf`: what scrolls the lines in a box; none: the window. */
+export function useExoCursor(box: HTMLElement | null, { at, working }: Pick<ExoOnSurface, "at" | "working">, scrollerOf: (box: HTMLElement) => HTMLElement | null | undefined): { readonly cursor: ReactNode; readonly find: ReactNode; readonly held: RefObject<ExoCursor | null> } {
   const { t } = useMessages(messages);
   const held = useRef<ExoCursor>(null);
   const [cursor, setCursor] = useState<HTMLElement | null>(null);
@@ -15,14 +15,14 @@ export function useExoCursor(box: HTMLElement | null, { at, working }: Pick<ExoO
   const reads = t("exoReads"), is = t("exo");
   useEffect(() => {
     if (box === null || cursor === null) return;
-    const opened = openExoCursor({ box, cursor, says: { reads, is }, out: setOut });
+    const opened = openExoCursor({ box, scroller: scrollerOf(box) ?? window, cursor, says: { reads, is }, out: setOut });
     held.current = opened;
     return () => {
       held.current = null;
       opened.close();
     };
-  }, [box, cursor, reads, is]);
-  useEffect(() => { held.current?.show({ at, working }); }, [box, cursor, reads, is, at, working]);
+  }, [box, cursor, reads, is, scrollerOf]);
+  useEffect(() => { held.current?.show({ at, working }); }, [box, cursor, reads, is, scrollerOf, at, working]);
   return {
     held,
     // The status line tells a screen reader what Exo does.
