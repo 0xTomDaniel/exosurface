@@ -44,6 +44,8 @@ export const ExoConversation = surfacesPlugin.remote("exo-conversation", {
     askedAgain: method(obj({ cause: str<CauseId>(), acts: arr(Repeated) }), obj({})),
     /** Tells the server once more how the last turn ended, if it was stopped or broke. Not `kept`: to be asked again. `broke`: it broke, and nobody stopped it. */
     tellBroken: method(obj({}), obj({ kept: bool(), broke: bool() })),
+    /** The turn under way, if there is one, named by its first entry. It only reads. */
+    underWay: method(obj({}), obj({ round: opt(int()) })),
   },
 });
 

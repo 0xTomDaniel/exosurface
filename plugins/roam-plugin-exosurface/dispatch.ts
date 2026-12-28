@@ -431,6 +431,7 @@ async function passOn(
 ): Promise<Pick<Dispatch, "acceptedAt" | "dropped">> {
   let breaks = 0;
   let isLeft = isBehindBroken ? undefined : false;
+  let left: number | undefined;
   for (let wait = 1_000; ; wait = Math.min(wait * 2, LONGEST_WAIT)) {
     try {
       // While Pi Roam does not say, the act waits: only a real no drops it.
@@ -440,7 +441,12 @@ async function passOn(
       // Before the worker is woken for this act, and kept until the stop went through: with a worker that lived already, what is under way is someone's.
       isLeft ??= (await runtime.runner(ctx))?.state()[row.session]?.status !== "running";
       wakes(); // Not before: nobody without the right starts a worker.
-      if (isLeft) await stopLeft(runtime, row.session, ctx);
+      if (isLeft) {
+        const round = await underWay(runtime, row.session, ctx);
+        left ??= round;
+        // Tried again, the turn under way may be one that a person started since.
+        if (round !== undefined && round === left) await stopLeft(runtime, row.session, ctx);
+      }
       isLeft = false; // Once: from here on the turn under way may be this act's own.
       // Wakes the session's worker as the stop does, so it stays behind the look at the runner, and behind `wakes`, which counts its deaths.
       if (row.repeats !== undefined) await takeBack(runtime, row.session, { cause: row.cause, acts: [...row.repeats] }, ctx);
@@ -479,6 +485,11 @@ async function start(
     const author = kind === "edit" ? ({ kind: "plugin", plugin: surfacesPlugin.name, name: "Exosurface" } as const) : ({ kind: "person", person, name } as const);
     await control.send({ text, author, entry, requestId: cause, whenBusy: "followUp" }, root);
   }, context);
+}
+
+/** The name of the session's turn under way, if there is one. */
+async function underWay({ host }: Pick<ServerRuntime, "host">, session: SessionId, ctx: Context): Promise<number | undefined> {
+  return host.root(async (root) => (await (await root.get(ExoConversation, { session })).underWay({}, root)).round, ctx);
 }
 
 /** Stops the turn a dead worker left, before Pi Roam goes on with it. */
