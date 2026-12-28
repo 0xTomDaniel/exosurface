@@ -7,6 +7,7 @@ import { type handsOn, NARROW, openSurface } from "../demo/surface-page.ts";
 import { editable } from "./applied-again.ts";
 import { skip } from "./one-server.ts";
 import { typedThroughBuilds } from "./typed-through-builds.ts";
+import { undoingOn } from "./undoing-hands.ts";
 import { line, offeredBy, same, saved, until } from "./writing-live.ts";
 
 const plugins = await editable();
@@ -81,6 +82,39 @@ void it("on a phone, letters typed while the new page is on its way for three se
   assert.equal(await bob.caret(), "b2: leave at ten|");
   assert.ok(await isInSight(bob, "b2"));
   await bob.browser.size({ width: 1100, height: 900, phone: false });
+  assert.deepEqual(surface.errors(), []);
+});
+
+void it("Ctrl+Z right after letters that were typed while the page was away takes back those letters alone, and Shift+Ctrl+Z puts them there again", { skip }, async () => {
+  assert.ok(surface && others);
+  const { bob } = others;
+  const { undo, redo } = undoingOn(surface.browser);
+  const [first = "", second = "", third = ""] = (await saved(surface)).slice(above.length);
+  await surface.putCaret("b3", 4);
+  await surface.typeEach("xy");
+  await areSaved(surface, [first, second, "comexy home"]);
+  await surface.browser.evaluate(HOLDS);
+  const made = await plugins.edit("page");
+  await surface.page.server.apply(context);
+  await isDrawn(surface, made);
+  await surface.typeEach("aba");
+  // The same letters as hers, from another meanwhile.
+  assert.ok((await surface.exo.act({ do: "text", ref: "b3", old: "home", new: "home aba" })).ok);
+  await surface.browser.evaluate("window.letGo()");
+  const [without, all] = [[first, second, "comexy home aba"], [first, second, "comexyaba home aba"]];
+  await areSaved(surface, all);
+  await undo();
+  await areSaved(surface, without);
+  assert.equal(await surface.caret(), "b3: comexy| home aba");
+  await redo();
+  await areSaved(surface, all);
+  await undo();
+  // What the page before had typed is not this one's to take back.
+  await undo();
+  await areSaved(surface, without);
+  for (const one of [surface, bob]) await one.says("b3", "comexy home aba");
+  // As it was, for the next test.
+  assert.ok((await surface.exo.act({ do: "text", ref: "b3", old: "comexy home aba", new: third })).ok);
   assert.deepEqual(surface.errors(), []);
 });
 
