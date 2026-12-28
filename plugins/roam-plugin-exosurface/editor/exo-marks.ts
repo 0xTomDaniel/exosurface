@@ -3,6 +3,7 @@
 // blocks as they stand now, so nothing of it is kept here. It draws nothing and has no clock.
 import type { BlockBody, FieldValue, Ref } from "./blocks.ts";
 import type { Beside } from "./surface-drawing.tsx";
+import { withoutMarks } from "./word-marks.ts";
 
 /** What stands in a block: its type, its value and the words of each of its texts, by slot. */
 export interface State {
@@ -68,7 +69,8 @@ function fieldSaid(value: FieldValue): string {
   return "state" in value ? value.state : numberSaid(value);
 }
 /** A block in one line, its value with its words. "" when there is nothing to read. */
-export function lineOf({ type, value, words }: Pick<State, "type" | "value" | "words">): string {
+export function lineOf({ type, value, words: marked }: Pick<State, "type" | "value" | "words">): string {
+  const words = Object.fromEntries(Object.entries(marked).map(([slot, said]) => [slot, withoutMarks(said)]));
   const own = words[""] ?? "";
   // Cast: the document lets no block in that does not fit its kind.
   const body = { type, value } as unknown as BlockBody;
@@ -81,7 +83,7 @@ export function lineOf({ type, value, words }: Pick<State, "type" | "value" | "w
       case "time": return [has.value, own];
       case "number": return [own, has.value === null ? "" : numberSaid({ ...has, number: has.value })];
       case "check": return [own, has.value ? "(done)" : "(to do)"];
-      case "words": return [own, words["value"] ?? ""];
+      case "words": return [own, marked["value"] ?? ""];
       default: return [own];
     }
   };

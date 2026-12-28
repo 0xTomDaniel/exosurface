@@ -6,6 +6,7 @@ import type { SurfaceBlock } from "./surface-page.ts";
 import { writeField } from "./typed.ts";
 import { type Blocks, nameOf } from "./version-blocks.ts";
 import type { Look } from "./version-look.ts";
+import { withoutMarks } from "./word-marks.ts";
 
 interface VersionDrawingOptions {
   readonly box: HTMLElement;
@@ -50,7 +51,7 @@ export function openVersion({ box, blocks, diagram, bringBack }: VersionDrawingO
       const field = element("textarea", "");
       field.readOnly = true;
       field.rows = by.get(ref)?.value["long"] === true ? 3 : 1;
-      field.setAttribute("aria-label", words(ref, ""));
+      field.setAttribute("aria-label", withoutMarks(words(ref, "")));
       place.replaceChildren(field);
       writeField(field, words(ref, "value"));
     },

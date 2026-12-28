@@ -1,0 +1,6 @@
+@scope (.exo-editor){
+/* Not to be seen, nor read aloud; the line still has these letters. */
+.mk{display:none}
+.look:is(code){font:.9em/1.3 ui-monospace,monospace;background:var(--soft);border-radius:4px;padding:1px 4px}
+.look:is(a){color:var(--you);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+}

@@ -22,6 +22,7 @@ import { ResponseRow } from "./editor/response-row.tsx";
 import { type Response, under } from "./editor/responses.ts";
 import { isAtTop, steady } from "./editor/steady.ts";
 import { draftKey, draftOn, isBy, type PersonId, type ThreadId, type Threads, threadsOn, threadToOpen, type Time, unreadIn } from "./editor/threads.ts";
+import { withoutMarks } from "./editor/word-marks.ts";
 import { messages as texts } from "./messages.ts";
 import type { OwnPlace } from "./own-page.tsx";
 import { SurfaceThreads } from "./surface-threads-contract.ts";
@@ -399,7 +400,7 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
         return createPortal(
           <Marks
             block={ref}
-            name={line.textContent || "empty block"}
+            name={withoutMarks(line.textContent) || "empty block"}
             count={those.reduce((sum, one) => sum + one.messages.length, 0)}
             unread={unreadOn(ref)}
             resolved={all.length - those.length}
@@ -414,7 +415,7 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
       {open && key !== null && createPortal(
         <div onInput={() => { setUnsent((was) => written(was, key, box.current?.value ?? "")); }}>
           <Comments
-            about={about?.line.textContent ?? ""}
+            about={withoutMarks(about?.line.textContent ?? "")}
             threads={views}
             did={ofBlock.length > 0 && rowsOf(ofBlock, true)}
             open={open.thread}

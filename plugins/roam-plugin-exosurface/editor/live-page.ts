@@ -17,6 +17,8 @@ import { type DrawingOptions, openDrawing, type SurfaceDrawing } from "./surface
 import { type MenuBlock, type MenuPage, openBlockMenu } from "./block-menu.ts";
 import { allButKept, inGroup, isKept, keepSeveral, openKeptLook } from "./keeping.ts";
 import { openSeveral } from "./keeping-several.ts";
+import { letterAt, openMarkedLines } from "./marked-lines.ts";
+import { besideMarks, withoutMarks } from "./word-marks.ts";
 import { openHandles } from "./moving-handles.ts";
 import { toldOf } from "./moving-items.ts";
 import { type Marker, markerBehind, markerIn, markerTyped, openPriorityTags, typedPriority } from "./priority.ts";
@@ -172,12 +174,7 @@ const isField = (one: Element | null): boolean =>
   one?.shadowRoot?.activeElement ? isField(one.shadowRoot.activeElement) : one instanceof HTMLElement && (one.isContentEditable || one.matches("input, textarea, select, iframe"));
 const keyOf = (ref: Ref, slot: string) => `${ref} ${slot}`;
 /** Before which letter of the line the selection starts. */
-export const startIn = (line: HTMLElement, { startContainer, startOffset }: Range) => {
-  const before = document.createRange();
-  before.setStart(line, 0);
-  before.setEnd(startContainer, startOffset);
-  return before.toString().length;
-};
+export const startIn = (line: HTMLElement, { startContainer, startOffset }: Range) => letterAt(line, startContainer, startOffset);
 /** Whether the selection is in the first or the last row of the line. */
 export const isInEdgeRow = (line: HTMLElement, range: Range, edge: "first" | "last") => {
   const [row, all] = [range.getClientRects()[0], line.getBoundingClientRect()];
@@ -281,7 +278,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     const field = fields.get(ref);
     if (!field) return;
     writeField(field, words(ref, "value"));
-    field.setAttribute("aria-label", words(ref, ""));
+    field.setAttribute("aria-label", withoutMarks(words(ref, "")));
   };
   /** Lines and fields take letters once their text is open. */
   const allow = () => {
@@ -922,7 +919,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     }
     event.preventDefault();
     typeEarly(next);
-    putCaret(next, at);
+    putCaret(next, besideMarks(words(next, ""), at));
   };
   /** The line that an event is in, when it is typed in. */
   const lineOf = ({ target }: Event) => {
@@ -1065,8 +1062,9 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     typeEarly(beside.ref);
     const { left, top } = line.getBoundingClientRect();
     const at = "caretPositionFromPoint" in document ? document.caretPositionFromPoint(left + beside.x, top + beside.y) : null;
-    line.focus({ preventScroll: true });
-    if (at && line.contains(at.offsetNode)) getSelection()?.collapse(at.offsetNode, at.offset);
+    const letter = at && line.contains(at.offsetNode) ? letterAt(line, at.offsetNode, at.offset) : undefined;
+    line.focus({ preventScroll: true }); // From now on it shows its letters.
+    if (letter !== undefined) getSelection()?.collapse(line.firstChild ?? line, letter);
     else getSelection()?.collapse(line, beside.isBefore ? 0 : line.childNodes.length);
   };
   const around = scroller ?? document.body;
@@ -1158,9 +1156,11 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   let button: "none" | "down" | "waits" = "none";
   // A tap's mouse events come after its pointer is up.
   for (const what of ["pointerdown", "mousedown"] as const) document.addEventListener(what, () => { if (button === "none") button = "down"; }, { capture: true, signal: life.signal });
+  const markedLines = openMarkedLines({ box, isPressed: () => button !== "none", steadily: (draw) => { steady(box, scroller, draw); }, signal: life.signal });
   const pressOver = () => {
     const waited = button === "waits";
     button = "none";
+    if (!closed()) markedLines.pressOver();
     if (waited && !closed()) drawMarks();
   };
   // The click comes right after these.

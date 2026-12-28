@@ -11,6 +11,7 @@ import type { OutlineEntry } from "./folding.ts";
 import type { Folds } from "./folds.ts";
 import { threadsFrom } from "./live-threads.ts";
 import { type ThreadId, threadsOn, threadToOpen, unreadIn } from "./threads.ts";
+import { withoutMarks } from "./word-marks.ts";
 import "./outline.css";
 
 interface Props {
@@ -65,7 +66,7 @@ function Headings({ folds, onChoose }: { readonly folds: Folds; readonly onChoos
       {all.map(({ ref, words, isFolded, fresh, under }) => (
         <li key={ref}>
           <button type="button" aria-current={ref === here ? "location" : undefined} onClick={() => { onChoose(ref); }}>
-            <span className="words">{words.trim() || "Empty heading"}</span>
+            <span className="words">{withoutMarks(words).trim() || "Empty heading"}</span>
             {isFolded && <small>folded</small>}
             {fresh > 0 && <span className="fresh">{`${String(fresh)} new`}</span>}
           </button>
