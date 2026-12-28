@@ -127,7 +127,7 @@ export function marksOf(round: readonly RoundBlock[], blocks: readonly Standing[
   const now = new Map(blocks.map((block, at) => [block.ref, { ...block, at }]));
   const outOf = (ref: Ref | null): Ref | null => (ref === null ? null : (now.get(ref)?.parent ?? null));
 
-  /** What still stands of the round: a block whose contents someone changed since is theirs, but it was moved all the same. */
+  /** What still stands of the round: a block whose contents someone changed since is theirs, but it was moved all the same, and its priority and its Keep were set. */
   const standing = new Map<Ref, Omit<Mark, "covers"> & { readonly before: State | null }>();
   for (const { ref, before, after, moved, why, whyMoved } of round) {
     const block = now.get(ref);
@@ -138,9 +138,11 @@ export function marksOf(round: readonly RoundBlock[], blocks: readonly Standing[
       continue;
     }
     const marks = marksSaid(before, after);
-    const isMarked = marks.length > 0 && sameContents(before, after);
-    if (isExos && !sameContents(before, after)) standing.set(ref, { what: "changed", moved, was: lineOf(before) || EMPTY, ...(marks.length > 0 && { marks }), ...because(why), before });
-    else if (moved || isMarked) standing.set(ref, { what: moved ? "moved" : "marked", moved, was: null, ...(isMarked && { marks }), ...because(moved ? whyMoved : why), before });
+    const isMarked = marks.length > 0;
+    const isAsBefore = sameContents(before, after);
+    if (isExos && !isAsBefore) standing.set(ref, { what: "changed", moved, was: lineOf(before) || EMPTY, ...(isMarked && { marks }), ...because(why), before });
+    // Where Exo had changed the contents too, `why` is of those, which are not its own any more: then the marks have none.
+    else if (moved || isMarked) standing.set(ref, { what: moved ? "moved" : "marked", moved, was: null, ...(isMarked && { marks }), ...because(moved ? whyMoved : isAsBefore ? why : undefined), before });
   }
 
   const made = new Set(round.filter(({ before }) => before === null).map(({ ref }) => ref));
