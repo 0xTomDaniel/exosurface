@@ -108,7 +108,7 @@ void test('gate-parts: a skipped test makes its part red and is named with its r
   const runs = (name: string) => `test('${name}', () => {});`;
   const fails = `throw new Error('fails')`;
   const list = 'on the list plugins/bb-plugin-exosurface/scripts/allowed-skips.json, but';
-  /** Each file is alone in its part. What its part says of it in red; nothing when it is green. */
+  /** Each file is alone in its part, so as many of a plugin as it has parts. What its part says of it in red; nothing when it is green. */
   const cases: Record<string, [body: string, ...red: string[]]> = {
     [`${bb}/runs.test.ts`]: [runs('one')],
     [`${bb}/planted.test.ts`]: [skipped('planted in BB', 'no such tool'), 'planted in BB (no such tool)'],
@@ -123,6 +123,8 @@ void test('gate-parts: a skipped test makes its part red and is named with its r
     [`${roam}/not-all.test.ts`]: [`${skipped('may skip', 'known')} ${skipped('another', 'new')}`, 'another (new)'],
     [`${roam}/listed-runs.test.ts`]: [runs('may skip'), `may skip: ${list} it ran`],
     [`${roam}/listed-gone.test.ts`]: [runs('one'), `may skip: ${list} there is no such test`],
+    [`${roam}/runs.test.ts`]: [runs('one')],
+    [`${roam}/two.test.ts`]: [`${skipped('first', 'no such tool')} ${skipped('second', 'only when asked')}`, 'first (no such tool)', 'second (only when asked)'],
   };
   const listed = Object.keys(cases).filter((file) => /listed|not-all/u.test(file)).map((file) => ({ file: `plugins/${file}`, reason: 'known', instead: 'a demo', tests: ['may skip'] }));
   const bodies = Object.fromEntries(Object.entries(cases).map(([file, [body]]) => [file, body]));
