@@ -175,7 +175,7 @@ export class ExoMarks {
   reworded(ref: Ref): void {
     if ((this.#response ?? this.#round)?.blocks.some((block) => block.ref === ref) !== true) return;
     const [now, stands] = this.#marksNow();
-    if (now.on.size !== this.#marks.on.size || now.lit.size !== this.#marks.lit.size || stands.on.size !== this.#standsNow.on.size) queueMicrotask(() => { this.#redraw?.(); });
+    if (kindsOf(now) !== kindsOf(this.#marks) || now.lit.size !== this.#marks.lit.size || kindsOf(stands) !== kindsOf(this.#standsNow)) queueMicrotask(() => { this.#redraw?.(); });
   }
 
   /** Puts a removed block back, and shows it once it stands. */
@@ -335,6 +335,8 @@ export class ExoMarks {
     });
   }
 }
+
+const kindsOf = ({ on }: Marks): string => [...on.values()].map(({ what }) => what).join();
 
 /** Under which name a response has its row; no block has a ref like it. */
 const rowOf = ({ cause }: Response): string => `for ${cause}`;

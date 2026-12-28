@@ -97,7 +97,7 @@
     },
     "acceptance-return": {
       "status": "built",
-      "pr": 646,
+      "pr": 638,
       "record": "20261228T110521Z-df798932",
       "commit": "7c1ed47d93a562779af98f089d59b28e99b477db",
       "tests": [
