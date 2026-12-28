@@ -11,6 +11,31 @@ type Operate = Held<typeof SurfaceDocument, ["live"]>["plain"]["operate"];
 export type Operation = Readonly<{ id: string; seen: number; edits: readonly StoredSlotValue[] }>;
 export type OperateCall = Call<Operation, Awaited<ReturnType<Operate>>>;
 
+/**
+ * Since which revision the person wrote the values in the acts of this page. It is never kept on the device: an act that a later
+ * page sends again goes without it, an ordinary change, and a build that does not know the field finds none.
+ */
+export class WrittenSince {
+  readonly #acts = new Map<string, readonly SentEdit[]>();
+  /** The edits as the device keeps them. */
+  kept(id: string, edits: readonly SentEdit[]): readonly SentEdit[] {
+    if (!edits.some((edit) => "seen" in edit)) return edits;
+    this.#acts.set(id, edits);
+    return edits.map((edit) => {
+      const kept = { ...edit };
+      if ("seen" in kept) delete kept.seen;
+      return kept;
+    });
+  }
+  /** The act as the server gets it. */
+  sent(act: Operation): readonly StoredSlotValue[] {
+    return (this.#acts.get(act.id) as readonly StoredSlotValue[] | undefined) ?? act.edits;
+  }
+  decided(id: string): void {
+    this.#acts.delete(id);
+  }
+}
+
 /** The words that go with the act when it is dropped: those of its new lines, or those it brought into a line. The others stay where they are. */
 function wordsOf(edits: readonly SentEdit[]): string {
   const makes = edits.some((edit) => edit.do === "insert");
@@ -20,10 +45,10 @@ function wordsOf(edits: readonly SentEdit[]): string {
 }
 
 /** `letters`: those of the page whose delivery it is. None is no call: an act without anyone to take its words stays on the device. */
-export function operateCall(send: Operate, page: string, letters: Pick<Letters, "landed" | "notTaken">): Pick<OperateCall, "send" | "dropped"> {
+export function operateCall(send: Operate, page: string, letters: Pick<Letters, "landed" | "notTaken">, since: WrittenSince): Pick<OperateCall, "send" | "dropped"> {
   return {
     send: async (act, ctx) => {
-      const answer = await send({ ...act, page, edits: act.edits as unknown as Parameters<Operate>[0]["edits"] }, ctx);
+      const answer = await send({ ...act, page, edits: since.sent(act) as unknown as Parameters<Operate>[0]["edits"] }, ctx);
       // Before the next act goes: the letters typed in the lines this one made go home.
       if (answer.ok) letters.landed(act.id);
       return answer;
