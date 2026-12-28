@@ -133,6 +133,12 @@ void test('gate-parts: a skipped test makes its part red and is named with its r
     assert.equal(named.length, says === undefined ? 0 : 1, stdout);
     for (const word of says ?? []) assert.ok(named[0]?.includes(word), `${word} not in: ${String(named[0])}`);
   }
+  const partOf = (file: string) => parts.find((one) => one.file === file)?.part ?? '';
+  const emptyList = treeWithTests(t, bodies, []);
+  const [runsAll, skips] = [`${bb}/runs.test.ts`, `${bb}/listed.test.ts`].map((file) => emptyList('--part', partOf(file)));
+  assert.equal(runsAll?.status, 0, `nothing listed, nothing skipped: ${String(runsAll?.stdout)}`);
+  assert.notEqual(skips?.status, 0, 'nothing listed, one skipped');
+  assert.match(String(skips?.stdout), /skipped tests: RED .*listed\.test\.ts: may skip \(known\)/u);
   const gone = treeWithTests(t, bodies, [...listed, { file: 'plugins/removed.test.ts', reason: 'known', instead: 'a demo', tests: ['may skip'] }])('--part', 'bb-tests-1/3');
   assert.notEqual(gone.status, 0, 'a listed file that is not there');
   assert.match(gone.stdout, /removed\.test\.ts/u);
