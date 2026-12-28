@@ -102,7 +102,7 @@ export function AskExo({ session, box, wordsOf, isNew, send, newId, asked, takeA
   useLayoutEffect(() => {
     again.current = () => { if (send) for (const ask of asks.sent) void follow(ask, send(ask)); };
   });
-  const ask = (about: Pick<SentAsk, "block" | "comment" | "line">, text: string) => {
+  const ask = (about: Pick<SentAsk, "block" | "comment" | "line">, text: string, isInLine = false) => {
     if (send === undefined) return;
     const one = { cause: newId(), ...about, text, finished: [...takeAlong()] };
     setAsks((was) => ({ ...was, sent: [...was.sent, one] }));
@@ -110,7 +110,10 @@ export function AskExo({ session, box, wordsOf, isNew, send, newId, asked, takeA
     void follow(one, end);
     void end.then(({ how }) => {
       // Not over a comment the person is writing meanwhile.
-      if (how === "answered" && one.block !== null && one.comment && !document.activeElement?.closest(".thread")) posted(one.block, one.comment.thread);
+      if (how !== "answered" || one.block === null || !one.comment || document.activeElement?.closest(".thread")) return;
+      // Nor once they have gone on to another line: that would move the lines they aim at. With the cursor nowhere they may be on their way out of the line, the button still down.
+      const at = blockIn(box);
+      if (at === one.block || (at === null && !isInLine)) posted(one.block, one.comment.thread);
     });
   };
   const commentOn = (block: Ref) => ({ block, comment: { message: newId(), thread: newId() } });
@@ -120,7 +123,7 @@ export function AskExo({ session, box, wordsOf, isNew, send, newId, asked, takeA
       can: () => send !== undefined,
       ask: (one) => {
         asked(one.ref);
-        ask(one.whole ? { block: one.ref, comment: null } : commentOn(one.ref), one.text);
+        ask(one.whole ? { block: one.ref, comment: null } : commentOn(one.ref), one.text, true);
       },
     };
   });

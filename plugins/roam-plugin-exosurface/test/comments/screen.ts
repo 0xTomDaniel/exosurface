@@ -125,24 +125,22 @@ export async function screenOf(server: TestServer, who: Person, session: Session
     browser, wait,
     /** Presses the button of that name. */
     click: (label: string) => mouse(button(label)),
-    /** Presses a line once it can be typed in, and is in it. `over`: the line under the mouse when the button comes up, as the comment that opens under it has pushed the page. */
-    clickLine: async (ref: string, over?: string) => {
-      const lineOf = (one: string) => `document.querySelector('.b[data-id="${one}"] .txt')`;
-      const line = lineOf(ref);
+    /** Presses a line once it can be typed in, and is in it. `up`: what happens before the button comes up, and where it does. */
+    clickLine: async (ref: string, up?: () => Promise<{ x: number; y: number }>) => {
+      const line = `document.querySelector('.b[data-id="${ref}"] .txt')`;
       await wait(`${line}?.contentEditable === "plaintext-only"`);
-      await mouse(line, [1], over === undefined ? undefined : async () => {
-        await wait(`${BOX} && document.querySelector('.b[data-id="${over}"] .tail button')`);
-        return middleOf(lineOf(over));
-      });
+      await mouse(line, [1], up);
       await wait(`document.activeElement === ${line}`);
     },
-    /** Presses in the empty space behind a line's words, where the browser puts no cursor, and is in the line. The button comes up at the same place, once the comment that opens under the line `over` has pushed the page. */
-    clickBeside: async (ref: string, over: string) => {
+    /** The middle of a line's words. */
+    middleOfLine: (ref: string) => middleOf(`document.querySelector('.b[data-id="${ref}"] .txt')`),
+    /** Presses in the empty space behind a line's words, where the browser puts no cursor, and is in the line. The button comes up at the same place, after what happens `meanwhile`. */
+    clickBeside: async (ref: string, meanwhile: () => Promise<unknown>) => {
       const block = `document.querySelector('.b[data-id="${ref}"]')`;
       const at = { ...await browser.evaluate<{ x: number; y: number }>(`(({ right, top, bottom }) => ({ x: right - 2, y: (top + bottom) / 2 }))(${block}.getBoundingClientRect())`), button: "left", clickCount: 1 };
       assert.ok(await browser.evaluate(`document.elementFromPoint(${String(at.x)}, ${String(at.y)}) === ${block}`), "beside the words");
       await browser.call("Input.dispatchMouseEvent", { type: "mousePressed", ...at });
-      await wait(`${BOX} && document.querySelector('.b[data-id="${over}"] .tail button')`);
+      await meanwhile();
       await browser.call("Input.dispatchMouseEvent", { type: "mouseReleased", ...at });
       assert.equal(await browser.evaluate(`document.activeElement.closest(".b")?.dataset.id`), ref);
     },

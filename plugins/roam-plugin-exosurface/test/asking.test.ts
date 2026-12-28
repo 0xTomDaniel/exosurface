@@ -7,8 +7,9 @@ import { type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing
 import { startSession } from "../demo/estimate.ts";
 import { changesIn } from "../demo/itinerary.ts";
 import { scriptedModel } from "../demo/scripted-model.ts";
+import { NARROW, WIDE } from "../demo/surface-page.ts";
 import { commentedServer, screenOf } from "./comments/screen.ts";
-import { insert, plain } from "./every-kind.ts";
+import { insert, plain, table } from "./every-kind.ts";
 import { storedTurns } from "./stored.ts";
 import { clientOf, exoOf, personAt } from "./support.ts";
 
@@ -228,21 +229,98 @@ void it("rule: leaving the line sends its request once, with no look beside it, 
   }
 });
 
-for (const where of ["on", "beside"]) void it(`shared-page#acceptance-mention: a line pressed ${where} its words after a request in another has the cursor, also where the request's comment has pushed the page before the button comes up`, { skip }, async () => {
+for (const where of ["on", "beside"]) void it(`shared-page#acceptance-mention: a line pressed ${where} its words after a request in another has the cursor, also where new lines have come between the two before the button comes up`, { skip }, async () => {
   const surface = await open();
-  const { hers, turns, close } = surface;
+  const { exo, hers, turns, close } = surface;
   try {
     await hers.clickLine("lunch");
     await hers.browser.evaluate(caretToEnd);
     await hers.type(" @Exo is that late?");
-    await (where === "on" ? hers.clickLine : hers.clickBeside)("tea", "lunch");
+    const comes = async () => {
+      assert.ok((await exo.act(...Array.from({ length: 6 }, (_, n) => insert(`new${String(n)}`, plain, { "": `New ${String(n)}` }, null, "tea")))).ok);
+      await hers.wait(`document.querySelector('[data-id="new5"]') !== null`);
+      return hers.middleOfLine("lunch");
+    };
+    await (where === "on" ? hers.clickLine("tea", comes) : hers.clickBeside("tea", comes));
     await hers.type("!");
     await hers.wait(`document.querySelector('.b[data-id="tea"] .txt').textContent === "Tea at five!"`);
     await hers.marked("lunch", "1");
     while (turns().length === 0) await sleep(20);
     assert.equal(turns().length, 1);
-    while ((await wordsIn(surface))[1] !== "Tea at five!") await sleep(20);
-    assert.deepEqual(await wordsIn(surface), ["Lunch at one", "Tea at five!"]);
+    while ((await wordsIn(surface)).at(-1) !== "Tea at five!") await sleep(20);
+    assert.equal((await wordsIn(surface))[0], "Lunch at one");
+  } finally {
+    await close();
+  }
+});
+
+/** Waits until Exo has had the one request and is done with it: by then its comments have opened, if they do. */
+async function taken({ hers, turns }: Awaited<ReturnType<typeof open>>): Promise<void> {
+  await hers.marked("lunch", "1");
+  while (turns().length === 0) await sleep(20);
+  await hers.wait(`document.querySelector(".exo-circle [role=img]").ariaLabel === "Exo is at rest"`);
+}
+for (const size of [WIDE, NARROW]) for (const where of ["at the top", "scrolled"]) void it(`shared-page#acceptance-marks-clear, -mention: ${String(size.width)} pixels wide, ${where}, a line left with a request stays where it is when that is taken, and a press aimed at it before has the cursor there`, { skip }, async () => {
+  const surface = await open();
+  const { exo, hers, close } = surface;
+  const { browser } = hers;
+  try {
+    await browser.size(size);
+    if (where === "scrolled") {
+      const many = (by: string) => Array.from({ length: 40 }, (_, n) => insert(by + String(n), plain, { "": `Line ${String(n)}` }));
+      assert.ok((await exo.act(...many("over").map((one) => ({ ...one, before: "lunch" })), ...many("under"))).ok);
+      await hers.wait(`document.querySelector('[data-id="under39"]') !== null`);
+    }
+    await hers.clickLine("lunch");
+    if (where === "scrolled") await browser.evaluate(`document.activeElement.scrollIntoView({ block: "center" })`);
+    await browser.evaluate(caretToEnd);
+    await hers.type(" @Exo is that late?");
+    await hers.wait(`document.querySelector('.b[data-id="tea"] .txt').contentEditable === "plaintext-only"`);
+    await hers.hold();
+    await hers.clickLine("tea");
+    const line = `document.querySelector('.b[data-id="lunch"] .txt')`;
+    const at = await browser.evaluate<{ x: number; y: number }>(`(({ left, top, width, height }) => ({ x: left + width / 2, y: top + height / 2 }))(${line}.getBoundingClientRect())`);
+    await hers.release();
+    await taken(surface);
+    for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
+    assert.equal(await browser.evaluate(`document.activeElement.closest(".b")?.dataset.id`), "lunch");
+    await browser.evaluate(caretToEnd);
+    await hers.type("!");
+    while ((await exo.read()).blocks.find(({ ref }) => ref === "lunch")?.words[""] !== "Lunch at one!") await sleep(20);
+  } finally {
+    await close();
+  }
+});
+
+void it("rule: the comments of a question from the circle do not open while the cursor is in another line", { skip }, async () => {
+  const surface = await open();
+  const { hers, close } = surface;
+  try {
+    await hers.wait(`document.querySelector('.b[data-id="tea"] .txt').contentEditable === "plaintext-only"`);
+    await hers.clickLine("lunch");
+    await hers.click("Ask Exo");
+    await hers.type("Is that late?");
+    await hers.hold();
+    await hers.enter();
+    await hers.clickLine("tea");
+    await hers.release();
+    await taken(surface);
+    assert.deepEqual([await hers.box(), await hers.browser.evaluate("document.activeElement.closest('.b').dataset.id")], [null, "tea"]);
+  } finally {
+    await close();
+  }
+});
+
+void it("shared-page#acceptance-mention: after Enter in the line of a table's row the request's comments open under that row, and the cursor stays in it", { skip }, async () => {
+  const { exo, hers, close } = await open();
+  try {
+    assert.ok((await exo.act(...table("a"))).ok);
+    await hers.clickLine("a-1");
+    await hers.browser.evaluate(caretToEnd);
+    await hers.type(" @Exo is that late?");
+    await hers.enter();
+    await hers.shows("You: is that late?");
+    assert.deepEqual([(await hers.under()).about, await hers.browser.evaluate("document.activeElement.closest('.b').dataset.id")], [["a-1"], "a-1"]);
   } finally {
     await close();
   }
