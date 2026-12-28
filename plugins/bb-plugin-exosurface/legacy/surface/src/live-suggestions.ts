@@ -51,31 +51,35 @@ export function standsBeside(suggests: readonly Suggestion[], isAll: boolean): s
     ...isAll ? [] : ['You may send your other changes again without it.']].join(' ');
 }
 
-/** The suggestions that stand after `outcome`, `standing` being those before it: the very same list when nothing of them changed. One a value, the newest. */
-export function suggestionsAfter(standing: readonly Suggestion[], outcome: Outcome): readonly Suggestion[] {
-  const fresh = outcome.suggests ?? [], save = outcome.ok ? outcome.save : null;
-  const stays = ({ref, field, at}: Suggestion): boolean => {
-    if (fresh.some(one => one.ref === ref && one.field === field)) return false;
-    const one = save === null || outcome.revision <= at ? undefined : save.operation.changed.find(changed => changed.ref === ref), now = save?.blocks.find(block => block.ref === ref);
-    return one === undefined || (now !== undefined && !changes(one, now, field) && exoMayChange(now, field));
-  };
-  const left = standing.filter(stays);
+/** Whether a suggestion that stood is still one after `outcome`; one of a later revision is as it was. */
+function stays({ref, field, at}: Suggestion, outcome: Outcome): boolean {
+  if (!outcome.ok || outcome.save === null || outcome.revision <= at) return true;
+  const {operation, blocks} = outcome.save, one = operation.changed.find(changed => changed.ref === ref), now = blocks.find(block => block.ref === ref);
+  return one === undefined || (now !== undefined && !changes(one, now, field) && exoMayChange(now, field));
+}
+/** The same of a value that Exo has to be told of: a person's further change leaves it one, unless that is Exo's value. */
+function isStillLost({ref, field, value, at}: Suggestion, outcome: Outcome): boolean {
+  if (!outcome.ok || outcome.save === null || outcome.revision <= at) return true;
+  const {operation: {author, changed}, blocks} = outcome.save, one = changed.find(change => change.ref === ref), now = blocks.find(block => block.ref === ref);
+  return one === undefined || (now !== undefined && one.turned !== true && (!changes(one, now, field) || (author.kind === 'person' && !saysSame(value, saidIn(now, field)))));
+}
+/** `standing` with those that `outcome` adds, one a value, the newest: the very same list when nothing of them changed. */
+function after(standing: readonly Suggestion[], outcome: Outcome, later: readonly Outcome[], isLeft: typeof stays): readonly Suggestion[] {
+  const isOf = (one: Suggestion) => (other: Suggestion) => one.ref === other.ref && one.field === other.field;
+  const fresh = (outcome.suggests ?? []).filter(one => later.every(next => isLeft(one, next)) && !standing.filter(isOf(one)).some(({at}) => at > one.at));
+  const left = standing.filter(one => !fresh.some(isOf(one)) && isLeft(one, outcome));
   return fresh.length === 0 && left.length === standing.length ? standing : [...left, ...fresh];
 }
-
+/** The suggestions that stand after `outcome`, `standing` being those before it. `later`: what was ruled already of what came after it, if it is late. */
+export function suggestionsAfter(standing: readonly Suggestion[], outcome: Outcome, later: readonly Outcome[] = []): readonly Suggestion[] {
+  return after(standing, outcome, later, stays);
+}
 /**
  * Exo's values that a person's took the place of although it was told that they were in, after `outcome`: one a value, until its own
- * next change of it, or until it has its value after all. `standing` are those before it: the very same list when nothing changed.
+ * next change of it, or until it has its value after all. `standing` and `later` as in `suggestionsAfter`.
  */
-export function overruledAfter(standing: readonly Suggestion[], outcome: Outcome): readonly Suggestion[] {
-  if (!outcome.ok || outcome.save === null) return standing;
-  const {suggests: fresh = [], save: {operation: {author, changed}, blocks}} = outcome;
-  const left = standing.filter(({ref, field, value}) => {
-    if (fresh.some(one => one.ref === ref && one.field === field)) return false;
-    const one = changed.find(change => change.ref === ref), now = blocks.find(block => block.ref === ref);
-    return one === undefined || (now !== undefined && one.turned !== true && (!changes(one, now, field) || (author.kind === 'person' && !saysSame(value, saidIn(now, field)))));
-  });
-  return fresh.length === 0 && left.length === standing.length ? standing : [...left, ...fresh];
+export function overruledAfter(standing: readonly Suggestion[], outcome: Outcome, later: readonly Outcome[] = []): readonly Suggestion[] {
+  return outcome.ok ? after(standing, outcome, later, isStillLost) : standing;
 }
 /** One of them as Exo reads of it, from its block now: its own value, the one that stands, null for none, and whether its own is still `beside` that, among the `suggested`. */
 export interface Overruled {ref: Ref; exos: string; now: string | null; beside: boolean}

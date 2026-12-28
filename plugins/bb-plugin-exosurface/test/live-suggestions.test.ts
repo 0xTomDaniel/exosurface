@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {BlockBody, Ref} from '../../roam-plugin-exosurface/editor/blocks.ts';
 import type {Author} from '../../roam-plugin-exosurface/editor/exo-on-surface.ts';
-import {apply, readSurface, suggestionsAfter, type Block, type Edit, type OperationRow, type Suggestion} from '../legacy/surface/src/live-document.ts';
+import {apply, overruledAfter, readSurface, suggestionsAfter, type Block, type Edit, type OperationRow, type Suggestion} from '../legacy/surface/src/live-document.ts';
 
 const ann: Author = {kind: 'person', person: 'p1', name: 'Ann'};
 const bob: Author = {kind: 'person', person: 'p2', name: 'Bob'};
@@ -150,4 +150,29 @@ void test('rule: a person who began to write before Exo changed that value is ju
   desk.act(ann, [value('museum', 'value', '10:15', began), value('trains', 'value', 240), {do: 'move', ref: 'line', parent: null, before: null}]);
   assert.deepEqual([desk.at('museum')?.['value'], desk.at('trains')?.['value'], desk.rows.order.at(-1), desk.suggested()], ['10:15', 240, 'line', {'museum value': {time: '09:30'}}]);
   assert.equal(desk.acts.at(-1)?.seen, desk.revision - 1);
+});
+
+void test('rule: a ruling that comes after a newer one adds nothing to a value that was changed since, and takes nothing newer away', () => {
+  const desk = day();
+  const from = desk.revision;
+  desk.act(ann, [value('museum', 'value', '10:15')]);
+  const refused = desk.try(exo, [value('museum', 'value', '09:30')], from);
+  assert.equal(refused.suggests?.length, 1);
+  const newer = desk.try(bob, [value('museum', 'value', '11:00')]);
+  const other = desk.try(ann, [value('trains', 'value', 210)]);
+  assert.deepEqual(suggestionsAfter([], refused, [newer]), []);
+  assert.deepEqual(suggestionsAfter([], refused, [other]), refused.suggests, 'another value was changed');
+
+  // Exo's was in, and Ann's took its place; then Exo set it again, having seen hers.
+  const seen = desk.revision;
+  desk.act(exo, [value('museum', 'value', '09:40')]);
+  const lost = desk.try(ann, [value('museum', 'value', '10:20', seen)], desk.revision);
+  assert.equal(lost.suggests?.length, 1);
+  const again = desk.try(exo, [value('museum', 'value', '12:00')]);
+  assert.deepEqual([suggestionsAfter([], lost, [again]), overruledAfter([], lost, [again])], [[], []]);
+  const latest = desk.try(ann, [value('museum', 'value', '12:30', desk.revision - 1)], desk.revision);
+  assert.equal(latest.suggests?.length, 1);
+  const standing = latest.suggests ?? [];
+  assert.deepEqual([suggestionsAfter(standing, lost, [again, latest]), overruledAfter(standing, lost, [again, latest])], [standing, standing]);
+  assert.deepEqual([suggestionsAfter(standing, again, [latest]), overruledAfter(standing, again, [latest])], [standing, standing]);
 });

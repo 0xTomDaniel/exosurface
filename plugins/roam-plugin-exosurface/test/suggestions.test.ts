@@ -5,7 +5,7 @@ import { after, before, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type SessionId, until } from "@earendil-works/pi-roam/v1";
 import { type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceDocument } from "../document-contract.ts";
-import { insert } from "./every-kind.ts";
+import { insert, plain } from "./every-kind.ts";
 import { clientOf, exoOf, newSurface, personAt, startServer } from "./support.ts";
 
 let server: TestServer;
@@ -38,10 +38,10 @@ async function annFirst({ session, hers }: Pick<Awaited<ReturnType<typeof withTi
   held.release();
   return told;
 }
-const roleOf = async (who: Awaited<ReturnType<typeof personAt>>, session: SessionId, role: "viewer") => {
+const roleOf = async (who: Awaited<ReturnType<typeof personAt>>, session: SessionId, role: "viewer", party: { readonly kind: "agent"; readonly session: SessionId } | null = null) => {
   const things = await thingsStore(server.host, context);
   const by = { kind: "person", person: who.person } as const;
-  await things.setRole({ workspace: session, party: by, role, source: by, by }, context);
+  await things.setRole({ workspace: session, party: party ?? by, role, source: by, by }, context);
 };
 
 void it("rule: Exo's late value stands beside the person's for everybody, a page opened anew too, until one of them lets it go", async () => {
@@ -86,6 +86,21 @@ void it("rule: who may only read is told of it and lets none go", async () => {
   await tells(surface.his, besides("09:30", 2));
   assert.equal(((await surface.his.letGo({ ref: "museum", field: "value", value: { time: "09:30" } })) as { code?: string }).code, "denied");
   await tells(surface.hers, besides("09:30", 2));
+});
+
+void it("rule: Exo and a person who may only read are refused for that alone, told nothing of what stands there, and leave no suggestion", async () => {
+  const surface = await withTime("no right");
+  const { ann, bob, session, hers, his, exos } = surface;
+  assert.ok((await hers.act(time("10:15"))).ok);
+  await roleOf(ann, session, "viewer", { kind: "agent", session });
+  await roleOf(bob, session, "viewer");
+  await Promise.all([his, exos].map(({ live }) => until(live, ({ mayEdit }) => mayEdit === false, within("only readers", context))));
+  const denied = { ok: false, code: "denied", say: "You do not have the right to do this on this surface. Nothing was changed.", revision: 2 };
+  assert.deepEqual(await annFirst(surface), denied);
+  assert.deepEqual(await his.act({ do: "value", ref: "nowhere", field: "value", value: "09:45" }), denied);
+  assert.ok((await hers.act(insert("last", plain, { "": "Later" }))).ok);
+  await until(hers.live, ({ revision }) => revision === 3, within("what came after", context));
+  assert.deepEqual([hers.live.value.suggestions, await timeNow(hers)], [[], "10:15"]);
 });
 
 void it("rule: a restart of the server keeps the person's value, and no suggestion", async () => {

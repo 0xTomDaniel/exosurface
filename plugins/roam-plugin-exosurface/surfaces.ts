@@ -276,19 +276,22 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
         const writes = planned(session, asked.edits);
         const marks = asked.edits.flatMap((edit) => (edit.do === "split" && edit.at !== null ? [{ place: { session, ref: edit.ref, slot: "" }, at: edit.at as TextAnchor }] : []));
         const operation = { ...asked, author, time: now() };
-        const outcome = await untilTaken(TRIES, async ({ places, sets: ruled }) => {
-          const { outcome: foreseen, asks, sets: guessed } = await store.foresee(session, operation, ctx);
-          if (foreseen.ok ? foreseen.save === null : asks.length === 0) return foreseen;
-          // The words an act changes or judges by are read in the same save as it. A refusal without them may be wrong: then a
-          // save only looks, and what it would set comes with the next try.
-          const sets = ruled ?? (foreseen.ok ? guessed : null);
-          return together({ asked: [...asks, ...places], marks, writes: sets === null ? [] : [...writes, ...sets] }, ctx, (texts) => store.take(session, operation, texts, { sets, mayEdit, page: from, finishes, alongside: wrapped(alongside) }, ctx));
-        }).catch((error: unknown) => {
-          if (error instanceof Answered) return error.outcome as Outcome;
-          throw error;
+        return store.ruling(session, async () => {
+          const outcome = await untilTaken(TRIES, async ({ places, sets: ruled }) => {
+            const { outcome: foreseen, asks, sets: guessed } = await store.foresee(session, operation, ctx);
+            if (foreseen.ok ? foreseen.save === null : asks.length === 0) return foreseen;
+            // The words an act changes or judges by are read in the same save as it. A refusal without them may be wrong: then a
+            // save only looks, and what it would set comes with the next try.
+            const sets = ruled ?? (foreseen.ok ? guessed : null);
+            return together({ asked: [...asks, ...places], marks, writes: sets === null ? [] : [...writes, ...sets] }, ctx, (texts) => store.take(session, operation, texts, { sets, mayEdit, page: from, finishes, alongside: wrapped(alongside) }, ctx));
+          }).catch((error: unknown) => {
+            if (error instanceof Answered) return error.outcome as Outcome;
+            throw error;
+          });
+          // A refusal comes without a save, which would ask for the right: who has none hears nothing of the document, and leaves no suggestion.
+          if (!outcome.ok && !isYes(mayEdit())) throw new NoAccess("the caller may not do this here");
+          return outcome;
         });
-        store.ruled(session, outcome);
-        return outcome;
       });
       if (outcome.ok) return { ok: true, revision: outcome.revision, repeated: outcome.repeated };
       const { ok, code, say, revision } = outcome;

@@ -300,8 +300,8 @@ export interface SurfaceStore<Rows> extends TextStore {
    * One that `finishes` is a finished change by itself: that save records the version of the surface with it too.
    */
   take(session: SessionId, operation: Operation, texts: TextsInHand, by: { readonly sets: readonly TextWrite[] | null; readonly mayEdit: () => Access; readonly page: PageOf | null; readonly finishes?: boolean | undefined; readonly alongside?: Alongside<Rows> | undefined }, ctx: ServerCtx): Promise<Outcome>;
-  /** Has what `outcome` leaves of Exo's suggestions stand on the surface, and notes which of its values it has to be told of: told of each operation once it is ruled, in that order. */
-  ruled(session: SessionId, outcome: Outcome): void;
+  /** Rules an operation by `work`. Then what its outcome leaves of Exo's suggestions stands on the surface, and which of its values Exo has to be told of is noted. Of those under way at once the later revision counts, whichever ends first. */
+  ruling(session: SessionId, work: () => Promise<Outcome>): Promise<Outcome>;
   /** Lets one go, if its value still stands there, for someone who may edit, on a page that has the surface. Throws `NoAccess` and `Elsewhere`. */
   letGo(session: SessionId, one: Omit<Suggestion, "at">, by: { readonly mayEdit: () => Access; readonly page: PageOf | null }, ctx: ServerCtx): Promise<void>;
   /** Records a finished change with `alongside`, in one save, its version made of the words as that save finds them. It starts no text and waits for none. Throws `Answered`, `Unreadable` and `Elsewhere`. */
@@ -373,6 +373,8 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
     const standing = (session: SessionId): readonly Suggestion[] => suggested.value[session] ?? [];
     /** By surface. Which of them Exo was told is what `lostAfter` says: each has the revision it lost in. In memory too, as after a restart nothing stands beside. */
     const overruled = new Map<SessionId, readonly Suggestion[]>();
+    /** By surface, while operations are under way there: how many, and what was saved meanwhile, which one of an older revision may still come after. */
+    const underWay = new Map<SessionId, { count: number; readonly saved: Outcome[] }>();
 
     /** Runs one step on its text's drafts. */
     const runIn =
@@ -813,11 +815,23 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
           await alongside?.(tx, callersRows, { version: version?.id ?? null, revision: outcome.revision });
           return outcome;
         }),
-      ruled: (session, outcome) => {
-        suggest(session, suggestionsAfter(standing(session), outcome));
-        const left = overruledAfter(overruled.get(session) ?? [], outcome);
-        if (left.length > 0) overruled.set(session, left);
-        else overruled.delete(session);
+      ruling: async (session, work) => {
+        const now = underWay.get(session) ?? { count: 0, saved: [] };
+        underWay.set(session, now);
+        now.count += 1;
+        try {
+          const outcome = await work();
+          const later = now.saved.filter(({ revision }) => revision > outcome.revision);
+          suggest(session, suggestionsAfter(standing(session), outcome, later));
+          const left = overruledAfter(overruled.get(session) ?? [], outcome, later);
+          if (left.length > 0) overruled.set(session, left);
+          else overruled.delete(session);
+          if (outcome.ok && outcome.save !== null) now.saved.push(outcome);
+          return outcome;
+        } finally {
+          now.count -= 1;
+          if (now.count === 0) underWay.delete(session);
+        }
       },
       letGo: async (session, { ref, field, value }, { mayEdit, page }, ctx) => {
         await saving(mayEdit, ctx, (tx) => onOpenPage(tx, page));
@@ -899,7 +913,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
     foresee: async (...args) => running().foresee(...args),
     saveStep: async (...args) => running().saveStep(...args),
     take: async (...args) => running().take(...args),
-    ruled: (...args) => { running().ruled(...args); },
+    ruling: async (...args) => running().ruling(...args),
     letGo: async (...args) => running().letGo(...args),
     finish: async (...args) => running().finish(...args),
     endRound: async (...args) => running().endRound(...args),
