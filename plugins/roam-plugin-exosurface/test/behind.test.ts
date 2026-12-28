@@ -34,7 +34,7 @@ const opened = async (answers: readonly ("lost" | "refused" | "words")[]) => {
         out--;
         return now === "words" ? words : now === "refused" ? null : undefined;
       } });
-    window.tell = () => { page.follow({ revision: 1, other: 1, recent: [], since: 0, problem: null, mayEdit: false }); };
+    window.tell = () => { page.follow({ revision: 1, other: 1, recent: [], since: 0, problem: null, mayEdit: false, suggestions: [] }); };
     tell();`);
 };
 const asked = () => browser.evaluate<readonly number[]>("asked");

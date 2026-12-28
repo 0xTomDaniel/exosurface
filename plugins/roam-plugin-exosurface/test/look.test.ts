@@ -442,3 +442,57 @@ void it("undo and redo: what was told as taken back and is undone is told as it 
   const back = [{ ...REWORDED, act: "asked" }];
   assert.deepEqual((await turns(4)).map((words) => changesIn(words)), [back, [{ ...REWORDED, how: "changed", before: REWORDED.now, now: REWORDED.before }], back, undefined]);
 });
+
+/** Exo sets a time on the itinerary in its second round while Ann writes hers, which she began before it: it is told that its own is in, and hers takes its place. */
+async function overruled({ exo, anns }: Trip, exos: string, hers: string) {
+  const { revision } = await anns.surface.read();
+  const told = await exo.value({ id: `sets ${exos}`, round: 2, asked: { revision, edits: [{ ref: "museum", field: "cell:when", value: { time: exos } }] } }, context);
+  assert.deepEqual(told, { revision: revision + 1 });
+  await does(anns, { do: "value", ref: "museum", field: "cell:when", value: { time: hers }, seen: revision });
+}
+const saidOf = (words?: string) => changesIn(words)?.map(({ how, say }) => (how === "not taken" ? say : how));
+const NOT_TAKEN = "Your 09:30 for Museum was not taken: the person's 10:15 stands.";
+const AGAIN = "not set it again unless a person asks for it.";
+
+void it("shared-page#acceptance-person-wins: Exo's time was in first and lost: it is told in the next thing it reads, once, that its own is beside the person's", async () => {
+  const its = await trip();
+  const { anns, bobs, turns } = its;
+  await overruled(its, "09:30", "10:15");
+  // Whoever starts the next turn, with nothing of their own finished.
+  await took(bobs.press("one"));
+  await took(anns.look("two", "museum"));
+  await took(anns.press("three"));
+  const [one, two, three] = await turns(3);
+  assert.deepEqual(saidOf(one), [`${NOT_TAKEN} Yours stands beside it as a suggestion; do ${AGAIN}`]);
+  assert.deepEqual([saidOf(two), saidOf(three)], [["changed"], undefined]);
+});
+
+void it("rule: Exo hears of its value that lost although it changed another line after that, before anything was ever told", async () => {
+  const its = await trip();
+  await overruled(its, "09:30", "10:15");
+  const { revision } = await its.anns.surface.read();
+  await its.exo.value({ id: "the tram", round: 2, asked: { revision, edits: [{ ref: "tram", field: "cell:when", value: { time: "12:30" } }] } }, context);
+  await took(its.anns.press("then"));
+  const [then] = await its.turns(1);
+  assert.deepEqual(saidOf(then), [`${NOT_TAKEN} Yours stands beside it as a suggestion; do ${AGAIN}`]);
+});
+
+void it("rule: of a value of its own that lost Exo hears what is so by then: let go, written over again, or taken, which needs no word", async () => {
+  const its = await trip();
+  const { anns, turns } = its;
+  await overruled(its, "09:30", "10:15");
+  assert.deepEqual(await anns.surface.letGo({ ref: "museum", field: "cell:when", value: { time: "09:30" } }), { ok: true });
+  await took(anns.press("let go"));
+  await overruled(its, "09:40", "10:30");
+  await time(anns, "museum", "10:45");
+  await took(anns.press("written over"));
+  await overruled(its, "09:50", "11:00");
+  await time(anns, "museum", "09:50");
+  await took(anns.press("taken"));
+  await overruled(its, "09:55", "11:15");
+  await does(anns, { do: "remove", ref: "museum" });
+  await took(anns.press("gone"));
+  assert.deepEqual((await turns(4)).map((words) => saidOf(words)), [
+    [`${NOT_TAKEN} Do ${AGAIN}`], [`Your 09:40 for Museum was not taken: the person's 10:45 stands. Do ${AGAIN}`], undefined, undefined,
+  ]);
+});
