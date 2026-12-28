@@ -227,6 +227,68 @@ void it("what another moved or removed since stays, the reason shows, and the ne
   noErrors();
 });
 
+const check = { type: "input", text: true, value: { holds: "check", value: false } } as const;
+const UNTOUCHING: Readonly<Record<string, (page: Awaited<ReturnType<typeof two>>) => Promise<void>>> = {
+  "a move": ({ hers }) => hers.drag("one", { below: "three" }),
+  "a drag into columns": ({ hers }) => hers.drag("three", { rightOf: "one" }),
+  "a value": ({ ann }) => ann.tick("one"),
+  "a Keep": async ({ hers }) => {
+    await hers.press("one");
+    await hers.choose(KEEP);
+  },
+};
+for (const [what, act] of Object.entries(UNTOUCHING))
+  void it(`${what} taken back leaves the same letter that another typed anew in place of hers`, { skip }, async (t) => {
+    const page = await two(t, [insert("one", check, { "": "Pack" }), line("two", "Book"), line("three", "Lock")]);
+    const { ann, bob, undo, noErrors } = page;
+    const says = (one: string, two: string) => until(`"${one}" and "${two}"`, async () => {
+      const { blocks } = await ann.exo.read();
+      return ([["one", one], ["two", two]] as const).every(([ref, words]) => blocks.find((block) => block.ref === ref)?.words[""] === words);
+    }, async () => JSON.stringify(await saved(ann)));
+    const state = async () => JSON.stringify((await ann.exo.read()).blocks.map(({ ref, parent, value, keep }) => [ref, parent, value, keep]));
+    await ann.putCaret("two");
+    await ann.typeEach("!");
+    await ann.putCaret("one");
+    await ann.typeEach("x");
+    await says("Packx", "Book!");
+    const before = await state();
+    await act(page);
+    await until("the act is saved", async () => (await state()) !== before);
+    await bob.putCaret("one");
+    await bob.press("Backspace");
+    await says("Pack", "Book!");
+    await ann.says("one", "Pack");
+    await bob.typeEach("x");
+    await says("Packx", "Book!");
+    await ann.says("one", "Packx");
+    await undo();
+    await until("the act is back", async () => (await state()) === before);
+    await undo();
+    // The one before it shows that the last is done.
+    await undo();
+    await until("the first word goes", async () => (await ann.exo.read()).blocks.find(({ ref }) => ref === "two")?.words[""] === "Book");
+    await says("Packx", "Book");
+    noErrors();
+  });
+
+void it("words whose place in a line is gone are passed over, and the next Ctrl+Z takes what was before", { skip }, async (t) => {
+  const { ann, bob, both, undo, noErrors } = await two(t, [line("one", "Pack"), line("two", "")]);
+  await ann.putCaret("one");
+  await ann.typeEach(" bags");
+  await ann.putCaret("two");
+  await ann.typeEach("abc");
+  await both("typed", ["Pack bags", "abc"]);
+  await bob.putCaret("two");
+  for (let times = 0; times < 3; times++) await bob.press("Backspace");
+  await bob.typeEach("---");
+  const isDivider = `document.querySelector('.b[data-id="two"]')?.dataset.type === "divider"`;
+  await ann.browser.wait(isDivider);
+  await undo();
+  await undo();
+  await until("the word before goes", async () => (await saved(ann))[0] === "Pack", async () => JSON.stringify(await saved(ann)));
+  noErrors();
+});
+
 void it("a pause of four seconds ends a step, and a comment and any field beside the lines keep the browser's own undo", { skip }, async (t) => {
   const { ann, both, undo, noErrors } = await two(t, [line("one", "Pack")]);
   const clock = await pageClock(ann.browser);

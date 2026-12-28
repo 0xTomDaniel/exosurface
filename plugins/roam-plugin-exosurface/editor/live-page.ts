@@ -449,9 +449,10 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       const isGone = () => !stands(ref) || shut.has(ref);
       undoes = ref;
       tellWanted();
-      await until(() => isGone() || texts.has(keyOf(ref, slot)));
+      // A block that is there may have no such text any more.
+      await until(() => isGone() || texts.has(keyOf(ref, slot)), COMES_MS);
       undoes = undefined;
-      return !closed() && !isGone();
+      return !closed() && !isGone() && texts.has(keyOf(ref, slot));
     },
     comes: async ({ ref, slot }, holds) => {
       if (!stands(ref)) return false;
@@ -480,7 +481,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
         id: sent.id,
         saved: sent.saved.then(async (revision) => {
           if (typeof revision !== "number") return revision;
-          await until(() => copy.revision >= revision);
+          await until(() => copy.revision >= revision, COMES_MS);
           if (closed()) return undefined;
           changed({ refs, before: { said: (ref) => before.get(ref) ?? null, order: () => order }, after: lines, moved, cleared });
           const first = refs.find(takesCursor);

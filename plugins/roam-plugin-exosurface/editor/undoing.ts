@@ -265,7 +265,7 @@ export class Undoing {
       const known = this.#known.get(key);
       if (known === undefined) continue;
       known.letters = [...letters];
-      this.#look(placeOf(key), true, true);
+      this.#look(placeOf(key), true, new Set(before.get(key)));
     }
     return "done";
   }
@@ -323,9 +323,9 @@ export class Undoing {
   }
   /**
    * What is known of a text, brought up to the text the person types in now, and with `all` its letters as they stand now.
-   * `anew`: `letters` stand there under new names.
+   * `stood`: `letters` may stand there under new names, but in place of none of these.
    */
-  #look(place: TextPlace, all = false, anew = false): Known | undefined {
+  #look(place: TextPlace, all = false, stood?: ReadonlySet<Letter>): Known | undefined {
     const text = this.#host.text(place);
     const known = this.#known.get(keyOf(place)) ?? { text: undefined, lineage: undefined, letters: [], names: new Map<string, Letter>() };
     this.#known.set(keyOf(place), known);
@@ -333,7 +333,7 @@ export class Undoing {
     const isOther = text !== known.text;
     if (!isNamed(text)) {
       // Its letters are followed one by one from here on.
-      if (isOther || anew) known.letters = lettersOf(known.letters, text.now());
+      if (isOther || stood) known.letters = lettersOf(known.letters, text.now());
       known.text = text;
       return known;
     }
@@ -343,14 +343,14 @@ export class Undoing {
     if (isRenamed) this.#rename(known, text);
     const words = text.now();
     // Only a letter that has no name in this text is looked for by the words around it: any other is gone where its name is.
-    const mayStand = isOther || isRenamed || anew ? lettersOf(known.letters, words) : [];
+    const mayStand = isOther || isRenamed || stood ? lettersOf(known.letters, words) : [];
     const own = new Set(known.letters);
     const named = words.split("").map((_, n) => known.names.get(nameOf(text.mark(n))));
     const stands = new Set(named);
     known.letters = words.split("").map((char, n) => {
       const [is, may] = [named[n], mayStand[n]];
-      const fits = may !== undefined && own.has(may) && !stands.has(may) && (anew || may.mark?.lineage !== lineage);
-      if (is !== undefined && (own.has(is) || !fits)) return is;
+      const fits = may !== undefined && own.has(may) && !stands.has(may) && (stood !== undefined || may.mark?.lineage !== lineage);
+      if (is !== undefined && (own.has(is) || stood?.has(is) || !fits)) return is;
       const letter = fits ? may : { char };
       this.#name(known, text, n, letter);
       return letter;
