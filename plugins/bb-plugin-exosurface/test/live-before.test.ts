@@ -457,7 +457,7 @@ void test('rule: when Exo keeps, ranks or moves a line after a person changed it
   }
 });
 
-void test('rule: of a line that Exo changed in several ways, what a person changed again stays theirs and the rest goes back; so in a whole round too, and with one undo it is all there again', () => {
+void test('rule: of a line that Exo changed in several ways, what a person changed again stays theirs and the rest goes back; so in a whole round too, and with one undo it is all there again, with a redo gone again', () => {
   const high: Edit = {do: 'priority', ref: 'a', priority: 'high'};
   const type = (host: Host) => { host.type('a', 'mine'); }, moves = (host: Host) => host.act(ann, place('a', 'c'));
   for (const [first, hers, then, left] of [
@@ -470,11 +470,14 @@ void test('rule: of a line that Exo changed in several ways, what a person chang
     host.exo(1, 'ask', first, text('b', 'two', 'due'));
     hers(host);
     host.exo(1, 'ask', then);
-    const {shown} = host;
+    const {shown} = host, undoLast = () => host.act(bob, {do: 'undo', operation: `op${String(host.head.revision)}`});
     assert.equal(host.back(bob, ...isWhole ? [] : ['a']), null, left);
+    const without = [host.shown, host.did()];
     assert.deepEqual([now(), host.blocks['a']?.priority, Object.keys(host.did())], [isWhole ? left : left.replace('two', 'due'), null, isWhole ? [] : ['b']]);
-    host.act(bob, {do: 'undo', operation: `op${String(host.head.revision)}`});
+    undoLast();
     assert.deepEqual(host.shown, shown);
+    undoLast();
+    assert.deepEqual([host.shown, host.did()], without, 'redo');
   }
 });
 

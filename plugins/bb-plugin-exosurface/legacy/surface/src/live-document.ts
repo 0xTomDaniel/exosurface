@@ -120,9 +120,11 @@ export type Edit =
   /** Takes back the operation of that id, `known.act`. The only edit of its operation. Undoing an undo is redo. */
   | {do: 'undo'; operation: string}
   /**
-   * Takes back all that Exo did to the blocks `refs` in `rounds`, or none of it: not when someone changed one of them
-   * since, or between two acts of those rounds. With `cause`, only what they did for it: what they did for another is
-   * someone else's then. A priority or a Keep that someone else set since stays, and the rest goes. The only edit of its operation; it is undone as any other. `comments` is the host's to take back
+   * Takes back what Exo did to the blocks `refs` in `rounds`: all of them, or none when one is refused. A move, a value, a
+   * text, a priority or a Keep that someone else changed after Exo's last act on it stays, and the rest of that block goes back.
+   * Refused is a block with nothing else of Exo's left, one where Exo wrote over what someone had changed between two of its
+   * acts, and one changed since that those rounds made, or that anyone turned into another kind. With `cause`, only what they
+   * did for it: what they did for another is someone else's then. The only edit of its operation; it is undone as any other. `comments` is the host's to take back
    * with them: only with some may there be no `refs`.
    */
   | {do: 'undo'; operation?: never; rounds: readonly number[]; refs: readonly Ref[]; cause?: CauseId; comments?: readonly string[]}
