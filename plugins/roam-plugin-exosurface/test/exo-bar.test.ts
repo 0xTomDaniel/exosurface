@@ -73,20 +73,43 @@ void it("rule: New replies counts what others wrote and she has not read, and ea
   assert.deepEqual([hers.errors(), trip.server.errors], [[], []]);
 });
 
-void it("rule: on a narrow phone a press that comes once she has read the last reply, where New replies was, meets no other button and leaves the reply open", { skip }, async () => {
+void it("rule: on a narrow phone a second press where New replies was, once she has read the last, meets no other button, leaves the reply open and the cursor where it is; after Enter on it nothing unseen has the focus", { skip }, async () => {
   assert.ok(trip && hers);
-  await hers.browser.size({ ...NARROW, width: 360 });
-  await (await commenter(trip.server, trip.session, trip.bob)).add("again", "line-8", "Is this eight?");
+  const { browser } = hers;
+  const bobs = await commenter(trip.server, trip.session, trip.bob);
+  const button = `[...document.querySelectorAll(".exo-bar button")].find((one) => one.textContent === "2 new replies")`;
+  await browser.size({ ...NARROW, width: 360 });
+  await hers.clickLine("line-18");
+  await bobs.add("again", "line-20", "Is this twenty?");
   await news("2 new replies");
-  await hers.click("2 new replies");
-  await isSeen("Is this eight?");
-  const at = await hers.browser.evaluate<{ x: number; y: number }>(`(({ left, top, width, height }) => ({ x: left + width / 2, y: top + height / 2 }))([...document.querySelectorAll(".exo-bar button")].find((one) => one.textContent.includes("new repl")).getBoundingClientRect())`);
+  // Down the surface the bar stands still at the top.
+  await browser.evaluate(`document.querySelector('.b[data-id="line-20"]').scrollIntoView({ block: "center" })`);
+  const at = await browser.evaluate<{ x: number; y: number }>(`(({ left, top, width, height }) => ({ x: left + width / 2, y: top + height / 2 }))(${button}.getBoundingClientRect())`);
+  const press = async () => { for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }); };
+  await press();
+  await isSeen("Is this twenty?");
   await news(null);
-  const there = await hers.browser.evaluate<string>(`document.elementFromPoint(${String(at.x)}, ${String(at.y)}).closest("button")?.textContent ?? ""`);
-  assert.ok(there === "" || there.includes("new repl"), there);
-  for (const type of ["mousePressed", "mouseReleased"]) await hers.browser.call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
-  await isSeen("Is this eight?");
-  await hers.browser.size(DESKTOP);
+  assert.equal(await browser.evaluate(`document.elementFromPoint(${String(at.x)}, ${String(at.y)}).closest("button")?.textContent`), undefined);
+  await press();
+  await isSeen("Is this twenty?");
+  assert.equal(await browser.evaluate(`document.activeElement.closest(".b")?.dataset.id`), "line-18", "her cursor stays in its line");
+  await hers.clickBox();
+  await press();
+  await isSeen("Is this twenty?");
+  assert.equal((await hers.box())?.focused, true, "her cursor stays in the box");
+  await hers.clickLine("line-18");
+  await hers.boxIs(null);
+
+  await bobs.add("keys", "line-21", "Is this one?");
+  await news("2 new replies");
+  await browser.evaluate(`${button}.focus()`);
+  await hers.enter();
+  await isSeen("Is this one?");
+  await news(null);
+  const focused = `document.activeElement.closest(".exo-bar")?.textContent`;
+  assert.equal(await browser.evaluate(focused), undefined);
+  assert.equal(await browser.evaluate(`(() => { for (const one of document.querySelectorAll(".exo-bar .news, .exo-bar .news *")) one.focus(); return ${focused}; })()`), undefined, "nor can it get it");
+  await browser.size(DESKTOP);
   assert.deepEqual([hers.errors(), trip.server.errors], [[], []]);
 });
 
