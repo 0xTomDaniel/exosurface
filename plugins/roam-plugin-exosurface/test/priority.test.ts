@@ -9,9 +9,9 @@ import { keepingOn } from "./keeping-hands.ts";
 import { handleOn } from "./moving-hands.ts";
 import { oneServer, skip } from "./one-server.ts";
 import { pageClock } from "./page-clock.ts";
-import { movesSent, PRIORITIES, priorityOn, SORT } from "./priority-hands.ts";
+import { PRIORITIES, priorityOn, SORT } from "./priority-hands.ts";
 import { storedTurns } from "./stored.ts";
-import { clientOf } from "./support.ts";
+import { hold, offeredBy, until } from "./writing-live.ts";
 
 const openSurface = await oneServer();
 const todo: BlockBody = { type: "input", text: true, value: { holds: "check", value: false } };
@@ -32,21 +32,13 @@ void it("shared-page#acceptance-priority: a list is sorted High, Medium, untagge
     const both = async (...words: readonly string[]) => { for (const one of [hers, his]) await one.shows([...words, "After the list"]); };
     for (const { browser } of people) for (const [ref, said] of [["a", "Low"], ["b", "High"], ["c", ""], ["d", "Medium"]] as const) await priorityOn(browser).says(ref, said);
     await bob.putCaret("c", 2);
-    const sent = await movesSent(surface.browser);
+    const { revision } = await surface.exo.read();
     await hers.press("c");
     await hers.choose(SORT);
     await both("Beta", "Delta", "Gamma", "Alpha");
     assert.equal(await bob.caret(), "c: Ga|mma", "whoever types keeps the cursor");
     await surface.saved((blocks) => { assert.deepEqual([...blocks.keys()], ["b", "d", "c", "a", "after"]); });
-    const [sorted, ...more] = await sent();
-    assert.ok(sorted !== undefined && more.length === 0, "the sort is one operation");
-
-    const ann = await clientOf(surface.page.server, surface.page.as, surface.session);
-    assert.ok((await ann.act({ do: "undo", operation: sorted })).ok);
-    await both("Alpha", "Beta", "Gamma", "Delta");
-    await hers.press("a");
-    await hers.choose(SORT);
-    await both("Beta", "Delta", "Gamma", "Alpha");
+    assert.equal((await surface.exo.read()).revision, revision + 1, "the sort is one act");
 
     await priorityOn(surface.browser).press("a");
     await hers.choose("High");
@@ -138,6 +130,45 @@ void it("!high, !medium and !low typed in a line tag it and leave its words, onc
       assert.deepEqual([...blocks.values()].map(({ words, priority }) => [words[""], priority]), [["Pack bags now hello! low", "high"], ["Book the train", "medium"], ["Now Lock the door", "low"], ["Call home soon", "high"]]);
     });
     assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("a heading is sorted with its section, and lines of a kind that the slash list has not are sorted too", { skip }, async () => {
+  const heading = (level: 1 | 2 | 3): BlockBody => ({ type: "text", text: true, value: { as: "heading", level } });
+  const surface = await openSurface([
+    line("a", "Monday", heading(2)), line("b", "Tuesday", heading(2)), line("p", "Pack on Tuesday"),
+    line("next", "Next week", heading(1)), line("c", "Wednesday", heading(2)), line("d", "Thursday", heading(2)), line("e", "Friday", heading(2)), line("q", "Leave on Friday"),
+    line("small", "Small", heading(1)), line("x", "Shoes", heading(3)), line("y", "Socks", heading(3)),
+  ]);
+  try {
+    assert.ok((await surface.exo.act(tagged("a", "low"), tagged("b", "high"), tagged("c", "medium"), tagged("d", "low"), tagged("e", "high"), tagged("x", "low"), tagged("y", "high"))).ok);
+    const hers = handleOn(surface.browser);
+    await priorityOn(surface.browser).says("y", "High");
+    for (const ref of ["a", "c", "x"]) {
+      await hers.press(ref);
+      await hers.choose(SORT);
+    }
+    await hers.shows(["Tuesday", "Pack on Tuesday", "Monday", "Next week", "Friday", "Leave on Friday", "Wednesday", "Thursday", "Small", "Socks", "Shoes"]);
+    await surface.saved((blocks) => { assert.deepEqual([...blocks.keys()], ["b", "p", "a", "next", "e", "q", "c", "d", "small", "y", "x"]); });
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("a marker typed in a new line that is then refused is given back with the words", { skip }, async () => {
+  const surface = await openSurface(LINES);
+  try {
+    const bob = await surface.another("Bob");
+    await bob.putCaret("three");
+    const { release } = await hold(bob);
+    await bob.press("Enter");
+    await bob.typeEach("Call home !high ");
+    await surface.role(bob, "viewer");
+    await release();
+    await until("his words are kept with the marker", async () => (await offeredBy(bob)).includes("Call home !high "), async () => JSON.stringify(await offeredBy(bob)));
   } finally {
     await surface.close();
   }

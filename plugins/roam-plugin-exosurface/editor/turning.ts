@@ -1,7 +1,7 @@
 // What the handle's menu makes of a block: another kind of the same line, or a copy right below it. Each is one act of the live
 // document, whose rules say what stays. Pure.
 import type { MenuBlock, MenuPart } from "./block-menu.ts";
-import type { BlockBody, Ref } from "./blocks.ts";
+import type { Ref } from "./blocks.ts";
 import { copied } from "./keeping.ts";
 import { picksFor } from "./writing.ts";
 
@@ -12,7 +12,7 @@ export const turnItems: MenuPart = (block, { blocks, act }) => {
   const items = picks.map((pick) => ({ name: pick.name, run: () => { act([{ do: "turn", ref, block: pick.block }], ref, Infinity); } }));
   return items.length === 0 ? [] : [{ name: "Turn into…", menu: () => ({ title: "Turn into", items }) }];
 };
-export function isSameKind(block: MenuBlock, body: BlockBody): boolean {
+export function isSameKind(block: MenuBlock, body: Pick<MenuBlock, "type" | "value">): boolean {
   const [is, other]: readonly Readonly<Record<string, unknown>>[] = [{ ...block.value }, { ...body.value }];
   return block.type === body.type && ["as", "level", "holds"].every((what) => is?.[what] === other?.[what]);
 }

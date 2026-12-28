@@ -30,16 +30,3 @@ export const priorityOn = (browser: Browser) => {
     },
   };
 };
-
-/** Notes from now on the ids of the operations with a move in them that this page sends. */
-export async function movesSent(browser: Browser) {
-  await browser.evaluate(`(() => { const { send } = WebSocket.prototype; window.moves = []; WebSocket.prototype.send = function (data) { const said = typeof data === "string" ? data : new TextDecoder().decode(data); if (said.includes('"do":"move"')) window.moves.push(said); return send.call(this, data); }; })()`);
-  return async () => {
-    const sent = await browser.evaluate<readonly string[]>("window.moves");
-    return sent.map((said) => {
-      const id = /"id":"([\w-]{36})"/.exec(said)?.[1];
-      if (id === undefined) throw new Error(`an operation without an id: ${said}`);
-      return id;
-    });
-  };
-}

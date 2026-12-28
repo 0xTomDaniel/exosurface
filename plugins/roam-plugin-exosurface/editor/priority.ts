@@ -2,9 +2,9 @@
 // person types for it, and a list sorted by it. A tag that changes moves nothing.
 import type { BlockMenu, MenuBlock, MenuItem, MenuPage, MenuPart } from "./block-menu.ts";
 import type { Ref } from "./blocks.ts";
-import { isColumns } from "./moving-ahead.ts";
+import { isColumns, sectionEndAt } from "./moving-ahead.ts";
 import { isSameKind } from "./turning.ts";
-import { type Edit, PICKS } from "./writing.ts";
+import type { Edit } from "./writing.ts";
 
 type Priority = NonNullable<MenuBlock["priority"]>;
 const NAMES: Readonly<Record<Priority, string>> = { high: "High", medium: "Medium", low: "Low" };
@@ -28,19 +28,18 @@ export const priorityItems: MenuPart = (block, { blocks, act }) => {
   ];
 };
 
-/** The lines beside each other of the same entry of the slash list as `ref`, it among them, and what stands behind them. One of a kept group is in none: it moves with its group alone. */
+/** The lines beside each other of the same kind as `ref`, it among them, and what stands behind them and the section of the last. One of a kept group is in none: it moves with its group alone. */
 function runOf(blocks: readonly MenuBlock[], ref: Ref): { readonly lines: readonly MenuBlock[]; readonly behind: Ref | null } {
   const block = blocks.find((one) => one.ref === ref);
-  const kind = block && PICKS.find((pick) => isSameKind(block, pick.block));
-  if (block === undefined || kind === undefined) return { lines: [], behind: null };
+  if (block === undefined) return { lines: [], behind: null };
   const siblings = blocks.filter(({ parent }) => parent === block.parent);
-  const isIn = (one: MenuBlock | undefined) => one !== undefined && isSameKind(one, kind.block) && one.keep?.group === undefined;
+  const isIn = (one: MenuBlock | undefined) => one !== undefined && isSameKind(one, block) && one.keep?.group === undefined;
   if (!isIn(block)) return { lines: [], behind: null };
   let from = siblings.indexOf(block);
   let to = from + 1;
   while (isIn(siblings[from - 1])) from--;
   while (isIn(siblings[to])) to++;
-  return { lines: siblings.slice(from, to), behind: siblings[to]?.ref ?? null };
+  return { lines: siblings.slice(from, to), behind: siblings[sectionEndAt(siblings, to - 1)]?.ref ?? null };
 }
 /** The moves that sort the run of `ref`; lines of one priority stay in their order, and one that is in its place is not moved. */
 function sorted(blocks: readonly MenuBlock[], ref: Ref): readonly Edit[] {
@@ -52,9 +51,6 @@ function sorted(blocks: readonly MenuBlock[], ref: Ref): readonly Edit[] {
 
 const TYPED = /(^|\s)!(high|medium|low)(?=\s|$)/i;
 export interface TypedPriority {
-  /** Where the marker stands in the words. */
-  readonly from: number;
-  readonly to: number;
   /** Takes it out, whatever others type elsewhere in the line meanwhile. */
   readonly words: Edit;
   readonly tag: Edit;
@@ -73,7 +69,7 @@ export function typedPriority(ref: Ref, words: string, at: number): TypedPriorit
   let [start, end] = [from, to];
   while (words.indexOf(words.slice(start, end)) !== words.lastIndexOf(words.slice(start, end))) if (end < words.length) end++; else start--;
   return {
-    from, to, at: at <= from ? at : Math.max(from, at - (to - from)),
+    at: at <= from ? at : Math.max(from, at - (to - from)),
     words: { do: "text", ref, old: words.slice(start, end), new: words.slice(start, from) + words.slice(to, end) },
     tag: { do: "priority", ref, priority },
   };

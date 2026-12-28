@@ -507,16 +507,19 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     else drawing.frames.get(done.caret.ref)?.p?.when.focus();
     return true;
   };
+  /** Early lines with the marker of a priority, whose tag waits for their text. */
+  const marked = new Set<Ref>();
   /** Makes the marker of a priority in the line its tag; `at`: where the cursor stays. False: there is none. */
   const tagTyped = (ref: Ref, at?: number): boolean => {
     const typed = typedPriority(ref, words(ref, ""), at ?? 0);
     if (typed === undefined || ref === draft || !mayType) return false;
+    // The document has not got all its words yet, and the marker goes only with the tag: once the text is open.
+    if (early.has(ref)) {
+      marked.add(ref);
+      return false;
+    }
     const isDone = byPerson([ref], () => {
-      // The document has not got all its words yet: the marker is taken out as typing, and the tag alone is the act.
-      const line = early.get(ref)?.line;
-      if (!did(line ? [typed.tag] : [typed.words, typed.tag])) return false;
-      line?.edit(typed.from, typed.to, "");
-      if (line) redraw(ref, "");
+      if (!did([typed.words, typed.tag])) return false;
       show();
       return true;
     });
@@ -771,6 +774,11 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       join(ref, slot);
       if (slot !== "" && slot !== "value") redraw(ref, slot);
       allow();
+      if (slot === "" && !early.has(ref) && marked.delete(ref)) {
+        const line = drawing.frames.get(ref)?.p?.t;
+        const selected = getSelection();
+        tagTyped(ref, line && document.activeElement === line && selected?.rangeCount ? startIn(line, selected.getRangeAt(0)) : undefined);
+      }
       return {
         changed: () => { redraw(ref, slot); },
         closed: () => {
