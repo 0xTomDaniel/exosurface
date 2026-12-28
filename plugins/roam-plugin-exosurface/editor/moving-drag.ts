@@ -49,7 +49,8 @@ export function openDragger({ box, scroller, frames, blocks, newRef, act }: Drag
       const look = () => {
         ghost.style.left = `${String(at.x + 12)}px`;
         ghost.style.top = `${String(at.y + 8)}px`;
-        drop = dropAt({ blocks: blocks(), ref }, { rectOf: (one) => frames.get(one)?.getBoundingClientRect(), page: box.getBoundingClientRect(), wide: innerWidth > 640 }, at);
+        // Unseen, the lines have no place to drop it at.
+        drop = !box.checkVisibility() ? undefined : dropAt({ blocks: blocks(), ref }, { rectOf: (one) => frames.get(one)?.getBoundingClientRect(), page: box.getBoundingClientRect(), wide: innerWidth > 640 }, at);
         if (drop === undefined) {
           end();
           return;
@@ -66,7 +67,7 @@ export function openDragger({ box, scroller, frames, blocks, newRef, act }: Drag
         const by = at.y < Math.max(0, top) + 60 ? -10 : at.y > Math.min(innerHeight, bottom) - 50 ? 10 : 0;
         if (by !== 0) (scroller ?? window).scrollBy(0, by);
         if (drag?.look) lift();
-        if (by !== 0 || drag?.look) look();
+        if (by !== 0 || drag?.look || !box.checkVisibility()) look();
         if (!drag) return;
         drag.look = false;
         turn = requestAnimationFrame(tick);

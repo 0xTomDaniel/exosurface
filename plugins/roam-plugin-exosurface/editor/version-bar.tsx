@@ -6,21 +6,20 @@ interface Props {
   readonly when: string;
   /** In the place of the explanation: what goes on, or why something was not done. */
   readonly said: string | undefined;
-  /** Nothing is different today. */
-  readonly isSame: boolean;
+  /** What the person is told of it: that it is the same today, or what bringing it back would do. */
+  readonly about: string;
   readonly onOlder: (() => void) | undefined;
   readonly onNewer: (() => void) | undefined;
   readonly onNow: () => void;
-  /** Absent for a person who may only read, and where nothing is different. */
+  /** Absent for a person who may only read, and where it would change nothing. */
   readonly onBring: (() => void) | undefined;
   readonly isGoing: boolean;
 }
 
-export function VersionBar({ bar, when, said, isSame, onOlder, onNewer, onNow, onBring, isGoing }: Props) {
-  const about = isSame ? "You are looking at an earlier version. The surface is the same today." : `You are looking at an earlier version. ${onBring ? "Nothing changes until you bring it back." : "Looking changes nothing."}`;
+export function VersionBar({ bar, when, said, about, onOlder, onNewer, onNow, onBring, isGoing }: Props) {
   return (
     <div ref={bar} className="exo-bar" role="region" aria-label={`Version of ${when}`} tabIndex={-1}>
-      <span className="say" role="status"><b>{`${when}.`}</b> {said ?? about}</span>
+      <span className="say" role="status"><b>{`${when}.`}</b> {said ?? `You are looking at an earlier version. ${about}`}</span>
       <Way words="‹ Older" name="Older version" go={onOlder} />
       <Way words="Newer ›" name="Newer version" go={onNewer} />
       <button type="button" onClick={onNow}>Back to now</button>

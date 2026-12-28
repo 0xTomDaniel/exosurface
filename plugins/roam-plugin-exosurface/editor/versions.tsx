@@ -9,9 +9,9 @@ import type { Ref } from "./blocks.ts";
 import { type CursorPlace, type LivePage, scrollerOf } from "./live-page.ts";
 import type { DiagramPlace } from "./surface-drawing.tsx";
 import { VersionBar } from "./version-bar.tsx";
-import { type Blocks, nameOf } from "./version-blocks.ts";
+import { type Blocks, nameOf, onlyIn } from "./version-blocks.ts";
 import { openVersion, type VersionDrawing } from "./version-drawing.ts";
-import { lookAt } from "./version-look.ts";
+import { type Look, lookAt } from "./version-look.ts";
 import { readVersion } from "./version-read.ts";
 import { VersionsList } from "./versions-list.tsx";
 import { whenOf } from "./versions-said.ts";
@@ -54,9 +54,22 @@ export interface Versions {
 /** Longer after they came back, the person does something else by now. */
 const BACK_MS = 5_000;
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+/** What more the bar says of an old version. */
+function aboutOf(look: Look | undefined, mayBring: boolean): string {
+  if (look?.isSame) return "The surface is the same today.";
+  if (!mayBring) return "Looking changes nothing.";
+  return look?.isBringable === false ? "Bringing it back would change nothing: what was added since is kept." : "Nothing changes until you bring it back.";
+}
+/** The kept blocks that stayed when `version` was brought back by `act`: what the surface had then, by the version of the act itself, and `version` has not. */
+async function stayedAt(calls: Calls, act: string, version: Blocks): Promise<number> {
+  const { versions } = await calls.versions({}, BACKGROUND_CONTEXT);
+  const made = versions.find((one) => one.act === act);
+  if (made === undefined) throw new Error("the act has no version among the newest");
+  return onlyIn(await readVersion((asked) => calls.read(asked, BACKGROUND_CONTEXT), made.id), version).length;
+}
 const NOT_READ = "This version cannot be read just now.";
 
-/** The list, read anew by `load`: what is known of it stays, as no version ever changes. */
+/** The list, read anew by `load`: what is known of it already is not read again, as no version ever changes. */
 function useList(calls: Calls) {
   const [list, setList] = useState<Listed>();
   const [isFailed, setFailed] = useState(false);
@@ -67,6 +80,8 @@ function useList(calls: Calls) {
     const mine = ++run.current;
     const before = known.current;
     setFailed(false);
+    // Not the lines of last time: newer ones would push them down as the person presses one.
+    setList(undefined);
     try {
       const all: Version[] = [];
       for (let after: string | null = null, isWhole = false; !isWhole;) {
@@ -97,7 +112,7 @@ export function useVersions({ calls, page, box, name, send, isAgain, diagram }: 
   const [going, setGoing] = useState<string>();
   /** Why the last one was not done. */
   const [refused, setRefused] = useState<string>();
-  const [brought, setBrought] = useState<{ readonly words: string; readonly back: () => Promise<boolean> }>();
+  const [brought, setBrought] = useState<{ readonly cause: string; readonly words: string; readonly back: () => Promise<boolean> }>();
   const button = useRef<HTMLButtonElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   /** Where the person was when they came to the list. */
@@ -195,8 +210,12 @@ export function useVersions({ calls, page, box, name, send, isAgain, diagram }: 
       if (isHere) setRefused(whyNot(told));
       return;
     }
-    const stayed = ref !== undefined || look.kept === 0 ? "" : ` ${String(look.kept)} kept ${look.kept === 1 ? "block" : "blocks"} stayed.`;
-    setBrought({ words: line === undefined ? `You brought back the version of ${when}.${stayed}` : `You brought back “${line}” from ${when}.`, back });
+    setBrought({ cause, words: line === undefined ? `You brought back the version of ${when}.` : `You brought back “${line}” from ${when}.`, back });
+    // Not from what the person saw before: others may have kept a block, or let one go, until it was done.
+    if (ref === undefined) stayedAt(calls, cause, blocks).then(
+      (many) => many > 0 ? ` ${String(many)} kept ${many === 1 ? "block" : "blocks"} stayed.` : "",
+      () => " What is kept stayed.",
+    ).then((stayed) => { setBrought((now) => (now?.cause === cause ? { ...now, words: now.words + stayed } : now)); }, () => undefined);
     if (!isHere) return;
     shows.current = ref;
     leave();
@@ -229,9 +248,9 @@ export function useVersions({ calls, page, box, name, send, isAgain, diagram }: 
     ),
     look: at && when !== undefined && (
       <div className="old">
-        <VersionBar bar={bar} when={when} said={said} isSame={look?.isSame === true}
+        <VersionBar bar={bar} when={when} said={said} about={aboutOf(look, send !== undefined)}
           onOlder={older && (() => { lookNow(older); })} onNewer={newer && (() => { lookNow(newer); })} onNow={leave}
-          onBring={send && look && !look.isSame ? () => { void bring(); } : undefined} isGoing={going !== undefined} />
+          onBring={send && look?.isBringable ? () => { void bring(); } : undefined} isGoing={going !== undefined} />
         <h1 className="surface-name"><span>{name}</span></h1>
         {blocks && <OldSheet key={at.id} blocks={blocks} look={look} may={send === undefined ? null : going === undefined} diagram={diagram} bringBack={latest} />}
       </div>
@@ -285,6 +304,6 @@ function revisionOf(end: Settled): number | null | undefined {
   return refs.length === 0 ? null : revision;
 }
 function whyNot(end: Settled): string {
-  if (end.how === "answered") return "All of it is so already.";
+  if (end.how === "answered") return "There was nothing to bring back.";
   return (end.how === "refused" && "answer" in end ? (end.answer as { readonly say?: string }).say : undefined) ?? "This could not be saved.";
 }

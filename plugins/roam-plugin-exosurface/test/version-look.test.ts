@@ -37,7 +37,7 @@ void it("shared-page#acceptance-retained: each line that is different today says
     insert("pass", { type: "input", text: true, value: { holds: "check", value: false } }, { "": "Passports" }), ...table("t"),
   );
   const old = named(await page.finish("one"));
-  assert.deepEqual(await looks(page, old), { lines: [], since: [], kept: 0, isSame: true });
+  assert.deepEqual(await looks(page, old), { lines: [], since: [], isSame: true, isBringable: false });
   done(await page.act(change("museum", "nine", "ten")));
   done(await page.act({ do: "remove", ref: "tickets" }));
   done(await page.act(line("tram", "Tram 28 to the castle", "castle"), line("shop", "Shop", "castle")));
@@ -46,12 +46,12 @@ void it("shared-page#acceptance-retained: each line that is different today says
   done(await page.act(change("t-2", "Taxi", "Tram")));
   done(await page.act(line("coats", "Raincoats"), { do: "keep", ref: "coats", keep: "words" }));
   done(await page.act({ do: "priority", ref: "lunch", priority: "high" }));
-  const { lines, since, kept, isSame } = await looks(page, old);
+  const { lines, since, isSame, isBringable } = await looks(page, old);
   assert.deepEqual(lines.map(({ ref, now, alone }) => [ref, now, alone]), [
     ["museum", "Museum at ten", true], ["tickets", "not on the surface", true], ["dinner", "stands elsewhere", false], ["pass", "ticked", true], ["t-2", "Tram $80", true],
   ]);
   assert.deepEqual(since.map(({ parent, before: next, names }) => ({ parent, before: next, names })), [{ parent: null, before: "castle", names: ["Tram 28 to the castle", "Shop"] }, { parent: null, before: null, names: ["Raincoats"] }]);
-  assert.deepEqual([kept, isSame], [1, false]);
+  assert.deepEqual([isSame, isBringable], [false, true]);
 });
 
 void it("rule: on any two surfaces, what an old version tells as different is what bringing it back changes, and no more", async () => {

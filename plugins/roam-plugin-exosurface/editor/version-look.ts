@@ -8,7 +8,7 @@ import { type Blocks, nameOf, onlyIn, type Standing } from "./version-blocks.ts"
 /** The surface as it stands, its blocks in reading order. */
 export interface Now {
   readonly revision: number;
-  readonly blocks: readonly (Standing & { readonly keep: unknown })[];
+  readonly blocks: Blocks;
 }
 
 /** One block of the version that is different now. */
@@ -30,10 +30,10 @@ export interface Look {
   /** In the version's reading order. */
   readonly lines: readonly Differs[];
   readonly since: readonly Since[];
-  /** So many kept blocks were added since: they stay when the version is brought back. */
-  readonly kept: number;
-  /** Bringing it back would change nothing. */
+  /** Nothing is different, and nothing was added since. */
   readonly isSame: boolean;
+  /** Bringing it back would change something: what is kept stays, so not all that was added since goes. */
+  readonly isBringable: boolean;
 }
 
 const GONE = "not on the surface";
@@ -60,7 +60,7 @@ function changedTo(was: Standing, is: Standing): string {
 export function lookAt(version: Blocks, surface: Now): Look {
   const { blocks: now } = surface;
   // Cast: what is read of the surface and of a version is what was saved.
-  const told = backEdits(surface as Parameters<typeof backEdits>[0], version as Parameters<typeof backEdits>[1]);
+  const told = backEdits(surface as unknown as Parameters<typeof backEdits>[0], version as Parameters<typeof backEdits>[1]);
   const edits = told.ok ? told.edits : [];
   const [moved, changed] = [new Set<Ref>(), new Set<Ref>()];
   for (const edit of edits) {
@@ -79,7 +79,9 @@ export function lookAt(version: Blocks, surface: Now): Look {
     if (!changed.has(ref)) return [{ ref, now: isHeading(block) ? `this section ${ELSEWHERE}` : ELSEWHERE, alone: false }];
     return [{ ref, now: `${changedTo(block, is)}${moved.has(ref) ? `, and ${ELSEWHERE}` : ""}`, alone: true }];
   });
-  return { lines, since: sinceIn(version, now), kept: now.filter(({ ref, keep }) => keep !== null && !version.some((block) => block.ref === ref)).length, isSame: told.ok && edits.length === 0 };
+  const isBringable = !told.ok || edits.length > 0;
+  const old = new Set(version.map(({ ref }) => ref));
+  return { lines, since: sinceIn(version, now), isSame: !isBringable && now.every(({ ref }) => old.has(ref)), isBringable };
 }
 
 /** Where what was added stands among the lines that the version has too. */

@@ -5,6 +5,7 @@ import { it } from "node:test";
 import { breakable, holdBack, letGo } from "../demo/surface-page.ts";
 import { follow } from "../demo/report-follower.ts";
 import { insert, plain } from "./every-kind.ts";
+import { handleOn } from "./moving-hands.ts";
 import { oneServer, skip } from "./one-server.ts";
 import { undoingOn } from "./undoing-hands.ts";
 import { versionsOn } from "./versions-hands.ts";
@@ -233,6 +234,194 @@ void it("rule: by the keyboard alone a person opens the list and a version, each
     await browser.wait(`document.activeElement?.innerText === "Versions"`);
     await surface.upToDate();
     assert.deepEqual(await words(page), ["Museum at ten", "Tram 28", "Lunch at one or two"]);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("rule: the browser's Back while an old version is open leaves the surface, and coming back shows it as it is now, to be written on", { skip }, async () => {
+  const surface = await trip();
+  try {
+    const { page, hands, browser } = surface;
+    await browser.evaluate(`window.here = location.href; history.replaceState({}, "", "/"); history.pushState({}, "", here); dispatchEvent(new PopStateEvent("popstate"))`);
+    await surface.upToDate();
+    await hands.look(OLD);
+    await hands.sees("Museum at nine Now: Museum at ten");
+    await browser.evaluate("history.back()");
+    await browser.wait(`location.href !== here && ![...document.querySelectorAll("button")].some((one) => one.innerText === "Back to now")`);
+    done(await page.act(change("museum", "ten", "eleven")));
+    await browser.evaluate("history.forward()");
+    await hands.sees("Museum at eleven");
+    assert.deepEqual(await hands.buttons("Back to now"), []);
+    await surface.putCaret("lunch");
+    await surface.typeEach(" sharp");
+    await surface.saved((blocks) => { assert.equal(blocks.get("lunch")?.words[""], "Lunch at one sharp"); });
+    assert.deepEqual(await words(page), ["Museum at eleven", "Tram 28", "Lunch at one sharp"]);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("rule: a line held in a drag while the list and then an old version open by the keyboard moves nowhere, also when it is let go there, and can be dragged afterwards", { skip }, async () => {
+  const surface = await trip();
+  try {
+    const { page, hands, browser } = surface;
+    const hers = handleOn(browser);
+    const { revision } = await page.read();
+    /** Presses a button by the key, as the mouse holds the line. */
+    const key = async (words: string) => {
+      await hands.sees(words);
+      await browser.evaluate(`[...document.querySelectorAll(".exo-editor button")].find((one) => one.innerText.replace(/\\s+/g, " ").includes(${JSON.stringify(words)})).focus()`);
+      await surface.press("Enter");
+    };
+    await hers.lift("museum", { below: "tram" });
+    assert.deepEqual(await hers.lifted(), ["museum"]);
+    await key("Versions");
+    await hands.sees(OLD);
+    assert.equal((await page.read()).revision, revision);
+    await key(OLD);
+    await hands.sees("Museum at nine Now: Museum at ten");
+    await hers.letGo();
+    // The click of letting go is the drag's, until the browser has told of it.
+    await browser.evaluate("new Promise((done) => { setTimeout(done, 100); })");
+    await hands.press("Back to now");
+    await hands.seesNot("Museum at nine");
+    assert.deepEqual(await hers.lifted(), []);
+    assert.equal((await page.read()).revision, revision, "nothing was moved");
+    await hers.drag("lunch", { above: "museum" });
+    await surface.saved((blocks) => { assert.deepEqual([...blocks.keys()], ["lunch", "museum", "tram"]); });
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("rule: what a person typed before they went to look is one finished change, and Exo's answer to it stands on the surface when they come back", { skip }, async () => {
+  const surface = await trip();
+  try {
+    const { hands } = surface;
+    const report = await surface.reported();
+    const looks = () => new Set(report.heard.flatMap(({ causes }) => causes.filter(({ kind }) => kind === "edit").map(({ cause }) => cause))).size;
+    await surface.putCaret("lunch");
+    await surface.typeEach(" with");
+    await hands.look(OLD);
+    await report.hears("the look at what she typed", ({ causes }) => causes.some(({ kind }) => kind === "edit"));
+    assert.ok((await surface.exo.act({ do: "text", ref: "lunch", old: "with", new: "with Bob" })).ok);
+    await hands.sees("Lunch at one Now: Lunch at one with Bob");
+    await hands.press("Back to now");
+    await surface.says("lunch", "Lunch at one with Bob");
+    // Longer than a line that is left waits for its look.
+    await surface.browser.evaluate("new Promise((done) => { setTimeout(done, 3000); })");
+    assert.equal(looks(), 1);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("rule: while an old version is open no key reaches the surface under it: not the one that asks Exo, not the one that takes back", { skip }, async () => {
+  const surface = await trip();
+  try {
+    const { page, hands, browser } = surface;
+    const asks = `[...document.querySelectorAll('textarea[aria-label="Ask Exo"]')].some((one) => one.checkVisibility())`;
+    const ask = async () => { for (const type of ["rawKeyDown", "keyUp"]) await browser.call("Input.dispatchKeyEvent", { type, key: "j", code: "KeyJ", windowsVirtualKeyCode: 74, modifiers: 2 }); };
+    await ask();
+    await browser.wait(asks);
+    await ask();
+    await browser.wait(`!${asks}`);
+    await surface.putCaret("lunch");
+    await surface.typeEach(" sharp");
+    await surface.saved((blocks) => { assert.equal(blocks.get("lunch")?.words[""], "Lunch at one sharp"); });
+    await hands.look(OLD);
+    await ask();
+    await undoingOn(browser).undo();
+    // By the key: a press would close an empty box that asks Exo.
+    await surface.press("Escape");
+    await hands.seesNot("Museum at nine");
+    assert.equal(await browser.evaluate(asks), false);
+    assert.deepEqual(await words(page), ["Museum at ten", "Tram 28", "Lunch at one sharp"]);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("rule: where only a kept line was added since, the surface is not called the same, and the bar says that bringing back would change nothing", { skip }, async () => {
+  const surface = await trip();
+  try {
+    const { page, hands } = surface;
+    done(await page.act(line("tip", "Tip for the guide")));
+    done(await page.act({ do: "keep", ref: "tip", keep: "words" }));
+    await hands.look("changed 3 blocks");
+    await hands.sees("Added since: Tip for the guide");
+    await hands.sees("Bringing it back would change nothing: what was added since is kept.");
+    await hands.seesNot("the same today");
+    assert.deepEqual(await hands.buttons("Bring"), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("rule: the bar counts the kept blocks that stayed when the act was done, not when it was sent", { skip }, async () => {
+  const surface = await trip();
+  try {
+    const { page, hands, browser } = surface;
+    const bringWhile = async (keep: "words" | null) => {
+      await hands.look(OLD);
+      await hands.sees("Added since: Tram 28");
+      await holdBack(browser);
+      await hands.press("Bring this version back");
+      await hands.sees("Bringing it back");
+      done(await page.act({ do: "keep", ref: "tram", keep }));
+      await letGo(browser);
+      await hands.sees("You brought back the version of ");
+    };
+    await bringWhile("words");
+    await hands.sees("1 kept block stayed.");
+    await hands.press("Undo");
+    await surface.says("museum", "Museum at ten");
+    await bringWhile(null);
+    await surface.upToDate();
+    assert.deepEqual(await words(page), ["Museum at nine", "Lunch at one", "Walk home"]);
+    assert.doesNotMatch(await hands.reads(), /stayed/u);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("rule: opened again, the list shows no line before the newest are there: none moves from under the pointer", { skip }, async () => {
+  const surface = await trip();
+  try {
+    const { page, hands, browser } = surface;
+    await hands.press("Versions");
+    await hands.sees(OLD);
+    await surface.press("Escape");
+    done(await page.act(change("lunch", "one", "two")));
+    named(await page.finish("third"));
+    await surface.upToDate();
+    await holdBack(browser);
+    await hands.press("Versions");
+    await hands.sees("Reading the versions");
+    assert.deepEqual(await hands.buttons("added 3 blocks"), []);
+    await letGo(browser);
+    await hands.sees("Ann changed Lunch at two");
+    await hands.sees(OLD);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("rule: the list takes the focus when it opens and never again: someone else's change leaves it on the line a person chose", { skip }, async () => {
+  const surface = await trip();
+  try {
+    const { page, hands, browser } = surface;
+    await hands.press("Versions");
+    await hands.sees(OLD);
+    for (let n = 0; n < 3; n++) await surface.press("Tab");
+    const at = () => browser.evaluate<string>(`document.activeElement.innerText.replace(/\\s+/g, " ")`);
+    assert.match(await at(), /^\d+:\d\d [AP]M Ann added 3 blocks$/u);
+    done(await page.act(change("lunch", "one", "two")));
+    await hands.sees("Lunch at two");
+    assert.match(await at(), /^\d+:\d\d [AP]M Ann added 3 blocks$/u);
   } finally {
     await surface.close();
   }

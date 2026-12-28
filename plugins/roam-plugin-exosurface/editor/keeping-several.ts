@@ -3,6 +3,7 @@
 // elsewhere or Escape ends it.
 import { type MenuBlock, type MenuItem, openBlockMenu } from "./block-menu.ts";
 import type { Ref } from "./blocks.ts";
+import { whileSeen } from "./seen.ts";
 
 export interface SeveralOptions {
   /** Holds the drawn blocks. */
@@ -134,11 +135,11 @@ export function openSeveral({ box, frames, blocks, mayChange, offered, signal }:
   document.addEventListener("pointerdown", ({ target }) => {
     if (!handleAt(target) && !(target instanceof Element && target.closest(".menu"))) end();
   }, { capture: true, signal });
-  document.addEventListener("keydown", (event) => {
+  document.addEventListener("keydown", whileSeen(() => box, (event: KeyboardEvent) => {
     if (event.key !== "Escape" || to === undefined || (event.target instanceof Element && event.target.closest(".menu"))) return;
     event.preventDefault();
     end();
-  }, { signal });
+  }), { signal });
   signal.addEventListener("abort", () => { told.remove(); });
   return {
     start(ref) {

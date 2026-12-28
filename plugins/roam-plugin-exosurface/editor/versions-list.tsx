@@ -38,7 +38,10 @@ function Panel({ list, isFailed, opened, zone, at, button, onClose, onLeave, onL
   const panel = useRef<HTMLDivElement>(null);
   const [turned, setTurned] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
+    // As it opens, and never again: a line the person chose keeps the focus.
     panel.current?.focus({ preventScroll: true });
+  }, []);
+  useEffect(() => {
     const outside = ({ target }: PointerEvent) => {
       if (target instanceof Node && !panel.current?.contains(target) && !button.current?.contains(target)) onLeave();
     };

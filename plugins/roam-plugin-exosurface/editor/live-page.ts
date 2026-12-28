@@ -25,6 +25,7 @@ import { cellEdits, followControls, followField, type NotRead, suggestedEdits, t
 import { openSlashList } from "./slash-list.ts";
 import { type Did, type NamedText, type Sent, Undoing } from "./undoing.ts";
 import { type Act, type Edit, picksFor, type Selection, write } from "./writing.ts";
+import { whileSeen } from "./seen.ts";
 
 /** A block whose texts are to be open, all of them. */
 export interface Wanted {
@@ -789,14 +790,14 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   };
   /** A time or a number that the person is writing in is theirs until they are done with it: the browser takes back what they wrote. */
   const isWritingValue = (one: EventTarget | null) => (one instanceof HTMLInputElement || one instanceof HTMLTextAreaElement) && (one as (HTMLInputElement | HTMLTextAreaElement) & { dirty?: boolean }).dirty === true;
-  document.addEventListener("keydown", (event) => {
+  document.addEventListener("keydown", whileSeen(() => box, (event: KeyboardEvent) => {
     const { target } = event;
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== "z" || event.isComposing || event.defaultPrevented) return;
     if (!(target instanceof Element) || isWritingValue(target)) return;
     // Any other field, as the title or a comment, keeps the browser's own undo; and so does a page that shows another surface.
-    const isOurs = isInLines(target) || (!isField(target) && box.checkVisibility() && (target === document.body || box.parentElement?.contains(target) === true));
+    const isOurs = isInLines(target) || (!isField(target) && (target === document.body || box.parentElement?.contains(target) === true));
     if (isOurs) goBack(event, event.shiftKey);
-  }, { signal: life.signal });
+  }), { signal: life.signal });
   // From the browser's menu, and the keys that are only some systems'.
   box.addEventListener("beforeinput", (event) => {
     if (!event.inputType.startsWith("history") || event.target instanceof HTMLInputElement || isWritingValue(event.target) || !isInLines(event.target)) return;
@@ -900,9 +901,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     beside = lineBeside(event);
   }, { capture: true, signal: life.signal });
   /** A press on the empty part of the page and around it: below the last line it is there to write on, on a blank surface anywhere. */
-  around.addEventListener("click", (event) => {
-    // Not seen while an old version is looked at.
-    if (!(event.target instanceof Node) || !mayType || !known || inWords || !box.checkVisibility()) return;
+  around.addEventListener("click", whileSeen(() => box, (event: MouseEvent) => {
+    if (!(event.target instanceof Node) || !mayType || !known || inWords) return;
     const last = box.lastElementChild;
     const below = event.target.contains(box) && !(last && event.clientY < last.getBoundingClientRect().bottom);
     // The title too (title.tsx), but where it is a field itself.
@@ -917,7 +917,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       show(true);
       if (draft !== undefined) putCaret(draft, 0);
     }
-  }, { signal: life.signal });
+  }), { signal: life.signal });
   box.addEventListener("focusout", (event) => {
     const left = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>(".b")?.dataset["id"] : undefined;
     if (left !== undefined && left === draft && shown.length > 0) queueMicrotask(() => { if (!closed()) show(); });
