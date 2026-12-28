@@ -9,11 +9,11 @@ import type { CauseId } from "../editor/exo-on-surface.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import serverFacet from "../server.ts";
 import { StoreObject } from "../surface-store.ts";
-import { comparedWith, onHost, recordedForms } from "./saved-forms.ts";
+import { checkedForms, onHost } from "./saved-forms.ts";
 
 void it("acceptance-safe-update: every table, document and thing value the plugin saves has the form that is recorded for its version", async () => {
-  const { unrecorded, broken } = await comparedWith(recordedForms());
-  assert.deepEqual([...broken, ...unrecorded], [], "a form this plugin saves is not as recorded: README.md, \"Before you publish\"");
+  const { problems } = await checkedForms();
+  assert.deepEqual(problems, [], "a form this plugin saves is not as recorded: README.md, \"Before you publish\"");
 });
 
 void it("acceptance-safe-update: a table that grew on main opens from its version 1 in the plugin's own store, with its rows", async () => {

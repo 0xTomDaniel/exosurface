@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
 import { within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../contract.ts";
-import { addForms, comparedWith, recordedForms, takeForms } from "../test/saved-forms.ts";
+import { addForms, checkedForms, takeForms } from "../test/saved-forms.ts";
 import { REMOVED, shownTo, WHOLE } from "./backed-up.ts";
 import { closing, runDemo } from "./limits.ts";
 import { openSaved, PRESSED, takeSurface, TYPED } from "./saved-surface.ts";
@@ -15,14 +15,14 @@ const say = (step: string, what: string) => { process.stdout.write(`${step}: ${w
 const inWords = (what: unknown): string => (typeof what === "string" ? what : Array.isArray(what) ? what.map(inWords).join(" | ") : JSON.stringify(what));
 
 async function show(): Promise<void> {
-  const { forms, unrecorded, broken } = await comparedWith(recordedForms());
-  assert.deepEqual([...broken, ...unrecorded], []);
+  const { forms, problems } = await checkedForms();
+  assert.deepEqual(problems, []);
   const grown = Object.entries(forms).filter(([, versions]) => Object.keys(versions).length > 1).map(([name, versions]) => `${name}, now version ${String(Object.keys(versions).length)}`);
   say("forms", `all ${String(Object.keys(forms).length)} tables, documents and values this plugin saves are as recorded; grown since their first version: ${grown.join("; ") || "none"}`);
 
   const older = await openSaved();
   closing("Pi Roam and the scripted model", older.close);
-  say("started", "Pi Roam, with this build of the plugin, on the data folder that the older build left");
+  say("started", "Pi Roam, with this build of the plugin, on the store that the older build left");
   const { open, report, typed, whole } = await shownTo(older.server, older.ann, older.session, "a new page");
   const beside = (what: string, saved: unknown, shown: unknown) => {
     const isSame = isDeepStrictEqual(shown, saved);
@@ -38,7 +38,6 @@ async function show(): Promise<void> {
   assert.deepEqual(older.lost(), []);
   say("on disk", "every row the older build saved is still there");
 
-  assert.equal(older.waited, 1);
   const press = report.value.causes.find(({ cause }) => cause === PRESSED);
   assert.ok(press !== undefined && press.ended === undefined, "the press waits");
   say("the press on Go", "saved: waits for Exo; shown: waits for Exo");
@@ -46,8 +45,7 @@ async function show(): Promise<void> {
   await until(report, ({ causes }) => causes.some(({ cause, state }) => cause === PRESSED && state === "done"), within("Exo to answer the press", context));
   const acts = await (await older.server.client(older.ann, context)).get(SurfaceActs, { session: older.session }, context);
   assert.deepEqual(await acts.press({ cause: PRESSED, ref: "go", page: "a new page" }, context), { ok: true });
-  await older.rested();
-  assert.equal(older.asked(), 1);
+  assert.equal(await older.asked(), 1);
   say("then", "Exo got that press once and answered it, also when the page sent it again");
   assert.ok((await open.act({ do: "putBack", ref: REMOVED })).ok);
   const { lines } = (await shownTo(older.server, older.ann, older.session, "one more page")).whole;

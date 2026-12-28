@@ -16,11 +16,16 @@ type Document = ReturnType<typeof surfacesPlugin.document>;
 interface Served { readonly kind: string; readonly name: string }
 type Saved = { readonly kind: "table"; readonly form: Table } | { readonly kind: "document"; readonly form: Document };
 /** By the object that keeps it and its own name, both without the plugin's: the fingerprint of each version. */
-export type Forms = Readonly<Record<string, Readonly<Record<string, string>>>>;
+type Forms = Readonly<Record<string, Readonly<Record<string, string>>>>;
 
 const RECORD = fileURLToPath(new URL("saved/forms.json", import.meta.url));
-export const recordedForms = () => JSON.parse(readFileSync(RECORD, "utf8")) as Forms;
+const recordedForms = () => JSON.parse(readFileSync(RECORD, "utf8")) as Forms;
 const recordForms = (forms: Forms) => { writeFileSync(RECORD, `${JSON.stringify(forms, null, 2)}\n`); };
+/** The forms as the code has them now, and what is wrong with them beside the record, each problem by the name of its table, document or value. */
+export async function checkedForms(): Promise<{ readonly forms: Forms; readonly problems: readonly string[] }> {
+  const { forms, unrecorded, broken } = await comparedWith(recordedForms());
+  return { forms, problems: [...broken, ...unrecorded] };
+}
 /** Writes the record anew, from the forms of now alone. */
 export const takeForms = async () => { recordForms((await comparedWith({})).forms); };
 /** Adds to the record what is new, and gives it; refused while anything that is in the record is not as it was. */
@@ -99,8 +104,8 @@ function versionsOf(one: Saved): readonly (Table | Document)[] {
   return versions;
 }
 
-/** The forms as the code has them now, and what is wrong with them beside `recorded`, each problem by the name of its table, document or value. */
-export async function comparedWith(recorded: Forms): Promise<{ readonly forms: Forms; readonly unrecorded: readonly string[]; readonly broken: readonly string[] }> {
+/** What only `unrecorded` names is new, and may be added; what `broken` names may not. */
+async function comparedWith(recorded: Forms): Promise<{ readonly forms: Forms; readonly unrecorded: readonly string[]; readonly broken: readonly string[] }> {
   const saved = await savedNow();
   const forms: Record<string, Record<string, string>> = {};
   const [unrecorded, broken]: [string[], string[]] = [[], []];

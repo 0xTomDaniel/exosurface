@@ -87,7 +87,7 @@ One A2UI and one zod serve the whole page, at the BB plugin's versions: `built/v
 A surface saved by a published version opens in every later one. Two things in `test/saved/` hold that:
 
 - `forms.json`: the form of every table, document and thing value the plugin saves, by version. `test/saved-forms.test.ts` compares the code with it in under a second and names what differs.
-- `server.sql` and `session.sql`: a surface as a build left it on disk, with a comment, a kept line, removed lines and a press that waits. `demo/surface-update` opens it in the build of now and prints what was saved beside what is shown.
+- `server.sql`: a surface as a build left it on disk, with a comment, a kept line, removed lines and a press that waits. `demo/surface-update` opens it in the build of now and prints what was saved beside what is shown.
 
 To change what is saved, keep the old version in the code and add the next one with a step from it: `evolveTable` for a table, a higher `version` with `migrate` for a `json` column, a document or a thing value (Pi Roam's `docs/data.md`). Then `demo/surface-update add` puts the new version in the record; it refuses while anything recorded is changed.
 

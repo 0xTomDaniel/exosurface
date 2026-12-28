@@ -1,6 +1,6 @@
 // A surface as a build of this plugin left it on disk when Pi Roam stopped, and the same surface opened by the build of now: what
-// demo/surface-update.ts and test/surface-update.test.ts share. Pi Roam's whole data folder is kept as text, a row a line: its
-// server's store and the store of Exo's session. Pi Roam opens and carries over everything itself.
+// demo/surface-update.ts and test/surface-update.test.ts share. Pi Roam's server store is kept as text, a row a line. Pi Roam
+// opens it and carries everything over itself.
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -21,7 +21,7 @@ import { drawn, REMOVED, SHORTER } from "./backed-up.ts";
 import { PRESS, TOOLS, turnsOf } from "./estimate.ts";
 import { type ScriptedModel, scriptedModel, wordsOf } from "./scripted-model.ts";
 
-const SAVED = fileURLToPath(new URL("../test/saved/", import.meta.url));
+const SAVED = fileURLToPath(new URL("../test/saved/server.sql", import.meta.url));
 /** The home folder in the text, on whatever machine it was taken. */
 const HOME = "/home/of-the-older-build";
 /** The words typed on the surface, and the press Exo has not answered. */
@@ -29,7 +29,6 @@ export const TYPED = "We leave at nine ";
 export const PRESSED = "waiting press";
 
 const storeOf = (dataDir: string) => join(dataDir, "server", "store.sqlite");
-const workerOf = (dataDir: string, session: string) => join(dataDir, "workers", session, "store.sqlite");
 const named = (name: string) => `"${name.replaceAll('"', '""')}"`;
 /** What Pi Roam notes of its own kinds, anew at each start: most of the text, and nothing anybody saved. */
 const OF_ROAM = new Set(["pi.things.store:pi.things.kind-forms", "pi.things.store:pi.things.request-forms"]);
@@ -123,9 +122,9 @@ export async function takeSurface(): Promise<void> {
     await server.stop(context);
     if (storedAct(server.dataDir, session, PRESSED)?.["waiting"] !== 1 || exo.requests.some(({ messages }) => messages.some((one) => isPress(wordsOf(one)))))
       throw new Error("Pi Roam had the press before it stopped: take it again");
-    const build = execFileSync("git", ["rev-parse", "--short=12", "HEAD"], { cwd: SAVED, encoding: "utf8" }).trim();
-    for (const [name, file] of [["server.sql", storeOf(server.dataDir)], ["session.sql", workerOf(server.dataDir, session)]] as const)
-      writeFileSync(join(SAVED, name), `-- Taken by demo/surface-update take, from the build ${build}.\n${unnamed(textOf(file), machine)}`);
+    const build = execFileSync("git", ["rev-parse", "--short=12", "HEAD"], { cwd: dirname(SAVED), encoding: "utf8" }).trim();
+    // Not the store of Exo's session: nothing a surface shows is in it, and Pi Roam wakes the session without it, with an empty conversation.
+    writeFileSync(SAVED, `-- Taken by demo/surface-update take, from the build ${build}.\n${unnamed(textOf(storeOf(server.dataDir)), machine)}`);
   } finally {
     try { await server.close(context); } finally { await exo.close(); }
   }
@@ -154,21 +153,18 @@ function lost(before: Rows, now: Rows): string[] {
   }));
 }
 
-/** The older build's data folder made again in a new place, and the build of now started on it. Exo's model waits until `answer`. */
+/** The older build's store made again in a new place, where the press waits, and the build of now started on it. Exo's model waits until `answer`. */
 export async function openSaved() {
   const folder = await mkdtemp(join(tmpdir(), "exosurface-older-"));
   const dataDir = join(folder, "data");
-  const again = async (name: string, file: string) => {
-    await mkdir(dirname(file), { recursive: true });
-    const database = new DatabaseSync(file);
-    try { database.exec(`BEGIN; ${readFileSync(join(SAVED, name), "utf8").replaceAll(HOME, join(folder, "home"))} COMMIT;`); } finally { database.close(); }
-  };
-  await again("server.sql", storeOf(dataDir));
-  const before = rowsOf(storeOf(dataDir));
-  const [act] = [...before].flatMap(([table, rows]) => (table.endsWith(".dispatches") ? [...rows.values()].filter(({ cause }) => cause === PRESSED) : []));
+  const store = storeOf(dataDir);
+  await mkdir(dirname(store), { recursive: true });
+  const database = new DatabaseSync(store);
+  try { database.exec(`BEGIN; ${readFileSync(SAVED, "utf8").replaceAll(HOME, join(folder, "home"))} COMMIT;`); } finally { database.close(); }
+  const before = rowsOf(store);
+  const [act] = [...before].flatMap(([table, rows]) => (table.endsWith(".dispatches") ? [...rows.values()].filter(({ cause, waiting }) => cause === PRESSED && waiting === 1) : []));
   if (act === undefined) throw new Error("no press waits in the older build's store");
   const session = String(act["session"]) as SessionId;
-  await again("session.sql", workerOf(dataDir, session));
   const exo = await model();
   const answer = exo.hold();
   await writeFile(join(dataDir, "models.json"), modelsFile(exo));
@@ -186,13 +182,13 @@ export async function openSaved() {
       server, session, answer, close,
       /** Who wrote on the surface, signed in again. */
       ann: { kind: "person", person: String(act["person"]) as PersonId, name: String(act["name"]) } satisfies PagePerson,
-      /** The press as the older build saved it: 1 while it waited. */
-      waited: act["waiting"],
-      lost: () => lost(before, rowsOf(storeOf(started.dataDir))),
-      /** How often Exo was asked that press. */
-      asked: () => turnsOf(exo).filter(isPress).length,
-      /** Waits until Exo has nothing left to do on it. */
-      rested: () => asleep(started, session),
+      /** What the older build saved and is no longer in the store. */
+      lost: () => lost(before, rowsOf(store)),
+      /** How often Exo was asked that press, once it has nothing left to do on the surface. */
+      asked: async () => {
+        await asleep(started, session);
+        return turnsOf(exo).filter(isPress).length;
+      },
     };
   } catch (error) {
     await close();

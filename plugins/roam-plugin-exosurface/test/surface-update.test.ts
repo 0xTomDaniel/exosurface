@@ -1,4 +1,4 @@
-// shared-page#acceptance-safe-update: Pi Roam's server started on the data folder an older build of this plugin left
+// shared-page#acceptance-safe-update: Pi Roam's server started on the store an older build of this plugin left
 // (saved/, taken by demo/surface-update), then the surface as the signed-in person who wrote it reads it.
 import assert from "node:assert/strict";
 import { it } from "node:test";
@@ -14,11 +14,10 @@ void it("acceptance-safe-update: a surface an older build saved shows every word
     assert.deepEqual(older.lost(), [], "a step of a table lost what the older build saved in it");
     assert.deepEqual({ typed, ...whole }, { typed: TYPED, ...WHOLE });
     const press = () => report.value.causes.find(({ cause }) => cause === PRESSED);
-    assert.deepEqual([older.waited, press()?.ref, press()?.ended], [1, "go", undefined], "the press waits");
+    assert.deepEqual([press()?.ref, press()?.ended], ["go", undefined], "the press waits");
     older.answer();
     await until(report, () => press()?.state === "done", within("Exo to answer the press", context));
-    await older.rested();
-    assert.equal(older.asked(), 1, "Exo was asked that press once");
+    assert.equal(await older.asked(), 1, "Exo was asked that press once");
     assert.ok((await open.act({ do: "putBack", ref: REMOVED })).ok);
     assert.ok((await open.read()).blocks.some(({ ref, words }) => ref === REMOVED && words[""] === "Buy stamps"), "the line Exo removed is back");
     assert.deepEqual(older.server.errors, []);
