@@ -24,7 +24,7 @@ export const SUMMARY = "Summary: a trip is being planned.";
 /** Words said first and never again: only the history has them after a compaction. */
 export const EARLY = "The hotel is called Quirinale";
 /** About 25,000 tokens: Pi Roam keeps the newest 20,000 as they are, so what came before this is what a summary replaces. */
-const LONG = "plan ".repeat(20_000);
+export const LONG = "plan ".repeat(20_000);
 
 /** The model of these tests. It answers a turn as `answers` says, and sums a conversation up as SUMMARY. */
 export async function countingModel() {
@@ -61,7 +61,7 @@ export async function offer(server: TestServer, model: CountingModel, models: re
 }
 
 /** The provider that offers `id` to sessions made in the Pi, once it does. */
-async function providerOf(server: TestServer, id: string): Promise<ProviderId> {
+export async function providerOf(server: TestServer, id: string): Promise<ProviderId> {
   const { pi } = await thingsStore(server.host, context);
   return server.host.root(async (ctx) => {
     const models = await ctx.get(SessionModels, { workspace: pi, agents: "new" });
@@ -97,7 +97,7 @@ export interface Talk {
   release(): void;
 }
 
-/** A surface of `who`'s whose Exo uses `choice`, with a conversation on it: EARLY, then so many words that a summary replaces EARLY. `used`: the tokens it takes by then. */
+/** A surface of `who`'s whose Exo uses `choice`, with a conversation on it: EARLY, answered with so many words that a summary replaces EARLY. `used`: the tokens it takes by then. */
 export async function longTalk(server: TestServer, who: PagePerson, model: CountingModel, choice: TestModel, used: number): Promise<Talk> {
   const provider = await providerOf(server, choice.id);
   const { pi } = await thingsStore(server.host, context);
@@ -172,8 +172,7 @@ export async function longTalk(server: TestServer, who: PagePerson, model: Count
     },
     release: () => { release(); },
   };
-  await talk.say(EARLY);
-  await talk.say(LONG, { say: "Noted.", used });
+  await talk.say(EARLY, { say: LONG, used });
   return talk;
 }
 

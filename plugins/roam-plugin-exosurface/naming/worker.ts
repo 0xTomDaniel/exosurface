@@ -8,6 +8,7 @@ import { ModelProvider, SessionModels } from "@earendil-works/pi-roam/v1/provide
 import { type Api, type AssistantMessage, defineExtension, GenerationTask, hook, type Model, type Models, normalizeContext, type SimpleStreamOptions } from "@earendil-works/pi-roam/v1/worker";
 import { type InterfaceHeld, SessionSettings, thingHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ModelProviderCode } from "@earendil-works/pi-roam/v1/worker/providers";
+import { pointsOf } from "../compaction.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import type { ServerHost } from "../server-host.ts";
 import { Asking, uses } from "./ask-contract.ts";
@@ -33,10 +34,12 @@ type Question = Parameters<Models["completeSimple"]>[1];
 
 export function serveAsking(host: ServerHost): void {
   contribute(host, surfacesPlugin.id("asked-providers"), (self) => {
-    // The providers the session's agents may use, for the keys of requests.
-    thingHarness(self, ModelProvider, (things) => {
+    const points = pointsOf(self);
+    // The providers the session's agents may use, for the keys of requests; and, as a plugin has one part on them, for the
+    // points of compaction, which alone a turn waits for.
+    thingHarness(self, ModelProvider, (things, objects) => {
       providers.now = things;
-      return {};
+      return { ready: points(things, objects) };
     });
   });
   host.serve(
