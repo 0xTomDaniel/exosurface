@@ -131,7 +131,7 @@ export const SAYS = {
     "Reads one section as it is saved now: a heading and everything under it. `ref` is the heading's or any block's in it; `from` instead starts at that block, as for a match far down. With neither: `index`, every section's ref, heading path and level, then what stands before the first heading. " +
     "It answers the surface's revision, the blocks in reading order, each with its ref, type, value, parent and words, and in `keep` what is kept among them or around them. " +
     `${PARTS} The same goes for each section your turn started with, by its own \`next\` and \`ref\`, no \`ref\` where it is null, and for its index, by the \`next\` beside it and no \`ref\`. One with \`from\` starts at that block, which your act is about: a read without \`after\` gives it from its beginning. \`sectionsLeft\` is how many more there was no room for. ` +
-    "Only a block too long for one answer is cut inside: `cut` says how far of `of` this piece goes, and the next piece follows; `valueText` is a piece of its value as JSON. " +
+    "Only a block too long for one answer, or the one your act is about where it is too long for its place in your turn's start, is cut inside: `cut` says how far of `of` this piece goes, and the next piece follows; `valueText` is a piece of its value as JSON. " +
     "In a path \"…\" stands for what was left out; a heading's whole words are in its block.",
   search:
     "Finds words anywhere on the surface as it is saved now, in headings and content, folded ones too, upper and lower case alike. Each match has the block's `ref`, the `section` it is in, its heading path and an excerpt; read({from: ref}) gives what stands there, and the `revision` to change it with: a search's is for no change. " + PARTS,

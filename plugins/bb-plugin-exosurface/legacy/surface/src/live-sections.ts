@@ -347,9 +347,9 @@ const indexRun = (blocks: readonly Shown[], letters: number): Run<IndexRow & Row
   ({name: INDEX, order: blocks, rows: new Sections(blocks).index().map(({ref, path, level}) => ({ref, path: pathWithin(path, pathRoom(letters)), level, more: 0})), sizeOf: () => 0});
 const rowOf = ({ref, path, level}: IndexRow): IndexRow => ({ref, path, level});
 
-/** A part of `section` in `room` letters, from the block `from` on when it is one of its blocks. */
+/** A part of `section` in `room` letters, from the block `from` on when it is one of its blocks: that one is cut when it has no room whole, for the part is given for its sake. */
 function partOf(saved: Saved, {ref, path, blocks}: Section, place: Place, {room = place.letters, from}: {room?: number; from?: Ref | undefined} = {}): {filling: Filling; section: SectionPart; reason: string | null} {
-  const filling = new Filling(saved, place, room), section: SectionPart = {ref, path: pathWithin(path, pathRoom(room)), keep: [], blocks: []};
+  const filling = new Filling(saved, from === undefined ? place : {...place, letters: room}, room), section: SectionPart = {ref, path: pathWithin(path, pathRoom(room)), keep: [], blocks: []};
   filling.spend(section.path);
   const start = place.after === undefined && from !== undefined ? Math.max(0, blocks.findIndex(block => block.ref === from)) : 0;
   return {filling, section, reason: filling.goesOnIn(sectionName(ref)) ? filling.takeBlocks(sectionName(ref), blocks.slice(start), section) : OTHER_READ.reason};

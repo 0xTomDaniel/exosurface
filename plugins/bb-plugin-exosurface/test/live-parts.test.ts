@@ -146,6 +146,19 @@ void test('rule: a turn starts with the block it is about: a part that would not
   assert.deepEqual([crowded.sections.at(-1)?.ref, crowded.sections.at(-1)?.blocks[0]?.ref], ['e', 'e-200']);
 });
 
+void test('rule: a turn starts with a piece of the block it is about when that is larger than its section\'s share, and goes on after that piece', () => {
+  const row = (name: string) => [heading(name, name), ...Array.from({length: 300}, (_, n) => line(`${name}-${String(n)}`, 'word '.repeat(n === 250 ? 2_000 : 20)))];
+  const blocks = [...row('a'), ...row('b'), ...row('c')], saved = {revision: 3, blocks}, start = startPart(saved, ['b-250', 'a-1', 'c-1'], 18_000), b = start.sections[1];
+  assert.ok(b && letters(start) <= 18_000);
+  const [first] = b.blocks;
+  assert.deepEqual([b.from, b.blocks.length, first?.ref, first?.cut?.from], ['b-250', 1, 'b-250', 0]);
+  assert.ok((first?.words['']?.length ?? 0) > 1_000, 'as much of it as there is room for');
+  const {next} = b;
+  assert.ok(next !== null);
+  const rest = parts(() => 18_000, place => sectionPart(saved, {ref: 'b'}, {...place, after: place.after ?? next}));
+  assert.deepEqual(joined([{section: b}, ...rest]), asRead(blocks.slice(552, 602)));
+});
+
 void test('rule: whatever `after` holds, it is refused, or reading gets further with every part and ends', () => {
   const blocks = [line('open', 'may '.repeat(3_000)), heading('h', 'Budget'), ...Array.from({length: 40}, (_, n) => block(`l${String(n)}`, {'': `may ${'x'.repeat(60)}`, title: 'may', summary: 'in may'})), line('long', 'may '.repeat(3_000)), heading('days', 'Itinerary')];
   const saved = {revision: 9, blocks: blocks.map((one, n) => n % 7 === 0 ? {...one, typed: 5} : one)};
@@ -178,7 +191,7 @@ const anyRun = (seed: number) => {
   const random = (below: number) => { state = (Math.imul(state, 1_103_515_245) + 12_345) >>> 0; return Math.floor(state / 2 ** 32 * below); };
   const words = (most: number) => Array.from({length: random(most)}, () => ['may ', 'x', '<', '"', '\n', '\u{1F600}', 'é', 'tram ', 'Белен ', '電車'][random(10)] ?? '').join('');
   const text = () => words([4, 30, 300, 30, 4, 9_000][random(6)] ?? 4);
-  const keep = () => random(8) === 0 ? {what: random(2) === 0 ? 'words' : 'value', by: ann} as Shown['keep'] : null;
+  const keep = () => random(8) === 0 ? {what: random(2) === 0 ? 'words' : 'value', by: ann, ...random(2) === 0 ? {group: `1-${'x'.repeat(80)}`, open: 'untyped'} : {}} as Shown['keep'] : null;
   const fresh = (parent: string | null) => {
     const ref = `r${String(made++)}`, more = {parent, keep: keep(), typed: revision};
     if (random(4) === 0) return heading(ref, text(), 1 + random(5), more);
