@@ -1,11 +1,14 @@
 // TEST ONLY: the plugin's own server code, which says when it gets the words a turn ended with, and takes them on once the
-// test lets it. It takes server.ts's place on a test server.
+// test lets it. A test may also have it get the end of a turn and not keep it. It takes server.ts's place on a test server.
 import type { EventEmitter } from "node:events";
 import { defineFacet, type SessionId } from "@earendil-works/pi-roam/v1";
+import { switchesValue } from "@earendil-works/pi-roam/v1/harness";
+import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
 import { serveActs } from "../acts.ts";
-import { type Ended, SurfaceActs } from "../contract.ts";
+import { type Ended, type Over, SURFACE_TOOLS, SurfaceActs, SurfaceToolsKind } from "../contract.ts";
 import { serveDispatch } from "../dispatch.ts";
 import { serveNaming } from "../naming/server.ts";
+import { surfacesPlugin } from "../plugin.ts";
 import { serveReport } from "../report.ts";
 import { having } from "./silent-server.ts";
 
@@ -18,10 +21,17 @@ export interface Arrival {
   /** Lets the server take them on. */
   readonly goOn: () => void;
 }
-type Factory = (params: unknown, ...rest: unknown[]) => { ended(ended: Ended, ctx: unknown): Promise<unknown> };
+/** Said when a turn is over, with an `OverArrival`, while a test listens; else the server keeps the end as ever. */
+export const OVER = "exosurface-test-over-arrives";
+export interface OverArrival {
+  /** Answers that the end is not kept. */
+  readonly notKept: () => void;
+}
+type Factory = (params: unknown, ...rest: unknown[]) => { ended(ended: Ended, ctx: unknown): Promise<unknown>; over(over: Over, ctx: unknown): Promise<unknown> };
 
 export default defineFacet((host) => {
   const server = Symbol("server");
+  serveToolSwitches(host, SurfaceToolsKind, SURFACE_TOOLS, surfacesPlugin.thingValue(SurfaceToolsKind, "switches", switchesValue(SURFACE_TOOLS)));
   serveDispatch(host);
   serveNaming(host);
   serveReport(host);
@@ -32,6 +42,13 @@ export default defineFacet((host) => {
       ended: async (ended, ctx) => {
         await new Promise<void>((goOn) => (process as EventEmitter).emit(ARRIVES, { server, ending: { ...ended, ...(params as { readonly session: SessionId }) }, goOn } satisfies Arrival));
         return acts.ended(ended, ctx);
+      },
+      over: async (over, ctx) => {
+        const { promise, resolve } = Promise.withResolvers<undefined>();
+        const isHeard = (process as EventEmitter).emit(OVER, { notKept: () => { resolve(undefined); } } satisfies OverArrival);
+        if (!isHeard) return acts.over(over, ctx);
+        await promise;
+        return { kept: false };
       },
     };
   };
