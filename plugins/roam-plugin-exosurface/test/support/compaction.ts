@@ -146,7 +146,8 @@ export async function longTalk(server: TestServer, who: PagePerson, model: Count
       const [turns, sums] = [model.requests.length, model.summed.length];
       model.answers(...answers);
       await main.submit({ parts: [words], whenBusy: "followUp", requestId: uuidv7() }, context);
-      while (model.requests.length === turns) await sleep(5);
+      // Its own: another conversation may go on meanwhile.
+      while (!model.requests.slice(turns).some(({ messages }) => messages.some((message) => wordsOf(message).includes(words)))) await sleep(5);
       await until(main.view, (view) => {
         const live = (view as ConversationView | null)?.docs["pi.live"];
         return live !== undefined && live["run"] === undefined && live["compactions"] === undefined;

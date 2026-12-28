@@ -39,7 +39,6 @@ export function pointsOf(self: Self) {
       const models = await ctx.get(SessionModels, { workspace: here.info.value.workspace, agents: "own" });
       await until(models.complete, (complete) => complete, ctx);
       const rows = (await models.list?.({}, ctx)) ?? [];
-      if (context.abortSignal?.aborted === true) return; // The one after it knows better.
       const modelOverrides = Object.fromEntries(rows.flatMap(({ provider, models: offered }) => offered.flatMap(({ model, contextWindow }) => {
         const type = types.get(provider);
         const begins = type === undefined ? undefined : beginningAt(compactionPoint(type, model), contextWindow);
