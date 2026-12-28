@@ -28,7 +28,6 @@ import {
   queries,
   query,
   reportError,
-  Session,
   SessionId,
   sleep,
   type Static,
@@ -496,8 +495,8 @@ const STARTS = 3;
 /** How often the deaths counted so far are looked at. It decides how soon they tell, not how many are seen (`deathsOf`). */
 const LOOK_EVERY = 250;
 const ASK_EVERY = 1_000;
-/** The longest a dead worker rests here: Pi Roam lets one that died often rest up to 10 min, and never starts one again whose start threw. */
-const LONGEST_REST = 5_000;
+/** How long a held worker may be gone in one go before the session is let go: Pi Roam lets one that died often rest up to 10 min, and never starts one again whose start threw. */
+const LONGEST_GONE = 90_000;
 /** Pi Roam starts the acts behind a turn that was stopped or broke only with another input. */
 const GO_ON = "The turn before this one broke and is over. Answer only what is new here.";
 
@@ -505,15 +504,13 @@ const GO_ON = "The turn before this one broke and is over. Answer only what is n
  * Counts the deaths of the session's worker until `ctx` ends, by a hold: Pi Roam starts a held worker again, and each death
  * fails the hold, however short the life was. One that is dead as the count begins counts as one. A hold fails too when the
  * worker is stopped until someone asks for it again, so the runner says whether it died; and it fails anew, with no start in
- * between, when another hold is taken on a dead worker.
- * One still dead after `LONGEST_REST` is started here, unless its session was stopped, archived or deleted. Of a start that
- * throws the runner tells nothing: it is counted here.
+ * between, when another hold is taken on a dead worker. `isGone`: none lived for `LONGEST_GONE`, whatever the reason.
  */
-function deathsOf({ host, runner, sessions }: Pick<ServerRuntime, "host" | "runner" | "sessions">, session: SessionId, ctx: Context): () => number {
+function deathsOf({ host, runner }: Pick<ServerRuntime, "host" | "runner">, session: SessionId, ctx: Context): { count: () => number; isGone: () => boolean } {
   ctx.abortSignal?.throwIfAborted();
   let deaths = 0;
-  let fails = 0;
-  let failedAt: number | undefined;
+  let wasFailed = false;
+  let goneSince: number | undefined;
   const held = host.hold(SessionControl, { session }, ctx);
   ctx.abortSignal?.addEventListener("abort", () => { held.release(); }, { once: true }); // Nothing else ends a hold.
   /** The hold may fail just before the runner sees the worker's end, which it then tells for 1 s at least. */
@@ -525,9 +522,10 @@ function deathsOf({ host, runner, sessions }: Pick<ServerRuntime, "host" | "runn
     return false;
   };
   const count = async ({ kind }: typeof held.state.value) => {
-    const isNew = kind === "failed" && failedAt === undefined;
-    if (kind === "failed") fails += 1;
-    failedAt = kind === "failed" ? (failedAt ?? performance.now()) : undefined;
+    const isNew = kind === "failed" && !wasFailed;
+    wasFailed = kind === "failed";
+    if (wasFailed) goneSince ??= performance.now();
+    else if (kind === "live") goneSince = undefined;
     if (isNew && (await isDead().catch(() => false))) deaths += 1;
   };
   void (async () => {
@@ -535,32 +533,12 @@ function deathsOf({ host, runner, sessions }: Pick<ServerRuntime, "host" | "runn
     await count(states.value);
     states.start(async (call) => { if (call.kind === "value") await count(call.value); });
   })().catch(() => undefined); // Only when `ctx` ended.
-  const startAgain = async () => {
-    const [place] = await host.root(async (root) => (await root.get(Things, {})).archivedOf({ workspaces: [session] }, root), ctx);
-    if (place === undefined || place.archived) return;
-    const before = fails;
-    sessions.recover(Session({ session }));
-    await sleep(LOOK_EVERY, ctx);
-    if (fails === before) return; // It starts; or it was stopped, which `recover` leaves so and `retry` would not.
-    const workers = await runner(ctx);
-    const status = workers?.state()[session]?.status;
-    if (status === "failed") workers?.retry(session);
-    else if (status === undefined) deaths += 1;
-  };
-  void (async () => {
-    for (;;) {
-      await sleep(LOOK_EVERY, ctx);
-      if (failedAt === undefined || performance.now() - failedAt < LONGEST_REST) continue;
-      failedAt = performance.now();
-      await startAgain().catch(() => undefined); // Tried again after as long.
-    }
-  })().catch(() => undefined); // Only when `ctx` ended.
-  return () => deaths;
+  return { count: () => deaths, isGone: () => goneSince !== undefined && performance.now() - goneSince > LONGEST_GONE };
 }
 
-/** Passes an act on, and gives up at the fourth death of the session's worker since it `wakes` it, as in one turn that is let go: held, it would be started again for ever. */
+/** Passes an act on, and gives up at the fourth death of the session's worker since it `wakes` it, or once that is gone for too long, as in one turn that is let go: held, it would be started again for ever. */
 async function unlessDying(
-  runtime: Pick<ServerRuntime, "host" | "runner" | "sessions">,
+  runtime: Pick<ServerRuntime, "host" | "runner">,
   session: SessionId,
   pass: (ctx: Context, wakes: () => void) => ReturnType<typeof passOn>,
   ctx: Context,
@@ -568,7 +546,7 @@ async function unlessDying(
   const { context, cancel } = withCancel(ctx);
   let deaths: ReturnType<typeof deathsOf> | undefined;
   const dying = async (): ReturnType<typeof passOn> => {
-    while ((deaths?.() ?? 0) <= STARTS) await sleep(LOOK_EVERY, context);
+    while (!deaths?.isGone() && (deaths?.count() ?? 0) <= STARTS) await sleep(LOOK_EVERY, context);
     return { dropped: "notStarted" };
   };
   try {
@@ -594,7 +572,7 @@ interface Acts {
  * Holds the session's worker until Exo has nothing under way. Pi Roam starts a held worker again when it dies, and the turn
  * goes on; one that nobody holds stays dead, its turn "working" for good. A worker that dies at every start is not tried for
  * ever: its turn's acts are told as failed, the last start stops the turn, and Exo goes on with the acts behind it. When that
- * start dies too, the session is let go: the acts behind are told as failed as well, though Pi Roam still has them. An act
+ * start dies too, or no worker lived for too long (`LONGEST_GONE`), the session is let go: the acts behind are told as failed as well, though Pi Roam still has them. An act
  * kept after that tells Exo that they are over, and stops the turn first unless someone's own words are in it (`stopLeft`). One that
  * was on its way already may do neither: it waits behind the old turn if that is taken up again, and only a change that names
  * an act that is over is refused (`stillOn`), not one Exo makes for it under another act's name.
@@ -603,7 +581,7 @@ interface Acts {
  * a stop of the server. Each death counts, however soon after the start (`deathsOf`). One that dies before Pi Roam accepted
  * the act is not counted here but by `unlessDying`.
  */
-function watch(runtime: Pick<ServerRuntime, "host" | "runner" | "sessions">, session: SessionId, acts: Acts, ctx: Context): Promise<{ looked: EpochMs }> {
+function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: SessionId, acts: Acts, ctx: Context): Promise<{ looked: EpochMs }> {
   return runtime.host.root(async (root) => {
     const began = epochNow();
     const things = await root.get(Things, {});
@@ -657,14 +635,14 @@ function watch(runtime: Pick<ServerRuntime, "host" | "runner" | "sessions">, ses
     let counted = 0;
     for (;;) {
       const isDead = (await runtime.runner(root))?.state()[session]?.status === "failed";
-      for (const all = deaths?.() ?? 0; counted < all; counted += 1) {
+      for (const all = deaths?.count() ?? 0; counted < all; counted += 1) {
         const act = died < STARTS ? await acts.first() : diedAt; // From the last start on, its acts have their end.
         died = act === diedAt ? died + 1 : 1;
         diedAt = act;
         if (died === STARTS) await acts.broke();
       }
       if (atRest !== undefined) return { looked: atRest };
-      if (died > STARTS) {
+      if (died > STARTS || deaths?.isGone()) {
         await acts.letGo();
         return { looked: began }; // So an act that was accepted by then but not yet saved as accepted is watched anew.
       }
