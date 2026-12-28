@@ -308,9 +308,16 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   const isTold = (ref: Ref) => live?.recent.some((one) => one.ref === ref && one.other > copy.revision) === true;
   /** What each line shows, before something new is drawn. */
   const shows = () => new Map(copy.blocks.map(({ ref }) => [ref, drawnWords(ref, "")]));
+  /** After which revision the last answer told what changed. */
+  let heardFrom = 0;
+  /** Whether that answer told of a change of Exo's there: what an undo brought back is Exo's too, and nothing new. */
+  const isExosNow = (ref: Ref) => {
+    const block = copy.block(ref);
+    return block?.changedBy.kind === "exo" && block.at > heardFrom;
+  };
   /** Plays what is new of Exo's since the lines showed `was`. */
   const arrive = (was: ReadonlyMap<Ref, string>) => {
-    playing.arrive(copy.blocks.map(({ ref }) => ({ ref, was: was.get(ref), byExo: copy.block(ref)?.changedBy.kind === "exo" })));
+    playing.arrive(copy.blocks.map(({ ref }) => ({ ref, was: was.get(ref), byExo: isExosNow(ref) })));
   };
   /** Keeps what a line shows when its open text changed elsewhere; false: it shows the change at once. */
   const holds = (ref: Ref): boolean => {
@@ -318,8 +325,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     const line = lineOn(ref);
     if (!playing.may() || early.has(ref) || line === undefined || line === document.activeElement || line.textContent === words(ref, "")) return false;
     held.set(ref, line.textContent);
-    const block = copy.block(ref);
-    if (block?.changedBy.kind === "exo" && block.words[""] === words(ref, "")) {
+    if (isExosNow(ref) && copy.block(ref)?.words[""] === words(ref, "")) {
       // The page was told of it before the text came.
       const was = shows();
       held.delete(ref);
@@ -985,6 +991,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
         const was = shows();
         const isFirst = !known;
         copy.take(news, since === 0 ? undefined : since);
+        heardFrom = since;
         held.clear();
         known = true;
         const empty = draft === undefined ? undefined : drawing.frames.get(draft);
