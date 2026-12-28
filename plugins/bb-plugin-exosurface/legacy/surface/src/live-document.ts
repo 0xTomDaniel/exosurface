@@ -120,7 +120,7 @@ export type Edit =
   /**
    * Takes back all that Exo did to the blocks `refs` in `rounds`, or none of it: not when someone changed one of them
    * since, or between two acts of those rounds. With `cause`, only what they did for it: what they did for another is
-   * someone else's then. The only edit of its operation; it is undone as any other. `comments` is the host's to take back
+   * someone else's then. A priority or a Keep that someone else set since stays, and the rest goes. The only edit of its operation; it is undone as any other. `comments` is the host's to take back
    * with them: only with some may there be no `refs`.
    */
   | {do: 'undo'; operation?: never; rounds: readonly number[]; refs: readonly Ref[]; cause?: CauseId; comments?: readonly string[]}
@@ -345,7 +345,10 @@ class Working {
     const {refs, steps} = takeRound(this.#places, asked, later, removed);
     for (const {act, later: after} of steps) {
       // What someone put back, or took away, between two of the acts is not the earlier one's any more.
-      const changed = act.changed.filter(({ref, place}) => (place === 'removed') !== this.#places.stands(ref));
+      const here = act.changed.filter(({ref, place}) => (place === 'removed') !== this.#places.stands(ref));
+      // A priority or a Keep that someone else set since is theirs, and holds up nothing else.
+      const isTheirs = (ref: Ref, mark: 'priority' | 'keep') => after.some(one => one.changed.some(it => it.ref === ref && it[mark]));
+      const changed = here.map(one => one.place === null || one.place === 'moved' ? {...one, keep: one.keep && !isTheirs(one.ref, 'keep'), priority: one.priority && !isTheirs(one.ref, 'priority')} : one);
       if (changed.length > 0) this.#undo({...act, changed}, after, () => false);
     }
     this.undid = {acts: steps.map(({act}) => act.revision).reverse(), refs: [...refs]};

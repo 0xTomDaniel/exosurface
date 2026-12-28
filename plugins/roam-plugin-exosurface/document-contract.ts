@@ -66,7 +66,8 @@ const Removed = union([
   Unread,
 ]);
 
-const State = nullable(obj({ type: str(), value: map(unknown()), words: map(str()), parent: nullable(str()) }));
+/** `priority`, `keep`: none when it has none; of a Keep, what of it is kept. */
+const State = nullable(obj({ type: str(), value: map(unknown()), words: map(str()), parent: nullable(str()), priority: opt(oneOf("high", "medium", "low")), keep: opt(oneOf("words", "value")) }));
 const did = {
   rounds: arr(int({ min: 0 })),
   blocks: arr(obj({ ref: str(), before: State, after: State, moved: bool(), place: nullable(obj({ parent: nullable(str()), before: nullable(str()) })) })),

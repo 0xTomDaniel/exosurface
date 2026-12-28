@@ -1,4 +1,4 @@
-// A response of Exo's with the comments it wrote for the same act, through the surface's server methods on Pi Roam's offline test
+// A response of Exo's with the comments, priorities and Keeps of the same act, through the surface's server methods on Pi Roam's offline test
 // server: Exo's own tools in real turns, with only the model scripted. How a page shows them: response-comments-live.test.ts.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -23,6 +23,9 @@ const comments = (ref: string, text: string) => `return await tools.${TOOLS}__co
 const replies = (thread: string, text: string) => `return await tools.${TOOLS}__reply(${JSON.stringify({ thread, text })});`;
 const changes = (ref: string, old: string, to: string) => `const { revision } = await tools.${TOOLS}__read({}); return await tools.${TOOLS}__change({ revision, edits: [${JSON.stringify({ ref, old, new: to })}] });`;
 
+/** Exo marks lines, all in one call. */
+const marks = (...its: readonly object[]) => `const { revision } = await tools.${TOOLS}__read({}); return await tools.${TOOLS}__mark(${JSON.stringify({ marks: its }).replace("{", "{ revision, ")});`;
+
 /** A surface of three lines, with what a person's page has of its responses and comments. */
 async function trip(name: string) {
   const surface = await turns.surface(name, line("museum", "Museum at nine"), line("tram", "Tram"), line("bags", "Pack bags"));
@@ -38,6 +41,8 @@ async function trip(name: string) {
     page, about,
     /** The words of the comments, once they are these. */
     written: async (...texts: string[]) => { await until(held.messages, (now) => now.map(({ text }) => text).join() === texts.join(), within(`the comments ${texts.join()}`, context)); },
+    /** Each line's priority, what of it is kept, and by whom. */
+    marked: async () => Object.fromEntries((await page.read()).blocks.flatMap(({ ref, priority, keep }) => (priority === null && keep === null ? [] : [[ref, [priority, keep && `${keep.what} by ${keep.by.kind}`]]]))),
     words: async () => (await page.read()).blocks.map(({ words }) => words[""]),
     comment: async (cause: string, text: string, on: { block: string; thread: string } | { thread: string }, ...steps: Step[]) => {
       const { comment } = await acts();
@@ -47,7 +52,7 @@ async function trip(name: string) {
     back: async (ref: string, id: string = randomUUID()) => {
       const [one] = await about(ref);
       assert.ok(one);
-      return page.operate(id, { do: "undo", rounds: one.rounds, refs: one.blocks.map((block) => block.ref), cause: one.cause, comments: one.comments.map((comment) => comment.id) });
+      return page.operate(id, { do: "undo", rounds: one.rounds, refs: one.blocks.map((block) => block.ref), cause: one.cause, ...(one.comments.length > 0 && { comments: one.comments.map((comment) => comment.id) }) });
     },
   };
 }
@@ -96,4 +101,39 @@ void it("acceptance: when someone changed a block of the response since, its com
   const refused = await back("museum");
   assert.match(refused.ok ? "taken" : refused.say, /museum was changed since/);
   await written("Ten is better", "Leave at 9:30.");
+});
+
+void it("acceptance: the priority and the Keep Exo set or lifted go back in one act with its words, also on a line it did nothing else to, and come again when that is undone", async () => {
+  const { page, about, marked, words, comment, back } = await trip("Dora");
+  const talk = { block: "museum", thread: "t" };
+  await comment("first", "Mark them", talk, marks({ ref: "tram", keep: "words", priority: "low" }));
+  assert.deepEqual((await about("museum")).map(({ blocks }) => blocks.map(({ ref, before: was, after: is }) => [ref, was?.priority, was?.keep, is?.priority, is?.keep])), [[["tram", undefined, undefined, "low", "words"]]], "marks alone are a response");
+  const before = await marked();
+  await comment("second", "Ten is better", { thread: "t" }, changes("museum", "nine", "ten"), marks({ ref: "tram", keep: null, priority: "high" }, { ref: "bags", keep: "value" }));
+  assert.deepEqual([before, await marked()], [{ tram: ["low", "words by exo"] }, { tram: ["high", null], bags: [null, "value by exo"] }]);
+  const { revision } = await page.read();
+  const [second, ...others] = await about("museum");
+  assert.ok(second);
+  assert.deepEqual([second.cause, others], ["second", []], "the tram is marked for the second act now");
+  const taken = await page.operate("back", { do: "undo", rounds: second.rounds, refs: second.blocks.map(({ ref }) => ref), cause: "second" });
+  assert.ok(taken.ok, taken.ok ? "" : taken.say);
+  assert.deepEqual([(await words())[0], await marked(), taken.revision], ["Museum at nine", before, revision + 1]);
+  assert.ok((await page.act({ do: "undo", operation: "back" })).ok);
+  assert.deepEqual([(await words())[0], await marked()], ["Museum at ten", { tram: ["high", null], bags: [null, "value by exo"] }]);
+  assert.ok((await page.act({ do: "undo", rounds: second.rounds, refs: second.blocks.map(({ ref }) => ref), cause: "second" })).ok);
+  assert.ok((await back("museum")).ok);
+  assert.deepEqual([await marked(), await about("museum")], [{}, []]);
+});
+
+void it("acceptance: a priority or a Keep that a person set since stays theirs, and all else of the response goes back; what Exo added and kept goes too", async () => {
+  const { page, about, marked, words, comment, back } = await trip("Eve");
+  const adds = `const { revision } = await tools.${TOOLS}__read({}); return await tools.${TOOLS}__insert({ revision, blocks: [{ ref: "fado", type: "text", value: { as: "plain" }, words: { "": "Fado" }, before: null }] });`;
+  await comment("ten", "Ten is better", { block: "museum", thread: "t" }, changes("museum", "nine", "ten"), adds,
+    marks({ ref: "museum", priority: "high" }, { ref: "tram", priority: "high", keep: "words" }, { ref: "bags", priority: "medium" }, { ref: "fado", keep: "words" }));
+  for (const edit of [{ do: "priority", ref: "museum", priority: "low" }, { do: "keep", ref: "tram", keep: "value" }, { do: "priority", ref: "bags", priority: "low" }] as const) assert.ok((await page.act(edit)).ok);
+  assert.deepEqual((await about("museum"))[0]?.blocks.map(({ ref, after: is }) => [ref, is?.priority, is?.keep]), [["museum", undefined, undefined], ["tram", "high", undefined], ["fado", undefined, "words"]], "the bags are the person's now");
+  const taken = await back("museum");
+  assert.ok(taken.ok, taken.ok ? "" : taken.say);
+  assert.deepEqual([await words(), await marked()], [["Museum at nine", "Tram", "Pack bags"], { museum: ["low", null], tram: [null, "value by person"], bags: ["low", null] }]);
+  assert.deepEqual(await about("museum"), []);
 });

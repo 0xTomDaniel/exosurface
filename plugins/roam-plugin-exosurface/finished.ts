@@ -47,6 +47,8 @@ export function knownOf(self: Pick<RowsSelf, "table">) {
 }
 
 type State = NonNullable<ChangedState["now"]>;
+/** A priority or a Keep that is not there is null. */
+type Told = Partial<Omit<State, "priority" | "keep"> & { readonly [K in "priority" | "keep"]: State[K] | null }>;
 interface Change {
   /** None for blocks removed, or taken back, together: they are `refs`. */
   readonly ref?: string;
@@ -58,9 +60,9 @@ interface Change {
   readonly act?: string;
   readonly by?: string;
   /** Only what is not as it was. */
-  readonly before?: Partial<State>;
+  readonly before?: Told;
   /** All its words, and of the rest what is not as it was. */
-  readonly now?: Partial<State>;
+  readonly now?: Told;
 }
 
 const same = (one: unknown, other: unknown) => isDeepStrictEqual(one, other);
@@ -70,18 +72,20 @@ const isBlank = ({ before, now }: ChangedState) =>
 /** A moved heading takes its section along. */
 const movedOf = ({ type, value }: State) => (type === "text" && value["as"] === "heading" ? "moved, with its section" : "moved");
 
-/** One block's change; undefined when it is as Exo knew it, or never was there. */
-function changeOf(changed: ChangedState): Change | undefined {
+/** One block's change, of what was taken back its Keep too; undefined when it is as Exo knew it, or never was there. */
+function changeOf(changed: ChangedState, isBack = false): Change | undefined {
   const { ref, before, now, moved } = changed;
   if (isBlank(changed)) return undefined;
   if (now === null) return before === null ? undefined : { ref, type: before.type, how: "removed", before: { words: before.words } };
-  const { type, value, words, parent } = now;
-  if (before === null) return { ref, type, how: "new", now: { value, words, parent } };
+  const { type, value, words, parent, priority, keep } = now;
+  if (before === null) return { ref, type, how: "new", now: { value, words, parent, ...(priority !== undefined && { priority }) } };
   const reworded = Object.fromEntries(Object.entries(before.words).filter(([slot, old]) => words[slot] !== old));
   const parts = {
     ...(before.type !== type && { type: before.type }),
     ...(!same(before.value, value) && { value: before.value }),
     ...((Object.keys(reworded).length > 0 || !same(Object.keys(before.words).sort(), Object.keys(words).sort())) && { words: reworded }),
+    ...(before.priority !== priority && { priority: before.priority ?? null }),
+    ...(isBack && before.keep !== keep && { keep: before.keep ?? null }),
   };
   const isChanged = Object.keys(parts).length > 0;
   if (!isChanged && !moved) return undefined;
@@ -90,7 +94,7 @@ function changeOf(changed: ChangedState): Change | undefined {
     ref, type,
     how: [...(isChanged ? ["changed"] : []), ...(moved ? [movedOf(now)] : [])].join(" and "),
     ...(Object.keys(was).length > 0 && { before: was }),
-    now: { ...("value" in was && { value }), words, ...("parent" in was && { parent }) },
+    now: { ...("value" in was && { value }), words, ...("parent" in was && { parent }), ...("priority" in was && { priority: priority ?? null }), ...("keep" in was && { keep: keep ?? null }) },
   };
 }
 
@@ -99,7 +103,7 @@ const WHOLE = 20_000;
 
 /** What was taken back in one act, as one change: `before` is what Exo had made. */
 function backOf({ by, cause, blocks }: TakenBack, teller: string): readonly Change[] {
-  const its = blocks.flatMap((block) => changeOf(block) ?? []);
+  const its = blocks.flatMap((block) => changeOf(block, true) ?? []);
   const refs = its.flatMap(({ ref }) => ref ?? []);
   const [one] = its;
   if (one === undefined) return [];

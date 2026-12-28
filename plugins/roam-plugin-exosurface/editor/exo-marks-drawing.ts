@@ -260,9 +260,9 @@ export class ExoMarks {
   #undoAll(refs: readonly Ref[]): TakeBack | null {
     return this.#round === null ? null : { do: "undo", rounds: this.#round.rounds, refs, ...commentsOf(this.#round) };
   }
-  /** All of a response but what was added and is kept since: also what someone changed, so that it goes whole or not at all. */
-  #refsOf({ blocks }: Response): readonly Ref[] {
-    return blocks.filter(({ ref, before }) => before !== null || !this.#stays.has(ref)).map(({ ref }) => ref);
+  /** All of a response but what was added and is kept since, and not by it: also what someone changed, so that it goes whole or not at all. */
+  #refsOf({ blocks }: Pick<Response, "blocks">): readonly Ref[] {
+    return blocks.filter(({ ref, before, after }) => before !== null || after?.keep !== undefined || !this.#stays.has(ref)).map(({ ref }) => ref);
   }
   #undoOf(response: Response): TakeBack {
     return { do: "undo", rounds: response.rounds, refs: this.#refsOf(response), cause: response.cause, ...commentsOf(response) };
@@ -292,7 +292,7 @@ export class ExoMarks {
       did.replaceChildren();
       return;
     }
-    const back = still?.what === "changed" ? "Change back" : "Move back";
+    const back = still?.what === "moved" ? "Move back" : "Change back";
     this.#fill(did, JSON.stringify([says, still, name, this.#round?.rounds, written]), () => [
       ...(says === undefined ? [] : [element("b", didOf(says))]),
       ...(says?.was == null ? [] : [element("span", `Was: ${says.was}`)]),
@@ -324,7 +324,8 @@ export class ExoMarks {
     const [wrote, stays] = [commentsSaid(this.#round?.comments), staysSaid(this.#round?.comments)];
     const words = `${blocks}${wrote === "" ? "" : ` and ${wrote}`}${stays === "" ? "" : ` · ${stays}`}`;
     const { on, gone } = this.#marks;
-    const refs = [...[...on.values()].flatMap(({ covers }) => covers).filter((ref) => !(this.#stays.has(ref) && on.get(ref)?.what === "added")), ...gone.map(({ ref }) => ref)];
+    const goes = new Set(this.#round === null ? [] : this.#refsOf(this.#round));
+    const refs = [...[...on.values()].flatMap(({ covers }) => covers).filter((ref) => on.get(ref)?.what !== "added" || goes.has(ref)), ...gone.map(({ ref }) => ref)];
     const did = new Set([...[...on.values()].map(({ what }) => what), ...(gone.length > 0 ? ["removed"] : []), ...(wrote === "" ? [] : ["wrote"])]);
     const all = did.size > 1 ? "Take all back" : did.has("added") ? "Remove all" : did.has("changed") ? "Change all back" : did.has("moved") ? "Move all back" : "Put all back";
     return this.#fill(this.#row("", "batch"), JSON.stringify([words, refs, this.#round && commentsOf(this.#round), this.#round?.rounds]), () => {
@@ -351,7 +352,8 @@ function staysOf(blocks: readonly Slotted[]): ReadonlySet<Ref | null> {
   return stays;
 }
 
-function didOf({ what, moved, covers }: Mark): string {
-  if (what === "changed") return moved ? "Exo changed and moved this" : "Exo changed this";
-  return covers.length > 1 ? "Exo moved this section" : "Exo moved this";
+function didOf({ what, moved, marks = [], covers }: Mark): string {
+  if (what === "marked") return `Exo ${marks.join(" and ")}`;
+  const did = what === "changed" ? (moved ? "Exo changed and moved this" : "Exo changed this") : covers.length > 1 ? "Exo moved this section" : "Exo moved this";
+  return [did, ...marks].join(" and ");
 }

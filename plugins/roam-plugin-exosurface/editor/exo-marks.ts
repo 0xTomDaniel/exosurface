@@ -10,6 +10,9 @@ export interface State {
   readonly value: Readonly<Record<string, unknown>>;
   readonly words: Readonly<Record<string, string>>;
   readonly parent: Ref | null;
+  readonly priority?: "high" | "medium" | "low";
+  /** What of it is kept. */
+  readonly keep?: "words" | "value";
 }
 /** One block that Exo's latest round changed, as the document records it. What was taken back whole is not among them. */
 export interface RoundBlock {
@@ -25,11 +28,14 @@ export interface RoundBlock {
 export type Standing = State & { readonly ref: Ref };
 
 export interface Mark {
-  readonly what: "added" | "changed" | "moved";
+  /** `marked`: its priority or its Keep alone. */
+  readonly what: "added" | "changed" | "moved" | "marked";
   /** Also of a changed one. */
   readonly moved: boolean;
   /** What it said before, in one line; null: that is not what changed. */
   readonly was: string | null;
+  /** What was done to its priority and its Keep, in words; none: nothing. */
+  readonly marks?: readonly string[];
   /** The blocks whose changes are taken back with this mark: a heading's section moves with it, a table shows for its rows. None: someone set it since, and it goes only by its own button. */
   readonly covers: readonly Ref[];
 }
@@ -86,6 +92,15 @@ function same(one: unknown, other: unknown): boolean {
 }
 const sameContents = (one: State, other: State) => one.type === other.type && same(one.value, other.value) && same(one.words, other.words);
 
+/** What Exo did to the priority and the Keep of a block, in words. */
+const marksSaid = (before: State, after: State): readonly string[] => {
+  const { priority, keep } = after;
+  return [
+    ...(priority === before.priority ? [] : [priority === undefined ? "took its priority away" : `set its priority to ${priority}`]),
+    ...(keep === before.keep ? [] : [keep === undefined ? "stopped keeping it" : "kept it"]),
+  ];
+};
+
 const levelOf = ({ type, value }: State): number => (type === "text" && value["as"] === "heading" ? Number(value["level"]) : Infinity);
 /** Drawn by the block they are in: they have no line to carry a mark. */
 const PARTS: readonly string[] = ["item", "option", "tab"];
@@ -104,8 +119,12 @@ export function marksOf(round: readonly RoundBlock[], blocks: readonly Standing[
     const isExos = sameContents(after, block);
     if (before === null) {
       if (isExos) standing.set(ref, { what: "added", moved: false, was: null, before });
-    } else if (isExos && !sameContents(before, after)) standing.set(ref, { what: "changed", moved, was: lineOf(before) || EMPTY, before });
-    else if (moved) standing.set(ref, { what: "moved", moved, was: null, before });
+      continue;
+    }
+    const marks = marksSaid(before, after);
+    const isMarked = marks.length > 0 && sameContents(before, after);
+    if (isExos && !sameContents(before, after)) standing.set(ref, { what: "changed", moved, was: lineOf(before) || EMPTY, ...(marks.length > 0 && { marks }), before });
+    else if (moved || isMarked) standing.set(ref, { what: moved ? "moved" : "marked", moved, was: null, ...(isMarked && { marks }), before });
   }
 
   const made = new Set(round.filter(({ before }) => before === null).map(({ ref }) => ref));
@@ -138,8 +157,8 @@ export function marksOf(round: readonly RoundBlock[], blocks: readonly Standing[
         if (levelOf(one) <= levelOf(block)) break;
         if (standing.get(one.ref)?.what === "moved") section.push(one.ref);
       }
-    const { what, moved, was } = mark;
-    on.set(ref, { what, moved, was, covers: [ref, ...section] });
+    const { what, moved, was, marks } = mark;
+    on.set(ref, { what, moved, was, ...(marks && { marks }), covers: [ref, ...section] });
     for (const one of [ref, ...section]) {
       lit.add(one);
       spokenFor.add(one);
@@ -159,7 +178,7 @@ export function marksOf(round: readonly RoundBlock[], blocks: readonly Standing[
 
   function summaryOf(): Marks["summary"] {
     const count = (what: Mark["what"]) => [...on.values()].filter((mark) => mark.what === what).length;
-    const parts = ([["added", count("added")], ["changed", count("changed")], ["moved", count("moved")], ["removed", gone.length]] as const).flatMap(([did, many]) => (many === 0 ? [] : [`${did} ${String(many)}`]));
+    const parts = ([["added", count("added")], ["changed", count("changed")], ["moved", count("moved")], ["marked", count("marked")], ["removed", gone.length]] as const).flatMap(([did, many]) => (many === 0 ? [] : [`${did} ${String(many)}`]));
     const last = parts.pop() ?? "";
     /** The one in the page's own column that a block stands in. */
     const row = (ref: Ref): Ref => {

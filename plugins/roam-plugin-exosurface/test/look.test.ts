@@ -443,3 +443,22 @@ void it("undo and redo: what was told as taken back and is undone is told as it 
   const back = [{ ...REWORDED, act: "asked" }];
   assert.deepEqual((await turns(4)).map((words) => changesIn(words)), [back, [{ ...REWORDED, how: "changed", before: REWORDED.now, now: REWORDED.before }], back, undefined]);
 });
+
+void it("a priority and a Keep of Exo's that were taken back are told once, with the words; a priority a person sets or takes away on a line Exo knows is told", async () => {
+  const its = await trip();
+  const { anns, turns } = its;
+  await (await makesFor(its))("asked", { do: "text", ref: "b", old: "hotel", new: "hostel" }, { do: "priority", ref: "b", priority: "high" }, { do: "keep", ref: "b", keep: "words" });
+  await does(anns, undoes("b"));
+  await took(anns.press("one"));
+  await does(anns, { do: "priority", ref: "b", priority: "low" });
+  await took(anns.look("a tag", "b"));
+  await turns(2);
+  await does(anns, { do: "priority", ref: "b", priority: null });
+  await took(anns.look("no tag", "b"));
+  const words = { "": "Book hotel" };
+  assert.deepEqual((await turns(3)).map((told) => changesIn(told)), [
+    [{ ...REWORDED, act: "asked", before: { ...REWORDED.before, priority: "high", keep: "words" }, now: { words, priority: null, keep: null } }],
+    [{ ref: "b", type: "text", how: "changed", before: { priority: null }, now: { words, priority: "low" } }],
+    [{ ref: "b", type: "text", how: "changed", before: { priority: "low" }, now: { words, priority: null } }],
+  ]);
+});

@@ -480,7 +480,7 @@ void test('rule: what a round wrote in the open line of a kept group is taken ba
   assert.equal(host.back(ann), null);
   assert.deepEqual([host.words('b', ''), host.blocks['b']?.keep?.open, keeps()], ['', 'always', 'false,false,true,true,true']);
   host.exo(2, 'more', {do: 'keep', ref: 'd', keep: 'words', with: ['e']}, {do: 'priority', ref: 'd', priority: 'high'}, line('new', 'new'));
-  assert.deepEqual(host.did(), {new: [null, 'new']}, 'what is only kept says the same as before');
+  assert.deepEqual(host.did(), {d: ['d', 'd'], e: ['e', 'e'], new: [null, 'new']}, 'what is only kept is told too, with the same words');
   assert.equal(host.back(ann, 'd', 'e', 'new'), null);
   assert.equal(keeps(), 'false,false,true,true,true');
 });

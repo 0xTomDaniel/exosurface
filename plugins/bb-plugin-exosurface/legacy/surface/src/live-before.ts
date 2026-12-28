@@ -32,9 +32,14 @@ function wordsAt(since: number, last: (Rewording & {words: string}) | undefined,
   return next !== undefined && since >= next.after ? next.words : earlier.filter(({revision}) => revision <= since).at(-1)?.words ?? '';
 }
 
-interface State {type: string; value: Block['value']; words: Record<string, string>; parent: Ref | null}
-const state = ({type, value, slots, parent}: Pick<Block, 'type' | 'value' | 'slots' | 'parent'>, words: (slot: string) => string): State =>
-  ({type, value, words: Object.fromEntries(slots.map(slot => [slot, words(slot)])), parent});
+/** What a block has of these; `keep`: what of it is kept. */
+interface Marked {priority?: NonNullable<Block['priority']>; keep?: 'words' | 'value'}
+interface State extends Marked {type: string; value: Block['value']; words: Record<string, string>; parent: Ref | null}
+const state = ({type, value, slots, parent, priority, keep}: Pick<Block, 'type' | 'value' | 'slots' | 'parent' | 'priority' | 'keep'>, words: (slot: string) => string): State =>
+  ({type, value, words: Object.fromEntries(slots.map(slot => [slot, words(slot)])), parent, ...priority !== null && {priority}, ...keep !== null && {keep: keep.what}});
+/** `one` with the priority of `first` and the Keep of `second`. */
+const marked = ({type, value, words, parent}: State, first: State | null, second: State | null): State =>
+  ({type, value, words, parent, ...first?.priority !== undefined && {priority: first.priority}, ...second?.keep !== undefined && {keep: second.keep}});
 /** `before`: null when it was not there yet. `now`: null when it is gone. `moved`: the block itself was, and not back by undo. */
 export interface ChangedState {ref: Ref; before: State | null; now: State | null; moved: boolean}
 /** What is saved of one block's texts, by slot. */
@@ -156,7 +161,7 @@ export const isSame = (one: unknown, two: unknown): boolean => typeof one !== 'o
 /**
  * The blocks that Exo's latest round changed and that are still its doing: in reading order, then those it removed, each of
  * them with what went inside it as one. What it changed and put back is not among them, nor what someone put back, took
- * away or moved since. `removed` answers the row of a block that is gone.
+ * away or moved since. A priority or a Keep that someone else set since is theirs: `after` has the one from before. `removed` answers the row of a block that is gone.
  */
 export function roundBlocks(surface: Surface, {rounds, acts, cause}: LatestRound, removed: (ref: Ref) => RemovedRow | undefined, texts: (ref: Ref) => TextRows): RoundBlock[] {
   const counting = standing(acts), its = actsOf(rounds, acts, cause), refs = new Set(its.flatMap(({changed}) => changed.map(({ref}) => ref)));
@@ -168,7 +173,13 @@ export function roundBlocks(surface: Surface, {rounds, acts, cause}: LatestRound
     const at = (slot: string, revision: number) => { const text = texts(ref)(slot); return wordsAt(revision, text.last, text.earlier); };
     const {was} = first, left = since.find(one => one.was !== null)?.was ?? block;
     const before = was === null ? null : state(was, slot => was.words[slot] ?? at(slot, first.act.revision - 1));
-    const after = block === undefined || left === undefined ? null : state(left, slot => did.flatMap(one => one.left?.[slot] ?? []).at(-1) ?? at(slot, last.act.revision));
+    const own = new Set(its.map(({revision}) => revision));
+    const isTheirs = (mark: 'priority' | 'keep') => {
+      const set = did.filter(one => one[mark]).at(-1)?.act.revision;
+      return set === undefined || of(counting).some(one => one[mark] && one.act.revision > set && !own.has(one.act.revision));
+    };
+    const stood = block === undefined || left === undefined ? null : state(left, slot => did.flatMap(one => one.left?.[slot] ?? []).at(-1) ?? at(slot, last.act.revision));
+    const after = stood && marked(stood, isTheirs('priority') ? before : stood, isTheirs('keep') ? before : stood);
     const moved = before !== null && after !== null && did.some(({place}) => place === 'moved') && !since.some(({place}) => place === 'moved');
     if (!moved && isSame(before && {...before, parent: null}, after && {...after, parent: null})) return [];
     const place = after === null && last.one.was !== null ? placeBack(surface, last.act, last.one.was, later) : null;
