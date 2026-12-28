@@ -130,6 +130,19 @@ void it("does not take the turn before for broken when one breaks while the end 
   }
 });
 
+void it("goes on by itself with the acts behind a turn that broke, once and in order; the one that broke is not sent again", async () => {
+  const { server, page, model, free, asks, asked } = await atWork((words) => (words.includes("Do one.") ? BREAKS : ""));
+  try {
+    await asks("three");
+    free();
+    const last = await page.hears("every end", ({ causes }) => causes.length > 0 && causes.every(({ ended }) => ended !== undefined));
+    assert.deepEqual(statesOf(last), [["one", "failed: broke"], ["two", "nothingToAdd"], ["three", "nothingToAdd"]]);
+    assert.deepEqual(asked().filter((cause) => cause !== undefined), ["one", "two", "three"], "each once, in order");
+  } finally {
+    try { await server.close(context); } finally { await model.close(); }
+  }
+});
+
 void it("takes a turn for broken when neither its begin nor its end was heard, once a later one ended", async () => {
   const { server, page, model, free, asks, asked } = await atWork((words) => (words.includes("Do two.") ? BREAKS : ""));
   try {

@@ -31,7 +31,7 @@ export function serveConversation(host: ServerHost): void {
       return {
         tellBroken: async (_asked, ctx) => {
           const conversation = await main(ctx);
-          return { kept: conversation === undefined || (await tellBroken(session, conversation, ctx)) };
+          return conversation === undefined ? { kept: true, broke: false } : tellBroken(session, conversation, ctx);
         },
         askedAgain: async ({ cause, acts }, ctx) => {
           const conversation = await main(ctx);

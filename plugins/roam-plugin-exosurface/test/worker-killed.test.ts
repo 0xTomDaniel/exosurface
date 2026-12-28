@@ -318,6 +318,20 @@ void it("holds nothing after a turn that ended, nor after one a person stopped",
   assert.equal(requests().length, 3);
 });
 
+void it("does not go on by itself with the act behind a turn that a person stopped: it goes with the next one", async () => {
+  await atWork();
+  await press("two");
+  await accepted("two");
+  await server.host.root(async (ctx) => (await ctx.get(SessionControl, { session })).stop({}, ctx), context);
+  await letGo();
+  assert.equal(requests().length, 1);
+  exo = () => ({ say: "" });
+  await press("three");
+  await eventually("the next turn's end", () => isOver("three"));
+  assert.equal(requests().length, 2, "both in one turn");
+  assert.doesNotMatch(JSON.stringify(requests()), /The turn before this one broke/);
+});
+
 /** Exo works on the press "one", and the plugin's job watches it. */
 async function atWork(): Promise<void> {
   exo = never;
