@@ -1,0 +1,109 @@
+// Exo's cursor over the lines: at the end of the words of the block Exo reads or writes, faded at the last one while it rests. It is
+// no part of a block, and moves neither a line nor the person's cursor or page. Look and rules are the prototype's.
+import type { Ref } from "./blocks.ts";
+import type { ExoOnSurface } from "./exo-on-surface.ts";
+
+/** Longer after its last words Exo writes no more: it reads on, or rests. */
+const WRITES_MS = 20_000;
+
+type Seen = Pick<ExoOnSurface, "at" | "working">;
+export interface ExoCursor {
+  show(now: Seen): void;
+  /** Exo's words are being drawn in that block: the cursor is at the last letter there. null: they all are. */
+  ink(ref: Ref | null): void;
+  /** Scrolls the page until the cursor is in the middle of the window. */
+  find(): void;
+  close(): void;
+}
+
+/** `cursor`: the element to place, with a span for its words. `scroller`: what scrolls the lines. `out`: told whether it is out of view. */
+export function openExoCursor({ box, scroller, cursor, says, out }: { readonly box: HTMLElement; readonly scroller: HTMLElement | Window; readonly cursor: HTMLElement; readonly says: Readonly<Record<"reads" | "is", string>>; readonly out: (isOut: boolean) => void }): ExoCursor {
+  let now: Seen = { at: null, working: false };
+  let inked: Ref | null = null;
+  let frame = 0;
+  let later: ReturnType<typeof setTimeout> | undefined;
+  const label = cursor.querySelector("span");
+  const line = () => {
+    const ref = inked ?? now.at?.ref;
+    const words = ref === undefined ? null : box.querySelector<HTMLElement>(`.b:not(.unseen)[data-id="${CSS.escape(ref)}"]>.ln>.txt`);
+    return words?.checkVisibility() ? words : null;
+  };
+  const doing = (): "writing" | "reading" | "idle" => {
+    clearTimeout(later);
+    if (inked !== null) return "writing";
+    const left = now.at?.doing === "writing" ? Date.parse(now.at.since) + WRITES_MS - Date.now() : 0;
+    if (left > 0) later = setTimeout(soon, left);
+    return left > 0 ? "writing" : now.working ? "reading" : "idle";
+  };
+  const place = () => {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    const words = line();
+    cursor.hidden = words === null;
+    if (words === null) {
+      out(false);
+      return;
+    }
+    const { left, top, height } = endOf(words);
+    const is = doing(), said = is === "reading" ? says.reads : says.is;
+    if (label && label.textContent !== said) label.textContent = said;
+    cursor.className = `exo-cursor ${is}${inked === null ? "" : " ink"}`;
+    const page = (cursor.offsetParent ?? document.documentElement).getBoundingClientRect();
+    Object.assign(cursor.style, { left: `${String(left + 1 - page.left)}px`, top: `${String(top - page.top)}px`, height: `${String(height)}px` });
+    // The line's marks begin where its words must end.
+    cursor.classList.toggle("up", left + (label?.offsetWidth ?? 0) + 8 > words.getBoundingClientRect().right);
+    const bar = box.parentElement?.querySelector(".exo-bar")?.getBoundingClientRect().bottom ?? 0;
+    out(top + height <= bar || top >= innerHeight);
+  };
+  /** Once for all that changes before the page is drawn. */
+  const soon = () => { frame ||= requestAnimationFrame(place); };
+  const sizes = new ResizeObserver(soon);
+  sizes.observe(box);
+  const drawn = new MutationObserver(soon);
+  drawn.observe(box, { subtree: true, childList: true, characterData: true, attributeFilter: ["hidden", "class"] });
+  scroller.addEventListener("scroll", soon, { passive: true });
+  window.addEventListener("resize", soon);
+  return {
+    show(next) {
+      now = next;
+      soon();
+    },
+    ink(ref) {
+      inked = ref;
+      place();
+    },
+    find() {
+      const words = line();
+      if (words === null) return;
+      // Not to the element, which may be on its way there still.
+      const { top, height } = endOf(words);
+      scroller.scrollBy({ top: top + height / 2 - innerHeight / 2, behavior: "instant" });
+      place();
+    },
+    close() {
+      cancelAnimationFrame(frame);
+      clearTimeout(later);
+      sizes.disconnect();
+      drawn.disconnect();
+      scroller.removeEventListener("scroll", soon);
+      window.removeEventListener("resize", soon);
+    },
+  };
+}
+
+/** After the last letter of a line, or where its first one would be. What stands in a `.vh` is not seen yet. */
+function endOf(words: HTMLElement): Pick<DOMRect, "left" | "top" | "height"> {
+  const texts = document.createTreeWalker(words, NodeFilter.SHOW_TEXT);
+  let last: Node | null = null;
+  while (texts.nextNode()) if (texts.currentNode.textContent && !texts.currentNode.parentElement?.closest(".vh")) last = texts.currentNode;
+  if (last?.textContent) {
+    const { length } = last.textContent;
+    const letter = document.createRange();
+    letter.setStart(last, length - 1);
+    letter.setEnd(last, length);
+    const at = [...letter.getClientRects()].at(-1);
+    if (at) return { left: at.right, top: at.top, height: at.height };
+  }
+  const { left, top } = words.getBoundingClientRect();
+  return { left, top, height: parseFloat(getComputedStyle(words).lineHeight) || 24 };
+}
