@@ -336,6 +336,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       else near.delete(ref);
     }
     tellWanted();
+    leave();
   }, { root: scroller, rootMargin: "100% 0px" });
   const tellWanted = () => {
     const inIt = lineIn();
@@ -349,13 +350,22 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     told = say;
     wanted(now);
   };
-  box.addEventListener("focusout", tellWanted, { signal: life.signal });
+  box.addEventListener("focusout", () => {
+    tellWanted();
+    leave();
+  }, { signal: life.signal });
   /** A block's texts give its words once all of them are open. */
   const settle = (ref: Ref) => {
     if (copy.block(ref)?.slots.every((slot) => texts.has(keyOf(ref, slot))) === true) copy.open(ref, (slot) => texts.get(keyOf(ref, slot))?.now());
     else copy.close(ref);
   };
   const lineIn = () => document.activeElement?.closest<HTMLElement>(".b")?.dataset["id"];
+  /** One of a long paste, or that the person was at, now far from the screen and with nothing typed that its text has not: the page holds its words, and opens its text when it comes near. */
+  const isLeft = (ref: Ref, { line, saved }: Early) => saved !== undefined && saved <= copy.revision && !line.typed && !near.has(ref) && ref !== lineIn();
+  /** Lets go of the lines the person has left. Not at once: the focus goes out of one line before it is in the next, which a press may have just opened. */
+  const leave = () => {
+    setTimeout(() => { if (!closed() && [...early].some(([ref, one]) => isLeft(ref, one))) show(); });
+  };
   /** The blocks to draw. A surface with none has a draft, and so has one where the person `asks` for a line, while they are in it. */
   const blocksNow = (asks: boolean): readonly SurfaceBlock[] => {
     shown = ahead.over(copy.blocks, copy.revision);
@@ -837,9 +847,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     for (const typing of typings.values()) typing.hear();
     const before = draft;
     const now = blocksNow(asks);
-    // One of a long paste, far from the screen: the page holds its words, and opens its text when it comes near.
-    for (const [ref, { line, saved }] of early)
-      if (saved !== undefined && saved <= copy.revision && !line.typed && !near.has(ref) && ref !== lineIn()) {
+    for (const [ref, one] of early)
+      if (isLeft(ref, one)) {
         early.delete(ref);
         part(keyOf(ref, ""));
       }
