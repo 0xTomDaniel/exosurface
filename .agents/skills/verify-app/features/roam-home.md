@@ -30,7 +30,7 @@ Drive criterion: `roam-home#acceptance-first`
 - `at-once` two windows opened together the first time: one Home. Another person has another Home.
 - `decoy` a session that is only named Home is never taken for it.
 - `unreadable` a Home that is archived or removed is reported, and no other is made.
-- `stays` nobody deletes or archives a Home or the place it is in, through Pi Roam's own screens or an agent's tools; the same Home opens afterwards with its saved work ([home-stays](../../../../docs/specs/roam-home.spec.html#home-stays)).
+- `stays` nobody deletes or archives a Home or the place it is in, through Pi Roam's own screens or an agent's tools; the same Home opens afterwards with its saved work; nor does Exo itself from inside a Home or a surface, where it changes no model, folder or view either ([home-stays](../../../../docs/specs/roam-home.spec.html#home-stays)).
 - `list` the sidebar: what it lists ([listed](../../../../docs/specs/roam-home.spec.html#listed)), in what order ([order](../../../../docs/specs/roam-home.spec.html#order)), and what happens when access ends.
 - `switch` a row, a link, Back and a reload open the surface in the one tab, each with its title and what was written on it; the start address opens Home.
 - `itinerary` a surface with blocks and values is whole after New surface and back, and reopened it shows them and the Exo circle, with no chat.
@@ -58,7 +58,7 @@ Run: `.agents/skills/verify-app/scripts/verify-app drive roam-home`. It runs the
 
 `list` is not in this drive: run `plugins/roam-plugin-exosurface/demo/navigation list`, the demo qc.toml declares for `roam-home#acceptance-list`. Observe exit 0, one `ok:` line per check with the sidebar, the session in view and the address below it, and `navigation list: ok` at the end.
 
-`stays` is not in this drive: run `plugins/roam-plugin-exosurface/demo/home-stays`, the demo qc.toml declares for `roam-home#acceptance-home-stays`. Observe exit 0, what the person, an owner and an agent with Admin were each told, `ok:` with the same Home after them and below it every line and value on it, and `home-stays: ok` at the end.
+`stays` is not in this drive: run `plugins/roam-plugin-exosurface/demo/home-stays`, the demo qc.toml declares for `roam-home#acceptance-home-stays`. Observe exit 0, what the person, an owner, an agent with Admin and Exo itself on Home and on a surface were each told, `ok:` with the same Home after them and below it every line and value on it, and `home-stays: ok` at the end.
 
 `working` is not in this drive either: run `plugins/roam-plugin-exosurface/demo/working`, the demo qc.toml declares for `roam-home#acceptance-working` and `roam-home#acceptance-finished`. Observe exit 0, the selected surface and each row's mark before, during and after, one `ok:` line per criterion, and `working: ok` at the end.
 

@@ -2,7 +2,7 @@
 //
 // A small thing of ours lives in each Home. Pi Roam refuses to remove or archive a workspace that holds a thing a locked
 // switch keeps, for everyone but server code. The switch is ours and always on; `pi.json` locks it (`pi-json.ts`).
-import { admin, bool, nullable, obj, oneOf, type Static, viewer } from "@earendil-works/pi-roam/v1";
+import { admin, bool, method, nullable, obj, oneOf, Server, SessionId, type Static, viewer } from "@earendil-works/pi-roam/v1";
 import { surfacesPlugin } from "../../plugin.ts";
 import { messages } from "./messages.ts";
 
@@ -31,6 +31,18 @@ export const HomeKeeperKind = surfacesPlugin.thing("home-keeper", {
   state: { here: bool() },
   ticks: { read: { label: messages.message("read"), gives: ["here"], atLeast: viewer } },
   input: obj({}),
+});
+
+/**
+ * Whether Exo is refused to archive, remove and set things in `session` (`exo.ts`), for its own worker. It is on a Home wherever
+ * that is, a session directly inside a person's place, and one whose surface was ever written on.
+ */
+export const KeptFromExo = surfacesPlugin.remote("kept-from-exo", {
+  version: 1,
+  params: { session: SessionId },
+  hostAddress: () => Server(),
+  admission: obj({}),
+  methods: { isKept: method(obj({}), bool()) },
 });
 
 /** How many Homes one Pi keeps: Pi Roam takes one kept thing from each object of ours, and those are there from the plugin's start. */
