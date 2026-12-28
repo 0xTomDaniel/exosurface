@@ -36,7 +36,7 @@ const Turns = surfacesPlugin.table("turns", {
   key: ["session", "round"],
 });
 
-/** The threads Exo replied in, by round. */
+/** What Exo answered in comments, by round: the threads it replied in, and under `thread` too the cause of each act that is no comment and for which it began one. Both are ids made anew each time, so none is ever the other's. */
 const Replies = surfacesPlugin.table("turn-replies", { version: 1, columns: { session: SessionId, round: int(), thread: str() }, key: ["session", "round", "thread"] });
 
 /** The act of a cause as its dispatch row has it. */
@@ -49,10 +49,12 @@ export const UNDELIVERED = { undelivered: queries(Ended, { ofSession: obj({ sess
 export function turnsOf(self: Pick<StoreSelf, "table" | "queries">) {
   const rows = self.table(Turns);
   const replies = self.table(Replies);
-  const isReplied = async (tx: Tx, session: SessionId, round: number, { kind, thread }: OpenAct): Promise<boolean> =>
-    kind === "comment" && thread !== undefined && (await tx.get(replies, { session, round, thread })) !== undefined;
+  const isReplied = async (tx: Tx, session: SessionId, round: number, cause: CauseId, { kind, thread }: OpenAct): Promise<boolean> => {
+    const answered = kind === "comment" ? thread : cause;
+    return answered !== undefined && (await tx.get(replies, { session, round, thread: answered })) !== undefined;
+  };
   /**
-   * The acts of a round that have no answer yet, null when all have one: a reply in its thread answers a comment, and nothing else. All of a round's
+   * The acts of a round that have no answer yet, null when all have one: a reply in its thread answers a comment, and nothing else; a comment Exo began for it answers any other act. All of a round's
    * acts came before Exo began on it, so one reply answers every comment in that thread. One without a row is open, unnamed.
    */
   const openOf = async (tx: Tx, session: SessionId, round: number, causes: readonly CauseId[], actOf: ActOf): Promise<OpenAct[] | null> => {
@@ -60,11 +62,17 @@ export function turnsOf(self: Pick<StoreSelf, "table" | "queries">) {
     let isAnswered = true;
     for (const cause of causes) {
       const act = await actOf(cause);
-      if (act !== undefined && (await isReplied(tx, session, round, act))) continue;
+      if (act !== undefined && (await isReplied(tx, session, round, cause, act))) continue;
       isAnswered = false;
       if (act !== undefined) open.push(act);
     }
     return isAnswered ? null : open;
+  };
+  /** Notes an answer; the words kept of the round go once no act of it is open. */
+  const answer = async (tx: Tx, session: SessionId, round: number, thread: string, actOf: ActOf): Promise<void> => {
+    tx.put(replies, { session, round, thread });
+    const known = await tx.get(rows, { session, round });
+    if (known && (await openOf(tx, session, round, known.causes, actOf)) === null) tx.put(rows, { ...known, answered: true, text: "" });
   };
   return {
     /** Exo changed the surface in `round`, in the transaction that keeps the change. An answer only if its words came before. */
@@ -72,11 +80,12 @@ export function turnsOf(self: Pick<StoreSelf, "table" | "queries">) {
       const known = await tx.get(rows, { session, round });
       if (known) tx.put(rows, { ...known, answered: true, text: "" });
     },
-    /** Exo replied in `thread` in `round`, in the transaction that keeps the reply. The words kept of the round go once no act of it is open. */
-    replied: async (tx: Tx, session: SessionId, round: number, thread: string, actOf: ActOf): Promise<void> => {
-      tx.put(replies, { session, round, thread });
-      const known = await tx.get(rows, { session, round });
-      if (known && (await openOf(tx, session, round, known.causes, actOf)) === null) tx.put(rows, { ...known, answered: true, text: "" });
+    /** Exo replied in `thread` in `round`, in the transaction that keeps the reply. */
+    replied: answer,
+    /** Exo began a comment for the act `cause` in `round`, in the transaction that keeps it. A person's comment it does not answer. */
+    commented: async (tx: Tx, session: SessionId, round: number, cause: CauseId, actOf: ActOf): Promise<void> => {
+      const act = await actOf(cause);
+      if (act !== undefined && act.kind !== "comment") await answer(tx, session, round, cause, actOf);
     },
     /**
      * Exo ended `round` with words outside the surface. They are kept unless it changed the surface since it ended so before,
@@ -89,9 +98,9 @@ export function turnsOf(self: Pick<StoreSelf, "table" | "queries">) {
       tx.put(rows, { session, round, answered: false, causes, text });
       return open;
     },
-    /** What `round` left `act` with: a reply in its thread, words that are not on the surface, or neither. */
-    answerTo: async (tx: Tx, session: SessionId, round: number, act: OpenAct): Promise<"reply" | "words" | undefined> => {
-      if (await isReplied(tx, session, round, act)) return "reply";
+    /** What `round` left `act` with: an answer in a comment, words that are not on the surface, or neither. */
+    answerTo: async (tx: Tx, session: SessionId, round: number, act: OpenAct & { readonly cause: CauseId }): Promise<"reply" | "words" | undefined> => {
+      if (await isReplied(tx, session, round, act.cause, act)) return "reply";
       return (await tx.get(rows, { session, round }))?.answered === false ? "words" : undefined;
     },
     /** Deletes every row of a session that is removed for good. Again, or with nothing there, it changes nothing. */
