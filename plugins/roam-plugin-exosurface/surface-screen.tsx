@@ -9,7 +9,9 @@ import "./editor/block-menu.css";
 import "./editor/keeping.css";
 import "./editor/rows.css";
 import "./editor/suggestion.css";
+import { SurfaceReport } from "./contract.ts";
 import { useRename } from "./naming/rename.ts";
+import { Refused, useRefused } from "./surface-refused.tsx";
 import { SurfaceOf } from "./surface-view.tsx";
 
 const HOST_COLOURS = `.exo-canvas{
@@ -24,7 +26,8 @@ const HOST_COLOURS = `.exo-canvas{
 export function SurfaceScreen({ session, name }: { readonly session: SessionId; readonly name: string }): ReactNode {
   useTheme();
   const rename = useRename(session);
-  return <SurfaceOf session={session} name={name} {...(rename && { rename })} />;
+  const refused = useRefused(SurfaceReport, { session });
+  return refused ? <Refused what="surface" why={refused} /> : <SurfaceOf session={session} name={name} {...(rename && { rename })} />;
 }
 
 /** Exosurface's theme on the document while a surface shows: a constructed sheet, which Pi Roam's security policy takes. */

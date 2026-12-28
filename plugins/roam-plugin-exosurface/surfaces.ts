@@ -21,7 +21,7 @@ import { ActEnded } from "./joint-act.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { type Access, isUnanswered, isYes, letIn, mayLive } from "./access.ts";
 import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
-import { type Alongside, type AlongsideFinish, Answered, type CallersSave, Elsewhere, followed, type Forgetting, type Holding, LIVE, type Live, NEWEST, NoAccess, type NotTaken, type RowsSelf, type OwnStore, type PageOf, type Response, serveStore, type Since, type StillOpen, storeObject, type TakenBack, type ToldComment, Unreadable } from "./surface-store.ts";
+import { type Alongside, type AlongsideFinish, Answered, type CallersSave, Elsewhere, followed, type Forgetting, type Holding, LIVE, type Live, NEWEST, NoAccess, type NotTaken, type RowsSelf, type OwnStore, type PageOf, type Response, serveStore, type Since, type StillOpen, StoreObject, storeObject, type TakenBack, type ToldComment, Unreadable } from "./surface-store.ts";
 import { logLoaded, nameOf, refusedAs, serveTexts, StepMissed, textFor, type TextPlace, type TextWrite, together, untilTaken } from "./surface-text.ts";
 
 export type { PageOf, StillOpen } from "./surface-store.ts";
@@ -172,6 +172,17 @@ function planned(session: SessionId, edits: readonly Edit[]): TextWrite[] {
  * full costs one start a call. Pi Roam has no other public way back but a restart.
  */
 const StoreKeeper = surfacesPlugin.local("store-keeper", { version: 1, params: {}, members: { wake: method(obj({})) } });
+/** Throws while the store cannot be opened, for who makes what needs it. One that a refused save ended is started again. */
+export async function assertOpens(ctx: ServerCtx): Promise<void> {
+  try {
+    (await ctx.get(StoreObject, {})).release();
+  } catch {
+    // Its keeper runs only once the store did: of one refused from the start there is none to wait for.
+    const keeper = await ctx.get(StoreKeeper, {}, { readyTimeout: 1_000 });
+    await keeper.wake({}, ctx).finally(() => { keeper.release(); });
+    (await ctx.get(StoreObject, {})).release();
+  }
+}
 const MAY_NOT_READ: Unread = { ok: false, reason: "You do not have the right to read this surface." };
 /** How often an act starts over because its texts moved underneath. */
 const TRIES = 5;
