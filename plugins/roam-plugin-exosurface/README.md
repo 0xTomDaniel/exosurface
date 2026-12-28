@@ -117,7 +117,7 @@ The build 591609ff405c is in use with a person's data, so its record is the firs
 
 ### On people's devices
 
-What a page keeps in the browser until Pi Roam has it outlives an update too: `letters`, `waiting-acts`, `unsent-comments`, `asks` and `browser`, each a stored page slot of Pi Roam's. `test/saved/device-BUILD.json` is what a page of that build left there, with one of each kind of act, and `device-BUILD.sql` the server's store of the same moment. `test/surface-device.test.ts` opens the surface on that device with the build of now; red, it names the store, or the kind of act.
+What a page keeps in the browser until Pi Roam has it outlives an update too: `letters`, `waiting-acts`, `unsent-comments`, `asks` and `browser`, each a stored page slot of Pi Roam's. `test/saved/device-BUILD.json` is what a page of that build left there, with one of each kind of act, and `device-BUILD.sql` the server's store of the same moment. It does not hold letters of a field that had closed before (`left`), nor a record without the optional `met` and `finished`: a form that no longer reads those is not seen. `test/surface-device.test.ts` opens the surface on that device with the build of now; red, it names the store, or the kind of act.
 
 A page slot has a version but no step: a record of another version, or one its schema refuses, is read as empty, and the person's words are gone. So the version stays 1, and a form is only added to: a new field is `opt`, a new kind of act stands beside the old ones, and the server goes on taking each act as it was kept.
 
