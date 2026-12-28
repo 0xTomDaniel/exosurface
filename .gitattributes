@@ -21,6 +21,7 @@ plugins/roam-plugin-exosurface/demo/keep shell
 plugins/roam-plugin-exosurface/demo/moves shell
 plugins/roam-plugin-exosurface/demo/turn shell
 plugins/roam-plugin-exosurface/demo/update shell
+plugins/roam-plugin-exosurface/demo/surface-update shell
 plugins/roam-plugin-exosurface/demo/in-own-root shell
 plugins/roam-plugin-exosurface/demo/backup shell
 plugins/roam-plugin-exosurface/demo/with-roots-etc shell
@@ -62,3 +63,6 @@ plugins/bb-plugin-exosurface/legacy/surface/vendor/zod3/LICENSE.upstream languag
 # Obsidian Bases fixture data in the spike test vaults.
 spikes/a2a-pi/fixtures/vault/Agenda.base language-exempt
 spikes/ag-ui-pi/fixtures/vault/Agenda.base language-exempt
+
+# A surface an older build of the Pi Roam plugin saved, as demo/surface-update writes it: recorded data, not source.
+plugins/roam-plugin-exosurface/test/saved/*.sql language-exempt
