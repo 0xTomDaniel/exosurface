@@ -9,6 +9,7 @@ import type { OutlineEntry } from "./folding.ts";
 import type { Folds } from "./folds.ts";
 import { threadsFrom } from "./live-threads.ts";
 import { type ThreadId, threadsOn, threadToOpen, unreadIn } from "./threads.ts";
+import "./outline.css";
 
 interface Props {
   readonly folds: Folds;

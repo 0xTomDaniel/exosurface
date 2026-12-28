@@ -1,5 +1,6 @@
 // The arrow behind a heading's words that folds its section, and what a folded heading says: how many lines it holds, and how
 // many replies in them are new. It only draws and tells of a press; folds.ts knows what is folded.
+import "./fold-arrow.css";
 
 export interface FoldArrow {
   readonly element: HTMLElement;

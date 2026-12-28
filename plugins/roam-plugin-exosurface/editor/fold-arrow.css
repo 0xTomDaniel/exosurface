@@ -1,0 +1,18 @@
+/* The arrow behind a heading and what a folded one says, fold-arrow.ts. */
+@scope (.exo-editor){
+.ln:has(>.folds)>.txt{flex:0 1 auto}
+/* The marks of the line stay at its end. */
+/* On a narrow page what it says goes in two rows before the heading breaks in a word. */
+.folds{flex:0 1000 auto;display:inline-flex;flex-wrap:wrap;gap:0 8px;align-items:center;margin-right:auto;align-self:flex-start}
+.b[data-type=h1] .folds{min-height:37.5px}
+.b[data-type=h2] .folds{min-height:27px}
+.fold{border:0;background:none;color:var(--dim);display:inline-flex;gap:6px;align-items:center;font-size:13px;font-weight:400;line-height:24px;min-height:24px;padding:0 6px;white-space:nowrap}
+.fold:hover{background:var(--soft)}
+.fold svg{width:12px;height:12px}
+.fold.shut{background:var(--soft);border-radius:12px;padding:0 10px}
+.fold.shut svg{transform:rotate(-90deg)}
+.fresh{border:0;background:var(--pi);color:var(--on);border-radius:9px;font-size:11px;font-weight:700;line-height:18px;padding:0 7px;white-space:nowrap}
+/* A line in a card stands in a place of its own there, which would leave a gap. */
+.stack>div:has(>.b[hidden]){display:none}
+.b.led{outline:2px solid var(--pi);outline-offset:2px}
+}
