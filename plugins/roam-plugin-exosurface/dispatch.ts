@@ -13,7 +13,6 @@ import {
   eq,
   evolveTable,
   forbidden,
-  gte,
   int,
   invalid,
   isChordError,
@@ -167,6 +166,13 @@ export function serveDispatch(host: ServerHost): void {
   }));
 }
 
+/** The line a request was written as, from what goes with its words (acts.ts); null for any other act. */
+const lineIn = (data: string): string | null => {
+  const [, line] = /^\n<surface-line>(.*?)<\/surface-line>/s.exec(data) ?? [];
+  return line === undefined ? null : (JSON.parse(line) as { readonly ref: string }).ref;
+};
+/** An act Exo changed the surface for: whose it was, and the line and thread it was about. */
+export type Changer = Pick<Dispatch, "cause" | "kind" | "name" | "ref" | "thread" | "savedAt">;
 type Act = Pick<Dispatch, "session" | "cause" | "kind" | "person" | "name">;
 /** `again`: the words `text` begins with, when the person asks once more what they asked before. */
 export type Asked = Pick<Dispatch, "ref" | "thread" | "text" | "said"> & { readonly again?: string };
@@ -222,13 +228,14 @@ export function dispatchesOf(self: RowStore) {
         await end(tx, session, begun.length > 0 ? begun : open.slice(0, 1), () => "broke");
       }, ctx),
       next: () => self.tx(async (tx) => (await accepted(tx, session)).find(({ begun }) => !begun)?.cause, ctx),
+      letGo: () => self.tx(async (tx) => { await end(tx, session, await accepted(tx, session), () => "broke"); }, ctx),
     }, ctx),
-    // An act accepted after the run's last look joined this run.
+    // An act accepted after the run's last look joined this run, and has no end yet.
     finish: async (ended, tx) => {
       if (ended.kind !== "done") return;
-      const { args } = ended;
-      const later = query(Dispatches).where((row) => and(eq(row.session, args.session), gte(row.acceptedAt, ended.result.looked)));
-      if ((await tx.page(rows, later, 1)).items.length > 0) tx.start(watching, args, { key: args.session });
+      const { args, result } = ended;
+      const isLater = ({ acceptedAt }: Dispatch) => acceptedAt !== undefined && acceptedAt >= result.looked;
+      if ((await accepted(tx, args.session)).some(isLater)) tx.start(watching, args, { key: args.session });
     },
   });
   /** Whether the last turn before `row` broke: when its worker died at every start, Pi Roam takes that turn up again with the next input. */
@@ -284,6 +291,14 @@ export function dispatchesOf(self: RowStore) {
     actOf: async (tx: Tx, session: SessionId, cause: CauseId): Promise<OpenAct | undefined> => {
       const row = await tx.get(rows, { session, cause });
       return row && { kind: row.kind, ref: row.ref, ...(row.thread !== undefined && { thread: row.thread }) };
+    },
+    /** The acts Exo changed the surface for, the oldest first: of `causes`, else every one of the session. */
+    changedFor: async (tx: Tx, session: SessionId, causes?: readonly CauseId[]): Promise<Changer[]> => {
+      const acts: Dispatch[] = [];
+      if (causes !== undefined) for (const cause of new Set(causes)) acts.push(...[await tx.get(rows, { session, cause })].filter((row) => row !== undefined));
+      else for await (const row of tx.rows(rows, query(Dispatches).where((row) => eq(row.session, session)))) acts.push(row);
+      return acts.filter(({ changed }) => changed).sort((one, two) => one.place - two.place)
+        .map(({ cause, kind, name, ref, thread, savedAt, text, said = "" }) => ({ cause, kind, name, ref: ref ?? lineIn(text.slice(said.length)), savedAt, ...(thread !== undefined && { thread }) }));
     },
     /**
      * Keeps the act's row, once. `ask` reads the surface in the same transaction and says what Exo is asked; an
@@ -389,6 +404,17 @@ interface Pressed {
 export const pressText = ({ text, button, label, action, values }: Pressed): string =>
   withData(text, "surface-press", { button, label, action, values });
 
+interface PickedOption {
+  readonly option: string;
+  readonly label: string;
+  readonly sends: unknown;
+}
+/** What Exo reads of a pick: the choice and what is picked in it now, and before, by their words; then the same as data, with the refs. */
+export const pickText = (pick: { readonly choice: string; readonly label: string; readonly picked: readonly PickedOption[]; readonly before: readonly PickedOption[] }): string => {
+  const said = (options: readonly PickedOption[]) => options.map(({ label }) => label).join(", ");
+  return withData(`▸ ${pick.label}: ${said(pick.picked) || "(empty)"}${pick.before.length > 0 ? ` · before: ${said(pick.before)}` : ""}`, "surface-pick", pick);
+};
+
 const LONGEST_WAIT = 60_000;
 /** Refusals of the input itself: asked again, Pi Roam says the same. */
 const FOR_GOOD: ReadonlySet<string> = new Set(["invalid", "forbidden", "too_large"]);
@@ -465,7 +491,7 @@ const STARTS = 3;
 /** How often the deaths counted so far are looked at. It decides how soon they tell, not how many are seen (`deathsOf`). */
 const LOOK_EVERY = 250;
 const ASK_EVERY = 1_000;
-/** Pi Roam starts the acts behind a stopped turn only with another input. */
+/** Pi Roam starts the acts behind a turn that was stopped or broke only with another input. */
 const GO_ON = "The turn before this one broke and is over. Answer only what is new here.";
 
 /**
@@ -529,13 +555,18 @@ interface Acts {
   broke(): Promise<void>;
   /** The first accepted act that Exo has not begun. */
   next(): Promise<CauseId | undefined>;
+  /** Every accepted act without an end failed: nothing goes on with them. */
+  letGo(): Promise<void>;
 }
 
 /**
  * Holds the session's worker until Exo has nothing under way. Pi Roam starts a held worker again when it dies, and the turn
  * goes on; one that nobody holds stays dead, its turn "working" for good. A worker that dies at every start is not tried for
  * ever: its turn's acts are told as failed, the last start stops the turn, and Exo goes on with the acts behind it. When that
- * start dies too, the session is let go, and the next act stops the turn first (`stopLeft`).
+ * start dies too, the session is let go: the acts behind are told as failed as well, though Pi Roam still has them. An act
+ * kept after that tells Exo that they are over, and stops the turn first unless a worker runs by then (`stopLeft`). One that
+ * was on its way already may do neither: it waits behind the old turn if that is taken up again, and only a change that names
+ * an act that is over is refused (`stillOn`), not one Exo makes for it under another act's name.
  * A session that is archived or deleted is let go at once: taken back, its turn goes on once a page opens the surface (`goOn`).
  * A call that waits for a person's yes counts as work, so its worker stays up. The count begins anew with each turn, and after
  * a stop of the server. Each death counts, however soon after the start (`deathsOf`). One that dies before Pi Roam accepted
@@ -543,27 +574,50 @@ interface Acts {
  */
 function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: SessionId, acts: Acts, ctx: Context): Promise<{ looked: EpochMs }> {
   return runtime.host.root(async (root) => {
+    const began = epochNow();
     const things = await root.get(Things, {});
     const hold = () => root.get(SessionControl, { session });
     let control: Awaited<ReturnType<typeof hold>> | undefined;
+    const talk = () => root.get(ExoConversation, { session });
+    let conversation: Awaited<ReturnType<typeof talk>> | undefined;
     let died = 0;
     let diedAt: CauseId | undefined;
     let atRest: EpochMs | undefined;
+    let wentOn: CauseId | undefined;
+    /** Has Exo go on with the acts it has not begun, once for each that is first; answers whether it asked. */
+    const goOn = async (to: Awaited<ReturnType<typeof hold>>): Promise<boolean> => {
+      const next = await acts.next();
+      if (next === undefined || next === wentOn) return false; // Asked twice for one, Pi Roam starts nothing.
+      const author = { kind: "plugin", plugin: surfacesPlugin.name, name: "Exosurface" } as const;
+      await to.send({ text: GO_ON, author, requestId: `go on: ${next}`, whenBusy: "followUp" }, root);
+      wentOn = next;
+      return true;
+    };
     const ask = async () => {
       const looked = epochNow();
       control ??= await hold();
       if (died === STARTS) {
         await control.stop({}, root); // Answered once nothing is under way.
-        const next = await acts.next();
-        if (next !== undefined) {
-          const author = { kind: "plugin", plugin: surfacesPlugin.name, name: "Exosurface" } as const;
-          await control.send({ text: GO_ON, author, requestId: `go on: ${next}`, whenBusy: "followUp" }, root);
+        if (await goOn(control)) {
           died = 0;
           return;
         }
       } else if ((await control.answer({}, root)).state !== "idle") {
         await sleep(ASK_EVERY, root);
         return;
+      } else if ((await acts.first()) !== undefined) {
+        // An end still to come, or one nobody heard: the turn broke as the server closed, or its worker died with it untold.
+        conversation ??= await talk();
+        const told = await conversation.tellBroken({}, root).catch((error: unknown) => {
+          if (!isChordError(error) || !FOR_GOOD.has(error.code)) throw error;
+          reportError("exosurface: the end of a turn was not told", error, root);
+          return { kept: true, broke: false };
+        });
+        // A turn that a person stopped keeps what waits behind it until somebody asks for more.
+        if (!told.kept || (told.broke && (await goOn(control)))) {
+          await sleep(ASK_EVERY, root);
+          return;
+        }
       }
       atRest = looked;
     };
@@ -579,7 +633,10 @@ function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: Session
         if (died === STARTS) await acts.broke();
       }
       if (atRest !== undefined) return { looked: atRest };
-      if (died > STARTS) return { looked: epochNow() };
+      if (died > STARTS) {
+        await acts.letGo();
+        return { looked: began }; // So an act that was accepted by then but not yet saved as accepted is watched anew.
+      }
       // Pi Roam refuses a held session that is archived and starts its worker anew each time; to a deleted one it answers nothing.
       const [place] = await things.archivedOf({ workspaces: [session] }, root);
       if (place === undefined || place.archived) return { looked: epochNow() };

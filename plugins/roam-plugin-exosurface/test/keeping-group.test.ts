@@ -39,7 +39,7 @@ void it("acceptance-keep-several: four chosen blocks show as one kept group afte
     await hers.chosen([]);
     assert.equal((await surface.exo.act({ do: "remove", ref: "bags" })).ok, false);
     await hand.press("bags");
-    assert.deepEqual(await hand.items(), [STOP, COPY, "Move down"]);
+    assert.deepEqual(await hand.items(), ["Comment", STOP, COPY, "Priority…", "Turn into…", "Duplicate", "Move down"]);
     await hand.choose(STOP);
     for (const one of [hers, his]) await one.together([]);
     await surface.saved((blocks) => { assert.ok([...blocks.values()].every((block) => block.keep === null)); });

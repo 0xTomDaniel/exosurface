@@ -16,7 +16,7 @@ import {
   str,
   union,
 } from "@earendil-works/pi-roam/v1";
-import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
+import { switchSchemas, toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import type { CauseId, CauseState, Undelivered } from "./editor/exo-on-surface.ts";
 import { Change, Found, Insert, Look, Move, Reading, Remove, Replied, Reply, Revised, Search, Value, Write } from "./exo-form.ts";
 import { surfacesPlugin } from "./plugin.ts";
@@ -42,6 +42,8 @@ export const ExoConversation = surfacesPlugin.remote("exo-conversation", {
      * All else stays, and the session's transcript keeps the words. Again under the same cause, or for an act Exo never got, it changes nothing.
      */
     askedAgain: method(obj({ cause: str<CauseId>(), acts: arr(Repeated) }), obj({})),
+    /** Tells the server once more how the last turn ended, if it was stopped or broke. Not `kept`: to be asked again. `broke`: it broke, and nobody stopped it. */
+    tellBroken: method(obj({}), obj({ kept: bool(), broke: bool() })),
   },
 });
 
@@ -123,7 +125,8 @@ const byExo = { id: str({ min: 1 }), round: int({ min: 0 }), cause: opt(str<Caus
  */
 const byPerson = { cause: str({ min: 1, max: 200 }), page: str({ min: 1, max: 200 }) };
 /** What a person's act is answered. `again`: it could not be saved now, and the same act may be sent again. `say`: why not, for the person. */
-const Acted = union([obj({ ok: lit(true) }), obj({ ok: lit(false), again: bool(), say: str() })]);
+const NotActed = obj({ ok: lit(false), again: bool(), say: str() });
+const Acted = union([obj({ ok: lit(true) }), NotActed]);
 /**
  * What a person finished before an act, by the page that saw them finish it: the `finished` blocks by their refs, in reading order,
  * and `at`, the revision the page had saved when it asked.
@@ -146,6 +149,11 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
     pause: method(obj({ page: byPerson.page, paused: bool() }), Acted),
     /** Keeps the press of button `ref`, with the values it offers as saved. */
     press: method(obj({ ...byPerson, ...before, ref: str() }), Acted),
+    /**
+     * Makes `picked` all that is picked in the choice `ref`, options by their refs, and keeps that as an act for Exo, in one save
+     * or not at all. The change is the person's operation `cause`, saved in `revision`.
+     */
+    pick: method(obj({ ...byPerson, ...before, ref: str(), picked: arr(str()) }), union([obj({ ok: lit(true), revision: int() }), NotActed])),
     /**
      * Keeps a person's request in their own words, about block `ref` or the whole surface. With `line`, for one about the whole
      * surface, its words stand there too: a new plain line `line.ref` under `parent`, before its child `before` (null: last),
@@ -185,4 +193,10 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
 
 /** Exo's surface tools, each switchable in a place's settings. */
 export const SURFACE_TOOLS = ["read", "search", "insert", "change", "remove", "move", "value", "write", "reply"] as const;
-export const SurfaceToolsKind = surfacesPlugin.thing("tools", toolSwitches(SURFACE_TOOLS, "Exosurface"));
+const { Tool, Disabled } = switchSchemas(SURFACE_TOOLS);
+const SurfaceToolsV1 = surfacesPlugin.thing("tools", toolSwitches(["read", "search", "insert", "change", "remove", "move", "value", "reply"], "Exosurface"));
+/** Version 2 has the switch of `write`. */
+export const SurfaceToolsKind = SurfaceToolsV1.evolve(
+  (kind) => kind.state("disabled", Disabled).method("switchTool", obj({ tool: Tool, on: bool() }), Disabled),
+  { input: obj({ disabled: Disabled }) },
+);

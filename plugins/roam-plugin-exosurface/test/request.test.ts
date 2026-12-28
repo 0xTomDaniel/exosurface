@@ -121,8 +121,13 @@ void it("shared-page#acceptance-ask-on-page: a request about the whole surface s
   assert.deepEqual([first, second].map(actIn), [{ act: "one", kind: "request", ref: null }, { act: "two", kind: "request", ref: "asked" }]);
   assert.deepEqual(dataIn(first, "surface-line"), { ref: "asked" });
   assert.ok(first.includes("Plan <a trip> to Rome"), first);
-  assert.deepEqual((dataIn(first, "surface-changes") as { changes: { ref: string }[] }).changes.map(({ ref }) => ref), ["lunch"]);
+  const { version = "", changes } = dataIn(first, "surface-changes") as { version?: string; changes: { ref: string }[] };
+  assert.deepEqual(changes.map(({ ref }) => ref), ["lunch"]);
+  assert.match(JSON.stringify(await page.version(version)), /Lunch at one/, "it names the version they were recorded in");
   assert.equal(dataIn(second, "surface-changes"), null);
+  const kept = [...storedRows(server.dataDir, session).keys()].filter((key) => key.startsWith("versions ")).map((key) => page.version(key.slice("versions ".length)));
+  const asked = (await Promise.all(kept)).filter((one) => JSON.stringify(one).includes("Plan <a trip> to Rome"));
+  assert.ok(asked.some((one) => one?.author.kind === "person"), "the line she asked is in a version of hers");
 });
 
 void it("rule: a request whose line cannot stand saves neither the line nor the act, and says why; sent again to a place that is there it stands once", async () => {

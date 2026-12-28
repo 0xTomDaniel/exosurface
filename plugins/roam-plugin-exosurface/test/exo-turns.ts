@@ -89,7 +89,7 @@ export async function exoTurns() {
           const { request } = await acts();
           return during(cause, () => request({ cause, page: "a page", text: "Please do.", ref }, context), steps);
         },
-        /** Ends what Exo's latest round was, as its turns do not do by themselves yet: the version of it, null when Exo changed nothing. */
+        /** The version of Exo's latest round, null when it changed nothing. A turn ends its round by itself, a moment later; told twice, the end names the same one. */
         version: async () => {
           const as = await clientOf(server, exoOf(session), session);
           let version: string | null = null;

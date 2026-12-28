@@ -91,8 +91,8 @@ const levelOf = ({ type, value }: State): number => (type === "text" && value["a
 const PARTS: readonly string[] = ["item", "option", "tab"];
 const isLayout = ({ type, value }: State) => type === "group" && (value["as"] === "columns" || value["as"] === "stack");
 
-/** The marks of `round` on `blocks`, which are all that stand on the surface now, in reading order. */
-export function marksOf(round: readonly RoundBlock[], blocks: readonly Standing[]): Marks {
+/** The marks of `round` on `blocks`, which are all that stand on the surface now, in reading order. `sums`: they have a summary also where the round did one thing. */
+export function marksOf(round: readonly RoundBlock[], blocks: readonly Standing[], sums = false): Marks {
   const now = new Map(blocks.map((block, at) => [block.ref, { ...block, at }]));
   const outOf = (ref: Ref | null): Ref | null => (ref === null ? null : (now.get(ref)?.parent ?? null));
 
@@ -155,7 +155,7 @@ export function marksOf(round: readonly RoundBlock[], blocks: readonly Standing[
   const gone = round.flatMap(({ ref, before, after, place }) =>
     after !== null || before === null || place === null || now.has(ref) || isBlank(before) || isLayout(before) ? [] : [{ ref, words: lineOf(before) || EMPTY, at: placeOf(place) }]);
 
-  return { on, lit, gone, summary: on.size + gone.length > 1 ? summaryOf() : null };
+  return { on, lit, gone, summary: on.size + gone.length > (sums ? 0 : 1) ? summaryOf() : null };
 
   function summaryOf(): Marks["summary"] {
     const count = (what: Mark["what"]) => [...on.values()].filter((mark) => mark.what === what).length;

@@ -1,12 +1,19 @@
 // A live surface read by section, for Exo: the section a block is in, an index of them all, and search. It takes the blocks
 // as a read gives them, in reading order with their words, and keeps nothing. A section is a heading and what moves with
 // it (live-moves.ts); what stands before the first heading is the opening content, whose ref is null.
-// What is read for Exo comes in parts: each fits a budget of letters and says where to go on (`Part`).
+// What is read for Exo comes in parts: each fits a budget of letters and says where to go on (`Part`). A kept version is read
+// so too, from the messages it is stored as.
+// The translation is written for Pi Roam's server and page, whose project has this library; this one's stops at ES2022.
+/// <reference lib="es2024.collection" />
 import {createHash} from 'node:crypto';
 import {z} from 'zod/v4';
 import {headingLevel, sectionEnd} from './live-moves.ts';
-import type {Shown} from './live-document.ts';
+import type {Shown as LiveBlock} from './live-document.ts';
 import type {Ref} from '../../../../roam-plugin-exosurface/editor/blocks.ts';
+import {blocksOf, type SurfacePage} from '../../../../roam-plugin-exosurface/editor/surface-page.ts';
+
+/** What reading takes of a block: a version has no more of one. */
+type Shown = Pick<LiveBlock, 'ref' | 'type' | 'value' | 'parent' | 'slots' | 'words' | 'keep' | 'typed' | 'other'>;
 
 /** `group`: kept as one with the others of that name. `open`: a line of it that Exo may write in. */
 interface KeepRule {ref: Ref; keep: 'words' | 'value'; by: 'person' | 'exo'; group?: string; open?: 'always' | 'untyped'}
@@ -142,7 +149,7 @@ const FRAME = 700;
 const LONG_VALUE = 1_000;
 
 /** A surface as one save, or one version, has it. */
-export interface Saved {revision: number; blocks: readonly Shown[]}
+export interface Saved {revision: number; blocks: readonly Shown[]; /** Which version of which surface it is; none for the surface as it is now. */ version?: {surface: string; id: string}}
 /** How much to read, and where to go on: the `next` of the part before. */
 export interface Place {letters: number; after?: string | undefined}
 /**
@@ -283,7 +290,12 @@ class Filling {
     this.revision = this.#cursor?.first ?? saved.revision;
   }
   /** Whether reading goes on in one of `runs`, by name. */
-  goesOnIn(...names: string[]): boolean { return this.#cursor === null || names.includes(this.#cursor.name); }
+  goesOnIn(...names: string[]): boolean { return this.#cursor === null || names.some(name => this.#cursor?.name === this.#nameOf(name)); }
+  /** A read of a version is another read than the same one of the surface now, of another version or of another surface. */
+  #nameOf(name: string): string {
+    const {version} = this.#saved;
+    return version === undefined ? name : `version ${version.surface} ${version.id} ${name}`;
+  }
   /** Takes letters for something that is there whatever else is. */
   spend(value: unknown): void { this.#left -= written(value); }
   get left(): number { return this.#left; }
@@ -319,8 +331,8 @@ class Filling {
   }
   /** `use` puts in one row, of whose block so much is given, and answers how much then is, 0 for all, or null when it has no room. */
   #fill<Row extends RowOf>(run: Run<Row>, use: (row: Row, given: number) => number | null): string | null {
-    const cursor = this.#cursor;
-    if (this.next !== null || (cursor !== null && cursor.name !== run.name)) return null;
+    const cursor = this.#cursor, name = this.#nameOf(run.name);
+    if (this.next !== null || (cursor !== null && cursor.name !== name)) return null;
     this.#cursor = null;
     const left = cursor === null ? {ok: true as const, rows: run.rows, given: 0} : leftOf(run, cursor, this.#saved);
     if (!left.ok) return left.reason;
@@ -331,7 +343,7 @@ class Filling {
       const now = use(row, given);
       if (now !== null) last = {last: row.ref, given: now};
       if (now === null || (now > 0 && row.more === 0)) {
-        this.next = nextOf({name: run.name, first: this.revision, seen: this.#saved.revision, ...last});
+        this.next = nextOf({name, first: this.revision, seen: this.#saved.revision, ...last});
         return null;
       }
     }
@@ -347,12 +359,12 @@ const indexRun = (blocks: readonly Shown[], letters: number): Run<IndexRow & Row
   ({name: INDEX, order: blocks, rows: new Sections(blocks).index().map(({ref, path, level}) => ({ref, path: pathWithin(path, pathRoom(letters)), level, more: 0})), sizeOf: () => 0});
 const rowOf = ({ref, path, level}: IndexRow): IndexRow => ({ref, path, level});
 
-/** A part of `section` in `room` letters, from the block `from` on when it is one of its blocks: that one is cut when it has no room whole, for the part is given for its sake. */
-function partOf(saved: Saved, {ref, path, blocks}: Section, place: Place, {room = place.letters, from}: {room?: number; from?: Ref | undefined} = {}): {filling: Filling; section: SectionPart; reason: string | null} {
+/** A part of `section` in `room` letters, from the block `from` on when it is one of its blocks: that one is cut when it has no room whole, for the part is given for its sake. `name`: the read's. */
+function partOf(saved: Saved, {ref, path, blocks}: Omit<Section, 'keep'>, place: Place, {room = place.letters, from, name = sectionName(ref)}: {room?: number; from?: Ref | undefined; name?: string} = {}): {filling: Filling; section: SectionPart; reason: string | null} {
   const filling = new Filling(saved, from === undefined ? place : {...place, letters: room}, room), section: SectionPart = {ref, path: pathWithin(path, pathRoom(room)), keep: [], blocks: []};
   filling.spend(section.path);
   const start = place.after === undefined && from !== undefined ? Math.max(0, blocks.findIndex(block => block.ref === from)) : 0;
-  return {filling, section, reason: filling.goesOnIn(sectionName(ref)) ? filling.takeBlocks(sectionName(ref), blocks.slice(start), section) : OTHER_READ.reason};
+  return {filling, section, reason: filling.goesOnIn(name) ? filling.takeBlocks(name, blocks.slice(start), section) : OTHER_READ.reason};
 }
 /**
  * One part of a section: with `ref` a heading's own, any other block's innermost, or for null the opening content; with
@@ -360,9 +372,47 @@ function partOf(saved: Saved, {ref, path, blocks}: Section, place: Place, {room 
  */
 export function sectionPart(saved: Saved, of: {ref: Ref | null} | {from: Ref}, place: Place): Part<{section: SectionPart}> {
   const asked = 'from' in of ? of.from : of.ref, whole = sectionOf(saved.blocks, asked);
-  if (whole === null) return {ok: false, reason: `The block ${String(asked)} is not on this surface.`};
+  if (whole === null) return {ok: false, reason: `The block ${String(asked)} is not ${saved.version === undefined ? 'on this surface' : 'in this version'}.`};
   const {filling, section, reason} = partOf(saved, whole, place, 'from' in of ? {from: of.from} : {});
   return reason === null ? {ok: true, revision: filling.revision, section, next: filling.next, ...filling.changed} : {ok: false, reason};
+}
+/** What of a stored version its blocks are read from: the messages `messagesOfVersion` (live-version.ts) made. */
+const VersionRow = z.object({revision: count, messages: z.tuple([
+  z.unknown(),
+  z.object({updateComponents: z.object({components: z.array(z.looseObject({id: z.string(), component: z.string()}))})}),
+  z.object({updateDataModel: z.object({value: z.record(z.string(), z.record(z.string(), z.unknown()))})}),
+])});
+/** The blocks of a stored version, in reading order with their words; null when it is not whole. */
+function savedIn(row: unknown): Saved | null {
+  if (!VersionRow.safeParse(row).success) return null;
+  // As stored, not as parsed: the parser leaves out names it takes for an object's own, and a ref may be one.
+  const {revision, messages: [, {updateComponents: {components}}, {updateDataModel: {value: data}}]} = row as {revision: number; messages: [unknown, {updateComponents: Pick<SurfacePage, 'components'>}, {updateDataModel: {value: SurfacePage['data']}}]};
+  let read: ReturnType<typeof blocksOf>;
+  try { read = blocksOf({components, data}); } catch { return null; }
+  const words = new Map<Ref, [string, string][]>();
+  for (const [name, text] of read.words) {
+    const end = name.indexOf(' '), ref = name.slice(0, end), slot = name.slice(end + 1), texts = words.get(ref);
+    if (texts === undefined) words.set(ref, [[slot, text]]); else texts.push([slot, text]);
+  }
+  return {revision, blocks: read.blocks.map(({ref, type, value, parent}) => {
+    const texts = words.get(ref) ?? [];
+    return {ref, type, value: {...value} as Shown['value'], parent, slots: texts.map(([slot]) => slot), words: Object.fromEntries(texts), keep: null, typed: 0, other: 0};
+  })};
+}
+/**
+ * One part of the version `id` of `surface`, stored as `row`: of all its blocks, or as `sectionPart` of the section `ref` or
+ * `from` names in it. It is never `changed`, and its `next` goes on in this version of this surface alone.
+ */
+export function versionPart({surface, id, row}: {surface: string; id: string; row: unknown}, {ref, from}: {ref?: Ref | undefined; from?: Ref | undefined}, place: Place): Part<{version: string; section: SectionPart}> {
+  const stored = savedIn(row);
+  if (stored === null) return {ok: false, reason: `The version ${id} cannot be read: what is stored of it is not whole.`};
+  const saved: Saved = {...stored, version: {surface, id}};
+  if (from !== undefined || ref !== undefined) {
+    const told = sectionPart(saved, from !== undefined ? {from} : {ref: ref ?? null}, place);
+    return told.ok ? {...told, version: id} : told;
+  }
+  const {filling, section, reason} = partOf(saved, {ref: null, path: [], blocks: [...saved.blocks]}, place, {name: 'whole'});
+  return reason === null ? {ok: true, revision: filling.revision, version: id, section, next: filling.next} : {ok: false, reason};
 }
 /** One part of the index of all sections and, after its last row, of the opening content. */
 export function indexPart(saved: Saved, place: Place): Part<{section: SectionPart; index: IndexRow[]}> {
