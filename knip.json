@@ -115,6 +115,7 @@
         "demo/turn.ts",
         "demo/update.ts",
         "demo/backup.ts",
+        "demo/surface-refused.ts",
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",
         "editor/kept-text.tsx",

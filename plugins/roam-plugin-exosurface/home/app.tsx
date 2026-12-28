@@ -6,6 +6,8 @@ import { firstOffered, useSessionModels } from "@earendil-works/pi-roam/v1/web/p
 import { SessionMark, useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import "../editor/button.css";
+import { SurfaceReport } from "../contract.ts";
+import { Refused, useRefused } from "../surface-refused.tsx";
 import { SurfaceScreen } from "../surface-screen.tsx";
 import styles from "./app.module.css";
 import { ExoApp, IsSurface, MyHome, MySurfaces } from "./contract.ts";
@@ -33,7 +35,7 @@ export function ExoAppView({ path, focus }: AppProps): ReactNode {
         ) : inView === undefined || parent === undefined ? (
           <AppCannotShow app={ExoApp} target={focus} />
         ) : (
-          <SurfaceInView focus={focus} key={inView} parent={parent} session={sessionOf(inView)} />
+          <SurfaceOrRefused focus={focus} key={inView} parent={parent} session={sessionOf(inView)} />
         )}
       </div>
     </div>
@@ -46,13 +48,16 @@ function Sidebar({ inView }: { readonly inView: string | undefined }): ReactNode
   const hold = useHeld(MyHome, {}, HOME);
   const home = hold.kind === "ready" ? hold.held.data.session : null;
   const surfaces = useHeld(MySurfaces, {}, SURFACES);
+  const refused = useRefused(MySurfaces, {});
+  const closed = useRefused(SurfaceReport, home === null ? undefined : { session: home });
   const refresh = surfaces.kind === "ready" ? surfaces.held.plain.refresh : undefined;
   useEffect(() => {
     refresh?.({}, BACKGROUND_CONTEXT).catch((error: unknown) => { reportError("exosurface: reading the surfaces anew", error); });
   }, [refresh]);
   return (
     <nav aria-label={t("surfaces")} className={styles["sidebar"]} data-exo-sidebar="">
-      <NewSurface inView={inView} />
+      {/* One made now could not be opened either, and would stay behind. */}
+      {closed === undefined && <NewSurface inView={inView} />}
       <a
         aria-current={home !== null && home === inView ? "page" : undefined}
         className={styles["row"]}
@@ -78,6 +83,7 @@ function Sidebar({ inView }: { readonly inView: string | undefined }): ReactNode
             <SessionMark status={working ? "working" : "idle"} />
           </a>
         ))}
+      {refused && <Refused what="list" why={refused} />}
       {surfaces.kind === "failed" && <Problem text={surfaces.error} />}
       {surfaces.kind === "ready" && surfaces.held.data.failed && <Problem text={t("listFailed")} />}
       <StartAppNote />
@@ -166,6 +172,8 @@ function StartAppNote(): ReactNode {
 function OpenHome(): ReactNode {
   const { t } = useMessages(messages);
   const hold = useHeld(MyHome, {}, TICKS_ONLY);
+  const refused = useRefused(MyHome, {});
+  if (refused) return <Refused what="home" why={refused} />;
   if (hold.kind === "ready") return <OpenHeldHome home={hold.held} />;
   if (hold.kind === "loading") return <p className={styles["notice"]}>{t("opening")}</p>;
   return <Problem text={t("failed", (hold.kind === "failed" ? hold.error : hold.why) ?? "")} />;
@@ -209,8 +217,16 @@ function Problem({ text, again }: { readonly text: string; readonly again?: () =
   );
 }
 
+type InView = Readonly<{ session: SessionId; parent: WorkspaceId; focus: Focus }>;
+
+/** The surface, unless Pi Roam will not open the record that says it is one. */
+function SurfaceOrRefused(surface: InView): ReactNode {
+  const refused = useRefused(IsSurface, { session: surface.session, parent: surface.parent });
+  return refused ? <Refused what="surface" why={refused} /> : <SurfaceInView {...surface} />;
+}
+
 /** The surface's own screen, once the server says the session is a surface. */
-function SurfaceInView({ session, parent, focus }: { readonly session: SessionId; readonly parent: WorkspaceId; readonly focus: Focus }): ReactNode {
+function SurfaceInView({ session, parent, focus }: InView): ReactNode {
   const { t } = useMessages(messages);
   const surface = useHeld(IsSurface, { session, parent }, IS);
   const workspace = useWorkspace(session, INFO);

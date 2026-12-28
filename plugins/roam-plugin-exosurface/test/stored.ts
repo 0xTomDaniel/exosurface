@@ -180,3 +180,45 @@ export function addThreadMarks(dataDir: string, surface: string): void {
     database.close();
   }
 }
+
+/** Everything this plugin has on disk, whoever's: the rows of its tables, its texts, and the form recorded of each. Two looks at the same data are equal. */
+export function everyRow(dataDir: string): readonly string[] {
+  const database = new DatabaseSync(storeOf(dataDir), { readOnly: true });
+  try {
+    const all = (from: string, sql: string, ...given: string[]) => database.prepare(sql).all(...given).map((row) => `${from} ${JSON.stringify(row)}`);
+    const tables = database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?").all(`${PREFIX}%`).map(({ name }) => String(name));
+    return [
+      ...tables.flatMap((name) => all(name, `SELECT * FROM "${name}"`)),
+      ...all("form", "SELECT * FROM chord_tables WHERE name LIKE ?", `${PREFIX}%`),
+      ...all("document", "SELECT * FROM chord_documents WHERE owner LIKE ?", `${PREFIX}%`),
+      ...all("revision", "SELECT r.* FROM chord_revisions r JOIN chord_documents d ON d.id = r.document_id WHERE d.owner LIKE ?", `${PREFIX}%`),
+    ].sort();
+  } finally {
+    database.close();
+  }
+}
+
+/**
+ * Has the store file say that a version unknown to the running one saved it: `newer`, the blocks' table one version further, as
+ * after going back to an older version; `other`, every table of the plugin in another form. Its server is stopped meanwhile.
+ * Gives what makes the file say again what it said.
+ */
+export function savedByAnother(dataDir: string, form: "newer" | "other"): () => void {
+  const database = new DatabaseSync(storeOf(dataDir), { timeout: 10_000 });
+  try {
+    const [what, where] = form === "newer" ? ["'$.version', json_extract(definition, '$.version') + 1", `${PREFIX}%.blocks`] : ["'$.fingerprint', 'another'", `${PREFIX}%`];
+    const were = database.prepare("SELECT name, definition FROM chord_tables WHERE name LIKE ?").all(where);
+    if (were.length === 0) throw new Error("the plugin has no such table");
+    database.prepare(`UPDATE chord_tables SET definition = json_set(definition, ${what}) WHERE name LIKE ?`).run(where);
+    return () => {
+      const again = new DatabaseSync(storeOf(dataDir), { timeout: 10_000 });
+      try {
+        for (const { name, definition } of were) again.prepare("UPDATE chord_tables SET definition = ? WHERE name = ?").run(String(definition), String(name));
+      } finally {
+        again.close();
+      }
+    };
+  } finally {
+    database.close();
+  }
+}

@@ -1,4 +1,5 @@
 // A session's surface with Exosurface's own theme in Pi Roam's colours: the one screen, in Exo's app (home/app.tsx) and in Pi Roam's own view of the session (web.tsx).
+import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { type ReactNode, useInsertionEffect } from "react";
 import { THEME } from "../roam-page-code/built/view.js";
 import "./editor/button.css";
@@ -6,7 +7,9 @@ import "./editor/page.css";
 import "./editor/exo-status.css";
 import "./editor/block-menu.css";
 import "./editor/keeping.css";
+import { SurfaceReport } from "./contract.ts";
 import type { SurfaceEditorProps } from "./editor/surface-editor.ts";
+import { Refused, useRefused } from "./surface-refused.tsx";
 import { SurfaceOf } from "./surface-view.tsx";
 
 const HOST_COLOURS = `.exo-canvas{
@@ -20,7 +23,8 @@ const HOST_COLOURS = `.exo-canvas{
 
 export function SurfaceScreen(surface: SurfaceEditorProps): ReactNode {
   useTheme();
-  return <SurfaceOf {...surface} />;
+  const refused = useRefused(SurfaceReport, { session: surface.session as SessionId });
+  return refused ? <Refused what="surface" why={refused} /> : <SurfaceOf {...surface} />;
 }
 
 /** Exosurface's theme on the document while a surface shows: a constructed sheet, which Pi Roam's security policy takes. */
