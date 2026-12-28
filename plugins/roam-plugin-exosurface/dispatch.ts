@@ -13,7 +13,6 @@ import {
   eq,
   evolveTable,
   forbidden,
-  gte,
   int,
   invalid,
   isChordError,
@@ -222,13 +221,14 @@ export function dispatchesOf(self: RowStore) {
         await end(tx, session, begun.length > 0 ? begun : open.slice(0, 1), () => "broke");
       }, ctx),
       next: () => self.tx(async (tx) => (await accepted(tx, session)).find(({ begun }) => !begun)?.cause, ctx),
+      letGo: () => self.tx(async (tx) => { await end(tx, session, await accepted(tx, session), () => "broke"); }, ctx),
     }, ctx),
-    // An act accepted after the run's last look joined this run.
+    // An act accepted after the run's last look joined this run, and has no end yet.
     finish: async (ended, tx) => {
       if (ended.kind !== "done") return;
-      const { args } = ended;
-      const later = query(Dispatches).where((row) => and(eq(row.session, args.session), gte(row.acceptedAt, ended.result.looked)));
-      if ((await tx.page(rows, later, 1)).items.length > 0) tx.start(watching, args, { key: args.session });
+      const { args, result } = ended;
+      const isLater = ({ acceptedAt }: Dispatch) => acceptedAt !== undefined && acceptedAt >= result.looked;
+      if ((await accepted(tx, args.session)).some(isLater)) tx.start(watching, args, { key: args.session });
     },
   });
   /** Whether the last turn before `row` broke: when its worker died at every start, Pi Roam takes that turn up again with the next input. */
@@ -529,13 +529,18 @@ interface Acts {
   broke(): Promise<void>;
   /** The first accepted act that Exo has not begun. */
   next(): Promise<CauseId | undefined>;
+  /** Every accepted act without an end failed: nothing goes on with them. */
+  letGo(): Promise<void>;
 }
 
 /**
  * Holds the session's worker until Exo has nothing under way. Pi Roam starts a held worker again when it dies, and the turn
  * goes on; one that nobody holds stays dead, its turn "working" for good. A worker that dies at every start is not tried for
  * ever: its turn's acts are told as failed, the last start stops the turn, and Exo goes on with the acts behind it. When that
- * start dies too, the session is let go, and the next act stops the turn first (`stopLeft`).
+ * start dies too, the session is let go: the acts behind are told as failed as well, though Pi Roam still has them. An act
+ * kept after that tells Exo that they are over, and stops the turn first unless a worker runs by then (`stopLeft`). One that
+ * was on its way already may do neither: it waits behind the old turn if that is taken up again, and only a change that names
+ * an act that is over is refused (`stillOn`), not one Exo makes for it under another act's name.
  * A session that is archived or deleted is let go at once: taken back, its turn goes on once a page opens the surface (`goOn`).
  * A call that waits for a person's yes counts as work, so its worker stays up. The count begins anew with each turn, and after
  * a stop of the server. Each death counts, however soon after the start (`deathsOf`). One that dies before Pi Roam accepted
@@ -543,6 +548,7 @@ interface Acts {
  */
 function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: SessionId, acts: Acts, ctx: Context): Promise<{ looked: EpochMs }> {
   return runtime.host.root(async (root) => {
+    const began = epochNow();
     const things = await root.get(Things, {});
     const hold = () => root.get(SessionControl, { session });
     let control: Awaited<ReturnType<typeof hold>> | undefined;
@@ -579,7 +585,10 @@ function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: Session
         if (died === STARTS) await acts.broke();
       }
       if (atRest !== undefined) return { looked: atRest };
-      if (died > STARTS) return { looked: epochNow() };
+      if (died > STARTS) {
+        await acts.letGo();
+        return { looked: began }; // So an act that was accepted by then but not yet saved as accepted is watched anew.
+      }
       // Pi Roam refuses a held session that is archived and starts its worker anew each time; to a deleted one it answers nothing.
       const [place] = await things.archivedOf({ workspaces: [session] }, root);
       if (place === undefined || place.archived) return { looked: epochNow() };
