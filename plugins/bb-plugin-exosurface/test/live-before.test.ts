@@ -488,6 +488,25 @@ void test('rule: what Exo made and took away, or changed and put back in its rou
   assert.deepEqual(host.did(), {});
 });
 
+void test('rule: a time that Exo sets on a line is told with the label a person gave it before that, not with an older one of Exo\'s; one it made itself is told as it left it', () => {
+  const time = (value: string): Edit => ({do: 'value', ref: 'at', field: 'value', value});
+  const did = (host: Host) => host.round()?.blocks.map(({before, after}) => [before, after].map(one => one && [one.words[''], one.value['value']]));
+  const at: Edit = {do: 'insert', block: {ref: 'at', type: 'input', text: true, value: {holds: 'time', value: '09:00'}}, words: {'': 'Museum'}, parent: null, before: null};
+  const host = day();
+  host.act(ann, at);
+  host.exo(1, 'ask', text('at', 'Museum', 'The museum'));
+  host.type('at', 'My museum');
+  host.exo(1, 'ask', time('10:00'));
+  assert.deepEqual(did(host), [[['My museum', '09:00'], ['My museum', '10:00']]]);
+  host.type('at', 'Our museum', '', 5_000);
+  assert.deepEqual(did(host), [[['My museum', '09:00'], ['My museum', '10:00']]], 'what she types after it is not Exo\'s');
+  const made = day();
+  made.exo(1, 'ask', at);
+  made.type('at', 'My museum');
+  made.exo(1, 'ask', time('10:00'));
+  assert.deepEqual(did(made), [[null, ['Museum', '10:00']]]);
+});
+
 void test('rule: a person takes back one block of a round, all its acts on it and nothing else, and takes that back again', () => {
   const host = day();
   host.exo(1, 'ask', text('a', 'one', 'uno'), text('b', 'two', 'due'), place('a', null));

@@ -153,7 +153,7 @@ export const causesIn = ({rounds, acts}: LatestRound): string[] =>
 /**
  * What Exo's round did to a block. `before`: as it was before the first act on it, null when the round made it. `after`: as
  * the last act on its contents left them, as before when none was: what someone changed before a later Keep, priority or move
- * is theirs. Null when the round removed it; `place` is then where it would stand if it were put back now.
+ * is theirs, and a text that they changed before that act is in `before` and `after` as it was then. Null when the round removed it; `place` is then where it would stand if it were put back now.
  * `why`: Exo's reason in the act that removed it or was the last to change its contents, `whyMoved` in the one that last
  * moved it: none when that act gave none, whatever an earlier one said. Of one whose contents are as they were, `why` is that
  * of the last act to set its priority or its Keep, whichever is still Exo's. Of one the round made, the block has it (`added`).
@@ -176,10 +176,12 @@ export function roundBlocks(surface: Surface, {rounds, acts, cause}: LatestRound
     const later = counting.filter(({revision}) => revision > last.act.revision), movedAt = did.filter(({place}) => place === 'moved').at(-1)?.act.revision;
     const at = (slot: string, revision: number) => { const text = texts(ref)(slot); return wordsAt(revision, text.last, text.earlier); };
     const {was} = first, leftBy = (revision: number) => of(counting).find(one => one.act.revision > revision && one.was !== null)?.was ?? block;
-    const before = was === null ? null : state(was, slot => was.words[slot] ?? at(slot, first.act.revision - 1));
     const set = did.filter(({slots, fields, turned, place}) => slots.length + fields.length > 0 || (was === null && place === 'made') || turned).at(-1)?.act;
-    const left = leftBy(last.act.revision), held = set && leftBy(set.revision);
-    const contents = set === undefined || held === undefined ? before : state(held, slot => did.flatMap(one => one.left?.[slot] ?? []).at(-1) ?? at(slot, set.revision));
+    const left = leftBy(last.act.revision), held = set && leftBy(set.revision), leftIn = (slot: string) => did.flatMap(one => one.left?.[slot] ?? []).at(-1);
+    /** The words that someone else had put in place of Exo's by its last act on the contents. */
+    const theirs = (slot: string) => { const own = leftIn(slot), then = set && at(slot, set.revision); return was === null || own === undefined || own === then ? undefined : then; };
+    const before = was === null ? null : state(was, slot => theirs(slot) ?? was.words[slot] ?? at(slot, first.act.revision - 1));
+    const contents = set === undefined || held === undefined ? before : state(held, slot => theirs(slot) ?? leftIn(slot) ?? at(slot, set.revision));
     const own = new Set(its.map(({revision}) => revision));
     const isTheirs = (mark: 'priority' | 'keep') => {
       const marking = did.filter(one => one[mark]).at(-1)?.act.revision;
