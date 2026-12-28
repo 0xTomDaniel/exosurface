@@ -60,7 +60,7 @@ export class ExoMarks {
   #keeps = false;
   /** Where the summary and the rows of the round `of` stand. */
   #top: { readonly of: string; readonly at: Place; readonly hasSummary: boolean } | undefined;
-  /** What someone changed since: neither as Exo left it nor taken back. */
+  /** What is not as Exo left it, also when someone typed back what was there before. What was taken back is soon out of the round. */
   #edited: ReadonlySet<Ref> = new Set();
   #width = 0;
   #standing: ReadonlySet<Ref> = new Set();
@@ -161,9 +161,9 @@ export class ExoMarks {
     [this.#marks, this.#standsNow] = this.#marksNow();
     const did = (this.#response ?? this.#round)?.blocks ?? [];
     const now = new Map(this.#standingIn(did).map((block) => [block.ref, block]));
-    this.#edited = new Set(did.flatMap(({ ref, before, after }) => {
+    this.#edited = new Set(did.flatMap(({ ref, after }) => {
       const block = now.get(ref);
-      return block === undefined || [before, after].some((one) => one !== null && sameContents(one, block)) ? [] : [ref];
+      return block === undefined || after === null || sameContents(after, block) ? [] : [ref];
     }));
     const refs = new Set(blocks.map(({ ref }) => ref));
     this.#written = this.#writtenIn(refs);

@@ -38,7 +38,7 @@ async function open(alsoBob = false) {
 }
 async function onScreens(session: SessionId, exo: Awaited<ReturnType<typeof clientOf>>, alsoBob: boolean, viewport?: Parameters<typeof screenOf>[3]) {
   const hers = await screenOf(server, ann, session, viewport);
-  const his = alsoBob ? await screenOf(server, bob, session) : undefined;
+  const his = alsoBob ? await screenOf(server, bob, session, viewport) : undefined;
   return {
     session, exo, hers,
     his: his ?? hers,
@@ -467,30 +467,56 @@ for (const [width, viewport, who] of [["390", NARROW, "her"], ["1100", WIDE, "he
     const { hers, his, close } = await pressing(viewport, 60, who === "his");
     const presser = who === "his" ? his : hers;
     const typed = `Soup ${who} ${width} ${String(scrolled)} `;
-    const summary = () => presser.browser.evaluate<string | null>(`((one) => one?.checkVisibility({ visibilityProperty: true }) ? one.textContent : null)(document.querySelector(".sheet .batch"))`);
+    const says = (words: string) => presser.wait(`((one) => one?.checkVisibility({ visibilityProperty: true }) && one.textContent)(document.querySelector(".sheet .batch")) === ${JSON.stringify(words)}`);
+    const scroller = `(() => { let one = document.querySelector(".sheet").parentElement; while (one.scrollHeight <= one.clientHeight || getComputedStyle(one).overflowY === "visible") one = one.parentElement; return one; })()`;
     const places = () => presser.browser.evaluate<readonly number[]>(`[...document.querySelectorAll(".sheet .b, .sheet .batch")].map((one) => one.getBoundingClientRect().top)`);
     /** The presses Exo's model was given, with the finished changes it was told with each. */
     const given = () => (running.model.requests.findLast(({ messages }) => messages.some((one) => wordsOf(one).includes(typed)))?.messages ?? []).map(wordsOf)
       .flatMap((words) => { const press = PRESS.exec(words)?.[1]; return press === undefined ? [] : [[(JSON.parse(press) as { button?: string }).button, changesIn(words).map(({ ref }) => ref)]]; });
     try {
-      await presser.browser.evaluate(`(() => { let one = document.querySelector(".sheet").parentElement; while (one.scrollHeight <= one.clientHeight || getComputedStyle(one).overflowY === "visible") one = one.parentElement; one.scrollTop = ${String(scrolled)}; })()`);
+      await presser.browser.evaluate(`${scroller}.scrollTop = ${String(scrolled)}`);
       await hers.clickLine("lunch");
-      assert.equal(await summary(), "Exo added 63 blocksRemove all");
+      await says("Exo added 63 blocksRemove all");
+      assert.equal(await presser.browser.evaluate(`${scroller}.scrollTop`), scrolled);
       const before = await places();
       const at = { ...await presser.browser.evaluate<{ x: number; y: number }>(`(({ left, top, height }) => ({ x: left + 30, y: top + height / 2 }))(document.querySelector('.b[data-id="go"] .viz').getBoundingClientRect())`), button: "left", clickCount: 1 };
       await hers.type(typed);
-      // By then the marks are drawn anew, wherever the summary is.
-      while (await summary() === "Exo added 63 blocksRemove all") await sleep(5);
+      // By then the marks are drawn anew.
+      await says("Exo added 62 blocksRemove all");
       for (const type of ["mousePressed", "mouseReleased"]) await presser.browser.call("Input.dispatchMouseEvent", { type, ...at });
       for (const end = Date.now() + 5000; given().length === 0 && Date.now() < end;) await sleep(20);
       await presser.wait(`!document.querySelector(".foot .status")`);
       // What she has not finished is not told with his press.
       assert.deepEqual(given(), [["go", who === "his" ? [] : ["lunch"]]]);
-      assert.deepEqual([await places(), await summary()], [before, "Exo added 62 blocksRemove all"]);
+      assert.deepEqual(await places(), before);
     } finally {
       await close();
     }
   });
+
+void it("shared-page#acceptance-marks-clear, roam-page-turns#acceptance-press: a letter that brings back what a line said before Exo changed it moves no button either", { skip }, async () => {
+  const session = await running.session(ann);
+  const exo = await clientOf(server, exoOf(session), session);
+  assert.ok((await (await clientOf(server, ann, session)).act(insert("lunch", plain, { "": "Lunch!" }), button("go", "Work it out"))).ok);
+  assert.ok((await exo.act({ do: "text", ref: "lunch", old: "Lunch!", new: "Lunch" })).ok);
+  const { hers, close } = await onScreens(session, exo, false);
+  try {
+    await hers.waitFor("Change back: Lunch");
+    await hers.clickLine("lunch");
+    await hers.end();
+    const place = () => hers.browser.evaluate<{ x: number; y: number }>(`(({ left, top, height }) => ({ x: left + 30, y: top + height / 2 }))(document.querySelector('.b[data-id="go"] .viz').getBoundingClientRect())`);
+    const at = await place();
+    await hers.type("!");
+    await hers.wait(`![...document.querySelectorAll(".exo-did button")].some((one) => one.checkVisibility({ visibilityProperty: true }))`);
+    assert.deepEqual(await place(), at);
+    for (const type of ["mousePressed", "mouseReleased"]) await hers.browser.call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
+    await hers.wait(`!document.querySelector(".foot .status")`);
+    for (const end = Date.now() + 5000; storedTurns(server.dataDir, session).length === 0 && Date.now() < end;) await sleep(20);
+    assert.deepEqual(storedTurns(server.dataDir, session).map((words) => (JSON.parse(PRESS.exec(words)?.[1] ?? "{}") as { button?: string }).button), ["go"]);
+  } finally {
+    await close();
+  }
+});
 
 void it("roam-page-turns#acceptance-press: a double click is one press and shows at once that it was taken; the button again later, or another right after it, is one more", { skip }, async () => {
   const { hers, kept, keptAll, close } = await pressing();

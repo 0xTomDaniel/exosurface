@@ -109,6 +109,12 @@ void it("shared-page#acceptance-change-back, -put-back: each button is one act f
   await decided();
   await press("Remove: Tram 28");
   assert.deepEqual(await acts(), [...all, all[0]]);
+  // It went back, and the document has not told the round anew: it is not offered a second time.
+  await told({ ...NOW, museum: THEN }, FOUR);
+  assert.equal((await shown()).find((one) => one.startsWith("[museum]")), "[museum] Museum at 9 / Exo changed this Was: Museum at 9");
+  await told({ ...NOW, museum: THEN }, { ...FOUR, blocks: FOUR.blocks.slice(1) });
+  assert.equal((await shown()).find((one) => one.startsWith("[museum]")), "[museum] Museum at 9");
+  await told(NOW, FOUR);
   // What someone keeps does not go with the rest.
   await told(NOW, FOUR, { keeps: ["tram"] });
   assert.equal((await shown()).find((one) => one.startsWith("[tram]")), "[tram]* Tram 28", "a kept block cannot be removed");
@@ -148,7 +154,8 @@ void it("rule: the summary keeps its height when someone's change makes its word
   await width(280);
   await told(NOW, FOUR);
   const before = await height();
-  await told({ ...NOW, museum: line("Museum at noon") }, FOUR);
+  const edited = { ...NOW, museum: line("Museum at noon") };
+  await told(edited, FOUR);
   assert.equal((await shown())[1], "- Exo added 1, moved 1 and removed 1 blocks <Take all back>");
   assert.equal(await height(), before);
   const past = () => browser.evaluate<number>(`document.querySelector('[data-id="museum"] .exo-did').getBoundingClientRect().height`);
@@ -156,10 +163,14 @@ void it("rule: the summary keeps its height when someone's change makes its word
   const row = await past();
   const wide = await height();
   assert.ok(wide < before, `${String(wide)} of ${String(before)}`);
-  assert.equal(await browser.evaluate(`document.querySelector(".batch").style.minHeight`), "");
   // There the words have room, and its button would take a row of its own.
   await width(400);
   assert.equal(await past(), row, "the words alone take one row");
+  await width(900);
+  await told(edited, null);
+  await told(edited, FOUR);
+  assert.equal((await shown()).find((one) => one.startsWith("- Exo added")), "- Exo added 1, moved 1 and removed 1 blocks <Take all back>");
+  assert.equal(await height(), wide, "as one drawn at that width");
 });
 
 void it("the button in focus keeps it while others change the surface", { skip }, async () => {

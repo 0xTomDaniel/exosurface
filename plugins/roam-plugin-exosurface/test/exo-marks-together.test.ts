@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import type { TestServer } from "@earendil-works/pi-roam/v1/testing";
+import { NARROW, WIDE } from "../demo/surface-page.ts";
 import { SurfaceDocument } from "../document-contract.ts";
 import { commentedServer, commenter, screenOf } from "./comments/screen.ts";
 import { insert, plain } from "./every-kind.ts";
@@ -41,12 +42,12 @@ const stands = (screen: Screen, order: string) => screen.wait(`[...document.quer
 const line = (ref: string, words: string) => insert(ref, plain, { "": words });
 
 /** Four lines of Cat's, open at Ann's and Bob's. `exo` acts in a round of that number, `quietly` in none, so without a mark. */
-async function open() {
+async function open(viewport?: Parameters<typeof screenOf>[3]) {
   const session = await running.session(ann);
   const cats = await clientOf(server, cat, session);
   assert.ok((await cats.act(line("lunch", "Lunch at one"), line("museum", "Museum at 9"), line("dinner", "Dinner at eight"), line("tea", "Tea at five"))).ok);
   const document = (await server.client(exoOf(session), context)).get(SurfaceDocument, { session }, context);
-  const [hers, his] = await Promise.all([screenOf(server, ann, session), screenOf(server, bob, session)]);
+  const [hers, his] = await Promise.all([screenOf(server, ann, session, viewport), screenOf(server, bob, session, viewport)]);
   const quietly = await clientOf(server, exoOf(session), session);
   let made = 0;
   return {
@@ -119,8 +120,8 @@ void it("a line someone typed in since is theirs; one press for all that is refu
   }
 });
 
-void it("shared-page#acceptance-marks-clear: what a person types in Exo's lines moves no line on either page, the summary says what is still Exo's, and Exo's next round takes it away", { skip }, async () => {
-  const { hers, his, exo, close } = await open();
+for (const [width, viewport] of [["390", NARROW], ["1100", WIDE]] as const) void it(`shared-page#acceptance-marks-clear: what a person types in Exo's lines moves no line on either page, the summary says what is still Exo's, and Exo's next round takes it away, ${width} wide`, { skip }, async () => {
+  const { hers, his, exo, close } = await open(viewport);
   const places = (screen: Screen) => screen.browser.evaluate<readonly number[]>(`[...document.querySelectorAll(".sheet .b, .sheet .batch")].map((one) => one.getBoundingClientRect().top)`);
   const was = { museum: "Exo changed this Was: Museum at 9", tea: "Exo changed this Was: Tea at five" };
   try {
@@ -138,18 +139,21 @@ void it("shared-page#acceptance-marks-clear: what a person types in Exo's lines 
     await hers.type("!");
     for (const one of [hers, his]) await shows(one, "lunch Lunch at one", "- Exo's changes were edited since", `museum Museum at 10! / ${was.museum}`, "dinner Dinner at eight", `tea Tea at six! / ${was.tea}`);
     assert.deepEqual([await places(hers), await places(his)], before, "both are");
-    // Nor by a key or a script: what cannot have the focus is not read as a button either.
-    assert.deepEqual(await hers.browser.evaluate(`[...document.querySelectorAll(".batch button, .exo-did button")].map((one) => { one.focus(); one.click(); return [document.activeElement === one, one.checkVisibility({ visibilityProperty: true })]; })`), [[false, false], [false, false]], "nothing is left to take back");
+    const isOffered = `[...document.querySelectorAll(".batch button, .exo-did button")].some((one) => { one.focus(); one.click(); return document.activeElement === one || one.checkVisibility({ visibilityProperty: true }); })`;
+    assert.equal(await hers.browser.evaluate(isOffered), false, "nothing is left to take back, seen or by a key");
+    // Had one of them done something, it would be saved before this and shown.
+    await hers.type("!");
+    for (const one of [hers, his]) await shows(one, "lunch Lunch at one", "- Exo's changes were edited since", `museum Museum at 10! / ${was.museum}`, "dinner Dinner at eight", `tea Tea at six!! / ${was.tea}`);
     const { undo, redo } = undoingOn(hers.browser);
     await undo();
     for (const one of [hers, his]) await shows(one, "lunch Lunch at one", "- Exo changed 1 block", `museum Museum at 10! / ${was.museum}`, "dinner Dinner at eight", `tea* Tea at six / ${was.tea}`);
     assert.deepEqual([await places(hers), await places(his)], before, "the letter is undone");
     assert.equal(await hers.browser.evaluate(`[...document.querySelectorAll(".exo-did button")].filter((one) => one.checkVisibility({ visibilityProperty: true }) && !one.disabled).map((one) => one.ariaLabel).join()`), "Change back: Tea at six");
     await redo();
-    for (const one of [hers, his]) await shows(one, "lunch Lunch at one", "- Exo's changes were edited since", `museum Museum at 10! / ${was.museum}`, "dinner Dinner at eight", `tea Tea at six! / ${was.tea}`);
+    for (const one of [hers, his]) await shows(one, "lunch Lunch at one", "- Exo's changes were edited since", `museum Museum at 10! / ${was.museum}`, "dinner Dinner at eight", `tea Tea at six!! / ${was.tea}`);
     assert.deepEqual([await places(hers), await places(his)], before, "and typed again");
     await exo(4, { do: "text", ref: "dinner", old: "eight", new: "nine" });
-    for (const one of [hers, his]) await shows(one, "lunch Lunch at one", "museum Museum at 10!", "dinner* Dinner at nine / Exo changed this Was: Dinner at eight", "tea Tea at six!");
+    for (const one of [hers, his]) await shows(one, "lunch Lunch at one", "museum Museum at 10!", "dinner* Dinner at nine / Exo changed this Was: Dinner at eight", "tea Tea at six!!");
   } finally {
     await close();
   }
