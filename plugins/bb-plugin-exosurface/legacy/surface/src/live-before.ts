@@ -156,7 +156,7 @@ export const causesIn = ({rounds, acts}: LatestRound): string[] =>
  * is theirs. Null when the round removed it; `place` is then where it would stand if it were put back now.
  * `why`: Exo's reason in the act that removed it or was the last to change its contents, `whyMoved` in the one that last
  * moved it: none when that act gave none, whatever an earlier one said. Of one whose contents are as they were, `why` is that
- * of the last act to set its priority or its Keep. Of one the round made, the block has it (`added`).
+ * of the last act to set its priority or its Keep, whichever is still Exo's. Of one the round made, the block has it (`added`).
  */
 export interface RoundBlock {ref: Ref; before: State | null; after: State | null; moved: boolean; why?: string; whyMoved?: string; place: {parent: Ref | null; before: Ref | null} | null}
 /** Whether two JSON values are the same, whatever the order of their keys. */
@@ -194,7 +194,7 @@ export function roundBlocks(surface: Surface, {rounds, acts, cause}: LatestRound
     // The rows are as they were saved: a reason may be anything.
     const said = (act: OperationRow | undefined) => typeof act?.why === 'string' ? act.why : undefined;
     const inside = (one: State | null) => one && {type: one.type, value: one.value, words: one.words}, isAsBefore = isSame(inside(before), inside(after));
-    const why = before === null ? undefined : said(after === null ? last.act : isAsBefore ? did.filter(({priority, keep}) => priority || keep).at(-1)?.act : set);
+    const why = before === null ? undefined : said(after === null ? last.act : isAsBefore ? did.filter(one => (['priority', 'keep'] as const).some(mark => one[mark] && before[mark] !== after[mark])).at(-1)?.act : set);
     const whyMoved = moved ? said(did.filter(one => one.place === 'moved').at(-1)?.act) : undefined;
     return [{ref, before, after, moved, place, ...why !== undefined && {why}, ...whyMoved !== undefined && {whyMoved}}];
   };
