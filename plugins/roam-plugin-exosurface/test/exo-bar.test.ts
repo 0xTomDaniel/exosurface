@@ -19,7 +19,7 @@ after(async () => {
   await trip?.close();
 });
 const says = async (words: string) => { await hers?.wait(`document.querySelector(".exo-bar [role=status]").textContent === ${JSON.stringify(words)}`); };
-const NOTHING = "Exo looked and had nothing to add.", CHANGED = "Exo looked and changed the surface.", USUAL = "Exo can edit this surface.";
+const NOTHING = "Exo looked and had nothing to add.", CHANGED = "Exo looked and changed the surface.", USUAL = "Exo can edit here. A purple edge marks its changes.";
 
 void it("rule: the bar says what became of the last thing Exo was asked, a comment too: after a look with nothing to add, an answer that changed a block says so, and one that only replied leaves the usual line", { skip }, async () => {
   assert.ok(trip && hers);
