@@ -25,7 +25,7 @@ export const PAGE_WORDS = `() => {
     one.matches(".exo-editor") ? "other"
       : within === "outside" ? within
       : one.matches(".viz, .b") ? "content"
-      : one.matches(".exo-did, .marks, .batch, .went, .thread") ? "controls"
+      : one.matches(".exo-did, .sug, .marks, .batch, .went, .thread") ? "controls"
       : one.matches("button") && one.closest(".viz") === null && one.getRootNode() === document ? "controls"
       : one.matches(".exo-bar, .foot") ? "told"
       : one.matches(".surface-name") ? "title"

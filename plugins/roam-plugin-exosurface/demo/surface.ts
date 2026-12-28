@@ -14,6 +14,8 @@
 //   dragging  demo/surface-dragging.ts: Ann drags lines, a section and columns, and Bob sees it; each kind of drag is pictured.
 //   rows   demo/surface-rows.ts: Ann and Bob move, write in and comment on the steps of a timeline, the rows of a table, of bars and of a
 //          list of amounts, and the lines of a card. Pictures at both widths, in light and dark.
+//   suggestion  demo/surface-suggestion.ts: a person and Exo change the same time or amount; the person's stands, Exo's is beside it to use
+//          or to let go. Pictures at both widths, in light and dark.
 //   title  the surface's name above its lines in two browsers: renamed there and from outside, refused, and left in the middle of a
 //          rename; the keys between it and the first line. It is pictured at both widths, in light and dark (surface-title.ts).
 //   answers   Exo answers comments in their threads: the receipt, and what opens by itself, waits and stays unread. It prints each check.
@@ -55,6 +57,7 @@ import { NARROW, openSurface, WIDE } from "./surface-page.ts";
 import { responses } from "./surface-responses.ts";
 import { rounds } from "./surface-rounds.ts";
 import { rows } from "./surface-rows.ts";
+import { suggestion } from "./surface-suggestion.ts";
 import { typing } from "./surface-typing.ts";
 import { writing } from "./surface-writing.ts";
 import { values } from "./surface-values.ts";
@@ -265,7 +268,7 @@ async function exo(): Promise<void> {
   }
 }
 
-const STEPS: Readonly<Record<string, () => Promise<void>>> = { open, comments, exo, values, typing, writing: () => writing(pictures), dragging: () => dragging(pictures), rows: () => rows(pictures), title: () => title(pictures), blank: () => blank(pictures), asked: () => asked(pictures), responses: () => responses(pictures), answers: () => answers(pictures), ask: () => ask(pictures), circle: () => circle(pictures), keep: () => keeping(pictures), menu: () => menu(pictures), rounds: async () => rounds(pictures) };
+const STEPS: Readonly<Record<string, () => Promise<void>>> = { open, comments, exo, values, typing, writing: () => writing(pictures), dragging: () => dragging(pictures), rows: () => rows(pictures), suggestion: () => suggestion(pictures), title: () => title(pictures), blank: () => blank(pictures), asked: () => asked(pictures), responses: () => responses(pictures), answers: () => answers(pictures), ask: () => ask(pictures), circle: () => circle(pictures), keep: () => keeping(pictures), menu: () => menu(pictures), rounds: async () => rounds(pictures) };
 const step = STEPS[process.argv[2] ?? ""];
 if (step === undefined) {
   console.error(`surface: one of ${Object.keys(STEPS).join(", ")}`);

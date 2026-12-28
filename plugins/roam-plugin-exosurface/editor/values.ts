@@ -2,6 +2,7 @@
 // act, and follows the line's own controls.
 import type { Edit } from "../../roam-page-code/built/live-document.js";
 import type { FieldId, FieldValue, Ref } from "./blocks.ts";
+import type { Suggested } from "./suggestion.ts";
 import { shown, type SurfaceBlock } from "./surface-page.ts";
 
 export type ValueEdit = Extract<Edit, { do: "value" }>;
@@ -24,21 +25,28 @@ function readNumber<Unit>(said: string, unit: Unit): { readonly value: number; r
   return Number.isFinite(value) ? { value, unit: dollars ?? (after.trim() || unit) } : null;
 }
 
-/** The edits that give a block what the person set: a box's tick, a choice's option, the words of a time or a number, or the number of a slider. None: it has that already. */
-export function valueEdits(block: SurfaceBlock, said: boolean | string | number): readonly ValueEdit[] | NotRead {
+/**
+ * The edits that give a block what the person set: a box's tick, a choice's option, the words of a time or a number, or the number of a slider. None: it has that already, or
+ * the person left it as it was in `began`, the block when they began to write. What they do not say, as the unit, is as it was then too.
+ */
+export function valueEdits(block: SurfaceBlock, said: boolean | string | number, began = block): readonly ValueEdit[] | NotRead {
   if (block.type !== "input") return [];
   const { ref, value: has } = block;
+  const was = began.type === "input" ? began.value : has;
   const set = (field: string, value: NonNullable<ValueEdit["value"]>, was: unknown): ValueEdit[] => (value === was ? [] : [{ do: "value", ref, field, value }]);
   switch (has.holds) {
     case "check":
       return set("value", said, has.value);
     case "time": {
       const time = said === "" ? "" : timeOf(String(said));
-      return time === null ? "notTime" : set("value", time, has.value);
+      if (time === null) return "notTime";
+      return was.holds === "time" && was.value === time ? [] : set("value", time, has.value);
     }
     case "number": {
-      const now = typeof said === "number" ? { value: said, unit: has.unit } : readNumber(String(said), has.unit);
-      return now === null ? "notNumber" : [...set("value", now.value, has.value), ...set("unit", now.unit, has.unit)];
+      const { value, unit } = was.holds === "number" ? was : has;
+      const now = typeof said === "number" ? { value: said, unit } : readNumber(String(said), unit);
+      if (now === null) return "notNumber";
+      return now.value === value && now.unit === unit ? [] : [...set("value", now.value, has.value), ...set("unit", now.unit, has.unit)];
     }
     case "choice": {
       const option = String(said);
@@ -51,16 +59,17 @@ export function valueEdits(block: SurfaceBlock, said: boolean | string | number)
   }
 }
 
-/** The edits that give a step's or a row's cell what the person wrote in it. A time may be any words there, as "14 May"; written empty, the cell has nothing. */
-export function cellEdits(blocks: readonly SurfaceBlock[], ref: Ref, field: FieldId, said: string): readonly ValueEdit[] | NotRead {
+/** The edits that give a step's or a row's cell what the person wrote in it. A time may be any words there, as "14 May"; written empty, the cell has nothing. `began` as in `valueEdits`. */
+export function cellEdits(blocks: readonly SurfaceBlock[], ref: Ref, field: FieldId, said: string, began?: SurfaceBlock): readonly ValueEdit[] | NotRead {
   const row = blocks.find((block) => block.ref === ref);
   const drawing = blocks.find((block) => block.ref === row?.parent);
   if (row?.type !== "item" || drawing?.type !== "items") return [];
-  const was = row.value.fields[field];
+  const has = row.value.fields[field];
+  const was = began?.type === "item" ? began.value.fields[field] : has;
   const edit = { do: "value", ref, field: `cell:${field}` } as const;
-  const set = (value: FieldValue): readonly ValueEdit[] => [{ ...edit, value: { ...value } }];
+  const set = (value: FieldValue): readonly ValueEdit[] => (shown(value) === shown(has) ? [] : [{ ...edit, value: { ...value } }]);
   if (said === shown(was)) return [];
-  if (said === "") return [edit];
+  if (said === "") return has === undefined ? [] : [edit];
   if (drawing.value.fields.find(({ id }) => id === field)?.holds === "time") return set({ time: timeOf(said) ?? said });
   const unitOf = (value: FieldValue | undefined) => (value !== undefined && "number" in value ? value.unit : undefined);
   // An empty cell takes the unit of the others in its column.
@@ -70,8 +79,17 @@ export function cellEdits(blocks: readonly SurfaceBlock[], ref: Ref, field: Fiel
   return was !== undefined && "number" in was && was.number === now.value && was.unit === now.unit ? [] : set({ number: now.value, unit: now.unit });
 }
 
+/** The edits that give a block the time or amount that Exo suggests: an ordinary change of the person's, made on what they see now. */
+export function suggestedEdits(block: SurfaceBlock, { ref, field, value }: Suggested): readonly ValueEdit[] {
+  if (block.type === "item") return [{ do: "value", ref, field, value: { ...value } }];
+  const parts = "time" in value ? { value: value.time } : "number" in value ? { value: value.number, unit: value.unit, ...(value.as !== undefined && { as: value.as }) } : {};
+  return Object.entries(parts).map(([part, said]) => ({ do: "value", ref, field: part, value: said }));
+}
+
 type Field = HTMLElement & { value: string; dirty?: boolean };
 interface Follows {
+  /** The first letter of a value, before it is taken. */
+  readonly begins: () => void;
   readonly set: (said: string) => void;
   readonly redraw: () => void;
   readonly done: () => void;
@@ -88,8 +106,11 @@ export function followControls(
   for (const field of [when, val]) followField(field, { set, ...then });
 }
 /** The same of one time or number. */
-export function followField(field: Field, { set, redraw, done }: Follows): void {
-  field.addEventListener("input", () => { field.dirty = true; });
+export function followField(field: Field, { begins, set, redraw, done }: Follows): void {
+  field.addEventListener("input", () => {
+    if (!field.dirty) begins();
+    field.dirty = true;
+  });
   field.addEventListener("blur", () => {
     if (!field.dirty) return;
     field.dirty = false;

@@ -8,6 +8,7 @@ import type { ExoMarks } from "./exo-marks-drawing.ts";
 import type { Change, Lines } from "./finished-changes.ts";
 import { saidOf } from "./looking.ts";
 import { steady } from "./steady.ts";
+import { openSuggestions, type Suggested, valueIn } from "./suggestion.ts";
 import { type Live, type News, SurfaceCopy } from "./surface-copy.ts";
 import { type DrawingOptions, openDrawing, type SurfaceDrawing } from "./surface-drawing.tsx";
 import type { MenuPage } from "./block-menu.ts";
@@ -15,10 +16,10 @@ import { allButKept, inGroup, isKept, keepSeveral, openKeptLook } from "./keepin
 import { openSeveral } from "./keeping-several.ts";
 import { openHandles } from "./moving-handles.ts";
 import { toldOf } from "./moving-items.ts";
-import type { SurfaceBlock } from "./surface-page.ts";
+import { shown as valueSaid, type SurfaceBlock } from "./surface-page.ts";
 import { editOf, fieldAt, lineAt, type SharedText, typeIn, type Typing, writeField } from "./typed.ts";
 import { keyInRow } from "./rows.tsx";
-import { cellEdits, followControls, followField, type NotRead, type ValueEdit, valueEdits } from "./values.ts";
+import { cellEdits, followControls, followField, type NotRead, suggestedEdits, type ValueEdit, valueEdits } from "./values.ts";
 import { openSlashList } from "./slash-list.ts";
 import { type Act, type Edit, picksFor, type Selection, write } from "./writing.ts";
 
@@ -65,6 +66,8 @@ export interface LivePageOptions {
    * once: it cannot be sent now.
    */
   readonly act: (id: string, edits: readonly SentEdit[], seen: number) => Promise<number | null | undefined> | undefined;
+  /** The person lets Exo's suggestion go; ends with the server's answer. It never fails. */
+  readonly letGo: (one: Suggested) => Promise<void>;
   /** What the person wrote is no time, or no number: their line shows its value again. */
   readonly notRead: (what: NotRead) => void;
   /** Keeps on the device all that was typed in a line since the act `until` made or changed it, until its text has the act; without one, until its text is open. */
@@ -143,7 +146,7 @@ export const isInEdgeRow = (line: HTMLElement, range: Range, edge: "first" | "la
   return !row || (edge === "first" ? row.top - all.top : all.bottom - row.bottom) < row.height * 0.8;
 };
 
-export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behind, act, notRead, typedEarly, movedIn, neverIn, newRef, above, comments, marks }: LivePageOptions): LivePage {
+export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behind, act, letGo, notRead, typedEarly, movedIn, neverIn, newRef, above, comments, marks }: LivePageOptions): LivePage {
   const copy = new SurfaceCopy();
   const texts = new Map<string, OpenText>();
   const typings = new Map<string, Typing>();
@@ -169,6 +172,10 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
   let live: Live | undefined;
   let mayType = false;
   let asking = false;
+  /** Exo's values beside a person's, as the server told them last with the revision the page holds. */
+  let suggested: Live["suggestions"] = [];
+  /** The times and amounts the person writes in, each with its block as it was at the first letter and the revision that was of, until what they wrote is decided. */
+  const writing = new Map<string, { readonly ref: Ref; readonly field: string; readonly block: SurfaceBlock; readonly since: number }>();
   /** The questions that failed since the last answer, and the wait before the next one. */
   let failed = 0;
   let nextQuestion: ReturnType<typeof setTimeout> | undefined;
@@ -272,13 +279,13 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     framed: (ref, frame) => {
       // A row whose drawing has other fields now has a new frame: its texts are joined to that.
       if (frame.row) for (const key of [...typings.keys()]) if (key.startsWith(`${ref} `)) part(key);
-      for (const [cell, field] of frame.row?.values ?? []) followField(field, { set: (said) => { set(ref, said, cell); }, redraw: () => { show(); }, done: () => { putCaret(ref, Infinity); } });
+      for (const [cell, field] of frame.row?.values ?? []) followField(field, { ...writes(ref, `cell:${cell}`), set: (said) => { set(ref, said, cell); }, done: () => { putCaret(ref, Infinity); } });
       sight.observe(frame);
       keptLook.framed(ref, frame);
       comments.framed(ref, frame);
       if (drawing.frames.get(ref) === frame) handles.framed(ref, frame);
       marks.framed(ref, frame);
-      if (frame.p) followControls(frame.p, { set: (said) => { set(ref, said); }, redraw: () => { show(); }, done: () => { putCaret(ref, Infinity); } });
+      if (frame.p) followControls(frame.p, { ...writes(ref, "value"), set: (said) => { set(ref, said); }, done: () => { putCaret(ref, Infinity); } });
     },
     hint: "Write, or press / for blocks",
     field: (ref, place) => {
@@ -424,19 +431,61 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     });
     return { id, saved: answer };
   };
+  /** How the page hears that the person begins to write a value, and gives it up. */
+  const writes = (ref: Ref, field: string) => ({
+    begins: () => {
+      const block = shown.find((one) => one.ref === ref);
+      if (block !== undefined) writing.set(keyOf(ref, field), { ref, field, block, since: copy.revision });
+    },
+    redraw: () => {
+      writing.delete(keyOf(ref, field));
+      show();
+    },
+  });
+  const suggestions = openSuggestions({
+    frames: drawing.frames,
+    letGo,
+    use: (one) => {
+      const block = shown.find(({ ref }) => ref === one.ref);
+      if (block !== undefined && !closed()) byPerson([one.ref], () => { did(suggestedEdits(block, one)); show(); });
+    },
+  });
+  /** Those the server told, and what Exo made of a value while the person still writes it: they see it nowhere else until they are done. */
+  const suggestedNow = () => {
+    const told = suggested.map((one) => ({ ...one, open: mayType }));
+    const meanwhile = [...writing.values()].flatMap(({ ref, field, block }) => {
+      const now = copy.blocks.find((one) => one.ref === ref);
+      const value = now && valueIn(now, field);
+      const was = valueIn(block, field);
+      return value === undefined || copy.block(ref)?.changedBy.kind !== "exo" || (was !== undefined && valueSaid(was) === valueSaid(value)) || told.some((one) => one.ref === ref && one.field === field) ? [] : [{ ref, field, value, open: false }];
+    });
+    return [...told, ...meanwhile].flatMap((one) => {
+      const block = shown.find(({ ref }) => ref === one.ref);
+      const now = block && valueIn(block, one.field);
+      // One that is taken is the value already, before the server tells that it is gone.
+      return block === undefined || (one.open && now !== undefined && valueSaid(now) === valueSaid(one.value)) ? [] : [{ ...one, name: words(one.ref, "") || "empty block" }];
+    });
+  };
   /** Gives a block, or a row's `cell`, the value the person set, one act; what cannot be done shows the block's value again. */
   const set = (ref: Ref, said: boolean | string | number, cell?: string) => {
     const block = shown.find((one) => one.ref === ref);
     if (block === undefined || closed()) return;
-    const edits = cell === undefined ? valueEdits(block, said) : cellEdits(shown, ref, cell, String(said));
+    const key = keyOf(ref, cell === undefined ? "value" : `cell:${cell}`);
+    const began = writing.get(key);
+    const decided = () => { if (writing.get(key) === began) writing.delete(key); };
+    const edits = cell === undefined ? valueEdits(block, said, began?.block) : cellEdits(shown, ref, cell, String(said), began?.block);
     if (typeof edits === "string") notRead(edits);
     else if (edits.length > 0) {
       byPerson([ref], () => {
-        did(edits);
+        // Exo's change of it that came while they wrote is one they had not seen.
+        const sent = did(began === undefined || began.since >= copy.revision ? edits : edits.map((edit) => ({ ...edit, seen: began.since })));
+        if (sent === undefined) decided();
+        else void sent.saved.finally(decided);
         show();
       });
       return;
     }
+    decided();
     show();
   };
   const putCaret = (ref: Ref, at: number, slot = "") => {
@@ -665,6 +714,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     for (const [ref, { saved }] of early) if (saved !== undefined && saved <= copy.revision && !copy.block(ref)) giveUp(ref, "gone");
     draws(() => { drawing.show(now, [...marks.beside(now, words), ...comments.beside(now), ...handles.beside()]); });
     keptLook.drawn();
+    suggestions.draw(suggestedNow());
     several.drawn();
     for (const ref of early.keys()) {
       join(ref, "");
@@ -703,9 +753,13 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
         const asked = live;
         const since = copy.missing(asked);
         if (since === undefined) {
-          if (!known) {
+          const isNew = JSON.stringify(asked.suggestions) !== JSON.stringify(suggested);
+          suggested = asked.suggestions;
+          if (!known || isNew) {
+            const first = !known;
             known = true;
-            show();
+            if (first) show();
+            else steady(box, scroller, show);
           }
           return;
         }
@@ -721,6 +775,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
         behind(false);
         copy.take(news, since === 0 ? undefined : since);
         known = true;
+        if (copy.missing(asked) === undefined) suggested = asked.suggestions;
         const empty = draft === undefined ? undefined : drawing.frames.get(draft);
         steady(box, scroller, show, empty?.p?.t.textContent === "" ? empty : undefined);
       }

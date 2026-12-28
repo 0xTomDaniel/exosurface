@@ -7,6 +7,7 @@
 import { isDeepStrictEqual } from "node:util";
 import {
   and,
+  arr,
   bool,
   type Context,
   type Ctx,
@@ -18,6 +19,7 @@ import {
   type JobHandle,
   type JobImplementation,
   keyed,
+  map,
   method,
   type NamedQuery,
   type PersonId,
@@ -50,11 +52,14 @@ import {
   recent,
   type RemovedRow,
   type Shown,
+  type Suggestion,
+  suggestionsAfter,
   type Surface,
   typed,
 } from "../roam-page-code/built/live-document.js";
 import { type ChangedState, causesIn, changedSince, earlierWords, type EarlierWords, isMidTyping, type LatestRound, latestRound, readsOn, type RemovedBlock, removedBlocks, type Rewording, type RoundBlock, roundBlocks, type TextRows } from "../roam-page-code/built/live-before.js";
 import { type MidTyping, type SinceRead, sumOf } from "../roam-page-code/built/live-write.js";
+import { Suggested } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { type Access, isYes } from "./access.ts";
 import { ACTS, type Changer } from "./dispatch.ts";
@@ -185,6 +190,8 @@ const members = {
   newest: queries(obj({ ref: str(), typed: int(), other: int() }), { of: obj({ session: SessionId }) }),
   /** The blocks that are gone, never their words: `into` is the line that a joined one's words went to. An undo or a putting back ends it. */
   gone: queries(obj({ ref: str(), into: nullable(str()) }), { of: obj({ session: SessionId }) }),
+  /** Exo's values beside a person's, by surface: in memory alone. */
+  suggested: map(arr(Suggested)),
   /** Takes away everything stored for a session's surface, its callers' rows too: the rows in one save, then the texts. Safe to repeat. */
   forget: method(obj({ session: SessionId })),
 };
@@ -274,6 +281,10 @@ export interface SurfaceStore<Rows> extends TextStore {
    * One that `finishes` is a finished change by itself: that save records the version of the surface with it too.
    */
   take(session: SessionId, operation: Operation, texts: TextsInHand, by: { readonly sets: readonly TextWrite[] | null; readonly mayEdit: () => Access; readonly page: PageOf | null; readonly finishes?: boolean | undefined; readonly alongside?: Alongside<Rows> | undefined }, ctx: ServerCtx): Promise<Outcome>;
+  /** Has what `outcome` leaves of Exo's suggestions stand on the surface: told of each operation once it is ruled, in that order. */
+  ruled(session: SessionId, outcome: Outcome): void;
+  /** Lets one go, if its value still stands there, for someone who may edit, on a page that has the surface. Throws `NoAccess` and `Elsewhere`. */
+  letGo(session: SessionId, one: Omit<Suggestion, "at">, by: { readonly mayEdit: () => Access; readonly page: PageOf | null }, ctx: ServerCtx): Promise<void>;
   /** Records a finished change with `alongside`, in one save, its version made of the words as that save finds them. It starts no text and waits for none. Throws `Answered`, `Unreadable` and `Elsewhere`. */
   finish(session: SessionId, done: Done, by: { readonly mayEdit: () => Access; readonly page: PageOf | null; readonly alongside?: AlongsideFinish<Rows> | undefined }, ctx: ServerCtx): Promise<Finished>;
   /**
@@ -335,6 +346,12 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
     const earlier = self.table(Earlier);
     const rounds = self.table(Rounds);
     const callersRows = rowsOf(self);
+    const suggested = self.writable<Readonly<Record<string, Static<typeof Suggested>[]>>>({});
+    const suggest = (session: SessionId, now: readonly Suggestion[]) => {
+      const { [session]: before, ...others } = suggested.value;
+      if (now !== before && (before !== undefined || now.length > 0)) suggested.set(now.length === 0 ? others : { ...others, [session]: [...now] });
+    };
+    const standing = (session: SessionId): readonly Suggestion[] => suggested.value[session] ?? [];
 
     /** Runs one step on its text's drafts. */
     const runIn =
@@ -546,7 +563,9 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
         // What went with it went in that act.
         for (const { ref, place } of act?.changed ?? []) if (place === "removed") await look(ref);
       }
-      let later = act === null ? [] : await operationsAfter(tx, session, act.revision);
+      const values = edits.filter((edit) => edit.do === "value");
+      const since = act?.revision ?? (values.length === 0 ? null : Math.min(operation.seen, ...values.map(({ seen = operation.seen }) => seen)));
+      let later = since === null ? [] : await operationsAfter(tx, session, since);
       if (undo !== undefined && "rounds" in undo) {
         const acts = await actsBackTo(tx, session, readsOn(undo.rounds));
         const first = acts.findIndex(({ round }) => round !== null && undo.rounds.includes(round));
@@ -712,6 +731,11 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
           await alongside?.(tx, callersRows, { version: version?.id ?? null, revision: outcome.revision });
           return outcome;
         }),
+      ruled: (session, outcome) => { suggest(session, suggestionsAfter(standing(session), outcome)); },
+      letGo: async (session, { ref, field, value }, { mayEdit, page }, ctx) => {
+        await saving(mayEdit, ctx, (tx) => onOpenPage(tx, page));
+        suggest(session, standing(session).filter((one) => one.ref !== ref || one.field !== field || !isDeepStrictEqual(one.value, value)));
+      },
       finish: (session, done, { mayEdit, page, alongside }, ctx) =>
         saving(mayEdit, ctx, async (tx) => {
           const words = await savedWords(tx, session);
@@ -736,6 +760,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
         tx.delete(heads, { session });
         await callersRows.forget(tx, session);
       }, ctx);
+      suggest(session, []);
       // By what is stored: a text that was only opened has no row in `texts`. After the blocks, without which none starts
       // (`saveStep`). Cut off in between, Pi Roam runs this again.
       const names = new Set<string>();
@@ -751,6 +776,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
     return {
       ...liveOf(callersRows),
       logs,
+      suggested: self.derive([suggested], ([now]) => now),
       forget: ({ session }, ctx) => forget(session, ctx),
       heads: self.queries(
         heads,
@@ -785,6 +811,8 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
     foresee: async (...args) => running().foresee(...args),
     saveStep: async (...args) => running().saveStep(...args),
     take: async (...args) => running().take(...args),
+    ruled: (...args) => { running().ruled(...args); },
+    letGo: async (...args) => running().letGo(...args),
     finish: async (...args) => running().finish(...args),
     endRound: async (...args) => running().endRound(...args),
     version: async (...args) => running().version(...args),
