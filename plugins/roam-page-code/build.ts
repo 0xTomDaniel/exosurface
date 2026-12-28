@@ -56,7 +56,12 @@ const RULE: Plugin = {
       const defaults = await readFile(join(HERE, "../../config/defaults.toml"), "utf8");
       return `export const existsSync = () => false; export const readFileSync = () => ${JSON.stringify(defaults)};`;
     });
-    standIn("checked", /^zod$/, () => Promise.resolve(`export const z = new Proxy(() => z, { get: (_, name) => name === "safeParse" ? (data) => ({ success: true, data }) : z });`));
+    standIn("checked", /^zod$/, () => Promise.resolve(`const known = "string min refine strictObject extend enum union url regex record optional partial array int positive parse".split(" ");
+export const z = new Proxy(() => z, { get: (_, name) => {
+  if (name === "safeParse") return (data) => ({ success: true, data });
+  if (!known.includes(name)) throw new Error("build.ts: zod's " + String(name) + " may change the settings, and its stand-in does not");
+  return z;
+} });`));
     standIn("catalog", /^@earendil-works\/pi-ai\/providers\/all$/, async (path) => {
       const catalog = (await import(pathToFileURL(path).href)) as Catalog;
       const bare = catalog.getBuiltinProviders().map((provider) =>
