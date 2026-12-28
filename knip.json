@@ -114,6 +114,7 @@
         "demo/moves.ts",
         "demo/turn.ts",
         "demo/update.ts",
+        "demo/surface-update.ts",
         "demo/backup.ts",
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",

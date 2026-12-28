@@ -82,6 +82,23 @@ An Apply puts the new build into an open page without a reload. When the page's 
 
 One A2UI and one zod serve the whole page, at the BB plugin's versions: `built/view.js` imports them, as a screen here does. Give every catalog a screen draws from to `bundleCatalogs` of `built/view.js`, or the next Apply fails on A2UI's element names.
 
+## Before you publish
+
+A surface saved by a published version opens in every later one. Two things in `test/saved/` hold that:
+
+- `forms.json`: the form of every table, document and thing value the plugin saves, by version. `test/saved-forms.test.ts` compares the code with it in under a second and names what differs.
+- `server.sql` and `session.sql`: a surface as a build left it on disk, with a comment, a kept line, removed lines and a press that waits. `demo/surface-update` opens it in the build of now and prints what was saved beside what is shown.
+
+To change what is saved, keep the old version in the code and add the next one with a step from it: `evolveTable` for a table, a higher `version` with `migrate` for a `json` column, a document or a thing value (Pi Roam's `docs/data.md`). Then `demo/surface-update add` puts the new version in the record; it refuses while anything recorded is changed.
+
+Nothing is published yet, so until then the record may be taken anew from the build of now, with one command. Do it a last time from the very build that is published first, and commit it with that release:
+
+```sh
+plugins/roam-plugin-exosurface/demo/surface-update take
+```
+
+From then on never run `take` again: stores of that version are on people's machines.
+
 ## Trying it
 
 From the repository root, after `just setup`:
@@ -91,6 +108,7 @@ From the repository root, after `just setup`:
 - `plugins/roam-plugin-exosurface/demo/new-surface refused` shows Pi Roam refusing a new surface and a half-made one gone on with, and `demo/new-surface new` a new one written on at once.
 - `plugins/roam-plugin-exosurface/demo/naming name` shows a surface named from its first request, and one that keeps New surface when the call fails; `demo/naming rename` shows a person's own name winning. The first message is a comment typed on the page; a direct call stands in for the rename at the title.
 - `plugins/roam-plugin-exosurface/demo/working` shows the mark on a surface left while Exo works there, and gone once Exo is done.
+- `plugins/roam-plugin-exosurface/demo/surface-update` opens a surface an older build saved and shows it whole. No browser.
 - `pnpm --dir plugins/roam-plugin-exosurface test` runs the tests on Pi Roam's offline test server.
 
 All take the Chromium that `CHROMIUM_BIN` names, else Playwright's headless shell (`PLAYWRIGHT_BROWSERS_PATH`, or its usual folder). `demo/watched-chromium` starts it, so that a run that is killed leaves no Chromium and no profile behind.
