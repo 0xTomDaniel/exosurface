@@ -170,6 +170,19 @@ export const handsOn = (browser: Browser) => {
   };
 };
 
+/** Leads from the port where a server was to the one that runs now, for a page that is open: a test server that starts again has another port. */
+export async function doorAt(port: number, { port: running }: Pick<TestServer, "port">): Promise<Server> {
+  const [was, now] = [`127.0.0.1:${String(port)}`, `127.0.0.1:${String(running)}`];
+  const door = createServer((from) => {
+    const to = connect(running, "127.0.0.1");
+    // Pi Roam answers only what is addressed to its own port.
+    from.on("data", (part) => { to.write(part.toString("latin1").replaceAll(was, now), "latin1"); }).on("close", () => { to.destroy(); }).on("error", () => { to.destroy(); });
+    to.on("error", () => { from.destroy(); }).pipe(from);
+  });
+  await once(door.listen(port, "127.0.0.1"), "listening");
+  return door;
+}
+
 /** The browser of a new person on a server that runs already, and stays. */
 async function pageOn(server: TestServer, viewport: Viewport) {
   const as = await personAt(server, "Ann");
@@ -250,14 +263,7 @@ export async function openSurface(blocks: readonly Insert[], viewport: Viewport 
         running = await running.restart(context);
         exo = await clientOf(running, exoOf(session), session);
         await meanwhile?.();
-        const [was, now] = [new URL(page.origin).host, `127.0.0.1:${String(running.port)}`];
-        door = createServer((from) => {
-          const to = connect(running.port, "127.0.0.1");
-          // Pi Roam answers only what is addressed to its own port.
-          from.on("data", (part) => { to.write(part.toString("latin1").replaceAll(was, now), "latin1"); }).on("close", () => { to.destroy(); }).on("error", () => { to.destroy(); });
-          to.on("error", () => { from.destroy(); }).pipe(from);
-        });
-        await once(door.listen(Number(new URL(page.origin).port), "127.0.0.1"), "listening");
+        door = await doorAt(Number(new URL(page.origin).port), running);
       },
       /** The same person opens the surface anew, at the address Pi Roam has now: its security policy lets a page run scripts from no other. */
       openedAnew: async () => {
