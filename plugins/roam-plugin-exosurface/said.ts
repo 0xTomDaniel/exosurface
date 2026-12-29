@@ -10,6 +10,7 @@ import { ActEntry } from "./contract.ts";
 import { entriesOf } from "./ending.ts";
 import { excerptOf, soughtIn } from "./excerpt.ts";
 import type { Said } from "./exo-form.ts";
+import { whenOf } from "./when.ts";
 
 type Turn = Static<typeof Said>["found"][number];
 /** Where a search goes on: below the entry `before`, with the turns that have `held` of its words. */
@@ -56,7 +57,7 @@ export async function saidWith(words: string, room: number, api: Pick<ToolExecut
     if (there.length > held) [held, found, left, isFull] = [there.length, [], room, false];
     if (isFull) continue;
     const at = said.text.indexOf(first);
-    const turn = { entry: entry.id, who: said.who, at: `${new Date(said.at).toISOString().slice(0, 16).replace("T", " ")} UTC`, words: excerptOf(said.text, at, first.length) };
+    const turn = { entry: entry.id, who: said.who, at: whenOf(said.at), words: excerptOf(said.text, at, first.length) };
     left -= JSON.stringify(turn).length + 1;
     isFull = left < 0;
     if (!isFull) found.push(turn);

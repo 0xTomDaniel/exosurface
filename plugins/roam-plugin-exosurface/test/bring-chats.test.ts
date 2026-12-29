@@ -196,6 +196,8 @@ void describe("A chat brought from BB", () => {
       if (JSON.stringify(messages).includes("HELPERDONE")) told.resolve(null);
       return next.shift() ?? { say: "" };
     }, (request) => { asides.push(request); return aside(); });
+    // Of the machine Pi runs on: it and its workers start with it, whatever zone this one is in.
+    process.env["TZ"] = "America/Denver";
     server = await startRoam({ everything: true });
     const me = await owner(server, context);
     await startSession(server, me, model);
@@ -459,10 +461,10 @@ void describe("A chat brought from BB", () => {
     const [key, nuts, code, stay, some, ...none] = all;
     assert.ok(key && nuts && code && stay && some);
     assert.deepEqual(turns(key), [[me.name, "The spare key hangs behind the blue barrel."]]);
-    const at = Date.parse(key.found[0]?.at.replace(" UTC", "Z") ?? "");
+    const at = Date.parse(key.found[0]?.at ?? "");
     assert.ok(at >= from - 60_000 && at <= Date.now(), key.found[0]?.at);
     assert.deepEqual(turns(nuts), [[me.name, "Grandma cannot eat walnuts."]], "once, though it was asked twice");
-    assert.deepEqual(code.found.map(({ who, at: when, words }) => [who, when, words]), [["Exo", "2020-11-03 09:06 UTC", "In the **Hotel Quirinale**, four nights. The door code is 7731."]]);
+    assert.deepEqual(code.found.map(({ who, at: when, words }) => [who, when, words]), [["Exo", "2020-11-03 02:06 -07:00", "In the **Hotel Quirinale**, four nights. The door code is 7731."]]);
     assert.deepEqual(turns(stay), [[me.name, "Where do we stay in Lisbon?"]]);
     // No turn has both words: those that have one, and it says so.
     assert.deepEqual([some.some, turns(some)], [true, turns(key)]);
@@ -470,6 +472,23 @@ void describe("A chat brought from BB", () => {
     // What is asked now is not what was said before.
     next.push({ run: `return JSON.stringify([(await tools.${TOOLS}__search({ words: "zebra" })).said]);` }, { say: "" });
     assert.match(await ask(session, "Where is the zebra?"), /"found\W+\[\]/);
+  });
+
+  void it("is dated by the clock of the machine Pi runs on, an evening on its own day, each time with the offset of then", async () => {
+    const chat = sessionFile();
+    // In UTC the evening is the next day. Then an hour before and after summer time begins, and the same hour twice as it ends.
+    for (const time of ["2026-07-09T00:30Z", "2026-03-08T08:30Z", "2026-03-08T09:30Z", "2026-11-01T07:30Z", "2026-11-01T08:30Z"])
+      chat.add({ type: "message", message: { role: "user", content: [{ type: "text", text: `CLOCKWORDS ${time}` }], timestamp: Date.parse(time) } });
+    const session = await placed("looked-3");
+    await bring(roam, session, { "looked-3": chat.text() });
+    const [said] = await saidWith(session, { words: "CLOCKWORDS" });
+    assert.deepEqual(said?.found.map(({ words, at }) => [words.slice(11), at]).toReversed(), [
+      ["2026-07-09T00:30Z", "2026-07-08 18:30 -06:00"],
+      ["2026-03-08T08:30Z", "2026-03-08 01:30 -07:00"],
+      ["2026-03-08T09:30Z", "2026-03-08 03:30 -06:00"],
+      ["2026-11-01T07:30Z", "2026-11-01 01:30 -06:00"],
+      ["2026-11-01T08:30Z", "2026-11-01 01:30 -07:00"],
+    ]);
   });
 
   void it("is found a part at a time, the newest first, each turn once", async () => {

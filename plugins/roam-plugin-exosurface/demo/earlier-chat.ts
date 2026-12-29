@@ -192,7 +192,7 @@ runDemo(async () => {
   const saidHere = async (when: string) => {
     const [, found] = await took(() => ask("NEWWORDS Look once more", { run: `const { said } = await tools.exosurface__surfaces__tools__search({ words: "umbrellas" }); return JSON.stringify(said);` }, { say: "" }));
     const told = wordsOf(model.requests.at(-1)?.messages.findLast(({ role }) => role === "tool") ?? { role: "" });
-    assert.match(told, /"at":"\d{4}-\d\d-\d\d \d\d:\d\d UTC","words":"NEWWORDS third: umbrellas\?"\}\],"next":null/, told);
+    assert.match(told, /"at":"\d{4}-\d\d-\d\d \d\d:\d\d [+-]\d\d:\d\d","words":"NEWWORDS third: umbrellas\?"\}\],"next":null/, told);
     say(when, `Exo found what was said on the surface, with its date, by the surface's own search; the turn took ${found}`);
   };
   await lookedUp("now");
