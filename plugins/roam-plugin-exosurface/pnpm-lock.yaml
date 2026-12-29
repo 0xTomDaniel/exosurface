@@ -33,7 +33,10 @@ importers:
     devDependencies:
       '@earendil-works/elanor-markdown':
         specifier: 0.3.0
-        version: 0.3.0(@earendil-works/elanor-react@0.3.3(@earendil-works/design-tokens@0.2.3)(@types/react@19.2.14)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(marked@18.4.4)(react@19.3.0)
+        version: 0.3.0(@earendil-works/elanor-react@0.3.0(@earendil-works/design-tokens@0.2.3)(@types/react@19.2.14)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(marked@18.4.4)(react@19.3.0)
+      '@earendil-works/elanor-react':
+        specifier: 0.3.0
+        version: 0.3.0(@earendil-works/design-tokens@0.2.3)(@types/react@19.2.14)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@earendil-works/pi-roam':
         specifier: link:../../tools/pi-roam/node_modules/@earendil-works/pi-roam
         version: link:../../tools/pi-roam/node_modules/@earendil-works/pi-roam
@@ -148,8 +151,8 @@ packages:
       marked: ^18.3.0
       react: ^19.2.0
 
-  '@earendil-works/elanor-react@0.3.3':
-    resolution: {integrity: sha512-cQEJr0vnCTICHq+vtYgznhWEvuSoMN1ibVMTx4vp4OKc93At4KYzB9NIdfFzzxwOGI85T1/uN71qdPbbIh0NPA==}
+  '@earendil-works/elanor-react@0.3.0':
+    resolution: {integrity: sha512-oF/Wd6b0LfwoEtIvmLiSK0dSNa3aVkZ/dt1zcEDoG64iB/2kT4VVEzk5Z5rxShaEvCYEIEcMvkavjY5EukgHrA==}
     peerDependencies:
       '@earendil-works/design-tokens': ^0.2.3
       react: ^19.2.0
@@ -515,15 +518,15 @@ snapshots:
     dependencies:
       react: 19.3.0
 
-  '@earendil-works/elanor-markdown@0.3.0(@earendil-works/elanor-react@0.3.3(@earendil-works/design-tokens@0.2.3)(@types/react@19.2.14)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(marked@18.4.4)(react@19.3.0)':
+  '@earendil-works/elanor-markdown@0.3.0(@earendil-works/elanor-react@0.3.0(@earendil-works/design-tokens@0.2.3)(@types/react@19.2.14)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(marked@18.4.4)(react@19.3.0)':
     dependencies:
-      '@earendil-works/elanor-react': 0.3.3(@earendil-works/design-tokens@0.2.3)(@types/react@19.2.14)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@earendil-works/elanor-react': 0.3.0(@earendil-works/design-tokens@0.2.3)(@types/react@19.2.14)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       character-entities: 2.0.2
       marked: 18.4.4
       marked-cjk-friendly: 0.1.4(marked@18.4.4)
       react: 19.3.0
 
-  '@earendil-works/elanor-react@0.3.3(@earendil-works/design-tokens@0.2.3)(@types/react@19.2.14)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@earendil-works/elanor-react@0.3.0(@earendil-works/design-tokens@0.2.3)(@types/react@19.2.14)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
       '@base-ui/react': 1.9.0(@types/react@19.2.14)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@earendil-works/design-tokens': 0.2.3
