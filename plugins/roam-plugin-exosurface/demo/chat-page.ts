@@ -41,7 +41,10 @@ export async function chatPage(machine: { readonly link: () => Promise<string | 
   /** What the page holds once what it let go of is collected: rows drawn, how many of those are our notes, everything in its document, and its scripts' memory. */
   const weight = async () => {
     await browser.call("HeapProfiler.collectGarbage", {});
-    return browser.evaluate<{ rows: number; notes: number; nodes: number; heap: number }>(`({ rows: document.querySelectorAll("[data-row-key]").length, notes: document.querySelectorAll('[data-transcript-entry$="brought-note"]').length, nodes: document.querySelectorAll("*").length, heap: performance.memory.usedJSHeapSize })`);
+    // Not performance.memory: that is rounded, and stays what it was for minutes.
+    const { usedSize: heap } = await browser.call("Runtime.getHeapUsage", {}) as { usedSize: number };
+    const drawn = await browser.evaluate<{ rows: number; notes: number; nodes: number }>(`({ rows: document.querySelectorAll("[data-row-key]").length, notes: document.querySelectorAll('[data-transcript-entry$="brought-note"]').length, nodes: document.querySelectorAll("*").length })`);
+    return { ...drawn, heap };
   };
   return {
     browser, close, opened, pause, x, y, wheel, topOf,

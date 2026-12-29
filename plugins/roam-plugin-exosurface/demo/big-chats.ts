@@ -21,10 +21,10 @@ import { requireChromium } from "./chromium.ts";
 import { closing, limited, runDemo } from "./limits.ts";
 import { machineAt } from "./own-roam.ts";
 import { type Answer, scriptedModel, wordsOf } from "./scripted-model.ts";
-import { FARE, FIRST, madeUp, scaled, shapesIn, writeShaped } from "./shaped-chat.ts";
+import { FARE, FIRST, madeUp, scaled, shapesIn, type Shape, withSeen, writeShaped } from "./shaped-chat.ts";
 import { NARROW, WIDE } from "./surface-page.ts";
 
-const [numbers = "", which = "1", part = "1"] = process.argv.slice(2);
+const [numbers = "", seen = "", which = "1", part = "1"] = process.argv.slice(2);
 const PICTURES = process.env["QC_SCREENSHOTS"] ?? mkdtempSync(join(tmpdir(), "big-chats-pictures-"));
 /** Where the backup is left, as it stood after the bring and after one more turn. */
 const kept = process.env["KEEP_BACKUPS"];
@@ -43,22 +43,23 @@ function sizeOf(folder: string): number {
   return bytes;
 }
 
-interface Running { readonly parent: string; readonly bytes: number; readonly command: readonly string[] }
-/** The programs of this run: those it started, those at work in the folder `home`, and what they started. No program's environment is read. */
+interface Running { readonly bytes: number; readonly command: readonly string[] }
+/** The programs of this run: those it started, those at work in the folder `home`, and what they started. Of any other neither its command line nor its environment is read. */
 function running(home?: string): Running[] {
-  const all = new Map<string, Running & { readonly isIn: boolean }>();
+  const all = new Map<string, { readonly parent: string; readonly bytes: number; readonly isIn: boolean }>();
   for (const pid of readdirSync("/proc").filter((name) => /^\d+$/.test(name))) try {
+    // By patterns, as Linux writes this text for people and no parser for it is at hand.
     const status = readFileSync(`/proc/${pid}/status`, "utf8");
-    all.set(pid, {
-      parent: /^PPid:\s+(\d+)/m.exec(status)?.[1] ?? "", bytes: Number(/^VmRSS:\s+(\d+)/m.exec(status)?.[1] ?? 0) * 1024,
-      command: readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0"), isIn: home !== undefined && readlinkSync(`/proc/${pid}/cwd`).startsWith(home),
-    });
+    all.set(pid, { parent: /^PPid:\s+(\d+)/m.exec(status)?.[1] ?? "", bytes: Number(/^VmRSS:\s+(\d+)/m.exec(status)?.[1] ?? 0) * 1024, isIn: home !== undefined && readlinkSync(`/proc/${pid}/cwd`).startsWith(home) });
   } catch { /* It has ended, or is another user's. */ }
   const isOurs = (pid: string): boolean => {
     const one = all.get(pid);
     return one !== undefined && (one.isIn || one.parent === String(process.pid) || isOurs(one.parent));
   };
-  return [...all].flatMap(([pid, one]) => (isOurs(pid) ? [one] : []));
+  return [...all].flatMap(([pid, { bytes }]) => {
+    if (!isOurs(pid)) return [];
+    try { return [{ bytes, command: readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0") }]; } catch { return []; }
+  });
 }
 
 /** The most memory each program of the machine at `home` took since the last `told`, by what it is: read each quarter of a second. */
@@ -85,7 +86,9 @@ const pageMemory = () => Math.max(0, ...running().flatMap(({ command, bytes }) =
 
 runDemo(async () => {
   requireChromium();
-  const all = shapesIn(readFileSync(numbers, "utf8"));
+  const counted = shapesIn(readFileSync(numbers, "utf8"));
+  for (const [at, { absent }] of counted.entries()) if (absent.length > 0) say(`chat ${String(at + 1)} has none by the count of`, absent.join(", "));
+  const all = withSeen(counted.map(({ shape }) => shape), readFileSync(seen, "utf8"));
   const shapes = (which === "all" ? all : which === "own" ? all.slice(0, 1) : all.slice(Number(which) - 1, Number(which))).map((shape) => scaled(shape, Number(part)));
   assert.ok(shapes.length > 0, "the numbers have no such chat");
   const [first] = shapes;
@@ -135,8 +138,8 @@ runDemo(async () => {
   const talk = async () => {
     const chat = withTicks(await host.get(AgentConversation, { session: big, conversation: (await shown()).main }, context), "send");
     assert.ok(chat !== undefined && first !== undefined);
-    const [people, steps] = [first["person"]?.count ?? 1, first["tool result"]?.count ?? 0];
-    const sizeOfOne = (kind: string) => Math.round((first[kind]?.bytes ?? 0) / Math.max(first[kind]?.count ?? 1, 1));
+    const [people, steps] = [first.person?.count ?? 1, first["tool result"]?.count ?? 0];
+    const sizeOfOne = (kind: keyof Shape) => Math.round((first[kind]?.bytes ?? 0) / Math.max(first[kind]?.count ?? 1, 1));
     const [text, result, call] = [sizeOfOne("text"), sizeOfOne("result text"), sizeOfOne("tool call")];
     const from = performance.now();
     for (let turn = 0; turn < people; turn += 1) {
@@ -205,10 +208,13 @@ runDemo(async () => {
   await ended;
   assert.deepEqual(await shown(), was);
   say("stopped in the middle", `the store has ${megabytes(sizeOf(machine.dataDir))}, the surface's chat is the one it was`);
-  const [brought, broughtTook] = await took(() => command(chats, "--pi", "default"));
-  say("brought, the stopped one taken up", `${broughtTook}; ${memory.told()}\n${brought}`);
-  assert.equal([...brought.matchAll(/: brought, /g)].length, names.length);
-  assert.doesNotMatch(brought, /begun anew/);
+  // One after the other, so that each has its own time: half a second of it is the command's own start.
+  for (const [at, session] of sessions.entries()) {
+    const [brought, broughtTook] = await took(() => command(chats, "--pi", "default", "--only", session));
+    say(at === 0 ? "brought, the stopped one taken up" : `chat ${String(at + 1)} brought`, `${broughtTook}; ${memory.told()}\n${brought}`);
+    assert.equal([...brought.matchAll(/: brought, /g)].length, 1);
+    assert.doesNotMatch(brought, /begun anew/);
+  }
   say("the store", `${megabytes(small)} before, ${megabytes(sizeOf(machine.dataDir))} after`);
   await see("after");
   say("memory while it is opened", memory.told());

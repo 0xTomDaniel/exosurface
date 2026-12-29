@@ -71,7 +71,7 @@ void describe("What of a chat file comes", () => {
     assert.ok(chat);
     assert.deepEqual(unreadable, []);
     assert.deepEqual(chat.rows.map(({ who, text }) => [who, text]), [
-      ["note", "The turns below came from BB. What did not come along: unfinished last line (1), on another branch (1), changes of the model (1), model and cost of an answer (3), Exo's thoughts (1), notes to Exo that BB did not show (1), what a press sent to Exo beside its button's words (1), pictures (1)."],
+      ["note", "The turns below came from BB. What did not come along: unfinished last line (1), on another branch (1), changes of the model (1), technical marks nobody saw (15), Exo's thoughts (1), notes to Exo that BB did not show (1), what a press sent to Exo beside its button's words (1), pictures (1)."],
       ["person", "Where do we stay in Lisbon?"],
       ["exo", ""],
       ["step", "TOOLWORDS Hotel Quirinale, 4 nights\n[A picture stood here in BB.]"],
@@ -85,7 +85,7 @@ void describe("What of a chat file comes", () => {
     const { rows, left, branches, pictures } = chat.count;
     assert.deepEqual({ rows, left, branches, pictures }, {
       rows: { person: 2, exo: 4, step: 1, summary: 1, note: 1 }, branches: 2, pictures: 1,
-      left: { "unfinished last line": 1, "on another branch": 1, model_change: 1, "part thinking": 1, "custom_message page-edits": 1, "model and cost of an answer": 3, "what a press sent to Exo beside its button's words": 1 },
+      left: { "unfinished last line": 1, "on another branch": 1, model_change: 1, "part thinking": 1, "custom_message page-edits": 1, "technical marks nobody saw": 15, "what a press sent to Exo beside its button's words": 1 },
     });
   });
 
@@ -93,7 +93,7 @@ void describe("What of a chat file comes", () => {
     const { chats: [chat] } = readIn(folderOf({ shown: shownKinds() }));
     assert.ok(chat);
     const [top, ...rows] = chat.rows;
-    assert.match(top?.text ?? "", /instructions to Exo \(1\), .*details of a tool's result \(3\)/);
+    assert.match(top?.text ?? "", /instructions to Exo \(1\), .*details of a tool's result \(1\), .*details of a report \(1\)/);
     const words = rows.flatMap((row) => (row.who === "step" || (row.who === "exo" && row.calls.length > 0) ? [] : [[row.who, row.text, ...("failed" in row ? [row.failed] : [])]]));
     assert.deepEqual(words, [
       ["person", "Draw the trip"],
@@ -106,6 +106,23 @@ void describe("What of a chat file comes", () => {
     ]);
     assert.ok(rows.some((row) => row.who === "step" && row.text === "\u001b".repeat(51_000)));
     assert.equal(chat.count.left["end of a long text"], undefined);
+  });
+
+  void it("has a press's words cut as any other text; one whose message did not come next is counted", () => {
+    const chat = sessionFile();
+    const press = (label: string, line: string) => { chat.add({ type: "custom", customType: "exosurface-press", data: { label, line } }); };
+    press("L".repeat(PART + 5_000), "Pressed long {}");
+    chat.person("Pressed long {}");
+    press("Never sent", "Pressed never {}");
+    press("Not this", "Pressed this {}");
+    chat.person("Something else");
+    press("The last", "Pressed last {}");
+    const { chats: [found] } = readIn(folderOf({ pressed: chat.text() }));
+    const [, long, other, ...more] = found?.rows ?? [];
+    assert.match(long?.text.slice(-80) ?? "", /^L+\n\[The rest of this text, \d+ letters, did not come from BB\.\]$/);
+    assert.ok(Buffer.byteLength(JSON.stringify(long)) < PART + 1_000);
+    assert.deepEqual([other?.text, more], ["Something else", []]);
+    assert.deepEqual(found?.count.left, { "end of a long text": 1, "what a press sent to Exo beside its button's words": 1, "button's words without their message": 3 });
   });
 
   void it("is nothing of a chat that is torn in the middle, a file by a link or from elsewhere, or a folder that others can open", () => {
@@ -129,7 +146,7 @@ void describe("What of a chat file comes", () => {
     assert.deepEqual([asked?.text, asked?.at], ["Pack the \u6f22 bag", Date.UTC(2020, 10, 3, 9, 1)]);
     assert.ok(found.rows.every((row) => Buffer.byteLength(JSON.stringify(row)) <= PART + 1_000));
     assert.equal(answers.flatMap((row) => (row.who === "exo" ? row.calls : [])).length, 12);
-    assert.deepEqual(found.count.left, { "line with the id of a later one": 1, "call without a name": 1, "end of a long text": 13, "model and cost of an answer": 1 });
+    assert.deepEqual(found.count.left, { "line with the id of a later one": 1, "call without a name": 1, "end of a long text": 13, "technical marks nobody saw": 4 });
   });
 
   void it("keeps every letter and every name in a call's arguments; arguments that are none are counted", () => {
@@ -139,7 +156,7 @@ void describe("What of a chat file comes", () => {
     assert.deepEqual([args.length, args[2]], [3, "{}"]);
     for (const one of args.slice(0, 2)) assert.ok(file.includes(`"arguments":${one}`), one);
     assert.match(args[1] ?? "", /"__proto__":\{"a":1\}/);
-    assert.deepEqual(found?.count.left, { "arguments that are no object": 1, "model and cost of an answer": 1 });
+    assert.deepEqual(found?.count.left, { "arguments that are no object": 1, "technical marks nobody saw": 4 });
   });
 
   void it("is only counted with --count, in numbers without a word, a name or a path", () => {
@@ -460,6 +477,28 @@ void describe("A chat brought from BB", () => {
     assert.ok(anew?.kind === "brought");
     assert.equal(anew.spoiled, 1);
     assert.match(JSON.stringify(await entries(session)), /7731/);
+  });
+
+  void it("is begun anew once when it does not read back as the file has it, and then given up, with what stays in the store", async () => {
+    const session = await placed("trip-14");
+    const before = await shown(session);
+    const { chats: [chat] } = chatsIn(folderOf({ "trip-14": everyKind() }));
+    assert.ok(chat);
+    const { digest, rows } = chat.read();
+    const { bring: part } = await roam.get(EarlierChat, { session }, context);
+    // As if a run had stopped after its first part, and that had gone wrong.
+    const wrong = () => part({ thread: chat.thread, digest, from: 0, total: rows.length, rows: rows.slice(0, 5).map((row) => ({ ...row, text: `${row.text} wrong` })) }, context);
+    const run = async () => {
+      const [outcome] = await bringChats(roam, [chat], await surfacesOf(roam, session));
+      return outcome?.kind === "failed" ? outcome.why : outcome?.kind;
+    };
+    assert.deepEqual(await wrong(), { rows: 5, spoiled: 0 });
+    assert.match(await run() ?? "", /the next run begins anew/);
+    assert.deepEqual(await wrong(), { rows: 5, spoiled: 1 });
+    const givenUp = /^it did not come: 2 times .* no other is begun\. 2 copies that nobody sees stay in the store, each with about 1 MB of its rows$/;
+    assert.match(await run() ?? "", givenUp);
+    assert.match(await run() ?? "", givenUp);
+    assert.deepEqual([await wrong(), await shown(session)], [{ rows: 0, spoiled: 2 }, before]);
   });
 
   for (const [what, isNew] of [["stays shown when it is at work itself just after the change", true], ["makes room again for the former chat when that one is at work just after the change", false]] as const)

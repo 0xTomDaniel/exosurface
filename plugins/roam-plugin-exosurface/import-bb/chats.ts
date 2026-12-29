@@ -100,6 +100,14 @@ const WORDS: readonly (readonly [RegExp, string])[] = [
   [/^(model|thinking_level)_change$/, "changes of the model"],
   [/^context_edit$/, "changes of what Exo was given"],
 ];
+/** What nobody saw of an entry that comes: seals on a thought or a text, the model and its cost, how long it took, how much a summary replaced. Each field counts one. */
+const MARKS = "technical marks nobody saw";
+const KNOWN = {
+  message: ["role", "content", "timestamp", "stopReason", "errorMessage", "toolCallId", "toolName", "isError", "details", "nestedCalls", "display"],
+  part: ["type", "text", "data", "mimeType", "id", "name", "arguments"],
+  entry: ["type", "id", "parentId", "timestamp", "message", "summary", "content", "details", "display"],
+} as const;
+const marksOf = (what: keyof typeof KNOWN, fields: object) => Object.keys(fields).filter((name) => !(KNOWN[what] as readonly string[]).includes(name)).length;
 function noteOf(left: ChatCount["left"], pictures: number): string | undefined {
   const all = new Map<string, number>();
   for (const [kind, count] of [...Object.entries(left), ["pictures", pictures] as const]) {
@@ -168,6 +176,8 @@ function chatOf(file: Buffer): BbChat {
     return `${kept}\n[The rest of this text, ${String(text.length - kept.length)} letters, did not come from BB.]`;
   };
   const wordsOf = (content: readonly z.output<typeof Part>[]) => cut(content.flatMap((part) => {
+    // A thought is counted whole, and so is a part of a kind that does not come.
+    if (part.type === "text" || part.type === "image" || part.type === "toolCall") leave(MARKS, marksOf("part", part));
     if (part.type === "text" && typeof part["text"] === "string") return [part["text"]];
     if (part.type === "image") { pictures += 1; return [PICTURE]; }
     if (part.type !== "toolCall") leave(kindOf("part", part.type));
@@ -183,6 +193,11 @@ function chatOf(file: Buffer): BbChat {
     pages = { drew: 0, edited: 0, failed: [], at: 0 };
   };
   let press: z.output<typeof Press> | undefined;
+  /** A press whose message did not come next. BB drew the message alone. */
+  const dropPress = () => {
+    if (press?.label !== undefined) leave("button's words without their message");
+    press = undefined;
+  };
   for (const { from, to } of branch.toReversed()) {
     const entry = Line.parse(parsed(file.toString("utf8", from, to)));
     const { data: message } = Message.safeParse(entry["message"]);
@@ -190,13 +205,15 @@ function chatOf(file: Buffer): BbChat {
     if (!Number.isSafeInteger(at)) throw new Unreadable("an entry of its file has no date");
     if (entry.type === "message" && message?.content !== undefined) {
       const { role, content } = message;
+      if (role === "user" || role === "assistant" || role === "toolResult") leave(MARKS, marksOf("entry", entry) + marksOf("message", message));
       if (role === "user") {
         tellPages();
         const words = wordsOf(content);
         // As BB's own page shows it: the entry before a press's message has the words on the button.
         const label = press?.line === words ? press.label : undefined;
         if (label !== undefined) leave("what a press sent to Exo beside its button's words");
-        rows.push({ who: "person", at, text: label ?? words });
+        rows.push({ who: "person", at, text: label === undefined ? words : cut(label) });
+        if (label === undefined) dropPress();
         press = undefined;
         continue;
       }
@@ -214,7 +231,6 @@ function chatOf(file: Buffer): BbChat {
         // BB showed why an answer ended, unless Exo went on with a tool.
         const failed = stopReason !== "toolUse" && typeof why === "string" && why !== "" ? why : stopReason === "error" ? "" : stopReason === "aborted" ? "[Stopped in BB.]" : undefined;
         if (failed === undefined && why !== undefined) leave("errors that BB did not show");
-        if (message["usage"] !== undefined) leave("model and cost of an answer");
         const text = wordsOf(content);
         if (text !== "" || failed !== undefined) tellPages();
         if (text === "" && calls.length === 0 && failed === undefined) leave("message without words");
@@ -225,15 +241,13 @@ function chatOf(file: Buffer): BbChat {
       if (role === "toolResult" && result !== undefined) {
         const text = wordsOf(content);
         rows.push({ who: "step", at, text, id: result.toolCallId, name: result.toolName, failed: result.isError });
-        if (message["details"] !== undefined && message["details"] !== null) leave("details of a tool's result");
         if (message["nestedCalls"] !== undefined) leave("calls inside a tool's call");
-        if (result.toolName !== PAGE_CALL) continue;
-        pages.at = at;
-        if (result.isError) pages.failed.push(text.slice(0, 300).replace(/[\uD800-\uDBFF]$/, ""));
-        else for (const card of Changed.safeParse(message["details"]).data?.cards ?? []) {
-          const { data: its } = Card.safeParse(card);
-          if (its !== undefined) pages[its.action === "edited" ? "edited" : "drew"] += 1;
-        }
+        const cards = result.toolName !== PAGE_CALL || result.isError ? [] : (Changed.safeParse(message["details"]).data?.cards ?? []).flatMap((card) => Card.safeParse(card).data ?? []);
+        for (const { action } of cards) pages[action === "edited" ? "edited" : "drew"] += 1;
+        if (result.toolName === PAGE_CALL) pages.at = at;
+        if (result.toolName === PAGE_CALL && result.isError) pages.failed.push(text.slice(0, 300).replace(/[\uD800-\uDBFF]$/, ""));
+        // Those of a page that was drawn or edited have their line.
+        if (cards.length === 0 && message["details"] !== undefined && message["details"] !== null) leave("details of a tool's result");
         continue;
       }
     }
@@ -243,12 +257,20 @@ function chatOf(file: Buffer): BbChat {
       tellPages();
       rows.push({ who: "summary", at, text: cut(entry["summary"]) });
       if (entry["details"] !== undefined) leave("details of a summary");
+      leave(MARKS, marksOf("entry", entry));
     } else if (report?.["display"] === true && Content.safeParse(report.content).success) {
       tellPages();
       rows.push({ who: "exo", at, text: `[OptChat report]\n${wordsOf(Content.parse(report.content))}`, calls: [] }); // As BB showed it.
-    } else if (entry.type === "custom" && entry["customType"] === PRESS_ENTRY) press = Press.safeParse(entry["data"]).data;
+      if (report["details"] !== undefined && report["details"] !== null) leave("details of a report");
+      leave(MARKS, marksOf("entry", entry) + (report === entry ? 0 : marksOf("message", report)));
+    } else if (entry.type === "custom" && entry["customType"] === PRESS_ENTRY) {
+      dropPress();
+      press = Press.safeParse(entry["data"]).data;
+      if (press === undefined) leave(kindOf("custom", PRESS_ENTRY));
+    }
     else leave(entry.type === "message" ? kindOf("message", message?.role) : "customType" in entry ? kindOf(entry.type, entry["customType"]) : kindOf(entry.type));
   }
+  dropPress();
   tellPages();
   const [first] = rows;
   const note = noteOf(left, pictures);

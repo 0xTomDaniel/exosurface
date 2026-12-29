@@ -5,7 +5,7 @@ import { BACKGROUND_CONTEXT as context, idOf, type SessionId, ThingsList, until,
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { AgentKind } from "@earendil-works/pi-roam/v1/sessions";
 import { SurfaceReport } from "../contract.ts";
-import { type Checked, PART, type Row } from "../earlier-chat/contract.ts";
+import { type Checked, PART, type Row, SPOILED } from "../earlier-chat/contract.ts";
 import { type BbChat, type ChatCount, type ListedChat, Unreadable } from "./chats.ts";
 import { chatOn, type Connection, homeOf, sessionsOf, unlessRefused } from "./import.ts";
 import { said } from "./said.ts";
@@ -92,13 +92,14 @@ const brought = (roam: Connection, session: SessionId, thread: string, { digest,
     const now = former ?? main;
     for (let from = 0, tries = 0; from < rows.length; ) {
       const stands = await chat.bring({ thread, digest, from, total: rows.length, rows: partOf(rows, from) }, context);
+      if (stands.spoiled >= SPOILED && stands.rows < rows.length) throw new Error(givenUp(stands.spoiled, rows));
       // The first call finds how far a stopped run came; from then on each one adds.
       if (stands.rows <= from && (tries += 1) > 1) throw new Error("Pi Roam takes no more of it");
       from = stands.rows;
     }
     // Read back once more: one that is whole and is not the file's is none of it.
     const { rows: whole, spoiled } = await chat.bring({ thread, digest, from: rows.length, total: rows.length, rows: [] }, context);
-    if (whole < rows.length) throw new Error(NOT_THE_SAME);
+    if (whole < rows.length) throw new Error(spoiled >= SPOILED ? givenUp(spoiled, rows) : NOT_THE_SAME);
     for (let tries = 0; tries < TRIES; tries += 1) {
       let conversation: ConversationKey;
       for (;;) {
@@ -123,6 +124,8 @@ const brought = (roam: Connection, session: SessionId, thread: string, { digest,
   });
 
 const NOT_THE_SAME = "what stands there is not what the file has: its chat stays as it was, and the next run begins anew";
+/** What a chat takes in the store beside its words is not in it: that is Pi Roam's. */
+const givenUp = (spoiled: number, rows: readonly Row[]) => `it did not come: ${String(spoiled)} times what stood there was not what the file has, and no other is begun. ${String(spoiled)} copies that nobody sees stay in the store, each with about ${String(Math.ceil(rows.reduce((sum, row) => sum + Buffer.byteLength(JSON.stringify(row)), 0) / 1e6))} MB of its rows`;
 const IN_BOTH = "something was said in both chats since they changed places: the new one is shown, and --back returns to the former";
 
 /** Makes the former chats of `among` the shown ones again. What was brought stays, and is taken up if it is brought again. */

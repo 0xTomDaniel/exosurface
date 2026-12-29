@@ -56,7 +56,7 @@ export function everyKind(): string {
 
 /**
  * What BB showed beside words, and what it kept to itself: pages Exo drew and edited, a page call that failed, an answer that was stopped and
- * one that broke, a report that is a message, details of a result, and a result as long as they get, all of it letters that JSON writes long.
+ * one that broke, a report that is a message and has details, details of a result, and a result as long as they get, all of it letters that JSON writes long.
  */
 export function shownKinds(): string {
   const chat = sessionFile();
@@ -72,10 +72,10 @@ export function shownKinds(): string {
   chat.result("p3", "update_exosurface", "stale baseRevision 3", { isError: true });
   chat.exo("There it is.");
   chat.exo("", call("c1", "bash", { command: "cat log" }));
-  chat.step("c1", "bash", "\u001b".repeat(51_000));
+  chat.result("c1", "bash", "\u001b".repeat(51_000), { details: { exit: 0 } });
   chat.exo("Half an ans", { stopReason: "aborted" });
   chat.exo("", { stopReason: "error", errorMessage: "overloaded" });
-  chat.add({ type: "message", message: { role: "custom", customType: "made-up", content: "One agent is done.", display: true, timestamp: Date.UTC(2020, 10, 3, 10) } });
+  chat.add({ type: "message", message: { role: "custom", customType: "made-up", content: "One agent is done.", display: true, details: { agents: 1 }, timestamp: Date.UTC(2020, 10, 3, 10) } });
   page("p4", { surface: "trip", action: "edited", revision: 5 });
   return chat.text();
 }

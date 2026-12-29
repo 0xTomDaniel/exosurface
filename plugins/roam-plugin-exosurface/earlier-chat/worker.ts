@@ -6,13 +6,18 @@ import { type ConversationId, type EntryDraft, type EntryId, type EntryRecord, I
 import { SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
 import { entriesOf } from "../ending.ts";
 import type { ServerCtx, ServerHost } from "../server-host.ts";
-import { BroughtEntry, CutEntry, EarlierChatEntry, EarlierChatOnWorker, PART } from "./contract.ts";
+import { BroughtEntry, CutEntry, EarlierChatEntry, EarlierChatOnWorker, PART, SPOILED } from "./contract.ts";
 import { entryOf, readBack } from "./rows.ts";
 
 /** What the model gets in the old chat's stead. It says nothing of what was in it. */
 const NOTE = "(Older turns of this conversation came before this note. They are kept: the history tools search and read them.)";
 
 export function serveEarlierChatOnWorker(host: ServerHost): void {
+  /**
+   * The chat this worker was adding to, so that a part need not read all before it again: only its newest entry, which says that nothing else
+   * came. Kept here, as the object below goes away after each call.
+   */
+  let adding: { readonly of: string; readonly id: ConversationId; readonly rows: number; readonly newest: EntryId; readonly spoiled: number } | undefined;
   host.serve(
     EarlierChatOnWorker,
     ({ session }, _caller, _admitted, self) => {
@@ -26,8 +31,6 @@ export function serveEarlierChatOnWorker(host: ServerHost): void {
         await open.ready(ctx);
         return { durable: open.durable, main: conversationId(known.main) };
       };
-      /** The chat this worker was adding to, so that a part need not read all before it again: only its newest entry, which says that nothing else came. */
-      let adding: { readonly of: string; readonly id: ConversationId; readonly rows: number; readonly newest: EntryId; readonly spoiled: number } | undefined;
       /** What stands there, once `thread`, if given, has its place where nothing stood. */
       const stands = async (thread: string | undefined, ctx: ServerCtx) => {
         const { durable, main } = await opened(ctx);
@@ -52,13 +55,13 @@ export function serveEarlierChatOnWorker(host: ServerHost): void {
         bring: async ({ thread, digest, from, total, rows, by }, ctx) => {
           if ((await stands(undefined, ctx)).thread !== thread) throw new Error("exosurface: this surface has no place for that chat");
           const { durable, main } = await opened(ctx);
-          const of = `${digest} ${conversationKey(main)}`;
+          const of = `${session} ${digest} ${conversationKey(main)}`;
           const known = adding;
           const { now, ...stand } = await durable.commit(async (tx) => {
             const isKnown = known?.of === of && from < total && (await tx.scanEntries({ conversationId: known.id, order: "descending" }, 1)).items[0]?.id === known.newest;
             const { own, spoiled } = isKnown ? { own: { id: known.id, old: { entries: known.rows } }, spoiled: known.spoiled } : await unfinished(tx, digest, main);
             const there = own?.old.entries ?? 0;
-            if (there !== from || there === total) return { rows: there, spoiled };
+            if (there !== from || there === total || (own === undefined && spoiled >= SPOILED)) return { rows: there, spoiled };
             const id = own?.id ?? (await tx.createConversation({ ownership: { kind: "ownerless" } })).id;
             if (own === undefined) await tx.appendEntry(BroughtEntry, id, { data: { version: 1, from: "bb", thread, digest, rows: total, former: conversationKey(main) } });
             let newest: EntryId | undefined;
@@ -134,7 +137,7 @@ async function read(tx: Tx, { id, former }: Brought) {
 }
 /**
  * The conversation that a run began with these rows for the chat of now, and that holds nothing else; `spoiled`: how many stand there whole
- * and are not those rows. Any other is left as it is: nobody sees it.
+ * and are not those rows. Any other, one in which something else stands among the rows too, is left as it is: nobody sees it.
  */
 async function unfinished(tx: Tx, digest: string, main: ConversationId) {
   let spoiled = 0;
@@ -144,7 +147,7 @@ async function unfinished(tx: Tx, digest: string, main: ConversationId) {
       if (own?.digest !== digest || own.former !== conversationKey(main)) continue;
       const all = await read(tx, own);
       if (all.since !== undefined && all.old.back.digest !== digest) spoiled += 1;
-      else if (alike(all.said, all.since ?? []) === (all.since ?? []).length) return { own: { id, ...all }, spoiled };
+      else if (all.old.back.digest !== "" && alike(all.said, all.since ?? []) === (all.since ?? []).length) return { own: { id, ...all }, spoiled };
     }
     if (page.next === undefined) return { own: undefined, spoiled };
   }

@@ -22,6 +22,8 @@ export const NoteEntry = surfacesPlugin.entry<{ readonly version: 1 }>("brought-
 
 /** The most bytes of rows, as JSON, that go in one step: Pi Roam's link takes a mebibyte, in which some of the letters are written twice. A larger row goes alone, and chats.ts makes none that is much larger. */
 export const PART = 400_000;
+/** How many conversations of one chat may be left, whole but not as the file has it: the first may be chance, a second says that the next would be the same. */
+export const SPOILED = 2;
 const said = { text: str(), at: int() };
 /** A row of the old chat. `at`: when, in milliseconds. `step`: what came of the call of a tool that `exo` has with the same `id`. */
 export const Row = union([
@@ -75,7 +77,7 @@ export const EarlierChat = surfacesPlugin.remote("earlier-chat", {
     /**
      * Adds a part of the chat of the place's thread, in one step. One that does not go on where the chat stands changes nothing. The
      * answer is how many rows stand then, and how many conversations were `spoiled`: those rows stand there whole, but do not read back
-     * to the digest, so they are left, seen by nobody, and the chat goes into a new one.
+     * to the digest, so they are left, seen by nobody, and the chat goes into a new one; with `SPOILED` of them no other is begun.
      */
     bring: method(obj(Part), Taken),
   },
