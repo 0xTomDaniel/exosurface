@@ -1,7 +1,7 @@
 /* The status line and the circle, exo-status.tsx, in the colors of page.css. */
 @scope (.exo-editor){
-/* One row, always as high: no line below it moves, whatever it says and whichever buttons come or go. */
-.exo-bar{flex:none;line-height:22px;position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);height:48px;padding:0 20px;display:flex;gap:12px;align-items:center;font-size:13px;color:var(--dim)}
+/* One row, always as high: no line below it moves, whatever it says and whichever buttons come or go. The gap is 12px, and 6px as soon as the bar is under 900px. */
+.exo-bar{container:exo-bar/inline-size;flex:none;line-height:22px;position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);height:48px;padding:0 20px;display:flex;gap:clamp(6px,(100% - 860px)*9,12px);align-items:center;font-size:13px;color:var(--dim)}
 /* In Pi Roam's own view of a session, not in Exo's app, the page has an edge of 16px above the surface, in which lines would show over the bar. */
 :scope:not([data-exo-surface] *)>.exo-bar{top:-16px}
 .exo-bar>.in-bar button{flex:none;white-space:nowrap}
@@ -11,26 +11,35 @@
 /* Over the words, which stay what a screen reader is told. */
 .show-whole{position:absolute;inset:-6px 0;border:0;background:none;padding:0}
 .long+.show-whole{inset:-3px 0}
-/* What Exo asks: to be pressed, so not in the grey of what it does. The question alone is cut. */
+/* What Exo asks: to be pressed, so not in the grey of what it does. The question is cut first, then the first words, each with a mark; nothing of it shows under a neighbour. */
+.exo-bar .words:has(>.asks){container:exo-asks/inline-size}
 .exo-bar .asks{display:flex;align-items:center;gap:6px;max-width:100%;height:34px;padding:0 10px;border:1px solid var(--pi);border-radius:8px;background:var(--pass);color:var(--fg);font-size:13px}
-.asks b{flex:none;color:var(--pi)}
+.asks b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--pi)}
 /* What became of it asks for nothing. */
 .exo-bar .over{border-color:transparent;background:none;padding:0;color:var(--dim)}
 .over b{color:var(--fg)}
-.asks .what{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.asks .what{flex:0 1000000 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .asks .opens{flex:none;width:7px;height:7px;margin:0 3px 0 2px;border:solid var(--pi);border-width:0 2px 2px 0;transform:rotate(-45deg)}
+/* Too narrow for the first words, the question and the arrow: the first words alone. Then their short form, and closer to the edge. A screen reader is told all of it. */
+@container exo-asks (width<148px){.asks .opens{display:none}.asks:not(.over) .what{font-size:0}}
+@container exo-asks (width<124px){
+.asks b[data-short]{font-size:0;line-height:0}
+.asks b[data-short]::before{content:attr(data-short) / "";display:block;overflow:hidden;text-overflow:ellipsis;font-size:13px;line-height:22px}
+.exo-bar .asks:not(.over){gap:0;padding:0 5px}
+}
+@container exo-asks (width<82px){.exo-bar .asks:not(.over){padding:0 2px}}
 .in-bar,.news{display:contents}
 /* Where New replies was (surface-comments.tsx): as wide, and nothing to see. */
 .exo-bar .place{display:grid;opacity:0}
 .exo-bar>.in-bar:is([data-button=undo],[data-button=resume],[data-button=news],[data-button=find]) button{background:var(--bg);border-color:var(--pi);color:var(--pi);font-weight:600}
-/* Beside the dots there is room for what it does; its name stays whole. */
-.exo-bar:has(>.dots)>[data-button=resume] .whom{display:none}
-.dots{flex:none;font-weight:700}
-/* Beside the dots the outline is a picture of itself, and keeps its name. */
-.dots,.exo-bar:has(>.dots)>[data-button=outline]>button{position:relative;width:34px;height:30px;padding:0}
+/* In a bar under 900px, its edges of 40px with it, the buttons stand closer (the gap above), Pause and Resume are short, and the outline is a picture of itself: there is room for the words. Their names stay whole. One with the dots is always so narrow. */
+@container exo-bar (width<860px){
+.exo-bar>.in-bar .whom{display:none}
+.exo-bar>[data-button=outline]>button{position:relative;width:34px;height:30px;padding:0;font-size:0}
+.exo-bar>[data-button=outline]>button::before{content:"";position:absolute;inset:0;margin:auto;width:14px;height:12px;background:linear-gradient(currentColor 0 0) 0 0/9px 2px,linear-gradient(currentColor 0 0) 3px 5px/11px 2px,linear-gradient(currentColor 0 0) 3px 10px/8px 2px;background-repeat:no-repeat}
+}
+.dots{flex:none;font-weight:700;position:relative;width:34px;height:30px;padding:0}
 .exo-bar:has(>.dots){gap:8px;padding:0 12px 0 16px}
-.exo-bar:has(>.dots)>[data-button=outline]>button{font-size:0}
-.exo-bar:has(>.dots)>[data-button=outline]>button::before{content:"";position:absolute;inset:0;margin:auto;width:14px;height:12px;background:linear-gradient(currentColor 0 0) 0 0/9px 2px,linear-gradient(currentColor 0 0) 3px 5px/11px 2px,linear-gradient(currentColor 0 0) 3px 10px/8px 2px;background-repeat:no-repeat}
 .waits{position:absolute;top:-3px;right:-3px;width:9px;height:9px;border-radius:50%;background:var(--pi);box-shadow:0 0 0 2px var(--bg)}
 .under-dots,.whole{position:absolute;top:calc(100% + 4px);z-index:18;overflow:auto;overscroll-behavior:contain;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px #0004;padding:6px;font-size:14px}
 .under-dots{right:12px;width:230px}

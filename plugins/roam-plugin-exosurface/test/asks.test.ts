@@ -5,13 +5,20 @@ import { after, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, PI_WORKSPACE, Request, RequestInbox, type SessionId, withTicks, Workspace } from "@earendil-works/pi-roam/v1";
 import { McpServerKind } from "@earendil-works/pi-roam/v1/mcp";
 import { DESKTOP, owner, type PagePerson, person, PHONE, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { holdBack, letGo } from "../demo/surface-page.ts";
 import { askedOn, askingPlugin, asksSignIn, hotels, runs, takesBack, writes } from "../demo/made-up-questions.ts";
+import { SurfaceActs } from "../contract.ts";
 import { PLUGIN_FOLDER } from "../demo/plugin-folder.ts";
 import { type Answer, scriptedModel } from "../demo/scripted-model.ts";
+import { commenter } from "./comments/screen.ts";
 import { insert, plain } from "./every-kind.ts";
+import { line } from "./folding-hands.ts";
 import { wholeServer } from "./lean-server.ts";
 import { skip } from "./one-server.ts";
 import { makeSession, placeAndSession, put, RoamWindow, setModel, setStartApp } from "./support/roam-window.ts";
+import { clientOf, exoOf } from "./support.ts";
+import { versionsOn } from "./versions-hands.ts";
+import { done, versionsPage } from "./versions-page.ts";
 
 async function start() {
   const { plugin, remove } = await askingPlugin();
@@ -24,13 +31,16 @@ async function start() {
   await setModel(server, tom, model.baseUrl);
   const pi = withTicks(await (await server.client(tom, context)).get(Workspace, { workspace: PI_WORKSPACE }, context), "make");
   assert.ok(pi);
-  const { thing } = await pi.makeThing({ kind: McpServerKind.name, name: "hotels", input: { transport: { kind: "http", url: mcp.url } } }, context);
+  const mcpServer = async (name: string) => String((await pi.makeThing({ kind: McpServerKind.name, name, input: { transport: { kind: "http", url: mcp.url } } }, context)).thing);
+  const [hotelsServer, ...unused] = [await mcpServer("hotels"), await mcpServer("trains"), await mcpServer("boats")] as const;
   const first = await RoamWindow.signedIn(server, tom);
   await first.open();
   const { place } = placeAndSession(await first.surface());
   await first.close();
   return {
-    tom, place, mcp, mcpServer: String(thing),
+    tom, place, mcp, mcpServer: hotelsServer,
+    /** Two that nobody signs in to: a sign-in holds for all that comes later. */
+    unused,
     get server() { return server; },
     restart: async () => { server = await server.restart(context); },
     /** What the scripted Exo does next, one after the other; then it ends its turns without words. */
@@ -156,8 +166,9 @@ void it("rule: the bar says what a command that waits asks, to a screen reader t
   await says(`${words} · 1 more request waits its turn.`);
   for (const size of [DESKTOP, { ...PHONE, width: 1100, phone: false }, PHONE]) {
     await browser.size(size);
+    // The question is cut, and seen: the buttons are where they are at this width.
+    await browser.wait(`((what) => what.clientWidth > 0 && what.scrollWidth > what.clientWidth)(document.querySelector(".exo-bar .what"))`);
     assert.ok(await browser.evaluate(`((bar, lead) => bar.offsetHeight === 48 && lead.scrollWidth <= lead.clientWidth + 1 && lead.getBoundingClientRect().right < bar.querySelector(".what").getBoundingClientRect().left + 1)(document.querySelector(".exo-bar"), document.querySelector(".exo-bar .asks b"))`), "one row, and that Exo asks is never cut");
-    assert.ok(await browser.evaluate(`((what) => what.scrollWidth > what.clientWidth)(document.querySelector(".exo-bar .what"))`), "the question is cut");
     await open();
     assert.ok((await sheet()).includes(command), "whole in the sheet");
     assert.ok((await sheet()).includes("1 more request waits its turn."));
@@ -181,7 +192,7 @@ void it("rule: the bar says what a command that waits asks, to a screen reader t
 
 void it("rule: after a no the bar says so, also after a reload and with no empty bar before it, until the next act; it names another person who answered, who has only the question they may answer, not one of two; when a question goes, no other comes under the finger", { skip }, async () => {
   assert.ok(roam);
-  const { window, says, open, press, closed, rests, session, browser, reload, client, unanswered } = await surface();
+  const { window, says, open, press, closed, sheet, rests, session, browser, reload, client, unanswered } = await surface();
   const [COMMAND, SIGN_IN, IDLE] = ["Run: touch booking.txt", "Sign in to hotels", "Exo can edit here. A purple edge marks its changes."];
   const ask = async () => {
     await rests();
@@ -215,7 +226,11 @@ void it("rule: after a no the bar says so, also after a reload and with no empty
   await window.press("Find a table");
   await says(`Exo asks you: ${SIGN_IN}`);
   await ask();
-  await says(`Exo asks you (1 of 2): ${SIGN_IN}`);
+  await says(`Exo asks you: (1 of 2) ${SIGN_IN}`);
+  await open();
+  assert.ok((await sheet()).includes("Question 1 of 2."), "the sheet says it whole");
+  await press("Close");
+  await closed();
   await bob.says(`Exo asks you: ${COMMAND}`);
   // Tom has the sign-in open here and declines it elsewhere.
   await open();
@@ -296,4 +311,161 @@ void it("rule: a sign-in that Exo asks for stands in the bar while Exo rests, al
   await later.closed();
   await later.window.says("Book it", "Find a table", "Hotel: booked");
   assert.deepEqual(later.browser.errors, []);
+});
+
+/** A surface at 1100, beside Exo's sidebar, where a sign-in waits for an answer and every button of the bar is there that can be beside it. */
+async function fullRow() {
+  assert.ok(roam);
+  const { server, tom } = roam;
+  const hers = await surface();
+  const { browser, session, window, says, rests, client } = hers;
+  await browser.size({ width: 1100, height: 800, phone: false });
+  const page = await versionsPage(server, tom, session);
+  done(await page.act(...Array.from({ length: 50 }, (_, n) => line(`l${String(n)}`, `Line ${String(n)}`))));
+  await page.finish("first");
+  done(await page.act(line("late", "Added since")));
+  await page.finish("second");
+  const asks = async (which: string, words: string) => {
+    await rests();
+    roam.plays(asksSignIn(which), { say: "" });
+    await window.press("Find a table");
+    await says(words);
+    await rests();
+  };
+  await asks(roam.unused[0], "Exo asks you: Sign in to trains");
+  const bob = await person(server, { name: "Bob" }, context);
+  const by = { kind: "person", person: tom.person } as const;
+  await (await thingsStore(server.host, context)).setRole({ workspace: session, party: { kind: "person", person: bob.person }, role: "editor", source: by, by }, context);
+  const bobs = await clientOf(server, bob, session, context, "their page"), replies = await commenter(server, session, bob);
+  assert.ok((await bobs.act({ do: "remove", ref: "l5" })).ok);
+  await replies.add("r0", "l44", "Is this right?");
+  const exo = await (await server.client(exoOf(session), context)).get(SurfaceActs, { session }, context);
+  const has = (name: string) => browser.wait(`[...document.querySelectorAll(".exo-bar button")].some((one) => one.checkVisibility({ opacityProperty: true }) && (one.ariaLabel ?? one.textContent) === ${JSON.stringify(name)})`);
+  /** Exo writes far below, so that Find Exo is there. */
+  const writesBelow = async (id: string, on = "l49") => {
+    const { revision, blocks } = await bobs.read();
+    await exo.change({ id, round: 1, asked: { revision, edits: [{ ref: on, old: blocks.find(({ ref }) => ref === on)?.words[""] ?? "", new: `Stop ${id}` }] } }, context);
+    await has("Find Exo");
+  };
+  await writesBelow("one");
+  for (const name of ["1 new reply", "Removed 1"]) await has(name);
+  return {
+    ...hers, has, writesBelow, asks,
+    moreReplies: async () => {
+      for (let n = 1; n < 12; n++) await replies.add(`r${String(n)}`, "l44", "Is this right?");
+      await has("12 new replies");
+    },
+    /** Declines, in no window, the question that came last. */
+    declinesLast: async () => {
+      const [last] = (await client.get(RequestInbox, {}, context).then((inbox) => inbox.actionablePage({ limit: 1 }, context))).rows;
+      assert.ok(last);
+      const one = withTicks(await client.get(Request, { request: last.request }, context), "respond");
+      assert.ok(one);
+      await one.decline({}, context);
+    },
+    /** How the question stands in the bar: its room, the first words that are drawn, and what of the row is where it should not be, or cut with no mark. */
+    row: async (what: string) => {
+      const seen = await browser.evaluate<{ room: number; drawn: string; isWhole: boolean; hasRoomForLong: boolean; wrong: string[] }>(`((bar) => {
+        const words = bar.querySelector(".words"), asks = bar.querySelector(".asks"), lead = asks.querySelector("b"), pen = document.createElement("canvas").getContext("2d");
+        const long = lead.textContent, isShort = getComputedStyle(lead, "::before").content !== "none", drawn = isShort ? lead.dataset.short : long;
+        const style = getComputedStyle(lead, isShort ? "::before" : null), end = (one) => one.getBoundingClientRect().right;
+        pen.font = style.fontWeight + " 13px " + style.fontFamily;
+        const isWhole = pen.measureText(drawn).width <= lead.clientWidth + 1;
+        const buttons = [...bar.querySelectorAll("button:not(.asks)")].filter((one) => one.checkVisibility({ opacityProperty: true }));
+        return {
+          room: words.offsetWidth, drawn, isWhole, hasRoomForLong: pen.measureText(long).width + 22 <= words.offsetWidth,
+          wrong: [
+            ...buttons.filter((one) => end(one) > end(bar)).map((one) => one.textContent + " over the edge"),
+            ...[asks, ...asks.children].filter((one) => end(one) > end(words) + 1).map((one) => one.className + " under " + buttons[0].textContent),
+            ...(isWhole || style.textOverflow === "ellipsis" ? [] : ["cut with no mark"]),
+          ],
+        };
+      })(document.querySelector(".exo-bar"))`);
+      assert.deepEqual(seen.wrong, [], `${what}: ${JSON.stringify(seen)}`);
+      return seen;
+    },
+    /** `check` while Exo is at work and while it is paused. */
+    pausedToo: async (check: (state: string) => Promise<void>) => {
+      await check("");
+      await browser.click('.exo-bar [data-button="pause"] button');
+      await has("Resume Exo");
+      await check(", paused");
+      await browser.click('.exo-bar [data-button="resume"] button');
+      await has("Pause Exo");
+    },
+    /** The names a screen reader gives the buttons. */
+    names: async () => ((await browser.call("Accessibility.getFullAXTree")) as { nodes: readonly { role?: { value: string }; name?: { value: string } }[] }).nodes.flatMap(({ role, name }) => (role?.value === "button" ? [name?.value] : [])),
+  };
+}
+
+void it("rule: in the fullest row at 1100 the bar says whole that Exo asks, short where there is no room for more, and never under a button; a screen reader has the long words", { skip }, async () => {
+  assert.ok(roam);
+  const { browser, says, asks, writesBelow, moreReplies, declinesLast, row, pausedToo, names } = await fullRow();
+  const [ONE, TWO] = ["Exo asks you: Sign in to trains", "Exo asks you: (1 of 2) Sign in to trains"];
+  const whole = (what: string, words: string) => pausedToo(async (state) => {
+    const { isWhole, drawn, hasRoomForLong, room } = await row(what + state);
+    assert.deepEqual([isWhole, drawn], [true, hasRoomForLong ? "Exo asks you:" : "Exo asks:"], `${what}${state}: ${String(room)}px`);
+    // A comment of Bob's may still wait its turn, and the button say so.
+    while (!(await names()).includes(words)) await browser.evaluate("new Promise((done) => requestAnimationFrame(done))");
+  });
+  await whole("1 question, 1 reply", ONE);
+  await asks(roam.unused[1], TWO);
+  await writesBelow("two");
+  await whole("2 questions, 1 reply", TWO);
+  await moreReplies();
+  await whole("2 questions, 12 replies", TWO);
+  await declinesLast();
+  await says(ONE);
+  await whole("1 question, 12 replies", ONE);
+  await declinesLast();
+  assert.deepEqual(browser.errors, []);
+});
+
+void it("rule: after a version was brought back an open question comes first in the bar, with Undo beside it; once it is over, the bar says what was brought back", { skip }, async () => {
+  const { browser, says, has, writesBelow, moreReplies, declinesLast, row, pausedToo } = await fullRow();
+  await moreReplies();
+  const { look, press } = versionsOn(browser);
+  await look("added 53 blocks");
+  await press("Bring this version back");
+  await has("Undo");
+  await says("Exo asks you: Sign in to trains");
+  await browser.wait(`document.querySelector('.b[data-id="late"]') === null`);
+  // Not where the version did: Undo would not throw that away.
+  await writesBelow("three", "l48");
+  await pausedToo(async (state) => {
+    const { isWhole, drawn, room } = await row(`brought back, 12 replies${state}`);
+    assert.deepEqual([isWhole, drawn], [true, "Exo asks:"], `${String(room)}px${state}`);
+  });
+  await declinesLast();
+  await browser.wait(`document.querySelector(".exo-bar [role=status]")?.textContent.startsWith("You brought back the version of ")`);
+  await press("Undo");
+  await browser.wait(`document.querySelector('.b[data-id="late"]') !== null`);
+  assert.deepEqual(browser.errors, []);
+});
+
+void it("rule: why a version was not brought back is told before an open question, and gives way to it once there was time to read it", { skip }, async () => {
+  assert.ok(roam);
+  const { window, browser, session, says, rests, open, press: answers, closed } = await surface();
+  const page = await versionsPage(roam.server, roam.tom, session), { look, press, sees } = versionsOn(browser);
+  done(await page.act(line("museum", "Museum at ten")));
+  await page.finish("first");
+  done(await page.act({ do: "text", ref: "museum", old: "ten", new: "nine" }));
+  await page.finish("second");
+  roam.plays(asksSignIn(roam.unused[0]), { say: "" });
+  await window.press("Find a table");
+  await says("Exo asks you: Sign in to trains");
+  await rests();
+  await look("added 4 blocks");
+  await holdBack(browser);
+  await press("Bring back: Museum at ten");
+  await sees("Bringing it back");
+  await press("Back to now");
+  done(await page.act({ do: "text", ref: "museum", old: "nine", new: "ten" }));
+  await letGo(browser);
+  await browser.wait(`document.querySelector(".exo-bar [role=status]")?.textContent.includes(" was not brought back. ")`);
+  await says("Exo asks you: Sign in to trains");
+  await open();
+  await answers("Decline");
+  await closed();
+  assert.deepEqual(browser.errors, []);
 });

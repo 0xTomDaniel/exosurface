@@ -45,7 +45,10 @@ export const messages = surfacesPlugin.messages({
     exoNothing: "Exo looked and had nothing to add.",
     exoChanged: "Exo looked and changed the surface.",
     exoIdle: "Exo can edit here. A purple edge marks its changes.",
-    exoAsks: (open: number) => (open === 1 ? "Exo asks you:" : `Exo asks you (1 of ${String(open)}):`),
+    exoAsks: "Exo asks you:",
+    exoAsksShort: "Exo asks:",
+    exoFirstOf: (open: number) => `(1 of ${String(open)}) `,
+    exoQuestionOf: (open: number) => `Question 1 of ${String(open)}.`,
     exoQuestion: "Exo asks you",
     exoBehind: (count: number) => (count === 1 ? "1 more request waits its turn." : `${String(count)} more requests wait their turn.`),
     /** `who`: "" is the reader, null nobody named. */

@@ -55,7 +55,9 @@ runDemo(async () => {
   const pi = await host.get(Workspace, { workspace: PI_WORKSPACE }, context);
   const make = withTicks(pi, "make");
   assert.ok(provider && make);
-  const { thing } = await make.makeThing({ kind: McpServerKind.name, name: "hotels", input: { transport: { kind: "http", url: mcp.url } } }, context);
+  /** One for each width: signed in to, it asks no more. */
+  const server = async (name: string) => String((await make.makeThing({ kind: McpServerKind.name, name, input: { transport: { kind: "http", url: mcp.url } } }, context)).thing);
+  const sizes = [[WIDE, "hotels", await server("hotels")], [NARROW, "more-hotels", await server("more-hotels")]] as const;
   const mine = await host.get(MyHome, {}, context);
   const { session } = await mine.newSurface({ act: "one", model: { provider, model: "scripted" as ModelId, thinking: "off" } }, context);
   assert.ok(session !== null);
@@ -70,10 +72,10 @@ runDemo(async () => {
 
   const page = (browser = await Browser.start());
   /** Signs in by a new link of Pi Roam's own and opens the surface. */
-  const visit = async () => {
+  const visit = async (size: typeof WIDE) => {
     const link = await machine.link();
     assert.ok(link);
-    await page.size(WIDE);
+    await page.size(size);
     await page.open(link);
     await page.wait(`!location.pathname.includes("sign-in")`);
     await page.open(new URL(link).origin + address);
@@ -81,68 +83,86 @@ runDemo(async () => {
   };
   const { says, open, press, closed, sheet, pressOn } = askedOn(page);
   const step = <T>(what: string, work: () => Promise<T>) => limited(what, work, { browser: page }, STEP_MS);
-  /** The bar and the open sheet at both widths, light and dark, where QC keeps a demo's proof. */
+  /** What the page shows now, light and dark, where QC keeps a demo's proof. */
   const pictures = async (name: string) => {
     const proof = process.env["QC_SCREENSHOTS"];
     if (!proof) return;
-    for (const size of [WIDE, NARROW]) for (const colors of ["light", "dark"] as const) {
-      await page.size(size);
+    for (const colors of ["light", "dark"] as const) {
       await page.colorScheme(colors);
       // What moves in has come to rest.
       await page.evaluate("Promise.allSettled(document.getAnimations().filter((one) => one.effect?.getComputedTiming().endTime !== Infinity).map((one) => one.finished))");
-      await page.screenshot(join(proof, `asks-${name}-${String(size.width)}-${colors}.png`));
+      await page.screenshot(join(proof, `asks-${name}-${colors}.png`));
     }
-    await page.size(WIDE);
     await page.colorScheme("light");
   };
-  const shown = async (name: string, words: string, whole: string) => {
-    await step(`"${words}"`, () => says(words));
-    await pictures(`${name}-bar`);
-    await step("the question's sheet", open);
-    assert.ok((await sheet()).includes(whole));
-    await pictures(`${name}-sheet`);
-  };
-
-  await step("the surface", visit);
-  plays(runs(COMMAND));
-  await step("the press", () => pressOn("Book the hotel"));
-  const ASKS = `Exo asks you: Run: ${COMMAND}`;
-  await shown("command", ASKS, COMMAND);
-  ok(`a command waits for a yes: the bar says "${ASKS}", and the sheet has it whole`);
-  await step("Close", async () => { await press("Close"); await closed(); });
-  await step("the second press", () => pressOn("Find a hotel"));
-  await step("what waits", () => says(`${ASKS} · 1 more request waits its turn.`));
-  ok("an act behind it says that it waits");
-  await step("the page anew", async () => { await visit(); await says(`${ASKS} · 1 more request waits its turn.`); });
-  await limited("Pi Roam to stop and start", async () => { await machine.stop(); await machine.start(); });
-  await step("the surface after the restart", async () => { await visit(); await says(`${ASKS} · 1 more request waits its turn.`); });
-  ok("it says the same after a reload, and after Pi Roam stopped and started");
   const rests = () => step("Exo at rest", () => page.wait(`document.querySelector(".exo-circle [role=img]").ariaLabel === "Exo is at rest"`));
   const answers = async (words: string) => { await open(); await press(words); await closed(); };
-  await step("No, and what waited goes on", async () => { await answers("No"); await says("Exo can edit here. A purple edge marks its changes."); });
-  await rests();
-  plays(runs(COMMAND));
-  await step("the press", async () => { await pressOn("Book the hotel"); await says(ASKS); await answers("No"); });
-  await rests();
-  await step("what became of it", () => says(`You answered No: Run: ${COMMAND}`));
-  await pictures("no-bar");
-  ok("after a no the bar says so, and nothing of a change");
+  const hotelIs = (words: string) => step(`"${words}" on the surface`, () => page.wait(`document.querySelector('.b[data-id="hotel"] .txt').textContent === ${JSON.stringify(words)}`));
+  const ASKS = `Exo asks you: Run: ${COMMAND}`;
 
-  plays(runs(COMMAND), writes("hotel", "Hotel: booked"));
-  await step("the press", async () => { await pressOn("Book the hotel"); await says(ASKS); await answers("Yes"); });
-  await step("the hotel on the surface", () => page.wait(`document.querySelector('.b[data-id="hotel"] .txt').textContent === "Hotel: booked"`));
-  ok("after a yes, given on the surface, the command runs and Exo goes on");
+  for (const [size, name, mcpServer] of sizes) {
+    const width = String(size.width);
+    /** All of it is done on the surface: the page never left it, and shows no chat. */
+    const did = async (what: string) => {
+      assert.deepEqual(await page.evaluate(`[location.pathname, document.querySelector("[data-exo-surface]") !== null, document.querySelector("[data-transcript]") === null]`), [address, true, true]);
+      ok(`${width} wide: ${what}`);
+    };
+    const shown = async (which: string, words: string, whole: string) => {
+      await step(`"${words}"`, () => says(words));
+      await pictures(`${which}-bar-${width}`);
+      await step("the question's sheet", open);
+      assert.ok((await sheet()).includes(whole));
+      await pictures(`${which}-sheet-${width}`);
+    };
+    await step("the surface", () => visit(size));
+    await rests();
+    plays(runs(COMMAND));
+    await step("the press", () => pressOn("Book the hotel"));
+    await shown("command", ASKS, COMMAND);
+    await did(`a command waits for a yes: the bar says "${ASKS}", and the sheet has it whole`);
+    await step("Close", async () => { await press("Close"); await closed(); });
+    await step("the second press", () => pressOn("Find a hotel"));
+    await step("what waits", () => says(`${ASKS} · 1 more request waits its turn.`));
+    await did("an act behind it says that it waits");
+    await step("the page anew", async () => { await visit(size); await says(`${ASKS} · 1 more request waits its turn.`); });
+    await limited("Pi Roam to stop and start", async () => { await machine.stop(); await machine.start(); });
+    await step("the surface after the restart", async () => { await visit(size); await says(`${ASKS} · 1 more request waits its turn.`); });
+    await did("it says the same after a reload, and after Pi Roam stopped and started");
+    await step("No, and what waited goes on", async () => { await answers("No"); await says("Exo can edit here. A purple edge marks its changes."); });
+    for (const [answer, said] of [["No", "You answered No:"], ["Decline", "You declined:"]] as const) {
+      await rests();
+      plays(runs(COMMAND));
+      await step("the press", async () => { await pressOn("Book the hotel"); await says(ASKS); await answers(answer); });
+      await rests();
+      await step("what became of it", () => says(`${said} Run: ${COMMAND}`));
+      await pictures(`${answer.toLowerCase()}-bar-${width}`);
+    }
+    await did("after a no, and after Decline, the bar says so, and nothing of a change");
 
-  await rests();
-  plays(asksSignIn(String(thing)), { say: "" }, writes("hotel", "Hotel: Made Up Inn"));
-  await step("the press", () => pressOn("Find a hotel"));
-  await shown("sign-in", "Exo asks you: Sign in to hotels", "Sign in to hotels");
-  ok("Exo rests, and its sign-in still stands in the bar");
-  await step("the sign-in", async () => { await press("Sign in"); await closed(); });
-  await step("the hotel on the surface", () => page.wait(`document.querySelector('.b[data-id="hotel"] .txt').textContent === "Hotel: Made Up Inn"`));
-  assert.equal(mcp.begun(), 1);
-  await step("what became of it", () => says("You answered: Sign in to hotels"));
-  ok("signed in from the surface, Exo goes on by itself");
+    plays(runs(COMMAND), writes("hotel", `Hotel: booked at ${width}`));
+    await step("the press", async () => { await pressOn("Book the hotel"); await says(ASKS); await answers("Yes"); });
+    await hotelIs(`Hotel: booked at ${width}`);
+    await did("after a yes, given on the surface, the command runs and Exo goes on");
+
+    const SIGN_IN = `Sign in to ${name}`, begun = mcp.begun();
+    await rests();
+    plays(asksSignIn(mcpServer), { say: "" });
+    await step("the press", async () => { await pressOn("Find a hotel"); await says(`Exo asks you: ${SIGN_IN}`); });
+    await rests();
+    await step("Decline", async () => { await answers("Decline"); await says(`You declined: ${SIGN_IN}`); });
+    assert.equal(mcp.begun(), begun);
+    await did("a sign-in that is declined does not begin, and the bar says that it was declined");
+    await rests();
+    plays(asksSignIn(mcpServer), { say: "" }, writes("hotel", `Hotel: Made Up Inn at ${width}`));
+    await step("the press", () => pressOn("Find a hotel"));
+    await shown("sign-in", `Exo asks you: ${SIGN_IN}`, SIGN_IN);
+    await did("Exo rests, and its sign-in still stands in the bar");
+    await step("the sign-in", async () => { await press("Sign in"); await closed(); });
+    await hotelIs(`Hotel: Made Up Inn at ${width}`);
+    assert.equal(mcp.begun(), begun + 1);
+    await step("what became of it", () => says(`You answered: ${SIGN_IN}`));
+    await did("signed in from the surface, Exo goes on by itself");
+  }
   assert.deepEqual(page.errors, []);
   console.log(`asks: ${String(checks)} checks passed`);
 });

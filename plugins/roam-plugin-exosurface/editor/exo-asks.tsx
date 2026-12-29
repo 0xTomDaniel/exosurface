@@ -3,15 +3,15 @@
 import { Text } from "@earendil-works/elanor-react";
 import { type RequestId, RequestInbox, type RequestView, type SessionId } from "@earendil-works/pi-roam/v1";
 import { PageConnection, RequestSheet, type RequestSettlement, SheetFrame, useAction, useHeld, useMessages, useMessageText, useRegistry, useRequest, useSheet } from "@earendil-works/pi-roam/v1/web";
-import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import { messages } from "../messages.ts";
 import type { ExoOnSurface } from "./exo-on-surface.ts";
 import { DOUBLE_MS } from "./exo-more.tsx";
 
 /** As many as Pi Roam gives at once. */
 const PAGE = 100;
-/** So long after a read that failed the next one begins. */
-const AGAIN_MS = 5_000;
+/** So long after a read that failed the next one begins; after each further failure twice as long, up to the longest. */
+const [AGAIN_MS, LONGEST_MS] = [5_000, 60_000];
 
 interface Questions {
   /** Those this person may answer, the oldest first. */
@@ -30,6 +30,7 @@ export function useQuestions(session: SessionId): Questions {
   const isConnected = connection === undefined || connection === "connected";
   const action = useAction(held);
   const [questions, setQuestions] = useState(NONE);
+  const pause = useRef(AGAIN_MS);
   /** Reads them all, unless `isOver` meanwhile, as when a later read has begun; whether that went well. */
   const read = useEffectEvent(async ({ plain }: NonNullable<typeof held>, isOver: () => boolean) => {
     const reply = await action.overlap(async (ctx) => {
@@ -54,7 +55,15 @@ export function useQuestions(session: SessionId): Questions {
     const life = new AbortController(), isOver = () => life.signal.aborted;
     let again: ReturnType<typeof setTimeout> | undefined;
     const go = async () => {
-      if (!isOver() && !await read(held, isOver) && !isOver()) again = setTimeout(() => { void go(); }, AGAIN_MS);
+      if (isOver()) return;
+      const isRead = await read(held, isOver);
+      if (isOver()) return;
+      if (isRead) {
+        pause.current = AGAIN_MS;
+        return;
+      }
+      again = setTimeout(() => { void go(); }, pause.current);
+      pause.current = Math.min(2 * pause.current, LONGEST_MS);
     };
     // Of changes that come at once only the last is read.
     queueMicrotask(() => { void go(); });
@@ -99,22 +108,23 @@ function Asked({ words, request, of, me, behind }: { readonly words: ReactNode; 
   const sheet = `${request} ${of === 0 ? "over" : "open"}`;
   // Answered, or another one's turn: nothing comes in its place under the finger.
   useEffect(() => () => { close(); }, [sheet]);
-  const lead = of > 0 ? t("exoAsks", of) : settled && saidOf(settled, me, t);
+  const lead = of > 0 ? t("exoAsks") : settled && saidOf(settled, me, t);
   const waits = behind > 0 ? t("exoBehind", behind) : undefined;
+  const count = of > 1 ? t("exoQuestionOf", of) : undefined;
   return (
     <>
       {shown && lead !== undefined ? (
         <span className="words" role="status"><button type="button" className={of > 0 ? "asks" : "asks over"} aria-haspopup="dialog" onClick={() => { sheets.open(sheet); }}>
-          <b>{lead}</b> <span className="what">{state.renderDescription(shown)}{waits !== undefined && ` · ${waits}`}</span><span className="opens" />
+          <b data-short={of > 0 ? t("exoAsksShort") : undefined}>{lead}</b> <span className="what">{of > 1 && t("exoFirstOf", of)}{state.renderDescription(shown)}{waits !== undefined && ` · ${waits}`}</span><span className="opens" />
         </button></span>
       ) : words}
-      {sheets.isOpen(sheet) && <Question state={state} title={title === undefined ? t("exoQuestion") : typeof title === "string" ? title : text(title)} waits={waits} close={() => { sheets.close(); }} />}
+      {sheets.isOpen(sheet) && <Question state={state} title={title === undefined ? t("exoQuestion") : typeof title === "string" ? title : text(title)} more={[count, waits].filter((one) => one !== undefined).join(" ")} close={() => { sheets.close(); }} />}
     </>
   );
 }
 
 /** Pi Roam's sheet. Its buttons can come up right where the finger is: until a double tap on the bar is over they take no press, and the sheet stays. */
-function Question({ state, title, waits, close }: { readonly state: ReturnType<typeof useRequest>; readonly title: string; readonly waits: string | undefined; readonly close: () => void }) {
+function Question({ state, title, more, close }: { readonly state: ReturnType<typeof useRequest>; readonly title: string; readonly more: string; readonly close: () => void }) {
   const [isNew, setNew] = useState(true);
   useEffect(() => {
     const timer = setTimeout(() => { setNew(false); }, DOUBLE_MS);
@@ -124,7 +134,7 @@ function Question({ state, title, waits, close }: { readonly state: ReturnType<t
     <SheetFrame title={title} onClose={() => { if (!isNew) close(); }}>
       <div inert={isNew}>
         <RequestSheet state={state} />
-        {waits !== undefined && <Text>{waits}</Text>}
+        {more !== "" && <Text>{more}</Text>}
       </div>
     </SheetFrame>
   );

@@ -11,22 +11,22 @@ import { scrollerOf } from "./live-page.ts";
 /** Saving is quicker than this when all is well. */
 const LATE_MS = 3_000;
 
-/** Whether `out` has been true for so long that the person is told. */
-function useLate(out: boolean): boolean {
+/** Whether `out` has been the same for so long, and is not nothing. */
+export function useLate(out: boolean | string | undefined, ms = LATE_MS): boolean {
   const [late, setLate] = useState(false);
   useEffect(() => {
-    if (!out) return;
-    const timer = setTimeout(() => { setLate(true); }, LATE_MS);
+    if (out === undefined || out === false) return;
+    const timer = setTimeout(() => { setLate(true); }, ms);
     return () => {
       clearTimeout(timer);
       setLate(false);
     };
-  }, [out]);
+  }, [out, ms]);
   return late;
 }
 
 /** How long a reason stands at least, so that it can be read. */
-const READ_MS = 5_000;
+export const READ_MS = 5_000;
 /** Why an act of the person's was not taken. Told that an act went well (undefined), it goes, unless it is too new to have been read, or came since that act was `made`: another one's, out at the same time. */
 export function useReason() {
   const [reason, setReason] = useState<{ readonly text: string; readonly at: number }>();
