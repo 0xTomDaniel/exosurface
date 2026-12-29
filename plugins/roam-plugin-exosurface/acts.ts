@@ -411,14 +411,18 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
             // A comment is about its line, also when that is gone.
             const acts = await Promise.all(causes.map((cause) => dispatches.actOf(tx, session, cause)));
             if (asked.length > 0 || acts.some((act) => act?.kind === "comment")) return asked;
-            // Of the whole surface: where it last changed anything in a turn before, or since then answered a comment or a request.
+            // Of the whole surface: where it last changed anything in a turn before, or since then answered: at the line of its comment, else in words, at what it was asked about.
             const changed = await now.exoChanged({ before: round });
-            for await (const id of turns.answeredIn(tx, session, changed?.round ?? 0, round)) {
-              const act = await dispatches.actOf(tx, session, id);
-              const block = act === undefined ? (await threads.about(tx, session, id))?.thread.block : act.kind === "edit" ? undefined : act.ref;
-              const there = block == null ? null : await now.standsAt(block);
-              if (there !== null) return [there];
-            }
+            const made = (await threads.madeIn(tx, session)).map(({ round, cause, block }) => ({ round, causes: [cause], block })).reverse();
+            const answers = [...(await turns.inWords(tx, session)), ...made].filter((one) => one.round > (changed?.round ?? 0) && one.round < round).sort((one, two) => two.round - one.round);
+            for (const { causes, block } of answers)
+              for (const cause of causes.toReversed()) {
+                const act = await dispatches.actOf(tx, session, cause);
+                // A finished change asks nothing.
+                const at = act === undefined || act.kind === "edit" ? null : (block ?? act.ref);
+                const there = at === null ? null : await now.standsAt(at);
+                if (there !== null) return [there];
+              }
             return lastOf(changed?.refs);
           };
           const about = await surfaces.save({ session }, () => mayRead.value, ctx, async (tx, rows, now) => ({ refs: await workedOn(tx, rows, now), others: since === undefined ? [] : await now.othersChanged(since) }));

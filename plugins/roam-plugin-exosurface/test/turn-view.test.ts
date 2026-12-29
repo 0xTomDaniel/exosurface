@@ -181,8 +181,16 @@ void it("shared-page#acceptance-view-last-worked: asked about the whole surface,
     assert.deepEqual(await seen("after a comment it left without an answer"), [[]]);
     await comment("change", "limit", "Another place, please", changes("belem", "Belem", "Alfama"), DONE);
     assert.deepEqual(await seen("after a change"), [[DAYS]]);
+    await comment("words", "limit", "Enough?", { say: "Yes, it is" }, { say: "Yes, it is" });
+    assert.deepEqual(await seen("after an answer in words only"), [[BUDGET]]);
+    await comment("broke", "belem", "Is it far?", { refuse: "Not now" });
+    assert.deepEqual(await seen("after a turn that broke without an answer"), [[BUDGET]]);
     await comment("answer", "limit", "Enough?", replies("answer"), DONE);
     assert.deepEqual(await seen("after an answer"), [[BUDGET]]);
+    await asks("everything", { run: `await tools.${TOOLS}__comment({ ref: "belem", text: "This one is far out" });` }, DONE);
+    assert.deepEqual(await seen("after a comment of its own on a line, for the whole surface"), [[DAYS]]);
+    await comment("another", "limit", "Still enough?", replies("another"), DONE);
+    assert.deepEqual(await seen("after another answer"), [[BUDGET]]);
     assert.ok((await mine.act({ do: "text", ref: "belem", old: "Alfama", new: "Sintra" })).ok);
     await finishes("a finished change", "belem");
     assert.deepEqual(await seen("after a finished change of a person's"), [[BUDGET]]);

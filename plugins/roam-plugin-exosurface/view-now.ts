@@ -5,6 +5,7 @@ import { type Context, type SessionId, withAbortSignal } from "@earendil-works/p
 import { type ConversationId, chord, defineExtension, type EntryId, GenerationTask, hook, type HookApi } from "@earendil-works/pi-roam/v1/worker";
 import { steadyAct } from "./act-data.ts";
 import { SurfaceActs } from "./contract.ts";
+import { CutEntry } from "./earlier-chat/contract.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
 import { entriesOf, roundOf } from "./ending.ts";
 import { KeptFromExo } from "./home/stays/contract.ts";
@@ -18,8 +19,10 @@ const ASK_MS = 1_000;
 /** When Exo last answered before `round`, however that turn ended, as its conversation tells: what came after that request it has not seen. Undefined without a turn before. */
 async function answeredBefore(round: EntryId, api: HookApi, context: Context): Promise<number | undefined> {
   // The round's own first entry is what was asked, never an answer.
-  for await (const { model } of entriesOf((next) => api.entries({ maxEntryId: round, order: "descending" }, 100, next, context))) {
-    const said = model?.findLast(({ role }) => role === "assistant");
+  for await (const entry of entriesOf((next) => api.entries({ maxEntryId: round, order: "descending" }, 100, next, context))) {
+    // Above it stands a chat brought from BB: no turn of Exo's here, and all that the import wrote came after it.
+    if (CutEntry.is(entry)) return undefined;
+    const said = entry.model?.findLast(({ role }) => role === "assistant");
     if (said !== undefined) return said.timestamp;
   }
   return undefined;
