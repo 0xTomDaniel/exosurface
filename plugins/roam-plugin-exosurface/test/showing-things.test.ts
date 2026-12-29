@@ -2,15 +2,18 @@
 // form, in every request of a surface's; and #acceptance-answer-renewed, `insert` with every form there is, each of which it takes.
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, type SessionId, uuidv7, withTicks } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, type SessionId, uuidv7, withAbortSignal, withTicks } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, type TestServer } from "@earendil-works/pi-roam/v1/testing";
+import type { ConversationId } from "@earendil-works/pi-roam/v1/worker";
 import { mainOf, startSession, TOOLS } from "../demo/estimate.ts";
 import { limited } from "../demo/limits.ts";
 import { type Answer, type ModelRequest, type ScriptedModel, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
 import { NewBlock } from "../exo-blocks.ts";
+import { showingThings } from "../presenting.ts";
 import { insert, plain } from "./every-kind.ts";
 import { clientOf, exoOf, startServer } from "./support.ts";
 import { send } from "./support/naming.ts";
+import { copyStoppingBefore, startRoam } from "./support/roam-window.ts";
 
 const HELP = "Look at it with me.";
 let server: TestServer;
@@ -60,6 +63,39 @@ void it("acceptance-answer-timeline: every request of a surface's Exo tells once
   const client = await server.client(tom, context);
   const [first] = await requestsOf(1, () => client.root(async (ctx) => { await withTicks(await mainOf(chat, ctx), "send")?.submit({ parts: ["Hello."], whenBusy: "followUp", requestId: uuidv7() }, ctx); }, context));
   assert.equal(first && told(first), 0);
+});
+
+void it("rule: a session is told while the server never said whether it is a surface, and one it said is none is not, however slow a later answer", async () => {
+  const asks = "return found.some(";
+  const copy = await copyStoppingBefore("home/stays/server.ts", asks);
+  const silent = await startRoam({ plugin: copy.dir });
+  try {
+    const who = await owner(silent, context);
+    const chat = await startSession(silent, who, model);
+    const client = await silent.client(who, context);
+    const say = (words: string) => requestsOf(1, () => client.root(async (ctx) => { await withTicks(await mainOf(chat, ctx), "send")?.submit({ parts: [words], whenBusy: "followUp", requestId: uuidv7() }, ctx); }, context));
+    const heard = [(await say("One.")).map(told)];
+    copy.goOn();
+    heard.push((await say("Two.")).map(told));
+    copy.stopAt(undefined, asks);
+    heard.push((await say("Three.")).map(told));
+    assert.deepEqual(heard, [[1], [0], [0]]);
+  } finally {
+    copy.goOn();
+    await silent.close(context);
+    await copy.remove();
+  }
+});
+
+void it("rule: a request cancelled while the server is asked stays cancelled", async () => {
+  const main = 1 as ConversationId; // Cast: any id does, as the section only compares it.
+  const cancel = new AbortController();
+  const asked = () => { cancel.abort(new Error("cancelled")); return Promise.reject(new Error("no answer")); };
+  const [section] = showingThings(asked, () => Promise.resolve(main)).sections ?? [];
+  assert.ok(section !== undefined);
+  // Cast: of a request the section reads its conversation alone.
+  const request = { conversationId: main } as Parameters<typeof section.render>[0];
+  await assert.rejects(async () => section.render(request, withAbortSignal(cancel.signal, context)), /no answer/);
 });
 
 type Value<Type extends NewBlock["type"]> = Extract<NewBlock, { type: Type }>["value"];

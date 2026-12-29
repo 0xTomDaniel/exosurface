@@ -1,12 +1,11 @@
 // How Exo is told to show things, in every request of a session with a surface: how to choose the form that fits, and to renew what
-// is there. It names what each form is for; what a form takes stands in the shape of `insert` (exo-blocks.ts), and nowhere twice.
+// is there. All of it holds for the whole conversation (Standing: docs/adr/0011-what-exo-sees-now-is-never-kept.md). It names what each form is for; what a form takes stands in the shape of `insert` (exo-blocks.ts), and nowhere twice.
 // How these words are written: docs/adr/0010-how-we-tell-exo-things.md.
-import type { Context, SessionId } from "@earendil-works/pi-roam/v1";
+import type { Context } from "@earendil-works/pi-roam/v1";
 import { type ConversationId, defineExtension, type Extension, section } from "@earendil-works/pi-roam/v1/worker";
-import { isSurface } from "./home/stays/exo.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
-const SHOWING = `The person sees the surface, not what you write in the Chat. Put the whole answer there, as blocks, in the form in which it is understood with the least reading. A comment is a remark on one block; content that has a shape of its own is never put in one.
+const SHOWING = `Put the whole answer on the surface, as blocks, in the form in which it is understood with the least reading. A comment is a remark on one block; content that has a shape of its own is never put in one.
 
 ## Choose the form
 
@@ -36,15 +35,23 @@ Content of several kinds gets several forms, each part its own.
 
 Look at what the surface holds before you add to it. When it already shows what this is about, bring that up to date: change its words and values, move, add or remove single parts, and change its form if another fits better now. Two blocks that answer the same question leave the person to find out which one holds. Add beside it only what is new. Leave the person's own words and what they typed or ticked as it is, unless they ask; a request that is done goes, as \`remove\` says.`;
 
-/** Told in the conversation `main` answers alone, as no helper of Exo's changes the surface. */
-export const showingThings = (session: () => SessionId, main: (context: Context) => Promise<ConversationId | undefined>): Extension =>
-  defineExtension({
+/** Told in a session that `isSurface`, by the server's word, in the conversation `main` answers alone, as no helper of Exo's changes the surface. */
+export const showingThings = (isSurface: (context: Context) => Promise<boolean>, main: (context: Context) => Promise<ConversationId | undefined>): Extension => {
+  /** The server's last answer. Its yes stays: a surface is there for good. */
+  let isOne: boolean | undefined;
+  return defineExtension({
     name: surfacesPlugin.id("showing-things"),
     sections: [
       section("showing-things", async ({ conversationId }, context) => {
         if (conversationId !== (await main(context))) return undefined;
-        // Told too while the server does not say: a surface's Exo without these words is the worse mistake.
-        return (await isSurface(session(), context).catch(() => true)) ? SHOWING : undefined;
+        try {
+          isOne ||= await isSurface(context);
+        } catch (error) {
+          if (context.abortSignal?.aborted === true) throw error;
+        }
+        // Told too while the server never said: a surface's Exo without these words is the worse mistake.
+        return isOne === false ? undefined : SHOWING;
       }),
     ],
   });
+};

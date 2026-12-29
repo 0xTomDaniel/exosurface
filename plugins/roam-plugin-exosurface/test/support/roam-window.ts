@@ -607,7 +607,7 @@ export interface StoppingCopy {
   /** Resolves once `person`'s making has come to the stop; for a stop in `openHome` itself. */
   stoppedFor(person: PersonId): Promise<void>;
   /** From the first call on, only who is named here stands: each before their `statement`, and again after a `goOn`. */
-  stopAt(person: PersonId, statement: string): void;
+  stopAt(person: PersonId | undefined, statement: string): void;
   /** Whose makings have come to the stop so far, one entry each time. */
   readonly arrivals: readonly (PersonId | undefined)[];
   /** Lets the copy go on from its stop, and stop there no more. */

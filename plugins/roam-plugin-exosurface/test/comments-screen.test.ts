@@ -470,8 +470,8 @@ for (const [width, viewport, who] of [["390", NARROW, "her"], ["1100", WIDE, "he
     const says = (words: string) => presser.wait(`((one) => one?.checkVisibility({ visibilityProperty: true }) && one.textContent)(document.querySelector(".sheet .batch")) === ${JSON.stringify(words)}`);
     const scroller = `(() => { let one = document.querySelector(".sheet").parentElement; while (one.scrollHeight <= one.clientHeight || getComputedStyle(one).overflowY === "visible") one = one.parentElement; return one; })()`;
     const places = () => presser.browser.evaluate<readonly number[]>(`[...document.querySelectorAll(".sheet .b, .sheet .batch")].map((one) => one.getBoundingClientRect().top)`);
-    /** The presses Exo's model was given, with the finished changes it was told with each. */
-    const given = () => (running.model.requests.findLast(({ messages }) => messages.some((one) => wordsOf(one).includes(typed)))?.messages ?? []).map(wordsOf)
+    /** The presses Exo's model was given, with the finished changes it was told with each, in the newest request that shows the surface with what she typed. */
+    const given = () => (running.model.requests.findLast(({ view = "" }) => view.includes(typed))?.messages ?? []).map(wordsOf)
       .flatMap((words) => { const press = PRESS.exec(words)?.[1]; return press === undefined ? [] : [[(JSON.parse(press) as { button?: string }).button, changesIn(words).map(({ ref }) => ref)]]; });
     try {
       await presser.browser.evaluate(`${scroller}.scrollTop = ${String(scrolled)}`);

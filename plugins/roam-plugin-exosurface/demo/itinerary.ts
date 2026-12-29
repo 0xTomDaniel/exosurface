@@ -3,6 +3,7 @@
 import { BLOCKS, type Estimate, exo, openEstimate, PRESS, takesLetters, TOOLS } from "./estimate.ts";
 import { limited } from "./limits.ts";
 import { type ModelRequest, wordsOf } from "./scripted-model.ts";
+import { viewIn } from "./view.ts";
 
 const time = (ref: string, label: string, value: string) => ({ ref, type: "input", value: { holds: "words" }, words: { "": label, value } });
 const heading = (ref: string, level: number, words: string) => ({ ref, type: "text", value: { as: "heading", level }, words: { "": words } });
@@ -22,7 +23,6 @@ export const OUTLINE = [
   { ref: "later", path: ["Itinerary", "Maybe later"], level: 2 },
 ];
 const CHANGES = /<surface-changes>(.*?)<\/surface-changes>/s;
-const START = /<surface-start>(.*?)<\/surface-start>/s;
 
 interface Changed {
   readonly ref: string;
@@ -44,7 +44,9 @@ function planner(request: ModelRequest) {
   const insert = (revision: number, blocks: readonly object[]) => ({ run: `return await tools.${TOOLS}__insert(${JSON.stringify({ revision, blocks })});` });
   if (change === undefined) return insert(0, TRIP);
   if (change.ref !== "museum") return { say: "" };
-  const { revision } = JSON.parse(START.exec(words)?.[1] ?? "null") as { revision: number };
+  const view = viewIn(request.view ?? "");
+  if (view === null) throw new Error("the request has no view of the surface");
+  const { revision } = view;
   const note = `Travel note: ${change.now.words[""] ?? ""} now starts at ${change.now.words["value"] ?? ""}, not ${change.before?.words["value"] ?? ""}. Leave at 11:10.`;
   return insert(revision, [{ ref: "travel", type: "text", value: { as: "plain" }, words: { "": note }, before: "tram" }]);
 }

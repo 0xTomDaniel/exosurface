@@ -11,6 +11,7 @@ import {headingLevel, sectionEnd} from './live-moves.ts';
 import type {Shown as LiveBlock} from './live-document.ts';
 import type {Ref} from '../../../../roam-plugin-exosurface/editor/blocks.ts';
 import {blocksOf, type SurfacePage} from '../../../../roam-plugin-exosurface/editor/surface-page.ts';
+import {excerptOf, soughtIn} from '../../../../roam-plugin-exosurface/excerpt.ts';
 
 /** What reading takes of a block: a version has no more of one. */
 type Shown = Pick<LiveBlock, 'ref' | 'type' | 'value' | 'parent' | 'slots' | 'words' | 'keep' | 'priority' | 'typed' | 'other'>;
@@ -114,20 +115,9 @@ function valuesOf({type, value}: Shown): string[] {
   return spelled(value['holds'] === 'time' ? {time: value['value']} : value['holds'] === 'number' ? {...value, number: value['value']} : null);
 }
 
-const EXCERPT = 160;
-/** About 160 letters of `text` around the `length` ones at `at`; "…" stands where it goes on. */
-function excerptOf(text: string, at: number, length: number): string {
-  const isInside = (place: number) => /^[\uDC00-\uDFFF]/.test(text.slice(place, place + 1));
-  let from = Math.max(0, Math.min(at - Math.floor((EXCERPT - length) / 2), text.length - EXCERPT));
-  if (length > EXCERPT) from = at;
-  let to = Math.min(text.length, from + EXCERPT);
-  if (isInside(from)) from--;
-  if (isInside(to)) to++;
-  return `${from > 0 ? '…' : ''}${text.slice(from, to)}${to < text.length ? '…' : ''}`;
-}
 /** Every text and value that has `words` in it, upper and lower case alike, in reading order: one match each. */
 export function search(blocks: readonly Shown[], words: string): Match[] {
-  const sections = new Sections(blocks), sought = new RegExp(words.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&'), 'iu');
+  const sections = new Sections(blocks), sought = soughtIn(words);
   return blocks.flatMap((block): Match[] => {
     const {ref, slots} = block, section = sections.homeOf(ref) ?? null;
     const texts: {slot?: string; text: string}[] = [...slots.map(slot => ({slot, text: block.words[slot] ?? ''})), ...valuesOf(block).map(text => ({text}))];
