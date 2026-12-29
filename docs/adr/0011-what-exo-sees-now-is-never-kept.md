@@ -44,9 +44,9 @@ One rule for all models: read last, with the cache reaching the end of what is S
 | `google-generative-ai` | plain user message, last | not measured: the owner's proxy does not offer it | none |
 | any other | plain user message, last | not measured | none |
 
-With a plain last user message, Astra found only part of the talk in three of four requests, and nothing in the fourth. That is why it gets a developer message.
+With a plain last user message, Astra found only part of the talk in three of four requests, and nothing in the fourth. That is why this API gets a developer message, for all its models, with no branch by model version.
 
-**The known price with Claude.** Its thinking is bound to what stood before it. The view it followed is gone at the next request, so the API drops that thinking (`thinking_dropped`, `prefix_binding_mismatch`). Words, tool calls and results stay. Anthropic's [turn-scoped system messages](https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages) could end this, but each must be sent again unchanged later, so they need a store outside the thread. Not built.
+**The known price with Claude.** The thinking of its earlier answers is dropped at each request: it is bound to what stood before it, and the view it followed is gone (`thinking_dropped`, `prefix_binding_mismatch`). Words, tool calls and results stay. A [turn-scoped system message](https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages) (`clear_at: "next_user_message"`) would keep the thinking, but each view must then be sent again unchanged later, so it needs a store beside the thread. Not today.
 
 **Open with Gemini.** In two of its five requests the answer came back empty. Why is not known.
 
@@ -54,6 +54,7 @@ With a plain last user message, Astra found only part of the talk in three of fo
 
 - **Saved with each act.** Refused: what we had. The cache finds it, but the thread grows by a view each turn (in the same made-up talk the fifth request was 10,790 tokens, not 7,529), and old states stay in sight.
 - **In the system prompt.** Refused: a change there changes the beginning, and on many models everything after it is paid anew. A Durable `section` that differs each time adds an entry with every request, so it is kept after all.
+- **In OpenAI's top-level `instructions`.** Refused, though it measured the same as the developer message (Astra, five requests, reasoning items sent back, none dropped either way). From GPT-6.2 on it is read after the talk; below that it stands first, so each new view would change the beginning. The developer message needs no such branch.
 - **Rewriting earlier messages.** Refused: what was said would no longer be what was said, and the cache ends at the first change.
 
 ## Consequences
