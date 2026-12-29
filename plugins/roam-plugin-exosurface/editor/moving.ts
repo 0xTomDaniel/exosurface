@@ -1,6 +1,6 @@
-// Where a block may go on a surface: from the blocks in order, what is drawn where and the pointer's place, the one act that puts
-// a dragged block there and the mark that shows the place; and one step up or down. Pure. No place is offered that the document
-// would refuse.
+// Where a block, or several beside each other, may go on a surface: from the blocks in order, what is drawn where and the pointer's
+// place, the one act that puts what is dragged there and the mark that shows the place; and one step up or down. Pure. No place is
+// offered that the document would refuse.
 import { headingLevel } from "../../roam-page-code/built/live-moves.js";
 import type { Block } from "../../roam-page-code/built/live-document.js";
 import type { MenuBlock } from "./block-menu.ts";
@@ -9,11 +9,13 @@ import { isColumns, movingWith, sectionEndAt, staysIn } from "./moving-ahead.ts"
 import type { SurfaceBlock } from "./surface-page.ts";
 import type { Edit } from "./writing.ts";
 
+type Here = SurfaceBlock & Pick<MenuBlock, "keep">;
 export type Rect = Pick<DOMRect, "left" | "top" | "right" | "bottom" | "width" | "height">;
 export interface Dragged {
   /** The surface as shown, in reading order. */
-  readonly blocks: readonly SurfaceBlock[];
-  readonly ref: Ref;
+  readonly blocks: readonly Here[];
+  /** The one dragged, or all that are selected. */
+  readonly refs: readonly Ref[];
 }
 export interface Drawn {
   /** Where a block, columns or a column stand; undefined: nowhere. */
@@ -33,19 +35,47 @@ const COLUMNS: BlockBody = { type: "group", text: false, value: { as: "columns" 
 const COLUMN: BlockBody = { type: "group", text: true, value: { as: "stack" } };
 const MOST_COLUMNS = 4;
 
-/** What moves with the dragged block; empty: it is gone. */
-export const dragging = ({ blocks, ref }: Dragged): readonly SurfaceBlock[] => movingWith(blocks, ref);
+/**
+ * What moves when these blocks do, as the document's rules have it: `move` of a heading takes its section along, and one of a kept
+ * group all of it, so one of them for each block would take some twice. undefined: they are gone, or stand together no more.
+ */
+function together(blocks: readonly Here[], refs: readonly Ref[]) {
+  const each = blocks.filter(({ ref }) => refs.includes(ref)).map((block) => ({ block, its: movingWith(blocks, block.ref) }));
+  const [first, last] = [each[0], each.at(-1)];
+  if (first === undefined || last === undefined) return undefined;
+  const { parent } = first.block;
+  const taken = new Set(each.flatMap(({ its }) => its));
+  const siblings = blocks.filter((block) => block.parent === parent);
+  if (!siblings.slice(siblings.indexOf(first.block), siblings.indexOf(last.block) + 1).every((one) => taken.has(one)) || each.some(({ block }) => block.parent !== parent)) return undefined;
+  const heads = each.filter(({ block }) => !each.some((other) => other.block !== block && groupAt(other.block) === undefined && other.its.includes(block)));
+  const move = (ref: Ref, to: Ref | null, before: Ref | null): Edit => ({ do: "move", ref, parent: to, before });
+  return {
+    /** In reading order. */
+    taken: blocks.filter((block) => taken.has(block)),
+    /** Those of the chosen ones that go with no other's section. */
+    heads,
+    /** Each that goes with a section, put where it stands: the document then refuses all of it when someone else moved that one since. */
+    still: each.filter((one) => !heads.includes(one)).map(({ block, its }) => move(block.ref, parent, siblings[siblings.findLastIndex((one) => its.includes(one)) + 1]?.ref ?? null)),
+    to: (into: Ref | null, before: Ref | null) => heads.filter(({ block }, n) => !heads.slice(0, n).some(({ its }) => its.includes(block))).map(({ block }) => move(block.ref, into, before)),
+  };
+}
 
-/** Where the block goes when it is let go at `x`, `y`; undefined: it is gone. */
-export function dropAt({ blocks, ref }: Dragged, { rectOf, page, wide }: Drawn, { x, y }: { readonly x: number; readonly y: number }): Drop | undefined {
-  const taken = new Set(movingWith(blocks, ref).map((block) => block.ref));
-  if (taken.size === 0) return undefined;
+/** What moves with the dragged blocks; empty: they are gone. */
+export const dragging = ({ blocks, refs }: Dragged): readonly SurfaceBlock[] => together(blocks, refs)?.taken ?? [];
+/** What Exo hears of when these blocks move: of a section its heading alone. */
+export const headsOf = (blocks: readonly Here[], refs: readonly Ref[]): readonly Ref[] => together(blocks, refs)?.heads.map(({ block }) => block.ref) ?? [];
+
+/** Where the blocks go when they are let go at `x`, `y`; undefined: they are gone. */
+export function dropAt({ blocks, refs }: Dragged, { rectOf, page, wide }: Drawn, { x, y }: { readonly x: number; readonly y: number }): Drop | undefined {
+  const moving = together(blocks, refs);
+  const [first] = moving?.taken ?? [];
+  if (moving === undefined || first === undefined) return undefined;
+  const taken = new Set(moving.taken.map(({ ref }) => ref));
   const under = (parent: Ref | null) => blocks.filter((block) => block.parent === parent && !taken.has(block.ref));
-  const own = staysIn(blocks, ref);
+  const own = staysIn(blocks, first.ref);
   /** Columns stand at the full width alone, and what never leaves its drawing or card goes into none. */
   const full = own !== null || holdsColumns(blocks, taken);
   const right = (rect: Rect) => ({ left: rect.right + 4, top: rect.top, width: 3, height: rect.height });
-  const move = (parent: Ref | null, before: Ref | null, one = ref): Edit => ({ do: "move", ref: one, parent, before });
   const column = (made: Ref, parent: Ref): Edit => ({ do: "insert", block: { ...COLUMN, ref: made }, words: { "": "" }, parent, before: null });
   const top = under(null);
 
@@ -59,7 +89,7 @@ export function dropAt({ blocks, ref }: Dragged, { rectOf, page, wide }: Drawn, 
         mark: right(rect),
         edits: (newRef) => {
           const made = newRef();
-          return [column(made, columns.ref), move(made, null)];
+          return [...moving.still, column(made, columns.ref), ...moving.to(made, null)];
         },
       };
     const over = all.find((one) => {
@@ -79,7 +109,10 @@ export function dropAt({ blocks, ref }: Dragged, { rectOf, page, wide }: Drawn, 
       edits: (newRef) => {
         const [columns, left, made] = [newRef(), newRef(), newRef()];
         // The line beside it first: a heading takes the dragged one along when that is in its section.
-        return [{ do: "insert", block: { ...COLUMNS, ref: columns }, words: {}, parent: null, before: beside.ref }, column(left, columns), column(made, columns), move(left, null, beside.ref), move(made, null)];
+        // The columns above both: right behind a dragged heading's section they would be in it, and it cannot go into itself.
+        const [highest = beside] = movingWith(blocks, beside.ref);
+        const before = stands(blocks, taken, null, highest.ref) ? first.ref : highest.ref;
+        return [...moving.still, { do: "insert", block: { ...COLUMNS, ref: columns }, words: {}, parent: null, before }, column(left, columns), column(made, columns), { do: "move", ref: beside.ref, parent: left, before: null }, ...moving.to(made, null)];
       },
     };
 
@@ -101,7 +134,7 @@ export function dropAt({ blocks, ref }: Dragged, { rectOf, page, wide }: Drawn, 
   return {
     // Between the two, and by the next one where comments are open between them.
     mark: { left, top: next ? (last ? Math.max((last.bottom + next.top) / 2, next.top - 4) : next.top) - 1 : last ? last.bottom : around.top, width, height: 3 },
-    edits: () => (stands(blocks, taken, parent, before) ? [] : [move(parent, before)]),
+    edits: () => (stands(blocks, taken, parent, before) ? [] : [...moving.still, ...moving.to(parent, before)]),
   };
 }
 
@@ -122,28 +155,29 @@ function holdsColumns(blocks: readonly SurfaceBlock[], refs: ReadonlySet<Ref>): 
 
 export type Way = "up" | "down";
 /**
- * One step up or down among the blocks beside it; null: there is none. A line goes past one block. A heading takes its section past
+ * One step up or down among the blocks beside them; none: there is no place. A line goes past one block. A heading takes its section past
  * a whole section, so that it lands in none of the lines of another. One of a kept group takes the group along, and nothing steps into
- * another group: it would be kept in it.
+ * another group: it would be kept in it. Several go as one, and with a heading among them as the highest one does.
  */
-export function step(blocks: readonly SurfaceBlock[], ref: Ref, way: Way): Edit | null {
-  const block = blocks.find((one) => one.ref === ref);
-  if (block === undefined) return null;
-  const { parent } = block;
+export function step(blocks: readonly Here[], refs: readonly Ref[], way: Way): readonly Edit[] {
+  const moving = together(blocks, refs);
+  const [first] = moving?.taken ?? [];
+  if (moving === undefined || first === undefined) return [];
+  const { parent } = first;
   const siblings = blocks.filter((one) => one.parent === parent);
-  const taken = movingWith(blocks, ref);
-  const from = siblings.findIndex((one) => one.ref === taken[0]?.ref);
-  let to = way === "up" ? above(siblings, from) : below(siblings, from, from + taken.length);
-  if (to === undefined) return null;
+  const from = siblings.indexOf(first);
+  const levels = moving.heads.flatMap(({ its }) => levelOf(its[0]) ?? []);
+  const level = levels.length === 0 ? null : Math.min(...levels);
+  let to = way === "up" ? above(siblings, from, level) : below(siblings, level, from + moving.taken.length);
+  if (to === undefined) return [];
   const isInside = (n: number) => groupAt(siblings[n]) !== undefined && groupAt(siblings[n]) === groupAt(siblings[n - 1]);
   while (isInside(to)) to += way === "up" ? -1 : 1;
-  return { do: "move", ref, parent, before: siblings[to]?.ref ?? null };
+  return [...moving.still, ...moving.to(parent, siblings[to]?.ref ?? null)];
 }
-const groupAt = (block: (SurfaceBlock & Pick<MenuBlock, "keep">) | undefined) => block?.keep?.group;
+const groupAt = (block: Here | undefined) => block?.keep?.group;
 /** The place of the one that a step up goes before. */
-function above(siblings: readonly SurfaceBlock[], at: number): number | undefined {
+function above(siblings: readonly SurfaceBlock[], at: number, level: number | null): number | undefined {
   if (at === 0) return undefined;
-  const level = levelOf(siblings[at]);
   if (level === null) return at - 1;
   const before = siblings.slice(0, at).map(levelOf);
   const same = before.findLastIndex((one) => one !== null && one <= level);
@@ -151,9 +185,9 @@ function above(siblings: readonly SurfaceBlock[], at: number): number | undefine
   return any >= 0 ? any : at - 1;
 }
 /** The place of the one that a step down goes before, `next` being behind all that moves; past the last one: the end. */
-function below(siblings: readonly SurfaceBlock[], at: number, next: number): number | undefined {
+function below(siblings: readonly SurfaceBlock[], level: number | null, next: number): number | undefined {
   if (next === siblings.length) return undefined;
-  return levelOf(siblings[at]) === null ? next + 1 : sectionEndAt(siblings, next);
+  return level === null ? next + 1 : sectionEndAt(siblings, next);
 }
 // Cast: the rules read no more of a block than its kind and value.
 const levelOf = (block: SurfaceBlock | undefined) => (block === undefined ? null : headingLevel(block as unknown as Block));
