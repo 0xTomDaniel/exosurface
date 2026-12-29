@@ -444,7 +444,7 @@ void describe("A chat brought from BB", () => {
     await stopped("NEWWORDS in the former one");
     await ask(session, "NEWWORDS in the new one");
     const [both] = await bring(roam, session, chats);
-    assert.match(both?.kind === "failed" ? both.why : "", /said in both chats/);
+    assert.match(both?.kind === "failed" ? both.why : "", /while BB's record was added/);
   });
 
   void it("comes with a row that is larger than Pi Roam takes at once, and with odd letters", async () => {
