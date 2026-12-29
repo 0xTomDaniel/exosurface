@@ -17,7 +17,10 @@ export const BroughtEntry = surfacesPlugin.entry<{ readonly version: 1; readonly
 /** Stands between the old chat and what was said since: the model's request begins here, with a note that there is more. No page draws it. */
 export const CutEntry = surfacesPlugin.entry<{ readonly version: 1 }>("brought-cut");
 
-/** The most bytes of rows, as JSON, that go in one step: Pi Roam's link takes a mebibyte, in which some of the letters are written twice. A larger row goes alone; chats.ts makes none that is much larger. */
+/** Stands among the old turns: what did not come from BB, or what BB showed there in a way of its own. Its words are in its message. */
+export const NoteEntry = surfacesPlugin.entry<{ readonly version: 1 }>("brought-note");
+
+/** The most bytes of rows, as JSON, that go in one step: Pi Roam's link takes a mebibyte, in which some of the letters are written twice. A larger row goes alone, and chats.ts makes none that is much larger. */
 export const PART = 400_000;
 const said = { text: str(), at: int() };
 /** A row of the old chat. `at`: when, in milliseconds. `step`: what came of the call of a tool that `exo` has with the same `id`. */
@@ -26,6 +29,7 @@ export const Row = union([
   obj({ who: lit("exo"), ...said, calls: arr(obj({ id: str(), name: str(), args: map(unknown()) })), failed: opt(str()) }),
   obj({ who: lit("step"), ...said, id: str(), name: str(), failed: bool() }),
   obj({ who: lit("summary"), ...said }),
+  obj({ who: lit("note"), ...said }),
 ]);
 export type Row = Static<typeof Row>;
 const chat = { thread: str({ min: 1, max: 200 }), digest: str({ min: 1, max: 100 }) };
@@ -41,7 +45,7 @@ const Stands = obj({ thread: nullable(str()), talked: bool() });
  * `rest`: whether nothing is under way or waits in the session's chat of now, `shown`, where nobody is asked anything either, and in the
  * `former` one.
  */
-export const Checked = obj({ digest: str(), rows: obj({ person: int(), exo: int(), step: int(), summary: int() }), first: nullable(int()), last: nullable(int()), said: int(), copied: int(), more: int(), rest: obj({ shown: bool(), former: bool() }) });
+export const Checked = obj({ digest: str(), rows: obj({ person: int(), exo: int(), step: int(), summary: int(), note: int() }), first: nullable(int()), last: nullable(int()), said: int(), copied: int(), more: int(), rest: obj({ shown: bool(), former: bool() }) });
 export type Checked = Static<typeof Checked>;
 const Taken = obj({ rows: int(), spoiled: int() });
 const methods = {

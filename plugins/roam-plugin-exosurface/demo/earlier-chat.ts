@@ -7,9 +7,9 @@ import { rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { BACKGROUND_CONTEXT as context, idOf, PI_WORKSPACE, plugin, type SessionId, ThingsList, until, Workspace, withTicks } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, idOf, PI_WORKSPACE, type SessionId, ThingsList, until, withTicks } from "@earendil-works/pi-roam/v1";
 import { CompatibleKind, type ModelId } from "@earendil-works/pi-roam/v1/providers";
-import { Browser, targetPath, type Viewport, within } from "@earendil-works/pi-roam/v1/testing";
+import { type Viewport, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs, SurfaceReport } from "../contract.ts";
 import { EarlierChat } from "../earlier-chat/contract.ts";
 import { MyHome, MySurfaces } from "../home/contract.ts";
@@ -19,6 +19,7 @@ import { chatFolder, everyKind, longChat } from "../test/bb-chats.ts";
 import { insert, plain } from "../test/every-kind.ts";
 import { clientOf, opened } from "../test/support.ts";
 import { backupInto, caughtUp } from "./backed-up.ts";
+import { chatPage, took } from "./chat-page.ts";
 import { requireChromium } from "./chromium.ts";
 import { mainOf } from "./estimate.ts";
 import { closing, limited, runDemo } from "./limits.ts";
@@ -26,17 +27,11 @@ import { machineAt } from "./own-roam.ts";
 import { type Answer, type ModelRequest, scriptedModel, wordsOf } from "./scripted-model.ts";
 import { NARROW, WIDE } from "./surface-page.ts";
 
-/** Pi Roam's own view of a session: its chat. */
-const CHAT = plugin("pi.transcript").view("session");
 const ROWS = 5_000;
 const PICTURES = process.env["QC_SCREENSHOTS"] ?? mkdtempSync(join(tmpdir(), "earlier-chat-pictures-"));
 const say = (step: string, what: string) => { console.log(`${step}: ${what}`); };
-const took = async <T>(work: () => Promise<T>): Promise<[T, string]> => {
-  const from = performance.now();
-  return [await work(), `${String(Math.round(performance.now() - from))} ms`];
-};
 /** Any word of the made-up chats. */
-const OLD = /OLDWORDS|LEFTBEHIND|HIDDENWORDS|Quirinale|7731|SUMMARYWORDS|TOOLWORDS|made up words/;
+const OLD = /came from BB|OLDWORDS|LEFTBEHIND|HIDDENWORDS|Quirinale|7731|SUMMARYWORDS|TOOLWORDS|made up words/;
 /** Exo looks the fare up in its own history, by Pi Roam's tools, and writes it on the surface. */
 const LOOK = `const { hits, incomplete } = await tools.pi__context__tools__search({ query: "ferry costs" }); if (incomplete) return "not yet"; const { entries } = await tools.pi__context__tools__read({ mode: "items", entries: hits.map(({ entry }) => entry), around: 2 }); const fare = /costs (.*)\\./.exec(entries.map(({ text }) => text).join("\\n"))[1]; const { revision } = await tools.exosurface__surfaces__tools__read({}); await tools.exosurface__surfaces__tools__insert({ revision, blocks: [{ ref: "fare" + revision, type: "text", value: { as: "plain" }, words: { "": fare } }] }); return { hits: hits.length, read: entries.length };`;
 
@@ -121,23 +116,23 @@ runDemo(async () => {
   const at = String((listWas?.findIndex((one) => one.startsWith("0 ")) ?? -1) + 1);
   const stopped = spawn(process.execPath, args(chats, "--pi", "default", "--only", at), { ...how, stdio: "ignore" });
   // Killed once a part of it stands. A part that does not go on where the chat stands changes nothing, and is told where that is.
-  const long = chatsIn(chats).chats.find(({ thread }) => thread === "ferry");
+  const long = chatsIn(chats).chats.find(({ thread }) => thread === "ferry")?.read();
   assert.ok(long);
-  const standing = async () => (await (await host.get(EarlierChat, { session: ferry }, context)).bring({ thread: "ferry", digest: long.digest, from: ROWS * 2, total: ROWS, rows: [] }, context)).rows;
+  const standing = async () => (await (await host.get(EarlierChat, { session: ferry }, context)).bring({ thread: "ferry", digest: long.digest, from: ROWS * 2, total: long.rows.length, rows: [] }, context)).rows;
   await limited("a first part to stand", async () => { while ((await standing()) === 0) await new Promise((done) => setTimeout(done, 5)); });
   stopped.kill("SIGKILL");
   await once(stopped, "exit");
   assert.deepEqual(await shown(ferry), was);
-  say("\nkilled in the middle", `${String(await standing())} of ${String(ROWS)} rows stand where nobody sees them; the surface's chat is the one it was`);
+  say("\nkilled in the middle", `${String(await standing())} of ${String(long.rows.length)} rows stand where nobody sees them; the surface's chat is the one it was`);
   const asked = model.requests.length + asides.length;
   const [one, oneTook] = await took(() => command(0, chats, "--pi", "default", "--only", at));
   say(`run again for surface ${at} alone`, `${oneTook}\n${one}`);
-  assert.match(one, new RegExp(`^surface ${at} \\(${ferry}\\): brought, read back: person 1250, exo 2500, step 1250, summary 0, from 2020-11-03 to 2020-11-06; said since: (\\d+) of \\1 entries the same;`));
+  assert.match(one, new RegExp(`^surface ${at} \\(${ferry}\\): brought, read back: person 1250, exo 2500, step 1250, summary 0, note 1, from 2020-11-03 to 2020-11-06; said since: (\\d+) of \\1 entries the same;`));
   assert.deepEqual([(await shown(quiet)).former, (await shown(ferry)).former], [null, was.main]);
   const [rest, restTook] = await took(() => command(1, chats, "--pi", "default"));
   say("and for the rest", `${restTook}\n${rest}`);
   assert.match(rest, /here already/);
-  assert.equal([...rest.matchAll(/: brought, read back: person 2, exo 4, step 1, summary 1,/g)].length, 2);
+  assert.equal([...rest.matchAll(/: brought, read back: person 2, exo 4, step 1, summary 1, note 1,/g)].length, 2);
   assert.match(rest, /chat of nowhere: NO SURFACE/);
   assert.doesNotMatch(await command(1, chats, "--pi", "default"), /brought/);
   assert.equal(model.requests.length + asides.length, asked);
@@ -145,37 +140,18 @@ runDemo(async () => {
   say("again", "nothing comes twice; no turn began, and the list of surfaces, its order and names are as they were");
 
   const see = async (machine: typeof first, session: SessionId, name: string, viewport: Viewport, oldest: string, border: string) => {
-    const link = await machine.link();
-    assert.ok(link !== undefined);
-    const browser = await Browser.start();
-    const close = closing("Pi Roam's page", () => browser.close());
-    const wait = (what: string, script: string) => limited(what, () => browser.wait(script), { browser }, 30_000);
-    await browser.size(viewport);
-    await browser.open(link);
-    await wait("the owner to be signed in", `!location.pathname.includes("sign-in")`);
-    const { info } = await host.get(Workspace, { workspace: PI_WORKSPACE }, context);
-    const pi = await until(info, (known) => known.present, within("Pi's own workspace", context));
-    const place = await until((await host.get(MyHome, {}, context)).place, (known) => known !== null, within("the person's place", context));
-    assert.ok(pi.present && place !== null);
-    await browser.open(new URL(link).origin + targetPath([pi.workspace, place, session], { kind: "workspace", workspace: session }, { kind: "view", view: CHAT }));
-    await wait("the chat", `document.querySelector("[data-transcript-user]")`);
-    const shot = async (what: string) => { const path = join(PICTURES, `${name}-${what}.png`); await browser.screenshot(path); console.log(`  picture: ${path}`); };
-    const LIST = `[...document.querySelectorAll("*")].find((one) => /plain_list_scroller/.test(String(one.className)))`;
-    const { x, y } = await browser.evaluate<{ x: number; y: number }>(`(() => { const box = ${LIST}.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
-    const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
-    const wheel = async (deltaY: number) => { await browser.call("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY }); await pause(40); };
-    const topOf = (words: string) => browser.evaluate<number | null>(`[...document.querySelectorAll("[data-transcript-user]")].find((one) => one.innerText.includes(${JSON.stringify(words)}))?.getBoundingClientRect().top ?? null`);
+    const { browser, close, topOf, pause, wheel, x, y, shot, upTo, seen: look } = await chatPage(machine, host, session, viewport, PICTURES);
     // By a finger on a phone, up to where the old turns end.
     const up = viewport.phone ? async () => { await browser.swipe(x, y - 100, x, y + 100); await pause(100); } : () => wheel(-200);
     await limited("the first new turn", async () => { for (let top = await topOf(border); top === null || top < y; top = await topOf(border)) await up(); }, { browser }, 30_000);
     await pause(300);
-    await shot("where-old-ends");
-    const [, tookUp] = await took(() => limited("the very first old turn", async () => { for (let n = 0; n % 10 !== 0 || (await topOf(oldest)) === null; n += 1) await wheel(-6_000); }, { browser }, 100_000));
-    for (let n = 0; n < 5; n += 1) await wheel(-6_000);
-    await shot("oldest");
-    const seen = await browser.evaluate<{ first: string; wide: boolean; text: string }>(`({ first: document.querySelector("[data-transcript-user] time")?.dateTime ?? "", wide: document.documentElement.scrollWidth > innerWidth, text: ${LIST}.innerText })`);
+    await shot(`${name}-where-old-ends`);
+    const [isThere, tookUp] = await took(() => upTo(oldest));
+    assert.ok(isThere, "the very first old turn did not come");
+    await shot(`${name}-oldest`);
+    const seen = await look();
     say(name, `scrolled up to the very first old turn, of ${seen.first}, in ${tookUp}`);
-    assert.ok(seen.text.startsWith("Start of conversation") && seen.first.startsWith("2020-11-03") && !seen.wide);
+    assert.ok(/^Start of conversation\s+The turns below came from BB\. What did not come along: /.test(seen.text) && seen.first.startsWith("2020-11-03") && !seen.wide);
     assert.doesNotMatch(seen.text, /Someone|Older turns of this/);
     assert.deepEqual(browser.errors, []);
     await close();

@@ -38,8 +38,8 @@ void it("brings all chats or one surface's, takes them back, and says by its end
     const [code, all] = await run(chats, "--pi", "default");
     const [first, second, ...more] = all.split("\n");
     assert.deepEqual([code, more], [1, []]);
-    assert.ok(first?.startsWith(`${surface}brought, read back: person 2, exo 4, step 1, summary 1, from 2020-11-03 to 2020-11-03; said since: 0 of 0 entries the same; `), first);
-    assert.match(second ?? "", /^chat of nowhere: NO SURFACE has a place for it, left; /);
+    assert.ok(first?.startsWith(`${surface}brought, read back: person 2, exo 4, step 1, summary 1, note 1, from 2020-11-03 to 2020-11-03; said since: 0 of 0 entries the same; `), first);
+    assert.match(second ?? "", /^chat of nowhere: NO SURFACE has a place for it, left$/);
     assert.notEqual((await chat.shown({}, context)).former, null);
 
     const [again, here] = await run(chats, "--pi", "default", "--only", "1");

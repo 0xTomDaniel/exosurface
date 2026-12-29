@@ -10,7 +10,7 @@
 import { parseArgs } from "node:util";
 import type { Checked } from "../earlier-chat/contract.ts";
 import { type Back, backAgain, type Brought, bringChats, surfacesOf, type Which } from "./bring.ts";
-import { type ChatCount, chatsIn, type FoundChats } from "./chats.ts";
+import { type ChatCount, chatsIn, type FoundChats, type ListedChat, Unreadable } from "./chats.ts";
 import { runningRoam } from "./running.ts";
 import { said } from "./said.ts";
 
@@ -21,8 +21,14 @@ async function run(): Promise<boolean> {
   if ((folder === undefined) !== back || more.length > 0 || [pi !== undefined, dir !== undefined, count].filter(Boolean).length !== 1 || (count && (back || only !== undefined))) throw new Error(USAGE);
   const found = folder === undefined ? undefined : chatsIn(folder);
   if (count && found !== undefined) {
-    console.log(counted(found).join("\n"));
-    return found.unreadable.length === 0;
+    const all = found.chats.map(countOf);
+    const counts = all.filter((one) => typeof one !== "string");
+    console.log([
+      ...counts.map((one, at) => `chat ${String(at + 1)}: ${numbers(one)}`),
+      ...unlisted(found),
+      `${String(all.length)} chats, ${String(all.length - counts.length)} of them unreadable, ${String(counts.reduce((sum, { bytes }) => sum + bytes, 0))} bytes`,
+    ].join("\n"));
+    return counts.length === all.length;
   }
   const { roam, end } = await runningRoam({ pi, dir });
   try {
@@ -34,14 +40,12 @@ async function run(): Promise<boolean> {
     }
     // With one surface asked for, the chats of the others are no news.
     const outcomes = (await bringChats(roam, found.chats, among)).filter(({ kind }) => only === undefined || kind !== "placeless");
-    const counts = new Map(found.chats.map(({ thread, count: its }) => [thread, its]));
     console.log([
-      ...outcomes.map((one) => `${"at" in one ? named(one) : `chat of ${one.thread}`}: ${outcome(one)}; ${numbers(counts.get(one.thread))}`),
-      ...(only === undefined ? found.unreadable.map(({ thread, why }) => `chat of ${thread}: NOT BROUGHT, ${why}`) : []),
-      ...(only !== undefined && outcomes.length === 0 ? ["NOTHING BROUGHT: the folder has no chat that can be read for that surface"] : []),
+      ...outcomes.map((one) => `${"at" in one ? named(one) : `chat of ${one.thread}`}: ${outcome(one)}${"count" in one ? `; ${numbers(one.count)}` : ""}`),
+      ...(only !== undefined && outcomes.length === 0 ? ["NOTHING BROUGHT: the folder has no chat for that surface"] : []),
       ...unlisted(found),
     ].join("\n"));
-    return outcomes.length > 0 && (only !== undefined || found.unreadable.length === 0) && outcomes.every(({ kind }) => kind === "brought" || kind === "here" || kind === "empty");
+    return outcomes.length > 0 && outcomes.every(({ kind }) => kind === "brought" || kind === "here" || kind === "empty");
   } finally {
     await end();
   }
@@ -56,6 +60,7 @@ function outcome(one: Brought): string {
     case "here": return "here already, left as it is";
     case "busy": return "NOT BROUGHT, Exo is at work there or something waits: run it again";
     case "failed": return `NOT BROUGHT, run it again: ${one.why}`;
+    case "unreadable": return `NOT BROUGHT, ${one.why}`;
     case "placeless": return "NO SURFACE has a place for it, left";
     case "empty": return "nothing in it to bring";
   }
@@ -63,13 +68,17 @@ function outcome(one: Brought): string {
 const returned = (one: Back) => (one.kind === "back" ? `shows its former chat again; ${String(one.said)} entries said since are not in it` : one.kind === "busy" ? "LEFT, Exo is at work there or something waits: run it again" : "has no chat from BB, left as it is");
 
 const kinds = (all: Readonly<Record<string, number>>) => Object.entries(all).map(([kind, many]) => `${kind} ${String(many)}`).join(", ");
-const numbers = (count: ChatCount | undefined) => (count === undefined ? "" : `${String(count.bytes)} bytes; rows: ${kinds(count.rows)}; left out: ${kinds(count.left) || "nothing"}; ${String(count.branches)} branches; ${String(count.pictures)} pictures, a line for each`);
+const numbers = (count: ChatCount) => `${String(count.bytes)} bytes; rows: ${kinds(count.rows)}; left out: ${kinds(count.left) || "nothing"}; ${String(count.branches)} branches; ${String(count.pictures)} pictures, a line for each`;
+/** Its numbers alone, so that no two chats are held at once; else why it cannot be read. */
+function countOf({ read }: ListedChat): ChatCount | string {
+  try {
+    return read().count;
+  } catch (error) {
+    if (error instanceof Unreadable) return error.message;
+    throw error;
+  }
+}
 const unlisted = ({ unlisted: many }: FoundChats) => (many === 0 ? [] : [`${String(many)} more in the folder that chats.json does not name, left`]);
-const counted = (found: FoundChats) => [
-  ...found.chats.map(({ count }, at) => `chat ${String(at + 1)}: ${numbers(count)}`),
-  ...unlisted(found),
-  `${String(found.chats.length + found.unreadable.length)} chats, ${String(found.unreadable.length)} of them unreadable, ${String(found.chats.reduce((all, { count }) => all + count.bytes, 0))} bytes`,
-];
 
 run().then((allThere) => process.exit(allThere ? 0 : 1), (error: unknown) => {
   console.error(error instanceof Error && "code" in error && String(error.code).startsWith("ERR_PARSE_ARGS") ? USAGE : said(error));

@@ -21,8 +21,14 @@ export function sessionFile() {
   return {
     add,
     person: (words: string) => message({ role: "user", content: [text(words)] }),
-    exo: (words: string, ...more: readonly Fields[]) => message({ role: "assistant", content: [...(words === "" ? [] : [text(words)]), ...more], api: "gone", provider: "gone", model: "gone", usage: NOTHING, stopReason: more.some(({ type }) => type === "toolCall") ? "toolUse" : "stop" }),
+    /** `more`: parts of its content; one without a type is fields of the message. */
+    exo: (words: string, ...more: readonly Fields[]) => {
+      const parts = more.filter(({ type }) => type !== undefined);
+      return message({ role: "assistant", content: [...(words === "" ? [] : [text(words)]), ...parts], api: "gone", provider: "gone", model: "gone", usage: NOTHING, stopReason: parts.some(({ type }) => type === "toolCall") ? "toolUse" : "stop", ...more.find(({ type }) => type === undefined) });
+    },
     step: (id: string, name: string, words: string, ...more: readonly Fields[]) => message({ role: "toolResult", toolCallId: id, toolName: name, content: [text(words), ...more], isError: false }),
+    /** A tool's result with fields of its own. */
+    result: (id: string, name: string, words: string, fields: Fields) => message({ role: "toolResult", toolCallId: id, toolName: name, content: [text(words)], isError: false, ...fields }),
     back: (id: string) => { last = id; },
     text: () => `${lines.join("\n")}\n`,
   };
@@ -46,6 +52,32 @@ export function everyKind(): string {
   chat.person("Pressed book {}");
   chat.exo("Booked.");
   return `${chat.text()}{"type":"message","id":"cut","par`;
+}
+
+/**
+ * What BB showed beside words, and what it kept to itself: pages Exo drew and edited, a page call that failed, an answer that was stopped and
+ * one that broke, a report that is a message, details of a result, and a result as long as they get, all of it letters that JSON writes long.
+ */
+export function shownKinds(): string {
+  const chat = sessionFile();
+  const page = (id: string, ...cards: readonly Fields[]) => {
+    chat.exo("", call(id, "update_exosurface", { focus: "trip" }));
+    chat.result(id, "update_exosurface", "Surface revision 3", { details: { revision: 3, cards } });
+  };
+  chat.add({ type: "message", message: { role: "system", content: "SECRETRULES", timestamp: 1 } });
+  chat.person("Draw the trip");
+  page("p1", { surface: "trip", action: "drew", revision: 3 }, { surface: "bags", action: "edited", revision: 3 }, { surface: "no page!", action: "drew", revision: 3 });
+  page("p2", { surface: "trip", action: "edited", revision: 4 });
+  chat.exo("", call("p3", "update_exosurface", {}));
+  chat.result("p3", "update_exosurface", "stale baseRevision 3", { isError: true });
+  chat.exo("There it is.");
+  chat.exo("", call("c1", "bash", { command: "cat log" }));
+  chat.step("c1", "bash", "\u001b".repeat(51_000));
+  chat.exo("Half an ans", { stopReason: "aborted" });
+  chat.exo("", { stopReason: "error", errorMessage: "overloaded" });
+  chat.add({ type: "message", message: { role: "custom", customType: "made-up", content: "One agent is done.", display: true, timestamp: Date.UTC(2020, 10, 3, 10) } });
+  page("p4", { surface: "trip", action: "edited", revision: 5 });
+  return chat.text();
 }
 
 /** A chat of `rows` rows, four to a question: its answer 7 says what the ferry costs. */

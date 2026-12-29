@@ -18,9 +18,9 @@ import { type Answer, type ModelRequest, type Script, type ScriptedModel, script
 import { EarlierChat, PART } from "../earlier-chat/contract.ts";
 import { MyHome, MySurfaces } from "../home/contract.ts";
 import { backAgain, bringChats, surfacesOf } from "../import-bb/bring.ts";
-import { chatsIn } from "../import-bb/chats.ts";
+import { type BbChat, chatsIn } from "../import-bb/chats.ts";
 import type { Connection } from "../import-bb/import.ts";
-import { chatFolder, everyKind, longChat, sessionFile } from "./bb-chats.ts";
+import { chatFolder, everyKind, longChat, sessionFile, shownKinds } from "./bb-chats.ts";
 import { insert, plain } from "./every-kind.ts";
 import { clientOf, opened } from "./support.ts";
 import { startRoam } from "./support/roam-window.ts";
@@ -32,14 +32,24 @@ const folderOf = (chats: Readonly<Record<string, string>>) => {
   chatFolder(folder, chats);
   return folder;
 };
+/** The chats of a folder, all read at once; why, of those that cannot be. */
+const readIn = (folder: string) => {
+  const { chats: listed, unlisted } = chatsIn(folder);
+  const chats: (BbChat & { readonly thread: string })[] = [];
+  const unreadable: { readonly thread: string; readonly why: string }[] = [];
+  for (const { thread, read } of listed) try { chats.push({ thread, ...read() }); } catch (error) { unreadable.push({ thread, why: error instanceof Error ? error.message : "" }); }
+  return { chats, unreadable, unlisted };
+};
 after(() => { for (const folder of folders) rmSync(folder, { recursive: true, force: true }); });
 
 /** A chat with one answer of 4 MB: letters of three bytes, quotes, and many calls. */
 function wideChat(): string {
   const chat = sessionFile();
   chat.person("Pack the \u6f22 bag");
-  const wide = "\u6f22".repeat(120_000);
+  const wide = "\u6f22".repeat(140_000);
   chat.exo(wide, ...Array.from({ length: 12 }, (_none, n) => ({ type: "toolCall", id: `c${String(n)}`, name: "write", arguments: { path: "a", content: `"\\${wide}` } })), { type: "toolCall", name: "nameless" });
+  // Pi Roam's link writes these twice as long as JSON, which has them twice as long already.
+  chat.step("c0", "write", `"\\`.repeat(99_000));
   return chat.text();
 }
 
@@ -57,10 +67,11 @@ function oddChat(): string {
 
 void describe("What of a chat file comes", () => {
   void it("is what was said and done along the last branch, a press as its button's words; the rest is counted by kind", () => {
-    const { chats: [chat], unreadable } = chatsIn(folderOf({ "trip-1": everyKind() }));
+    const { chats: [chat], unreadable } = readIn(folderOf({ "trip-1": everyKind() }));
     assert.ok(chat);
     assert.deepEqual(unreadable, []);
     assert.deepEqual(chat.rows.map(({ who, text }) => [who, text]), [
+      ["note", "The turns below came from BB. What did not come along: unfinished last line (1), on another branch (1), changes of the model (1), model and cost of an answer (3), Exo's thoughts (1), notes to Exo that BB did not show (1), what a press sent to Exo beside its button's words (1), pictures (1)."],
       ["person", "Where do we stay in Lisbon?"],
       ["exo", ""],
       ["step", "TOOLWORDS Hotel Quirinale, 4 nights\n[A picture stood here in BB.]"],
@@ -73,9 +84,28 @@ void describe("What of a chat file comes", () => {
     assert.deepEqual(chat.rows.slice(0, 1).map(({ at }) => new Date(at).toISOString()), ["2020-11-03T09:02:00.000Z"]);
     const { rows, left, branches, pictures } = chat.count;
     assert.deepEqual({ rows, left, branches, pictures }, {
-      rows: { person: 2, exo: 4, step: 1, summary: 1 }, branches: 2, pictures: 1,
-      left: { "unfinished last line": 1, "on another branch": 1, model_change: 1, "part thinking": 1, "custom_message page-edits": 1 },
+      rows: { person: 2, exo: 4, step: 1, summary: 1, note: 1 }, branches: 2, pictures: 1,
+      left: { "unfinished last line": 1, "on another branch": 1, model_change: 1, "part thinking": 1, "custom_message page-edits": 1, "model and cost of an answer": 3, "what a press sent to Exo beside its button's words": 1 },
     });
+  });
+
+  void it("says in the chat what BB showed beside words, there where it stood, and brings a long result and a stopped answer as they were", () => {
+    const { chats: [chat] } = readIn(folderOf({ shown: shownKinds() }));
+    assert.ok(chat);
+    const [top, ...rows] = chat.rows;
+    assert.match(top?.text ?? "", /instructions to Exo \(1\), .*details of a tool's result \(3\)/);
+    const words = rows.flatMap((row) => (row.who === "step" || (row.who === "exo" && row.calls.length > 0) ? [] : [[row.who, row.text, ...("failed" in row ? [row.failed] : [])]]));
+    assert.deepEqual(words, [
+      ["person", "Draw the trip"],
+      ["note", "Exo drew a page and edited pages 2 times.\nPage update failed: stale baseRevision 3"],
+      ["exo", "There it is."],
+      ["exo", "Half an ans", "[Stopped in BB.]"],
+      ["exo", "", "overloaded"],
+      ["exo", "[OptChat report]\nOne agent is done."],
+      ["note", "Exo edited a page."],
+    ]);
+    assert.ok(rows.some((row) => row.who === "step" && row.text === "\u001b".repeat(51_000)));
+    assert.equal(chat.count.left["end of a long text"], undefined);
   });
 
   void it("is nothing of a chat that is torn in the middle, a file by a link or from elsewhere, or a folder that others can open", () => {
@@ -83,7 +113,7 @@ void describe("What of a chat file comes", () => {
     const folder = folderOf({ torn: [head, first, second.slice(0, 40), ...rest].join("\n"), gap: [head, first, ...rest].join("\n"), linked: everyKind(), older: everyKind().replace('"version":3', '"version":2') });
     renameSync(join(folder, "chat-2.jsonl"), join(folder, "real.jsonl"));
     symlinkSync(join(folder, "real.jsonl"), join(folder, "chat-2.jsonl"));
-    const { chats, unreadable, unlisted } = chatsIn(folder);
+    const { chats, unreadable, unlisted } = readIn(folder);
     assert.deepEqual([chats, unreadable.map(({ thread }) => thread), unlisted], [[], ["torn", "gap", "linked", "older"], 1]);
     chmodSync(folder, 0o750);
     assert.throws(() => chatsIn(folder), /not private/);
@@ -92,31 +122,31 @@ void describe("What of a chat file comes", () => {
   void it("comes though a line stands there twice, a date has a fraction, or a row is larger than Pi Roam takes at once", () => {
     const [head = "", person = "", ...rest] = wideChat().split("\n");
     const text = [head, person.replace("Pack", "Twice"), person.replace(/"timestamp":(\d+)\}/, '"timestamp":$1.5}'), ...rest].join("\n");
-    const { chats: [found], unreadable } = chatsIn(folderOf({ wide: text }));
+    const { chats: [found], unreadable } = readIn(folderOf({ wide: text }));
     assert.ok(found);
     assert.deepEqual(unreadable, []);
-    const [asked, ...answers] = found.rows;
+    const [, asked, ...answers] = found.rows;
     assert.deepEqual([asked?.text, asked?.at], ["Pack the \u6f22 bag", Date.UTC(2020, 10, 3, 9, 1)]);
-    assert.ok(found.rows.every((row) => Buffer.byteLength(JSON.stringify(row)) <= PART));
+    assert.ok(found.rows.every((row) => Buffer.byteLength(JSON.stringify(row)) <= PART + 1_000));
     assert.equal(answers.flatMap((row) => (row.who === "exo" ? row.calls : [])).length, 12);
-    assert.deepEqual(found.count.left, { "line with the id of a later one": 1, "call without a name": 1, "end of a long text": 13 });
+    assert.deepEqual(found.count.left, { "line with the id of a later one": 1, "call without a name": 1, "end of a long text": 13, "model and cost of an answer": 1 });
   });
 
   void it("keeps every letter and every name in a call's arguments; arguments that are none are counted", () => {
-    const { chats: [found] } = chatsIn(folderOf({ odd: oddChat() }));
+    const { chats: [found] } = readIn(folderOf({ odd: oddChat() }));
     const file = oddChat().split("\n")[2] ?? "";
     const args = found?.rows.flatMap((row) => (row.who === "exo" ? row.calls.map((call) => JSON.stringify(call.args)) : [])) ?? [];
     assert.deepEqual([args.length, args[2]], [3, "{}"]);
     for (const one of args.slice(0, 2)) assert.ok(file.includes(`"arguments":${one}`), one);
     assert.match(args[1] ?? "", /"__proto__":\{"a":1\}/);
-    assert.deepEqual(found?.count.left, { "arguments that are no object": 1 });
+    assert.deepEqual(found?.count.left, { "arguments that are no object": 1, "model and cost of an answer": 1 });
   });
 
   void it("is only counted with --count, in numbers without a word, a name or a path", () => {
     const folder = folderOf({ "thread-4711": everyKind(), "thread-4712": "TORNWORDS" });
     const { status, stdout, stderr } = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "import-bb/chats-command.ts", folder, "--count"], { cwd: join(import.meta.dirname, ".."), encoding: "utf8" });
     assert.deepEqual([status, stderr], [1, ""]);
-    assert.match(stdout, /^chat 1: \d+ bytes; rows: person 2, exo 4, step 1, summary 1; left out: .*on another branch 1.*; 2 branches; 1 pictures, a line for each\n2 chats, 1 of them unreadable, \d+ bytes\n$/);
+    assert.match(stdout, /^chat 1: \d+ bytes; rows: person 2, exo 4, step 1, summary 1, note 1; left out: .*on another branch 1.*; 2 branches; 1 pictures, a line for each\n2 chats, 1 of them unreadable, \d+ bytes\n$/);
     assert.doesNotMatch(stdout, /471|WORDS|Lisbon|Quirinale|jsonl|bb-chats/);
   });
 });
@@ -209,7 +239,7 @@ void describe("A chat brought from BB", () => {
     } });
     return name in held ? seen(held) : held;
   } }) as Connection;
-  const OLD = /LEFTBEHIND|HIDDENWORDS|Quirinale|7731|Book it|SUMMARYWORDS|TOOLWORDS/;
+  const OLD = /came from BB|LEFTBEHIND|HIDDENWORDS|Quirinale|7731|Book it|SUMMARYWORDS|TOOLWORDS/;
   const LOOK = `const { hits, incomplete } = await tools.pi__context__tools__search({ query: "door code" }); const { entries } = await tools.pi__context__tools__read({ mode: "items", entries: hits.map(({ entry }) => entry), around: 1 }); return { hits: hits.length, incomplete, read: entries.map(({ text }) => text) };`;
 
   void it("stands above what was said since, in the surface's own chat, once; the name, the list and the former chat stay", async () => {
@@ -223,13 +253,13 @@ void describe("A chat brought from BB", () => {
     const [first, second] = await bringChats(roam, chats, await surfacesOf(roam));
     assert.ok(first?.kind === "brought");
     const { digest, ...checked } = first.checked;
-    assert.equal(digest, chats[0]?.digest);
-    assert.deepEqual(checked, { rows: { person: 2, exo: 4, step: 1, summary: 1 }, first: Date.UTC(2020, 10, 3, 9, 2), last: Date.UTC(2020, 10, 3, 9, 12), said: was.length - 1, copied: was.length - 1, more: 0, rest: { shown: true, former: true } });
+    assert.equal(digest, chats[0]?.read().digest);
+    assert.deepEqual(checked, { rows: { person: 2, exo: 4, step: 1, summary: 1, note: 1 }, first: Date.UTC(2020, 10, 3, 9, 2), last: Date.UTC(2020, 10, 3, 9, 12), said: was.length - 1, copied: was.length - 1, more: 0, rest: { shown: true, former: true } });
     assert.deepEqual(second, { thread: "nowhere", kind: "placeless" });
     const now = await entries(session);
-    assert.deepEqual(now.map(({ kind }) => kind).slice(1, 10), ["pi.harness.input", "pi.assistant", "pi.tool-result", "pi.assistant", "pi.compaction", "pi.assistant", "pi.harness.input", "pi.assistant", "exosurface.surfaces.brought-cut"]);
-    assert.deepEqual(now.slice(1, 10).map(({ cuts }) => cuts).indexOf(true), 8);
-    assert.deepEqual(now.slice(10), was.filter(({ kind }) => !kind.endsWith("earlier-chat")));
+    assert.deepEqual(now.map(({ kind }) => kind).slice(1, 11), ["exosurface.surfaces.brought-note", "pi.harness.input", "pi.assistant", "pi.tool-result", "pi.assistant", "pi.compaction", "pi.assistant", "pi.harness.input", "pi.assistant", "exosurface.surfaces.brought-cut"]);
+    assert.deepEqual(now.slice(1, 11).map(({ cuts }) => cuts).indexOf(true), 9);
+    assert.deepEqual(now.slice(11), was.filter(({ kind }) => !kind.endsWith("earlier-chat")));
     assert.deepEqual(kinds(await bringChats(roam, chats, await surfacesOf(roam))), ["here", "placeless"]);
     assert.deepEqual([await entries(session), await entries(session, former), await list(), model.requests.length], [now, was, listed, asked]);
     assert.deepEqual(await listing(session), row);
@@ -272,7 +302,7 @@ void describe("A chat brought from BB", () => {
     const [outcome] = await bring(roam, session, chats);
     assert.ok(outcome?.kind === "brought");
     const { rows, said, copied, more } = outcome.checked;
-    assert.deepEqual([rows, more, said === copied], [{ person: 400, exo: 800, step: 400, summary: 0 }, 0, true]);
+    assert.deepEqual([rows, more, said === copied], [{ person: 400, exo: 800, step: 400, summary: 0, note: 1 }, 0, true]);
     // One conversation was begun, and taken up each time.
     assert.equal((await shown(session)).former, main);
     assert.match(JSON.stringify((await entries(session)).slice(-20)), /meanwhile/);
@@ -412,7 +442,8 @@ void describe("A chat brought from BB", () => {
     const before = await shown(session);
     const { chats: [chat] } = chatsIn(folderOf({ "trip-9": everyKind() }));
     assert.ok(chat);
-    const { thread, digest, rows } = chat;
+    const { thread } = chat;
+    const { digest, rows } = chat.read();
     // What Pi Roam says of an error may hold anything: its code alone is told.
     const [failed] = await bringChats(watched("bring", () => Promise.reject(new ChordError({ code: "invalid", reason: "args", message: "SECRETWORDS" }))), [chat], await surfacesOf(roam, session));
     assert.equal(failed?.kind === "failed" && failed.why, "Pi Roam did not do it (invalid, args)");
@@ -474,7 +505,7 @@ void describe("A chat brought from BB", () => {
     const place = withTicks(await roam.get(Workspace, { workspace: session }, context), "share");
     await place?.setRole({ party: { kind: "person", person: guest.person }, role: "participant" }, context);
     const theirs = await (await server.client(guest, context)).get(EarlierChat, { session }, context);
-    const { chats: [chat] } = chatsIn(folderOf({ "trip-10": everyKind() }));
+    const { chats: [chat] } = readIn(folderOf({ "trip-10": everyKind() }));
     assert.ok(chat);
     const { thread, digest, rows } = chat;
     const { main } = await theirs.shown({}, context);

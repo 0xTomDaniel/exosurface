@@ -1,6 +1,7 @@
 // BB's chats in a private folder: one of Pi's session files (JSON lines, version 3) for each thread, and chats.json, which says which
 // file is whose: {"<BB's thread id>": "<file>"}, "Home" for the person's own. Of each comes the branch that its last whole entry ends.
-// The folder is only ever read, and what of a chat does not come is counted by its kind.
+// The folder is only ever read, and what of a chat does not come is counted by its kind;
+// a note above its first turn says it in the chat too. Of the files only one is held at a time.
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
@@ -18,22 +19,22 @@ export interface ChatCount {
   readonly pictures: number;
 }
 export interface BbChat {
-  readonly thread: string;
   readonly rows: readonly Row[];
   /** Of all rows: the same for the same chat. */
   readonly digest: string;
   readonly count: ChatCount;
 }
-/** `unreadable`: chats of which nothing comes, and why. `unlisted`: how many other files lie there. */
+/** `read` reads its file anew each time; an error of its says, without a word of the chat, why nothing of it comes. */
+export interface ListedChat { readonly thread: string; readonly read: () => BbChat }
+/** `unlisted`: how many other files lie there. */
 export interface FoundChats {
-  readonly chats: readonly BbChat[];
-  readonly unreadable: readonly { readonly thread: string; readonly why: string }[];
+  readonly chats: readonly ListedChat[];
   readonly unlisted: number;
 }
 
 const LIST = "chats.json";
-/** The most bytes of one text that come, as JSON has it: a row of two texts and a call is then no larger than `PART`. */
-const LONGEST = 100_000;
+/** The most bytes of one text that come, as JSON has it: a row of it alone is hardly larger than `PART`, and Pi Roam's link takes it. */
+const LONGEST = PART;
 const sizeOf = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
 const PICTURE = "[A picture stood here in BB.]";
 
@@ -47,21 +48,19 @@ export function chatsIn(folder: string): FoundChats {
     // Not the error itself: it may show some of the file.
     throw new Error(`no ${LIST} in that folder that says, by BB's thread id, which file is whose chat`, { cause: error });
   }
-  const chats: BbChat[] = [];
-  const unreadable: { thread: string; why: string }[] = [];
-  for (const [thread, file] of Object.entries(list)) {
+  const chats = Object.entries(list).map(([thread, file]) => ({ thread, read: () => {
     try {
-      chats.push({ thread, ...chatOf(ownFile(folder, file)) });
+      return chatOf(ownFile(folder, file));
     } catch (error) {
-      unreadable.push({ thread, why: error instanceof Unreadable ? error.message : "its file is not there, or cannot be read" });
+      throw error instanceof Unreadable ? error : new Unreadable("its file is not there, or cannot be read", { cause: error });
     }
-  }
+  } }));
   const listed = new Set([LIST, ...Object.values(list)]);
-  return { chats, unreadable, unlisted: readdirSync(folder).filter((name) => !listed.has(name)).length };
+  return { chats, unlisted: readdirSync(folder).filter((name) => !listed.has(name)).length };
 }
 
 /** Why a chat does not come, in words that hold nothing of it. */
-class Unreadable extends Error {}
+export class Unreadable extends Error {}
 
 function ownFile(folder: string, name: string): Buffer {
   // A name alone leads nowhere else, and a link might.
@@ -70,7 +69,8 @@ function ownFile(folder: string, name: string): Buffer {
 }
 
 const Line = z.object({ type: z.string(), id: z.string(), parentId: z.string().nullable(), timestamp: z.string() }).passthrough();
-type Line = z.output<typeof Line>;
+/** An entry's line in its file, by its first byte and the one after its last. */
+interface Place { readonly id: string; readonly parentId: string | null; readonly from: number; readonly to: number }
 const Part = z.object({ type: z.string() }).passthrough();
 const Content = z.union([z.string().transform((text) => [{ type: "text", text }]), z.array(Part)]);
 const Message = z.object({ role: z.string(), content: Content.optional(), timestamp: z.number().optional() }).passthrough();
@@ -80,6 +80,10 @@ const Call = z.object({ id: Name, name: Name, arguments: z.unknown() });
 const isObject = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
 const Result = z.object({ toolCallId: Name, toolName: Name, isError: z.boolean().catch(false) });
 const Press = z.object({ line: z.string(), label: z.string().optional() });
+/** What a page call of Exo's changed. BB drew a card for each of these (legacy/primary/host.ts there), and none of another shape. */
+const PAGE_CALL = "update_exosurface";
+const Changed = z.object({ cards: z.array(z.unknown()) });
+const Card = z.object({ surface: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/), revision: z.number().int(), action: z.unknown() });
 
 const parsed = (line: string): unknown => {
   try { return JSON.parse(line); } catch { return undefined; }
@@ -87,28 +91,61 @@ const parsed = (line: string): unknown => {
 /** A kind as the report names it: code's own names alone, as anything else might be somebody's words. */
 const kindOf = (...names: readonly unknown[]) => names.map((name) => (typeof name === "string" && /^[\w.-]{1,40}$/.test(name) ? name : "other")).join(" ");
 
-function chatOf(file: Buffer): Omit<BbChat, "thread"> {
+/** A kind of what did not come, in the words the chat's first note has for it. Others say it themselves. */
+const WORDS: readonly (readonly [RegExp, string])[] = [
+  [/^part thinking$/, "Exo's thoughts"],
+  [/^custom_message /, "notes to Exo that BB did not show"],
+  [/^custom /, "records of Exosurface's own"],
+  [/^message system$/, "instructions to Exo"],
+  [/^(model|thinking_level)_change$/, "changes of the model"],
+  [/^context_edit$/, "changes of what Exo was given"],
+];
+function noteOf(left: ChatCount["left"], pictures: number): string | undefined {
+  const all = new Map<string, number>();
+  for (const [kind, count] of [...Object.entries(left), ["pictures", pictures] as const]) {
+    const words = WORDS.find(([its]) => its.test(kind))?.[1] ?? kind;
+    if (count > 0) all.set(words, (all.get(words) ?? 0) + count);
+  }
+  return all.size === 0 ? undefined : `The turns below came from BB. What did not come along: ${[...all].map(([words, count]) => `${words} (${String(count)})`).join(", ")}.`;
+}
+
+/** The lines of a file, each only as long as it is looked at: a whole chat as one text takes twice its size and more. */
+function* linesOf(file: Buffer): Generator<{ readonly from: number; readonly to: number; readonly text: string }> {
+  for (let from = 0; from < file.length; ) {
+    const end = file.indexOf(10, from);
+    const to = end === -1 ? file.length : end;
+    const text = file.toString("utf8", from, to);
+    if (text.trim() !== "") yield { from, to, text };
+    from = to + 1;
+  }
+}
+
+function chatOf(file: Buffer): BbChat {
   const left: Record<string, number> = {};
   const leave = (kind: string, count = 1) => { if (count > 0) left[kind] = (left[kind] ?? 0) + count; };
-  const [head = "", ...lines] = file.toString("utf8").split("\n").filter((line) => line.trim() !== "");
-  if (!z.object({ type: z.literal("session"), version: z.literal(3) }).safeParse(parsed(head)).success) throw new Unreadable("its file is none of Pi's session files of version 3");
-  const entries = new Map<string, Line>();
+  const lines = linesOf(file);
+  const head = lines.next();
+  if (!z.object({ type: z.literal("session"), version: z.literal(3) }).safeParse(head.done === true ? undefined : parsed(head.value.text)).success) throw new Unreadable("its file is none of Pi's session files of version 3");
+  const entries = new Map<string, Place>();
   const parents = new Set<string>();
-  let last: Line | undefined;
-  for (const [at, line] of lines.entries()) {
-    const { data: entry } = Line.safeParse(parsed(line));
+  let last: Place | undefined;
+  let isTorn = false;
+  for (const { from, to, text } of lines) {
+    if (isTorn) throw new Unreadable("a line in the middle of its file cannot be read");
+    const { data: entry } = Line.safeParse(parsed(text));
     if (entry === undefined) {
-      if (at < lines.length - 1) throw new Unreadable("a line in the middle of its file cannot be read");
-      leave("unfinished last line");
+      isTorn = true;
       continue;
     }
+    const { id, parentId } = entry;
     // As Pi reads it: the later one counts.
-    if (entries.has(entry.id)) leave("line with the id of a later one");
-    entries.set(entry.id, entry);
-    if (entry.parentId !== null) parents.add(entry.parentId);
-    last = entry;
+    if (entries.has(id)) leave("line with the id of a later one");
+    last = { id, parentId, from, to };
+    entries.set(id, last);
+    if (parentId !== null) parents.add(parentId);
   }
-  const branch: Line[] = [];
+  if (isTorn) leave("unfinished last line");
+  const branch: Place[] = [];
   const seen = new Set<string>();
   for (let entry = last; entry !== undefined; ) {
     if (seen.has(entry.id)) throw new Unreadable("its entries go round in a circle");
@@ -136,17 +173,30 @@ function chatOf(file: Buffer): Omit<BbChat, "thread"> {
     if (part.type !== "toolCall") leave(kindOf("part", part.type));
     return [];
   }).join("\n"));
+  /** What Exo did to pages since the last words, as BB showed it: one note for all of it, where the next words stand. */
+  let pages = { drew: 0, edited: 0, failed: [] as string[], at: 0 };
+  const tellPages = () => {
+    const { drew, edited, failed, at } = pages;
+    const did = [drew > 0 && `drew ${drew === 1 ? "a page" : `${String(drew)} pages`}`, edited > 0 && (edited === 1 ? "edited a page" : `edited pages ${String(edited)} times`)].filter((one) => one !== false);
+    const lines = [...(did.length > 0 ? [`Exo ${did.join(" and ")}.`] : []), ...failed.map((why) => `Page update failed: ${why}`)];
+    if (lines.length > 0) rows.push({ who: "note", at, text: cut(lines.join("\n")) });
+    pages = { drew: 0, edited: 0, failed: [], at: 0 };
+  };
   let press: z.output<typeof Press> | undefined;
-  for (const entry of branch.toReversed()) {
+  for (const { from, to } of branch.toReversed()) {
+    const entry = Line.parse(parsed(file.toString("utf8", from, to)));
     const { data: message } = Message.safeParse(entry["message"]);
     const at = Math.floor(message?.timestamp ?? Date.parse(entry.timestamp));
     if (!Number.isSafeInteger(at)) throw new Unreadable("an entry of its file has no date");
     if (entry.type === "message" && message?.content !== undefined) {
       const { role, content } = message;
       if (role === "user") {
+        tellPages();
         const words = wordsOf(content);
         // As BB's own page shows it: the entry before a press's message has the words on the button.
-        rows.push({ who: "person", at, text: press?.line === words ? press.label ?? words : words });
+        const label = press?.line === words ? press.label : undefined;
+        if (label !== undefined) leave("what a press sent to Exo beside its button's words");
+        rows.push({ who: "person", at, text: label ?? words });
         press = undefined;
         continue;
       }
@@ -160,24 +210,50 @@ function chatOf(file: Buffer): Omit<BbChat, "thread"> {
           if (args !== call.arguments) leave("arguments that are no object");
           return [{ id: call.id, name: call.name, args: sizeOf(args) <= LONGEST ? args : { cut: cut(JSON.stringify(args)) } }];
         });
-        const failed = message["stopReason"] === "error" ? z.string().catch("").parse(message["errorMessage"]) : undefined;
+        const { stopReason, errorMessage: why } = message;
+        // BB showed why an answer ended, unless Exo went on with a tool.
+        const failed = stopReason !== "toolUse" && typeof why === "string" && why !== "" ? why : stopReason === "error" ? "" : stopReason === "aborted" ? "[Stopped in BB.]" : undefined;
+        if (failed === undefined && why !== undefined) leave("errors that BB did not show");
+        if (message["usage"] !== undefined) leave("model and cost of an answer");
         const text = wordsOf(content);
+        if (text !== "" || failed !== undefined) tellPages();
         if (text === "" && calls.length === 0 && failed === undefined) leave("message without words");
         else rows.push(...parted({ who: "exo", at, text, calls, ...(failed !== undefined && { failed: cut(failed) }) }));
         continue;
       }
       const { data: result } = Result.safeParse(message);
       if (role === "toolResult" && result !== undefined) {
-        rows.push({ who: "step", at, text: wordsOf(content), id: result.toolCallId, name: result.toolName, failed: result.isError });
+        const text = wordsOf(content);
+        rows.push({ who: "step", at, text, id: result.toolCallId, name: result.toolName, failed: result.isError });
+        if (message["details"] !== undefined && message["details"] !== null) leave("details of a tool's result");
+        if (message["nestedCalls"] !== undefined) leave("calls inside a tool's call");
+        if (result.toolName !== PAGE_CALL) continue;
+        pages.at = at;
+        if (result.isError) pages.failed.push(text.slice(0, 300).replace(/[\uD800-\uDBFF]$/, ""));
+        else for (const card of Changed.safeParse(message["details"]).data?.cards ?? []) {
+          const { data: its } = Card.safeParse(card);
+          if (its !== undefined) pages[its.action === "edited" ? "edited" : "drew"] += 1;
+        }
         continue;
       }
     }
-    if ((entry.type === "compaction" || entry.type === "branch_summary") && typeof entry["summary"] === "string") rows.push({ who: "summary", at, text: cut(entry["summary"]) });
-    else if (entry.type === "custom_message" && entry["display"] === true && Content.safeParse(entry["content"]).success) rows.push({ who: "exo", at, text: `[OptChat report]\n${wordsOf(Content.parse(entry["content"]))}`, calls: [] }); // As BB showed it.
-    else if (entry.type === "custom" && entry["customType"] === PRESS_ENTRY) press = Press.safeParse(entry["data"]).data;
+    // Pi has it as an entry, or as a message.
+    const report = entry.type === "custom_message" ? entry : entry.type === "message" && message?.role === "custom" ? message : undefined;
+    if ((entry.type === "compaction" || entry.type === "branch_summary") && typeof entry["summary"] === "string") {
+      tellPages();
+      rows.push({ who: "summary", at, text: cut(entry["summary"]) });
+      if (entry["details"] !== undefined) leave("details of a summary");
+    } else if (report?.["display"] === true && Content.safeParse(report.content).success) {
+      tellPages();
+      rows.push({ who: "exo", at, text: `[OptChat report]\n${wordsOf(Content.parse(report.content))}`, calls: [] }); // As BB showed it.
+    } else if (entry.type === "custom" && entry["customType"] === PRESS_ENTRY) press = Press.safeParse(entry["data"]).data;
     else leave(entry.type === "message" ? kindOf("message", message?.role) : "customType" in entry ? kindOf(entry.type, entry["customType"]) : kindOf(entry.type));
   }
-  const kinds: Record<string, number> = { person: 0, exo: 0, step: 0, summary: 0 };
+  tellPages();
+  const [first] = rows;
+  const note = noteOf(left, pictures);
+  if (first !== undefined && note !== undefined) rows.unshift({ who: "note", at: first.at, text: note });
+  const kinds: Record<string, number> = { person: 0, exo: 0, step: 0, summary: 0, note: 0 };
   for (const { who } of rows) kinds[who] = (kinds[who] ?? 0) + 1;
   return {
     rows, digest: digestOf(rows),
@@ -188,16 +264,18 @@ function chatOf(file: Buffer): Omit<BbChat, "thread"> {
 /** An answer whose calls are too many for one step, as several: the first has its words, the last why it failed. */
 function parted({ calls, text, failed, ...own }: Extract<Row, { who: "exo" }>): Row[] {
   const parts: (typeof calls)[] = [[]];
-  // What a text and an error may take is kept free in each.
-  let free = PART - 2 * LONGEST;
-  for (const call of calls) {
-    const size = sizeOf(call);
-    if (size > free && parts.at(-1)?.length !== 0) {
+  let used = text === "" ? 0 : sizeOf(text);
+  const add = (size: number) => {
+    if (used > 0 && used + size > PART) {
       parts.push([]);
-      free = PART - 2 * LONGEST;
+      used = 0;
     }
+    used += size;
+  };
+  for (const call of calls) {
+    add(sizeOf(call));
     parts.at(-1)?.push(call);
-    free -= size;
   }
+  if (failed !== undefined) add(sizeOf(failed));
   return parts.map((its, at) => ({ ...own, text: at === 0 ? text : "", calls: its, ...(failed !== undefined && at === parts.length - 1 && { failed }) }));
 }

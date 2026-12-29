@@ -6,7 +6,7 @@ import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { AgentKind } from "@earendil-works/pi-roam/v1/sessions";
 import { SurfaceReport } from "../contract.ts";
 import { type Checked, PART, type Row } from "../earlier-chat/contract.ts";
-import type { BbChat } from "./chats.ts";
+import { type BbChat, type ChatCount, type ListedChat, Unreadable } from "./chats.ts";
 import { chatOn, type Connection, homeOf, sessionsOf, unlessRefused } from "./import.ts";
 import { said } from "./said.ts";
 
@@ -14,11 +14,13 @@ import { said } from "./said.ts";
 export interface Which { readonly at: number; readonly session: SessionId }
 /**
  * `here`: it was brought before. `busy`: Exo is at work there, or something waits, so nothing changed for the person: it is to be run
- * again. `spoiled`: how many conversations an earlier run left that did not read back as the file has it. `placeless`: no surface has a place that names it.
+ * again. `count`: of its file. `spoiled`: how many conversations an earlier run left that did not read back as the file has it. `placeless`: no surface has a place that names it.
  */
 export type Brought = { readonly thread: string } & (
-  | { readonly kind: "placeless" | "empty" }
-  | (Which & ({ readonly kind: "brought"; readonly checked: Checked; readonly spoiled: number } | { readonly kind: "here" | "busy" } | { readonly kind: "failed"; readonly why: string }))
+  | { readonly kind: "placeless" }
+  | { readonly kind: "unreadable"; readonly why: string }
+  | { readonly kind: "empty"; readonly count: ChatCount }
+  | (Which & { readonly count: ChatCount } & ({ readonly kind: "brought"; readonly checked: Checked; readonly spoiled: number } | { readonly kind: "here" | "busy" } | { readonly kind: "failed"; readonly why: string }))
 );
 /** `said`: how many entries came since into the chat that is left, and are not in the one that is shown again. */
 export type Back = Which & ({ readonly kind: "back"; readonly said: number } | { readonly kind: "none" | "busy" });
@@ -41,8 +43,8 @@ export async function surfacesOf(roam: Connection, only?: string): Promise<Which
   }
 }
 
-/** Brings `chats` into those of `among` whose places name them. The rest of the chats is told as placeless only when all surfaces are asked. */
-export async function bringChats(roam: Connection, chats: readonly BbChat[], among: readonly Which[]): Promise<Brought[]> {
+/** Brings `chats` into those of `among` whose places name them, one after the other: no other is read. */
+export async function bringChats(roam: Connection, chats: readonly ListedChat[], among: readonly Which[]): Promise<Brought[]> {
   const places = new Map<string, Which>();
   for (const which of among) {
     // Refused on one of somebody else's where this person may only read.
@@ -50,21 +52,32 @@ export async function bringChats(roam: Connection, chats: readonly BbChat[], amo
     if (stands !== undefined && stands.thread !== null) places.set(stands.thread, which);
   }
   const outcomes: Brought[] = [];
-  for (const chat of chats) {
-    const { thread } = chat;
+  for (const { thread, read } of chats) {
     const which = places.get(thread);
-    if (which === undefined) outcomes.push({ thread, kind: "placeless" });
-    else if (chat.rows.length === 0) outcomes.push({ thread, kind: "empty" });
-    else try {
-      outcomes.push({ thread, ...which, ...(await brought(roam, which.session, chat)) });
+    if (which === undefined) {
+      outcomes.push({ thread, kind: "placeless" });
+      continue;
+    }
+    let chat: BbChat;
+    try {
+      chat = read();
     } catch (error) {
-      outcomes.push({ thread, ...which, kind: "failed", why: said(error) });
+      if (!(error instanceof Unreadable)) throw error;
+      outcomes.push({ thread, kind: "unreadable", why: error.message });
+      continue;
+    }
+    const { count } = chat;
+    if (chat.rows.length === 0) outcomes.push({ thread, kind: "empty", count });
+    else try {
+      outcomes.push({ thread, ...which, count, ...(await brought(roam, which.session, thread, chat)) });
+    } catch (error) {
+      outcomes.push({ thread, ...which, count, kind: "failed", why: said(error) });
     }
   }
   return outcomes;
 }
 
-const brought = (roam: Connection, session: SessionId, { thread, digest, rows }: BbChat) =>
+const brought = (roam: Connection, session: SessionId, thread: string, { digest, rows }: BbChat) =>
   chatOn(roam, session, async (chat): Promise<{ kind: "here" | "busy" } | { kind: "brought"; checked: Checked; spoiled: number }> => {
     const { main, former } = await chat.shown({}, context);
     if (former !== null) {
@@ -159,7 +172,11 @@ async function makeMain(roam: Connection, session: SessionId, conversation: Conv
 
 function partOf(rows: readonly Row[], from: number): Row[] {
   let bytes = 0;
-  const rest = rows.slice(from);
-  const end = rest.findIndex((row, at) => (bytes += Buffer.byteLength(JSON.stringify(row))) > PART && at > 0);
-  return end === -1 ? rest : rest.slice(0, end);
+  let end = from;
+  for (const row of rows.slice(from, from + 1_000)) {
+    bytes += Buffer.byteLength(JSON.stringify(row));
+    if (bytes > PART && end > from) break;
+    end += 1;
+  }
+  return rows.slice(from, end);
 }
