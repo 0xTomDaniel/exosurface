@@ -2,8 +2,10 @@
 // whole conversation, and is a section of the system prompt. Said: it happened and never changes, and is an entry. Now: it is made
 // new for each request, read last, and saved nowhere: `present`. So a model never reads an old state beside the new one, and all
 // before it is what the request before had, letter for letter, which a provider's cache finds again. It knows no surface.
+// Claude alone is sent the earlier texts again, in a form it does not read, or it loses the thinking that followed them (#748).
+import { createHash } from "node:crypto";
 import { awaitWithContext, type Context, withAbortSignal } from "@earendil-works/pi-roam/v1";
-import { type ConversationId, defineExtension, type Extension, GenerationTask, hook, type HookApi, type Message } from "@earendil-works/pi-roam/v1/worker";
+import { type ConversationId, defineExtension, type Extension, GenerationTask, hook, type HookApi, isContextOverflow, type Message } from "@earendil-works/pi-roam/v1/worker";
 
 /** What is so now, for one request; undefined where there is nothing to say. `context` ends when the time for it is over. */
 export type Render = (request: { readonly messages: readonly Message[] }, api: HookApi, context: Context) => string | undefined | Promise<string | undefined>;
@@ -17,12 +19,17 @@ const UNREAD = "This could not be read at this request. What it was before may n
 export function present(name: string, renders: Readonly<Record<string, Render>>): Extension {
   /** The text in the request under way of each conversation, for the body made of it. */
   const texts = new Map<ConversationId, string>();
+  const sent = sentTexts();
+  /** The conversations whose request under way has Claude's own form, and the models that were refused with it. */
+  const formed = new Set<ConversationId>();
+  const refused = new Set<string>();
   return defineExtension({
     name,
     hooks: [
       hook(GenerationTask, {
         beforeRequest: async (request, api, context) => {
           texts.delete(api.conversationId);
+          formed.delete(api.conversationId);
           const places = await Promise.all(Object.entries(renders).map(([key, render]) => placeOf(key, render, request, api, context)));
           const given = places.filter((place) => place !== undefined);
           if (given.length === 0) return undefined;
@@ -33,10 +40,17 @@ export function present(name: string, renders: Readonly<Record<string, Render>>)
         },
         beforeProviderRequest: ({ model, payload }, api) => {
           const text = texts.get(api.conversationId);
-          return text === undefined ? undefined : { payload: placed(model.api, payload, text) };
+          if (text === undefined) return undefined;
+          const own = takesTurnScoped(model) && !refused.has(`${model.provider}/${model.id}`) ? turnScoped(payload, text, api.conversationId, sent) : undefined;
+          if (own !== undefined) formed.add(api.conversationId);
+          return { payload: own ?? placed(model.api, payload, text) };
         },
-        afterResponse: (_message, api) => {
-          texts.delete(api.conversationId);
+        // The text stays until the next request: Pi Roam sends a request again to keep a provider's cache warm, and it has to be the same.
+        afterResponse: (message, api) => {
+          if (!formed.delete(api.conversationId) || message.stopReason !== "error" || !/^400\b/.test(message.errorMessage ?? "") || isContextOverflow(message)) return;
+          refused.add(`${message.provider}/${message.model}`);
+          // Pi reads the words of the error after this hook, and makes the attempt again after a server error.
+          message.errorMessage = `${message.errorMessage ?? ""}\nThis request had the state in a form of Claude's own. It is made again in the plain one, as after a server error.`;
         },
       }),
     ],
@@ -90,7 +104,7 @@ function asDeveloper(input: readonly unknown[], text: string): readonly unknown[
 /**
  * pi-ai marks the end of the last message for the cache, which here is gone at the next request. So the mark goes to the last block
  * before the text that may carry one: measured on Claude Opus 5.6, all that lasts was found, 4 of 4. Claude drops the thinking of its
- * earlier answers then, since the text they followed is gone. pi-ai may put system messages of its own after the text.
+ * earlier answers then, since the text they followed is gone; `turnScoped` keeps it. pi-ai may put system messages of its own after the text.
  */
 function markedBefore(messages: readonly unknown[], text: string): readonly unknown[] {
   const at = messages.findLastIndex((message) => !isFields(message) || message["role"] !== "system");
@@ -121,3 +135,82 @@ function markedBefore(messages: readonly unknown[], text: string): readonly unkn
 }
 /** The kinds of block that may carry Claude's mark for the cache. */
 const MARKED: ReadonlySet<unknown> = new Set(["text", "image", "tool_result"]);
+
+const TURN_SCOPED = "mid-conversation-system-clear-at-2026-08-21";
+/** Whether Pi lists the model as one that takes system messages in mid-conversation; of those that speak this API, only Claude's are. */
+function takesTurnScoped({ api, compat }: { readonly api: string; readonly compat?: unknown }): boolean {
+  return api === "anthropic-messages" && isFields(compat) && compat["supportsMidConvoSystemMessages"] === true;
+}
+
+/**
+ * `payload` with `text`, and each earlier text where it stood, as system messages that Claude reads only until the next message of the
+ * user's: https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages. Its thinking is bound to all that stood
+ * before it, so what is gone or changed there costs it that thinking. Undefined where the API refuses such a message: it stands behind a
+ * message of the user's, and before an answer or last.
+ */
+function turnScoped(payload: unknown, text: string, conversation: ConversationId, sent: SentTexts): Fields | undefined {
+  if (!isFields(payload) || !Array.isArray(payload["messages"])) return undefined;
+  const messages = markedBefore(payload["messages"], text);
+  const at = messages.findLastIndex((message) => roleOf(message) !== "system");
+  if (!holds(messages[at], text) || roleOf(messages[at - 1]) !== "user") return undefined;
+  const lasting = messages.slice(0, at);
+  // A text's place is known by all that stands before it. What a summary, an edit or another model changed there has no text any more.
+  const before = createHash("sha256");
+  const places = lasting.map((message, index) => {
+    before.update(steady(message));
+    const next = lasting.slice(index + 1).find((one) => roleOf(one) !== "system");
+    return roleOf(message) === "user" && (index === at - 1 || roleOf(next) === "assistant") ? before.copy().digest("base64") : undefined;
+  });
+  const earlier = sent.goOn(conversation, places.filter((place) => place !== undefined), text);
+  const scoped = (words: string) => ({ role: "system", clear_at: "next_user_message", content: [{ type: "text", text: words }] });
+  const betas: readonly unknown[] = Array.isArray(payload["betas"]) ? payload["betas"] : [];
+  return {
+    ...payload,
+    betas: [...new Set([...betas, TURN_SCOPED])],
+    messages: [
+      ...lasting.flatMap((message, index) => {
+        const words = earlier.get(places[index] ?? "");
+        return words === undefined ? [message] : [message, scoped(words)];
+      }),
+      ...messages.slice(at + 1),
+    ],
+  };
+}
+const roleOf = (message: unknown): unknown => (isFields(message) ? message["role"] : undefined);
+/** A message as it is at every request: without the mark for the cache, which moves on, and for which pi-ai writes a text as a block. */
+function steady(message: unknown): string {
+  const whole = isFields(message) && typeof message["content"] === "string" ? { ...message, content: [{ type: "text", text: message["content"] }] } : message;
+  return JSON.stringify(whole, (key, value: unknown) => (key === "cache_control" ? undefined : value));
+}
+
+/** The most letters of sent texts kept: about a hundred of a full view. Each request carries them all again, and Anthropic takes 32 MB. */
+const MOST_LETTERS = 2_000_000;
+interface SentTexts {
+  /** Keeps `text` at the last of `places`, and lets go of what the conversation has elsewhere. Gives the text of each place that has one. */
+  goOn(conversation: ConversationId, places: readonly string[], text: string): ReadonlyMap<string, string>;
+}
+/**
+ * The texts sent to Claude, each by its place, in this worker's memory alone: never in the thread, on a disk or in a search. After the worker
+ * went they are gone, and Claude loses its thinking up to there once.
+ */
+function sentTexts(): SentTexts {
+  const held = new Map<ConversationId, ReadonlyMap<string, string>>();
+  return {
+    goOn: (conversation, places, text) => {
+      const [was, last] = [held.get(conversation), places.at(-1)];
+      const goes = new Map(places.flatMap((place) => {
+        const words = place === last ? text : was?.get(place);
+        return words === undefined ? [] : [[place, words] as const];
+      }));
+      held.set(conversation, goes);
+      let letters = 0;
+      for (const texts of held.values()) for (const { length } of texts.values()) letters += length;
+      if (letters <= MOST_LETTERS || last === undefined) return goes;
+      // All at once: with the oldest gone alone, Claude would lose its thinking at every request from then on.
+      held.clear();
+      const alone = new Map([[last, text]]);
+      held.set(conversation, alone);
+      return alone;
+    },
+  };
+}
