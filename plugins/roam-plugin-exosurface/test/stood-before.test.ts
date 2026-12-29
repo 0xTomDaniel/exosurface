@@ -301,7 +301,7 @@ void it("shared-page#acceptance-old-words: a list that goes on after a new versi
   assert.deepEqual(found.toSorted(), lines.map(({ block: { ref } }) => ref).toSorted());
 });
 
-void it("shared-page#acceptance-old-words: a line that went is found also when another one says the same or always had its words in it; one joined to another line is not; one split in the middle is, as it stands whole nowhere", async () => {
+void it("shared-page#acceptance-old-words: a line that went is found also when another one says the same, or has its words in it, before or since; one joined to another line is not, while its words stand there; one split in the middle is, as it stands whole nowhere", async () => {
   const { session, page } = await surfaceOf(line("a", "Team standup"), line("b", "Team standup"), line("b2", "Notes of the Team standup"), line("c", ""), line("d", "Packing list"), line("e", "Plans: "), line("f", "Harbour walk"), line("g", ""));
   // Typed, as a split is at a letter someone marked.
   const typist = await (await page.text("g")).typist(), typed = typist.batch("Boat at noon");
@@ -319,4 +319,10 @@ void it("shared-page#acceptance-old-words: a line that went is found also when a
   assert.deepEqual(await found(), [["a"], [], [], ["g"]], "before a version");
   named(await page.finish("two"));
   assert.deepEqual(await found(), [["a"], [], [], ["g"]], "and in one");
+  // A later line has the words of one that went; a line that others were joined to is itself joined, and then changed.
+  done(await page.act(line("z", "Minutes, Team standup and Boat at noon")));
+  done(await page.act({ do: "join", ref: "c", into: "b2" }));
+  assert.deepEqual(await found(), [["a"], [], [], ["g"]], "a line that says them since is another one");
+  done(await page.act(text("b2", "Packing list", "Bags")));
+  assert.deepEqual(await found(), [["a"], ["c", "d"], [], ["g"]], "changed where they went");
 });
