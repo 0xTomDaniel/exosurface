@@ -14,6 +14,7 @@ import { CommentPlaces } from "./editor/comment-places.ts";
 import { SurfaceRemoved, useExoMarks, useRound } from "./editor/exo-marks-live.tsx";
 import { useExoCursor } from "./editor/exo-cursor-live.tsx";
 import { BarButton } from "./editor/exo-more.tsx";
+import { askedOf, useQuestions } from "./editor/exo-asks.tsx";
 import { ExoBar, ExoCircle, isLooking } from "./editor/exo-status.tsx";
 import { KeptLetters, useKeptText, useLetters } from "./editor/kept-text.tsx";
 import { useCursorBack, useNoField } from "./editor/cursor-back.ts";
@@ -369,6 +370,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
     queueMicrotask(() => { page?.renewed(); });
   }, [page, place.page]);
   const { paused } = exo;
+  const questions = useQuestions(session);
   const looks = waiting.filter(({ kind }) => kind === "look");
   const status = { exo, sending: looks.some(({ state }) => state !== "again") };
   // While the page has no delivery, as when it takes the surface back, a look would go nowhere; of a person who may not edit it would be refused.
@@ -409,7 +411,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   return (
     <div className={versions.isLooking ? "exo-editor looks" : "exo-editor"}>
       {versions.look}
-      <ExoBar {...status} waiting={waits} said={versions.said} note={note} t={t} onPause={mayType ? pause : undefined}>
+      <ExoBar {...status} waiting={waits} said={versions.said} note={note} asks={askedOf(questions, exo, me?.kind === "person" ? me.person : undefined)} t={t} onPause={mayType ? pause : undefined}>
         {versions.undo}
         {newsSays !== undefined && <BarButton id="news" name={newsSays}><span ref={setNews} className="news" /></BarButton>}
         {presence.find}

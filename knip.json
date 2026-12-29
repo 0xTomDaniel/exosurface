@@ -99,6 +99,8 @@
         "demo/navigation.ts",
         "demo/new-surface.ts",
         "demo/working.ts",
+        "demo/asks.ts",
+        "demo/asks-before/{contract,server,web,worker}.{ts,tsx}",
         "demo/home-stays.ts",
         "demo/naming.ts",
         "demo/live-document.ts",
