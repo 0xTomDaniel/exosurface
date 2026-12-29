@@ -67,6 +67,14 @@ export const messages = surfacesPlugin.messages({
     exoRestsPaused: "Exo is paused",
     exo: "Exo",
     fieldAsk: "Ask or tell Exo anything",
+    fieldBlocks: (count: number) => (count === 0 ? "Removed blocks" : count === 1 ? "1 block" : `${String(count)} blocks`),
+    fieldAskAbout: (what: string) => `Ask Exo about ${what}`,
+    fieldBlocksOff: (count: number) => (count === 1 ? "Take the block off" : "Take the blocks off"),
+    fieldBlocksGone: (gone: number, left: number) => (left > 0
+      ? `${String(gone)} of the blocks you selected ${gone === 1 ? "was" : "were"} removed. Exo is asked about the ${left === 1 ? "one that is" : `${String(left)} that are`} left.`
+      : gone === 1
+        ? "The block you selected was removed. Your words are still here. Take it off to ask about the whole surface."
+        : "The blocks you selected were removed. Your words are still here. Take them off to ask about the whole surface."),
     fieldComment: "Comment on",
     fieldCommentHint: "Write a comment",
     fieldReply: "Reply to",

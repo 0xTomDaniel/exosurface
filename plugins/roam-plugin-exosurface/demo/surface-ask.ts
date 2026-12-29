@@ -1,4 +1,4 @@
-// `demo/surface ask`: an estimate asked for at the circle of an empty surface, and a new one at the press of its button; then every way to ask Exo on an open surface, and its answer there. On a new surface the circle opens by itself;
+// `demo/surface ask`: an estimate asked for at the circle of an empty surface, and a new one at the press of its button; then every way to ask Exo on an open surface, and its answer there, the last about three selected lines, which it changes. On a new surface the circle opens by itself;
 // the circle is always about the whole surface, whose request is a line in view; a question about a line, by its Comment and by @Exo, is a comment on it. Only the model is scripted.
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -6,6 +6,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { commentedServer, screenOf } from "../test/comments/screen.ts";
 import { insert, plain } from "../test/every-kind.ts";
+import { keepingOn } from "../test/keeping-hands.ts";
+import { handleOn } from "../test/moving-hands.ts";
 import { clientOf, exoOf, personAt, startServer } from "../test/support.ts";
 import { dataIn, drawTotal, PRESS, startSession, TOOLS } from "./estimate.ts";
 import { limited } from "./limits.ts";
@@ -112,8 +114,68 @@ async function estimated(pictures: string): Promise<void> {
   }
 }
 
+const TRIP = [
+  ["bags", "Pack the bags on Friday evening"],
+  ["train", "Book the train to Lisbon before the prices go up", "Book the train"],
+  ["door", "Lock the front door and the one to the garden", "Lock both doors"],
+  ["keys", "Leave the keys with the neighbour on the second floor", "Leave the keys next door"],
+  ["go", "Leave at nine"],
+] as const;
+/** Exo makes each line shorter that the request it got is about, and says nothing. */
+const shortening: Script = ({ messages }) => {
+  const last = messages.at(-1);
+  const act = last?.role === "user" ? (dataIn(wordsOf(last), "surface-act") as { readonly about?: readonly string[] } | null) : null;
+  const edits = TRIP.flatMap(([ref, old, short]) => (act?.about?.includes(ref) ? [{ ref, old, new: short ?? "changed" }] : []));
+  return edits.length === 0 ? { say: "" } : { run: `const { revision } = await tools.${TOOLS}__read({});\nreturn await tools.${TOOLS}__change({ revision, edits: ${JSON.stringify(edits)} });` };
+};
+/** Ann selects three lines, asks Exo at the circle to shorten them, and sees exactly those three changed: by mouse on a wide page, by finger on a phone. */
+async function selected(pictures: string): Promise<void> {
+  const model = await scriptedModel(shortening);
+  try {
+    const server = await startServer();
+    try {
+      const ann = await personAt(server, "Ann");
+      for (const viewport of [WIDE, NARROW]) {
+        const session = await startSession(server, ann, model);
+        const hers = await clientOf(server, ann, session);
+        assert.ok((await hers.act(...TRIP.map(([ref, words]) => insert(ref, plain, { "": words })))).ok);
+        const page = await screenOf(server, ann, session, viewport);
+        try {
+          const [keeps, width] = [keepingOn(page.browser), String(viewport.width)];
+          if (viewport.phone) await handleOn(page.browser).tap("train", "Select more");
+          else await keeps.hold("train", "shift");
+          await keeps.hold("keys", viewport.phone ? "tap" : "shift");
+          await keeps.chosen(["train", "door", "keys"]);
+          await page.click("Ask Exo");
+          await page.type("Shorten these");
+          const says = await page.browser.evaluate<string>(SAYS);
+          console.log(`${width} wide, three lines selected, the circle: ${says}`);
+          assert.equal(says, '3 blocks / "Shorten these", the cursor in it');
+          await page.browser.screenshot(join(pictures, `ask-selected-${width}.png`));
+          await page.enter();
+          // With the mark of what Exo did: on those three alone.
+          await page.wait(`JSON.stringify([...document.querySelectorAll(".sheet .b")].map((one) => [one.querySelector(".txt").textContent, one.matches(".add")])) === ${JSON.stringify(JSON.stringify(TRIP.map(([, words, short]) => [short ?? words, short !== undefined])))}`);
+          await page.wait(`document.querySelector(".exo-circle [role=img]").ariaLabel === "Exo is at rest"`);
+          console.log(`sent; the surface shows: ${(await hers.read()).blocks.map(({ words }) => words[""]).join(" | ")}`);
+          assert.deepEqual([await page.texts(), await page.box(), await page.browser.evaluate(`document.querySelectorAll(".sheet .tail button").length`)], [[], null, 0]);
+          await page.browser.screenshot(join(pictures, `ask-selected-done-${width}.png`));
+          assert.deepEqual([page.errors(), server.errors], [[], []]);
+        } finally {
+          await page.close();
+        }
+      }
+      console.log("ok shared-page#acceptance-ask-on-block: Exo changed exactly the three selected lines; no comment and no new line");
+    } finally {
+      await server.close(context);
+    }
+  } finally {
+    await model.close();
+  }
+}
+
 export async function ask(pictures: string): Promise<void> {
   await estimated(pictures);
+  await selected(pictures);
   const blank = await openSurface([], WIDE);
   try {
     const { browser } = blank;

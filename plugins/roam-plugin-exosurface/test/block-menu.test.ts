@@ -164,7 +164,7 @@ void it("a duplicate stands right below its block with the same words and values
     await his.tap("day", "Duplicate");
     for (const one of [hers, his]) await one.shows(["Monday", "Monday", "Pack bags", "Book the train", "Lock the door", "Pack bags", "Lock the door"]);
     await hers.key("a-columns", "Enter");
-    assert.deepEqual(await hers.items(), [KEEP, "Duplicate", "Move up", "Delete"]);
+    assert.deepEqual(await hers.items(), ["Ask Exo", KEEP, "Duplicate", "Move up", "Delete"]);
     await hers.byKeys(surface.press, "Duplicate");
     for (const one of [hers, his]) await one.shows(["Monday", "Monday", "Pack bags", "Book the train", "Lock the door", "Pack bags", "Lock the door", "Pack bags", "Lock the door"]);
     await surface.saved((blocks) => {

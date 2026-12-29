@@ -37,10 +37,13 @@ export interface AskingProps {
   readonly agent: string;
   readonly at: FieldAt;
   readonly onAt: (change: FieldAt | ((was: FieldAt) => FieldAt)) => void;
-  /** What the words are, before the words they are about. Absent: a request about the whole surface. */
+  /** The circle, or its key: the person wants to ask Exo. */
+  readonly onAsk: () => void;
+  /** What the words are and are about. Absent: a request about the whole surface. */
   readonly pill: {
     readonly says: string;
-    readonly words: string;
+    /** The field's name, where that says more than the pill. */
+    readonly name?: string;
     /** The person wants to see what they write about. */
     readonly onPress: () => void;
     /** Takes the pill off. Absent: it stays. */
@@ -59,7 +62,7 @@ export interface AskingProps {
   readonly children: ReactNode;
 }
 
-export function Asking({ agent, at, onAt, pill, note, hint, words, onWords, sends, onSend, children }: AskingProps) {
+export function Asking({ agent, at, onAt, onAsk, pill, note, hint, words, onWords, sends, onSend, children }: AskingProps) {
   const root = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const go = useRef<HTMLButtonElement>(null);
@@ -74,7 +77,7 @@ export function Asking({ agent, at, onAt, pill, note, hint, words, onWords, send
   };
   const press = () => {
     if (at.open) shut();
-    else onAt({ target: { to: "exo" }, open: true });
+    else onAsk();
   };
   const send = () => {
     const said = words.trim();
@@ -158,7 +161,7 @@ export function Asking({ agent, at, onAt, pill, note, hint, words, onWords, send
         {pill && (
           // The cursor stays where the person writes.
           <div className="what" onMouseDown={(event) => { event.preventDefault(); }}>
-            <button type="button" className="pill" onClick={pill.onPress}>{`${pill.says} “${pill.words}”`}</button>
+            <button type="button" className="pill" onClick={pill.onPress}>{pill.says}</button>
             {pill.off && <button type="button" className="off" aria-label={pill.off.says} title={pill.off.says} onClick={pill.off.onPress}>×</button>}
           </div>
         )}
@@ -166,7 +169,7 @@ export function Asking({ agent, at, onAt, pill, note, hint, words, onWords, send
           ref={box}
           rows={1}
           maxLength={4000}
-          aria-label={pill ? `${pill.says} “${pill.words}”` : `Ask ${agent}`}
+          aria-label={pill ? pill.name ?? pill.says : `Ask ${agent}`}
           aria-describedby={note === undefined ? undefined : noted}
           placeholder={hint}
           value={words}

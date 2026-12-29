@@ -3,11 +3,12 @@
 // comment or reply is surface-comments.tsx's to send.
 import { arr, bool, map, nullable, obj, opt, type SessionId, type Static, str } from "@earendil-works/pi-roam/v1";
 import { plugin, useMessages, usePageSlot } from "@earendil-works/pi-roam/v1/web";
-import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import { type ReactNode, type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useRef } from "react";
 import type { Settled } from "../deliver.ts";
 import { messages } from "../messages.ts";
 import { brought, inFrontOf, keyOf, UnsentSlot, written } from "../unsent-comments.ts";
 import { Asking, type AskingProps, isTyping, offerField } from "./asking.tsx";
+import { type AskedPage, useLeft } from "./asking-blocks.ts";
 import "./asking.css";
 import { followLines, type LineAsk, OWN_LINE } from "./asking-line.ts";
 import type { Ref } from "./blocks.ts";
@@ -16,6 +17,8 @@ import type { Ref } from "./blocks.ts";
 const Asks = obj({
   /** The request being written, at `WHOLE`. A browser may still have words by a block there: they were to be a comment on it. */
   words: map(str()),
+  /** The blocks that request is about, as the person selected them. Absent or empty: the whole surface. */
+  about: opt(arr(str())),
   /** The questions on their way. */
   sent: arr(obj({
     /** The act's own id, the same when it is sent again. */
@@ -26,6 +29,8 @@ const Asks = obj({
     comment: nullable(obj({ message: str(), thread: str() })),
     /** Where the words for the whole surface are to stand on it, as a new line `ref`. */
     line: opt(obj({ ref: str(), parent: nullable(str()), before: nullable(str()) })),
+    /** The selected blocks it is about: it stands nowhere on the surface. */
+    about: opt(arr(str())),
     text: str(),
     /** What the person finished before it, which goes along. */
     finished: arr(str()),
@@ -36,6 +41,8 @@ const Asks = obj({
 type Asks = Readonly<Static<typeof Asks>>;
 export type SentAsk = Readonly<Asks["sent"][number]>;
 const WHOLE = "";
+/** The blocks the unsent request is about; undefined: the whole surface. */
+const aboutIn = ({ about }: Pick<Asks, "about">) => (about?.length ? about : undefined);
 /** How long the circle is there alone on a new surface. */
 const MEET_MS = 1200;
 
@@ -80,6 +87,10 @@ export interface AskExoProps extends Pick<AskingProps, "at" | "onAt"> {
   /** What the blocks stand in, each a `.b` with its ref in `data-id`. */
   readonly box: HTMLElement | null;
   readonly wordsOf: (ref: Ref) => string;
+  /** Where the person selects blocks. Undefined until it is there. */
+  readonly page: AskedPage | undefined;
+  /** Gets what opens the field for a request, about the blocks selected then if there are any. */
+  readonly opener: RefObject<(() => void) | null>;
   /** Nothing was ever on the surface, and the person may write on it. */
   readonly isNew: boolean;
   /** Sends one, once however often it is given; another function once it goes another way. Absent: not now. */
@@ -98,11 +109,20 @@ export interface AskExoProps extends Pick<AskingProps, "at" | "onAt"> {
   readonly children: ReactNode;
 }
 
-export function AskExo({ session, box, wordsOf, isNew, send, newId, asked, takeAlong, posted, ended, at, onAt, now, children }: AskExoProps) {
+export function AskExo({ session, box, wordsOf, page, opener, isNew, send, newId, asked, takeAlong, posted, ended, at, onAt, now, children }: AskExoProps) {
   const [asks, setAsks] = usePageSlot(AsksSlot, session);
   const [unsent, setUnsent] = usePageSlot(UnsentSlot, session);
   const { t } = useMessages(messages);
   const { target } = at;
+  const about = aboutIn(asks);
+  const { refs: left, words: onlyWords = "" } = useLeft(page, about ?? []);
+  const askNow = () => {
+    const chosen = page?.chosen() ?? [];
+    // Selected anew, they take the place of those before; with none selected those stay.
+    if (chosen.length > 0) setAsks((was) => ({ ...was, about: [...chosen] }));
+    onAt({ target: { to: "exo" }, open: true });
+  };
+  useImperativeHandle(opener, () => askNow);
   const follow = async (ask: SentAsk, end: Promise<Settled>) => {
     const how = await end;
     // The next page that has the surface sends it.
@@ -111,6 +131,8 @@ export function AskExo({ session, box, wordsOf, isNew, send, newId, asked, takeA
     if (how.how === "refused" && block !== null) setUnsent((was) => brought(was, keyOf({ to: "comment", block }), ask.text));
     setAsks(({ words, sent, ...was }) => ({
       ...was,
+      // Those selected since for the next request stay.
+      ...(how.how === "refused" && ask.about && !aboutIn(was) && { about: ask.about }),
       words: how.how === "refused" && block === null ? { ...words, [WHOLE]: inFrontOf(words[WHOLE] ?? "", ask.text) } : words,
       sent: sent.filter(({ cause }) => cause !== ask.cause),
     }));
@@ -122,9 +144,9 @@ export function AskExo({ session, box, wordsOf, isNew, send, newId, asked, takeA
   useLayoutEffect(() => {
     again.current = () => { if (send) for (const ask of asks.sent) void follow(ask, send(ask)); };
   });
-  const ask = (about: Pick<SentAsk, "block" | "comment" | "line">, text: string) => {
+  const ask = (what: Pick<SentAsk, "block" | "comment" | "line" | "about">, text: string) => {
     if (send === undefined) return;
-    const one = { cause: newId(), ...about, text, finished: [...takeAlong()] };
+    const one = { cause: newId(), ...what, text, finished: [...takeAlong()] };
     setAsks((was) => ({ ...was, sent: [...was.sent, one] }));
     const end = send(one);
     void follow(one, end);
@@ -173,19 +195,30 @@ export function AskExo({ session, box, wordsOf, isNew, send, newId, asked, takeA
     };
   }, [meets, box, setAsks, onAt]);
   const gone = now === undefined || now.is === "there" || now.is === "resolved" ? undefined : GONE[now.is];
+  const blocks = onlyWords.trim() !== "" ? `“${onlyWords}”` : t("fieldBlocks", left.length);
+  const takeOff = () => {
+    setAsks((was) => ({ ...was, about: [] }));
+    page?.endChoice();
+  };
   const field = target.to === "exo"
     ? {
-      pill: undefined, note: undefined, hint: t("fieldAsk"), sends: t("fieldSend"),
+      pill: about && {
+        says: blocks, name: t("fieldAskAbout", blocks),
+        onPress: () => { page?.show(left); },
+        off: { says: t("fieldBlocksOff", about.length), onPress: takeOff },
+      },
+      note: about && left.length < about.length ? t("fieldBlocksGone", about.length - left.length, left.length) : undefined, hint: t("fieldAsk"), sends: t("fieldSend"),
       words: asks.words[WHOLE] ?? "",
       onWords: (now: string) => { setAsks((was) => ({ ...was, words: now === "" ? {} : { [WHOLE]: now } })); },
-      onSend: send && ((text: string) => {
+      onSend: about && left.length === 0 ? undefined : send && ((text: string) => {
         setAsks((was) => ({ ...was, words: {} }));
-        ask({ block: null, comment: null, line: { ref: newId(), ...placeInView(box, wordsOf) } }, text);
+        ask({ block: null, comment: null, ...(about ? { about: [...left] } : { line: { ref: newId(), ...placeInView(box, wordsOf) } }) }, text);
+        takeOff();
       }),
     }
     : {
       pill: {
-        says: t(target.to === "comment" ? "fieldComment" : "fieldReply"), words: now?.words ?? wordsOf(target.block),
+        says: `${t(target.to === "comment" ? "fieldComment" : "fieldReply")} “${now?.words ?? wordsOf(target.block)}”`,
         onPress: () => { now?.show(); },
         off: gone && {
           says: t(gone.off),
@@ -204,7 +237,7 @@ export function AskExo({ session, box, wordsOf, isNew, send, newId, asked, takeA
       onSend: gone ? undefined : now?.send,
     };
   return (
-    <Asking agent={t("exo")} at={at} onAt={onAt} {...field}>
+    <Asking agent={t("exo")} at={at} onAt={onAt} onAsk={askNow} {...field}>
       {children}
     </Asking>
   );
