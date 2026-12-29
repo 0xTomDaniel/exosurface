@@ -34,7 +34,7 @@ import {
   UserEntry,
   type YieldDecision,
 } from "@earendil-works/pi-roam/v1/worker";
-import { ActEntry, Ended, Over, SurfaceActs } from "./contract.ts";
+import { ActEntry, Ended, Over, type Standing, SurfaceActs } from "./contract.ts";
 import { SurfaceDocument } from "./document-contract.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
 import { surfacesPlugin } from "./plugin.ts";
@@ -185,16 +185,32 @@ export async function tellBroken(session: SessionId, conversation: Conversation,
 
 /** What a turn ends with when its model is why. */
 const OF_MODEL: ReadonlySet<string> = new Set(["model_error", "no_model"]);
-/** Has the round that ended at `task` go on from there: once, by the id Pi Roam keeps of it. Not when another began since. `before`: an earlier call had it go on. */
-export const wentOn = (conversation: Conversation, task: number, context: Context): Promise<{ went: boolean; before: boolean }> =>
+/** Has the round that ended at `task` go on from there: once, by the id Pi Roam keeps of it. Not when another began since. */
+export const wentOn = (conversation: Conversation, task: number, context: Context): Promise<boolean> =>
   conversation.commit(async (tx) => {
     const { run, runFailure } = await tx.doc(LiveDoc, conversation.id);
     const requestId = `${WENT_ON}:${String(task)}`;
-    const before = (await tx.submissionByRequest(conversation.id, requestId)) !== undefined;
-    if (before || run !== undefined || runFailure?.taskId !== task) return { went: false, before };
+    if (run !== undefined || runFailure?.taskId !== task || (await tx.submissionByRequest(conversation.id, requestId)) !== undefined) return false;
     await conversation.admit(tx, { type: "continue", requestId });
-    return { went: true, before };
+    return true;
   }, context);
+
+/**
+ * How the request `task` stands: it is `running`; it is the one the last turn `failed` at, which can go on; that turn `wentOn` from it; or it is `over`, and
+ * nothing goes on from it. One that is being ended is waited for.
+ */
+export async function standingOf(durable: Pick<Harness, "commit" | "waitForTask">, conversationId: ConversationId, task: number, context: Context): Promise<Standing> {
+  for (;;) {
+    const now = await durable.commit(async (tx) => {
+      if ((await tx.submissionByRequest(conversationId, `${WENT_ON}:${String(task)}`)) !== undefined) return "wentOn";
+      const { run, runFailure } = await tx.doc(LiveDoc, conversationId);
+      if (run?.taskId === task) return (await tx.task(task as TaskId))?.abortRequested === true ? "ending" : "running";
+      return run === undefined && runFailure?.taskId === task ? "failed" : "over";
+    }, context);
+    if (now !== "ending") return now;
+    await durable.waitForTask(task as TaskId, context);
+  }
+}
 
 /** The round under way and the task of its request, when its model has sent nothing for that; undefined when it sends or has answered, or a tool is at work. */
 export const silentIn = async (tx: Pick<Tx, "doc">, conversationId: ConversationId): Promise<{ readonly round: number; readonly task: TaskId } | undefined> => {

@@ -47,7 +47,7 @@ export const WayBack = surfacesPlugin.local("way-back", {
     silence: method(obj({ session: SessionId, round: int(), task: int(), is: bool() }), nul()),
     goOn: method(obj({ session: SessionId, task: int() }), bool()),
     hide: method(obj({ session: SessionId, id: str() }), nul()),
-    /** Settles the turns that a server which stopped sent on and could not say so. */
+    /** Settles each row that a server which stopped left open. */
     takeUp: method(obj({}), nul()),
     /** Keeps what Exo is about to change of this Pi's settings from the surface. */
     changes: method(Change, nul()),
@@ -99,24 +99,29 @@ export function serveWayBack(host: ServerHost): void {
       const id = `model ${String(what.task)}`;
       tx.put(rows, { session, id, at: (await tx.get(rows, { session, id }))?.at ?? epochNow(), what, shown });
     }, ctx);
-    /** Does what the row `what` says, from wherever it was left. `before`: what comes first; false calls it off. `mayWait`: its request may not be over yet, and then the row stays open. */
-    const go = async (session: SessionId, what: Went, server: ServerCtx, before = () => Promise.resolve(true), mayWait = false): Promise<boolean> => {
-      await put(session, what, false, server);
-      if (!(await before())) {
-        await self.tx((tx) => { tx.delete(rows, { session, id: `model ${String(what.task)}` }); return Promise.resolve(); }, server);
+    const drop = (session: SessionId, { task }: Went, ctx: ServerCtx) => self.tx((tx) => { tx.delete(rows, { session, id: `model ${String(task)}` }); return Promise.resolve(); }, ctx);
+    /** Settles the row `what` by how its request stands, from wherever it was left. A surface's model is chosen only for a turn that can go on now. */
+    const settle = async (session: SessionId, what: Went, server: ServerCtx): Promise<boolean> => {
+      const conversation = await server.get(ExoConversation, { session });
+      const { is } = await conversation.standing({ task: what.task }, server);
+      if (is === "running" || is === "over") {
+        // Nothing was done for it, or nothing can be: a Stop stays one, and the button is there anew.
+        await drop(session, what, server);
         return false;
       }
-      const exo = await agentOf(session, server);
-      if (!isDeepStrictEqual(exo.model, what.to)) {
-        // Its turn went on only after its model was chosen.
-        if (mayWait) return false;
-        await exo.choose(what.to);
+      if (is === "failed") {
+        const exo = await agentOf(session, server);
+        if (!isDeepStrictEqual(exo.model, what.to)) await exo.choose(what.to);
       }
-      const { went: now, before: already } = await (await server.get(ExoConversation, { session })).wentOn({ task: what.task, model: what.to }, server);
-      // Sent on by a server that stopped before it could say so here.
-      const went = now || already;
-      if (went || !mayWait) await put(session, { ...what, went }, went && what.why !== "changing", server);
+      // `wentOn`: sent on by a server that stopped before it could say so here.
+      const went = is === "wentOn" || (await conversation.wentOn({ task: what.task, model: what.to }, server)).went;
+      await put(session, { ...what, went }, went && what.why !== "changing", server);
       return went;
+    };
+    /** Does what `what` says, with its row kept first. */
+    const go = async (session: SessionId, what: Went, server: ServerCtx): Promise<boolean> => {
+      await put(session, what, false, server);
+      return settle(session, what, server);
     };
     return {
       lines: self.queries(rows, { map: ({ id, what }): Line => (what.do === "set" ? { id, do: what.do, what: what.what, name: what.name, more: what.more, canUndo: what.back !== null && what.of === undefined } : { id, do: what.do, why: what.why, from: what.from, to: what.to.model }), reads: ["id", "what"] }, {
@@ -132,7 +137,7 @@ export function serveWayBack(host: ServerHost): void {
       failed: ({ session, failure: { task, round, why, detail } }, ctx) => inTurn(session, async (server) => {
         const all = (await rowsOf(session, server)).flatMap(({ what }) => (what.do === "wentOn" ? [what] : []));
         const known = all.find((what) => what.task === task);
-        if (known !== undefined) return known.went ?? go(session, known, server);
+        if (known !== undefined) return known.went ?? settle(session, known, server);
         if (why === "ended") return false;
         if (!(await isExos(await heldOf(session, server), session, server))) return false;
         const { model: own } = await agentOf(session, server);
@@ -149,13 +154,16 @@ export function serveWayBack(host: ServerHost): void {
       }, ctx),
       goOn: ({ session, task }, ctx) => inTurn(session, async (server) => {
         const now = silent.value[session];
-        // A second press, before the worker has told that the silence is over. A row still open is of a server that stopped before it ended the request.
+        // A second press, before the worker has told that the silence is over.
         if (now?.task !== task || (await rowsOf(session, server)).some(({ what }) => what.do === "wentOn" && what.task === task && what.went !== undefined)) return false;
         const { model: own } = await agentOf(session, server);
         if (own === null) return false;
         const to = await instead(session, own, server);
-        return go(session, { do: "wentOn", why: "silent", round: now.round, task, from: own.model, to }, server, async () =>
-          (await (await server.get(ExoConversation, { session })).endSilent({ task }, server)).ended);
+        const what: Went = { do: "wentOn", why: "silent", round: now.round, task, from: own.model, to };
+        await put(session, what, false, server);
+        if ((await (await server.get(ExoConversation, { session })).endSilent({ task }, server)).ended) return settle(session, what, server);
+        await drop(session, what, server);
+        return false;
       }, ctx),
       takeUp: async (_asked, ctx) => {
         const open = await self.tx(async (tx) => {
@@ -165,7 +173,7 @@ export function serveWayBack(host: ServerHost): void {
         }, ctx);
         await Promise.all(open.map(({ session, task }) => inTurn(session, async (server) => {
           const what = (await rowsOf(session, server)).map((row) => row.what).find((one) => one.do === "wentOn" && one.task === task);
-          if (what?.do === "wentOn" && what.went === undefined) await go(session, what, server, undefined, true);
+          if (what?.do === "wentOn" && what.went === undefined) await settle(session, what, server);
         }, ctx)));
         return null;
       },

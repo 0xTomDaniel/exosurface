@@ -240,9 +240,10 @@ void it("a server that stops between the end of a silent request and going on go
   assert.deepEqual(await surface.told(), [{ why: "silent", from: "other", to: "start" }]);
 });
 
-void it("a server that stops between a press and the end of the silent request leaves a button that works", async () => {
+/** A silent surface on which a server died between the row of a person's press and the end of the request; it runs again, and the model is silent still. */
+async function diedOnPress(next: Promise<Answer>) {
   const surface = await roam.surfaceOn("other");
-  roam.answers["other"] = [new Promise<Answer>(() => undefined), new Promise<Answer>(() => undefined)];
+  roam.answers["other"] = [new Promise<Answer>(() => undefined), next];
   await surface.ask("a");
   const silent = async () => until((await surface.held()).silent, (now) => now !== null, within("the silence", context));
   const { task = 0 } = (await silent()) ?? {};
@@ -251,14 +252,39 @@ void it("a server that stops between a press and the end of the silent request l
   assert.ok(now?.status === "running");
   process.kill(now.pid, "SIGSTOP");
   (await surface.held()).goOn({ task }, context).catch(() => undefined);
-  await eventually("the row of the press", () => storedRows(roam.server.dataDir, surface.session).has(`lines model ${String(task)}`));
+  const isKept = () => storedRows(roam.server.dataDir, surface.session).has(`lines model ${String(task)}`);
+  await eventually("the row of the press", isKept);
   process.kill(now.pid, "SIGKILL");
   await roam.restart();
-  const again = await silent();
+  return { surface, isKept, again: await silent() };
+}
+
+void it("a server that stops between a press and the end of the silent request leaves a button that works", async () => {
+  const { surface, again } = await diedOnPress(new Promise(() => undefined));
   assert.deepEqual([again?.from, again?.to], ["other", "start"]);
   assert.deepEqual(await (await surface.held()).goOn({ task: again?.task ?? 0 }, context), { went: true });
   await surface.ends("a");
   assert.deepEqual(await surface.told(), [{ why: "silent", from: "other", to: "start" }]);
+});
+
+void it("a person's Stop after such a death stays a Stop", async () => {
+  const { surface, isKept } = await diedOnPress(new Promise(() => undefined));
+  await roam.server.host.root(async (ctx) => (await ctx.get(SessionControl, { session: surface.session })).stop({}, ctx), context);
+  assert.deepEqual(words(await surface.ends("a")), ["stopped"]);
+  assert.deepEqual([surface.asked(), await surface.told(), isKept()], [["other", "other"], [], false]);
+});
+
+void it("after such a death a turn that is answered leaves nothing open, and later starts leave the surface its model", async () => {
+  const answer = Promise.withResolvers<Answer>();
+  const { surface, isKept } = await diedOnPress(answer.promise);
+  answer.resolve(inserts("one"));
+  assert.deepEqual(words(await surface.ends("a")), ["done"]);
+  assert.equal(isKept(), false);
+  await roam.restart();
+  await roam.restart();
+  await surface.ask("b");
+  await surface.ends("b");
+  assert.deepEqual([surface.asked().at(-1), await surface.told()], ["other", []]);
 });
 
 void it("a turn whose worker dies as its model fails goes on all the same, and what the surface says outlives a restart until it is hidden", async () => {

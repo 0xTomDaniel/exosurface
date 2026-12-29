@@ -7,7 +7,7 @@ import { conversationId } from "@earendil-works/pi-roam/v1/harness";
 import type { ContextEdit, Conversation, EntryRecord } from "@earendil-works/pi-roam/v1/worker";
 import { SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ExoConversation, type Repeated } from "./contract.ts";
-import { causeOf, endSilent, tellBroken, underWay, wentOn } from "./ending.ts";
+import { causeOf, endSilent, standingOf, tellBroken, underWay, wentOn } from "./ending.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerCtx, ServerHost } from "./server-host.ts";
 
@@ -52,18 +52,22 @@ export function serveConversation(host: ServerHost): void {
           try {
             await until(settings, (now) => now !== undefined && (!now?.known || isDeepStrictEqual(now.conversations.get(now.main)?.model ?? now.model, model)), soon);
             const conversation = await main(ctx);
-            if (conversation === undefined) return { went: false, before: false };
+            if (conversation === undefined) return { went: false };
             for (;;) {
               const has = await conversation.agent(soon);
               if (has.model?.provider === model.provider && has.model.modelId === model.model) break;
               await sleep(AGAIN_MS, soon);
             }
-            return await wentOn(conversation, task, ctx);
+            return { went: await wentOn(conversation, task, ctx) };
           } catch (error) {
             // Somebody chose another meanwhile, or the model is gone: whoever waits behind this is not held up by it.
-            if (late.aborted && ctx.abortSignal?.aborted !== true) return { went: false, before: false };
+            if (late.aborted && ctx.abortSignal?.aborted !== true) return { went: false };
             throw error;
           }
+        },
+        standing: async ({ task }, ctx) => {
+          const own = await opened(ctx);
+          return { is: own === undefined ? "over" : await standingOf(own.open.durable, own.id, task, ctx) };
         },
         endSilent: async ({ task }, ctx) => {
           const own = await opened(ctx);

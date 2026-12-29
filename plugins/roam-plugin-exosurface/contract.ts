@@ -33,6 +33,8 @@ export const ActData = obj({ cause: str<CauseId>() });
 export const Repeated = obj({ cause: str<CauseId>(), changes: str() });
 export type Repeated = Static<typeof Repeated>;
 /** Exo's conversation, on the session's worker, for the server alone. */
+const Standing = oneOf("running", "failed", "wentOn", "over");
+export type Standing = Static<typeof Standing>;
 export const ExoConversation = surfacesPlugin.remote("exo-conversation", {
   version: 1,
   params: { session: SessionId },
@@ -50,10 +52,12 @@ export const ExoConversation = surfacesPlugin.remote("exo-conversation", {
     underWay: method(obj({}), obj({ causes: arr(str<CauseId>()) })),
     /**
      * Has the last turn go on where its model failed, or where `endSilent` ended it, as the same round and with what it did
-     * standing, once the conversation has `model`. `task`: the request it ended at. Once for each, also after a worker or a server starts again. `went`: it goes on by this call; `before`: by an earlier one.
-     * Neither when the conversation does not have `model` within half a minute.
+     * standing, once the conversation has `model`. `task`: the request it ended at. Once for each, also after a worker or a server starts again. `went`: it goes on by this call.
+     * Not when the conversation does not have `model` within half a minute.
      */
-    wentOn: method(obj({ task: int(), model: ModelChoice }), obj({ went: bool(), before: bool() })),
+    wentOn: method(obj({ task: int(), model: ModelChoice }), obj({ went: bool() })),
+    /** How the request `task` stands, before anything is done about it. */
+    standing: method(obj({ task: int() }), obj({ is: Standing })),
     /** Ends the request `task`, which its model has sent nothing for. False, and nothing ended, when the model sends or has answered, or a tool is at work. */
     endSilent: method(obj({ task: int() }), obj({ ended: bool() })),
   },
