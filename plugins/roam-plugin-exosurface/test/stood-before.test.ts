@@ -1,4 +1,4 @@
-// conversation-memory: words that stood on the surface once and stand there no more, and the list of its versions, as Exo's own tools
+// shared-page#acceptance-old-words and #acceptance-version-list: words that stood on the surface once and stand there no more, and the list of its versions, as Exo's own tools
 // `search` and `read` answer them in real turns on Pi Roam's offline test server. Only the model is scripted.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -98,7 +98,7 @@ const compact = async (session: SessionId) => {
 };
 const DAY = /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{4}-\d\d-\d\d \d\d:\d\d [+-]\d\d:\d\d$/;
 
-void it("conversation-memory#acceptance-commit-linked: the old words of a line, Exo's or a person's, changed or removed since, are found with who wrote them, who took them away, when, and a version that has them; also after a compaction and a restart", async () => {
+void it("shared-page#acceptance-old-words: the old words of a line, Exo's or a person's, changed or removed since, are found with who wrote them, who took them away, when, and a version that has them; also after a compaction and a restart", async () => {
   const { session, page: first } = await surfaceOf(line("top", "Trip"));
   let page = first;
   await exo(session, `const { revision } = ${call("read", {})}; await tools.${TOOLS}__insert({ revision, blocks: [["x1", "We sail from Lisboa"], ["x2", "Tickets at the kiosk"]].map(([ref, words]) => ({ ref, type: "text", value: { as: "plain" }, words: { "": words } })) });`);
@@ -133,7 +133,7 @@ void it("conversation-memory#acceptance-commit-linked: the old words of a line, 
   assert.deepEqual(await look(), told, "after a restart");
 });
 
-void it("conversation-memory#acceptance-commit-linked: words that stood in 40 versions are one hit, with the first and the last; what went, came back and went again is one; what was brought back is none", async () => {
+void it("shared-page#acceptance-old-words: words that stood in 40 versions are one hit, with the first and the last; what went, came back and went again is one; what was brought back is none", async () => {
   const { session, page } = await surfaceOf(line("a", "Ferry at noon"), line("b", "Count 0"));
   const names = [named(await page.finish("v0"))];
   for (let n = 1; n < 40; n++) {
@@ -154,7 +154,7 @@ void it("conversation-memory#acceptance-commit-linked: words that stood in 40 ve
   assert.deepEqual(await ferry(), [[names[0], last]]);
 });
 
-void it("rule: an unfinished line of a person's that first stands in the version of Exo's round is the person's, and Exo's removal of it is Exo's", async () => {
+void it("shared-page#acceptance-old-words: an unfinished line of a person's that first stands in the version of Exo's round is the person's, and Exo's removal of it is Exo's", async () => {
   const { session, page } = await surfaceOf(line("a", "Hotel"), line("b", "Bus"));
   named(await page.finish("one"));
   const change = (old: string, next: string) => `const { revision } = ${call("read", {})}; ${call("change", { edits: [{ ref: "b", old, new: next }] }).replace("({", "({ revision, ")};`;
@@ -172,7 +172,7 @@ void it("rule: an unfinished line of a person's that first stands in the version
   assert.match(gone.at ?? "", DAY);
 });
 
-void it("conversation-memory#acceptance-memory-navigation: Exo asks for the versions, the newest first and part by part, as people have them, and reads any by its name; what is damaged is said, and the rest is answered", async () => {
+void it("shared-page#acceptance-version-list: Exo asks for the versions, the newest first and part by part, as people have them, and reads any by its name; what is damaged is said, and the rest is answered", async () => {
   const { session, page } = await surfaceOf(line("a", "Note 0"));
   const other = await surfaceOf(line("a", "Elsewhere word"));
   named(await other.page.finish("else"));
@@ -214,7 +214,7 @@ void it("conversation-memory#acceptance-memory-navigation: Exo asks for the vers
   assert.equal((await list()).all.length, versions.length);
 });
 
-void it("rule: of every kind of block the old words are found, by the block and the slot they stood in", async () => {
+void it("shared-page#acceptance-old-words: of every kind of block the old words are found, by the block and the slot they stood in", async () => {
   const { session, page } = await surfaceOf(line("stays", "Stays"));
   done(await page.act(...everyKind("k"), drawing("bars", "bars", [{ id: "n", holds: "number" }], "Rainchart"), rowOf("bars", "bars-1", "Aprilbar", { n: { number: 17, unit: "mm" } }),
     drawing("tl", "timeline", [{ id: "t", holds: "time" }], "Way"), rowOf("tl", "tl-1", "Boardstep", { t: { time: "14:35" } })));
@@ -230,7 +230,7 @@ void it("rule: of every kind of block the old words are found, by the block and 
   assert.deepEqual([at("17 mm"), at("14:35")], [["bars-1 cell:n"], ["tl-1 cell:t"]]);
 });
 
-void it("rule: what stands, what was said and what stood before share one answer, none crowds out another, and each goes on by its own next; once the right to read is gone the next part has nothing", async () => {
+void it("shared-page#acceptance-old-words: what stands, what was said and what stood before share one answer, none crowds out another, and each goes on by its own next; once the right to read is gone the next part has nothing", async () => {
   const lines = (kind: string) => Array.from({ length: 70 }, (_, n) => line(`${kind}${String(n)}`, `Walnut ${kind} ${String(n)} ${"and so on ".repeat(12)}`));
   const { session, page } = await surfaceOf(...lines("now"), ...lines("old"));
   named(await page.finish("one"));
@@ -261,7 +261,7 @@ return { first, matches, stood };`);
   await assert.rejects(search({ words: "Walnut", after: first.before.next }, context), (error) => !String(error).includes("old") && /no access to this surface|do not have the right to read/.test(String(error)));
 });
 
-void it("rule: who wrote and who took away are those whose act did it: not who turned the line into another kind with its words kept, nor who changed the same cell just before or after", async () => {
+void it("shared-page#acceptance-old-words: who wrote and who took away are those whose act did it: not who turned the line into another kind with its words kept, nor who changed the same cell just before or after", async () => {
   const { session, page } = await surfaceOf(line("a", "Walnut hers"), line("b", ""), drawing("t", "table", [{ id: "n", holds: "number" }], "Costs"), rowOf("t", "t1", "Ferry", { n: { number: 17, unit: "mm" } }));
   const bob = await versionsPage(server, await personAt(server, "Bob"), session);
   named(await page.finish("one"));
@@ -282,7 +282,7 @@ void it("rule: who wrote and who took away are those whose act did it: not who t
   assert.deepEqual(["Walnut", "Chestnut", "17 mm", "19 mm"].map(who), [["Ann", "removed", "Ann"], ["Ann", "changed", "Ann"], ["Ann", "changed", "Ann"], ["Bob", "changed", "Ann"]]);
 });
 
-void it("rule: a list that goes on after a new version was made gives each text once and leaves none out", async () => {
+void it("shared-page#acceptance-old-words: a list that goes on after a new version was made gives each text once and leaves none out", async () => {
   const lines = Array.from({ length: 60 }, (_, n) => line(`old${String(n)}`, `Walnut ${String(n)} ${"and so on ".repeat(12)}`));
   const { session, page } = await surfaceOf(line("top", "Trip"), ...lines);
   named(await page.finish("one"));
@@ -301,14 +301,22 @@ void it("rule: a list that goes on after a new version was made gives each text 
   assert.deepEqual(found.toSorted(), lines.map(({ block: { ref } }) => ref).toSorted());
 });
 
-void it("rule: a line that went is found also when another one says the same; one whose words went on in another line is not", async () => {
-  const { session, page } = await surfaceOf(line("a", "Team standup"), line("b", "Team standup"), line("c", ""), line("d", "Packing list"), line("e", "Plans "), line("f", "Harbour walk"));
+void it("shared-page#acceptance-old-words: a line that went is found also when another one says the same or always had its words in it; one joined to another line is not; one split in the middle is, as it stands whole nowhere", async () => {
+  const { session, page } = await surfaceOf(line("a", "Team standup"), line("b", "Team standup"), line("b2", "Notes of the Team standup"), line("c", ""), line("d", "Packing list"), line("e", "Plans: "), line("f", "Harbour walk"), line("g", ""));
+  // Typed, as a split is at a letter someone marked.
+  const typist = await (await page.text("g")).typist(), typed = typist.batch("Boat at noon");
+  assert.deepEqual(await typist.send(typed), { kind: "applied" });
+  const letter: [string, number] = [`${typed.client.toString(36)}.0`, "Boat ".length];
   named(await page.finish("one"));
-  done(await page.act({ do: "remove", ref: "a" }));
-  const found = async () => Object.fromEntries(Object.entries(await searches(session, "Team standup", "Packing", "Harbour")).map(([words, { before: { found } }]) => [words, found.map(({ ref }) => ref)]));
-  assert.deepEqual(await found(), { "Team standup": ["a"], Packing: [], Harbour: [] });
+  done(await page.act({ do: "remove", ref: "a" }, text("b2", "Notes", "Minutes")));
+  const words = ["Team standup", "Packing", "Harbour", "Boat at"];
+  const found = async () => { const all = await searches(session, ...words); return words.map((one) => all[one]?.before.found.map(({ ref }) => ref)); };
+  assert.deepEqual(await found(), [["a"], [], [], []]);
   done(await page.act({ do: "join", ref: "d", into: "c" }));
-  assert.deepEqual(await found(), { "Team standup": ["a"], Packing: [], Harbour: [] }, "joined, before a version");
+  done(await page.act({ do: "join", ref: "f", into: "e" }));
+  done(await page.act({ do: "split", ref: "g", at: { lineage: typed.lineage, start: letter, end: letter }, made: "g2" }));
+  assert.deepEqual((await page.read()).blocks.map(({ words: its }) => its[""]), ["Team standup", "Minutes of the Team standup", "Packing list", "Plans: Harbour walk", "Boat ", "at noon"]);
+  assert.deepEqual(await found(), [["a"], [], [], ["g"]], "before a version");
   named(await page.finish("two"));
-  assert.deepEqual(await found(), { "Team standup": ["a"], Packing: [], Harbour: [] }, "joined, and in a version");
+  assert.deepEqual(await found(), [["a"], [], [], ["g"]], "and in one");
 });
