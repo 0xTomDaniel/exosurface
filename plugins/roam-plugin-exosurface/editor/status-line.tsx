@@ -159,7 +159,7 @@ function focusBeside(gone: HTMLElement): void {
   const foot = gone.closest(".foot");
   const rows = [...foot?.querySelectorAll(".answered") ?? []];
   const at = rows.findIndex((row) => row.contains(gone));
-  const next = (rows[at + 1] ?? rows[at - 1])?.querySelector("button") ?? foot?.querySelector<HTMLElement>(".asking .go");
+  const next = (rows[at + 1] ?? rows[at - 1])?.querySelector("button") ?? foot?.querySelector<HTMLElement>(".asking :is(.box:not([hidden]) textarea, .go)");
   next?.focus({ preventScroll: true });
 }
 

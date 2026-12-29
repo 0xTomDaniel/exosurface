@@ -230,6 +230,22 @@ void it("rule: Hide this takes one sentence at the foot away with its answer, on
   await showsAnswer(on, "Take the bus.");
 });
 
+void it("rule: when the last sentence at the foot goes while Exo's field is open, the field stays open and the cursor is in it", { skip }, async () => {
+  const { on, does } = await screen("ann", NARROW);
+  const count = () => on.browser.evaluate<number>(`${ALERTS}.length`);
+  const before = await count();
+  does.says = "Walk there.";
+  await on.pressBlock("go");
+  await on.wait(`${ALERTS}.length === ${String(before + 1)}`);
+  await on.click("Ask Exo");
+  for (let left = before; left >= 0; left--) {
+    await on.click("Hide this");
+    await on.wait(`${ALERTS}.length === ${String(left)}`);
+  }
+  assert.deepEqual(await on.box(), { pill: null, words: "", focused: true });
+  await on.escape();
+});
+
 for (const viewport of [WIDE, NARROW])
   void it(`rule: at ${String(viewport.width)} a long answer scrolls in its own box in both places, and the line typed in stays free; at the foot it is folded until the person opens it`, { skip }, async () => {
     const { on, does, model } = await screen("bob", viewport);

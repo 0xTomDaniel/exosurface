@@ -11,7 +11,7 @@ import { oneServer, skip } from "./one-server.ts";
 const openSurface = await oneServer();
 const line = (ref: string, words: string) => insert(ref, plain, { "": words });
 const heading: BlockBody = { type: "text", text: true, value: { as: "heading", level: 2 } };
-const BOX = `((box) => box && { hint: box.placeholder, words: box.value, focused: document.activeElement === box })(document.querySelector(".thread textarea"))`;
+const BOX = `((box) => box && { pill: document.querySelector(".asking .pill")?.textContent, words: box.value, focused: document.activeElement === box })(document.querySelector(".asking .box:not([hidden]) textarea"))`;
 const COUNT = (ref: string) => `document.querySelector('.b[data-id="${ref}"] .marks .bub')?.firstChild.textContent`;
 const LINES = [line("one", "Pack bags"), line("two", "Book the train"), line("three", "Lock the door")];
 
@@ -142,7 +142,7 @@ void it("Comment in the menu begins a new comment, with the mouse and with a fin
     await bob.browser.wait(`${COUNT("one")} === "1"`);
     await handleOn(bob.browser).tap("one", "Comment");
     await bob.browser.wait(`${BOX}?.focused`);
-    assert.deepEqual(await bob.browser.evaluate(BOX), { hint: "New comment", words: "", focused: true });
+    assert.deepEqual(await bob.browser.evaluate(BOX), { pill: "Comment on “Pack bags”", words: "", focused: true });
     await bob.type("And who packs?");
     await bob.press("Enter");
     await surface.browser.wait(`${COUNT("one")} === "2"`);

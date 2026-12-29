@@ -112,6 +112,8 @@ export async function screenOf(server: TestServer, who: Person, session: Session
   /** The middle of what `find` finds, out from under the bar at the top or the foot. */
   const middleOf = async (find: string) => {
     await wait(find);
+    // The field grows as it opens: until it stands its buttons are not where a person would press them.
+    await wait(`((one) => (one.closest(".asking .box")?.getAnimations().length ?? 0) === 0)(${find})`);
     return browser.evaluate<{ x: number; y: number }>(`(() => { const one = ${find}; const middle = () => { const q = one.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 }; }; one.scrollIntoView({ block: "nearest" }); const { x, y } = middle(); if (!one.contains(document.elementFromPoint(x, y))) one.scrollIntoView({ block: "center" }); return middle(); })()`);
   };
   /** Presses the middle of what `find` finds, as a mouse does. `up`: where the button comes up, when it is not there. */
@@ -123,7 +125,8 @@ export async function screenOf(server: TestServer, who: Person, session: Session
       await browser.call("Input.dispatchMouseEvent", { type: "mouseReleased", ...(await up?.() ?? at), button: "left", clickCount });
     }
   };
-  const BOX = `document.querySelector(".thread textarea")`;
+  const FIELD = `document.querySelector(".asking .box:not([hidden])")`;
+  const BOX = `${FIELD}?.querySelector("textarea")`;
   return {
     browser, wait,
     /** Presses the button of that name. */
@@ -174,9 +177,12 @@ export async function screenOf(server: TestServer, who: Person, session: Session
     shiftEnter: () => press("Enter", 13, 8, "\r"),
     end: () => press("End", 35),
     escape: () => press("Escape", 27),
-    /** The box: its hint, its words, and whether the cursor is in it. null: no comments are open. */
-    box: () => browser.evaluate<{ hint: string; words: string; focused: boolean } | null>(`(() => { const one = ${BOX}; return one ? { hint: one.placeholder, words: one.value, focused: document.activeElement === one } : null; })()`),
-    boxIs: async (hint: string | null) => { await wait(hint === null ? `!${BOX}` : `${BOX}?.placeholder === ${js(hint)}`); },
+    /** Exo's field: what its pill says the words are, null for a request; its words, and whether the cursor is in it. null: it is the circle. */
+    box: () => browser.evaluate<{ pill: string | null; words: string; focused: boolean } | null>(`(() => { const one = ${BOX}; return one ? { pill: ${FIELD}.querySelector(".pill")?.textContent ?? null, words: one.value, focused: document.activeElement === one } : null; })()`),
+    /** Waits for the field to be open with that pill, or closed. */
+    boxIs: async (pill: string | null) => { await wait(pill === null ? `!${FIELD}` : `${FIELD}?.querySelector(".pill")?.textContent === ${js(pill)}`); },
+    /** What the field says of what it is for, and its button that sends. */
+    noted: async (note: string | null, sends = "Send") => { await wait(`(${FIELD}?.querySelector(".note")?.textContent ?? null) === ${js(note)} && ${FIELD}?.querySelector(".main").textContent === ${js(sends)}`); },
     texts: () => browser.evaluate<readonly string[]>(TEXTS),
     /** What the open comments show, a line for each message or folded thread. */
     shows: async (...wanted: string[]) => {
@@ -189,7 +195,7 @@ export async function screenOf(server: TestServer, who: Person, session: Session
     marked: async (ref: string, wanted: string) => { await wait(`[...document.querySelectorAll('.b[data-id="${ref}"] .tail button')].map((one) => [...one.childNodes].map((node) => node.textContent).join(" new ")).join(", ") === ${js(wanted)}`); },
     /** Where the open comments stand: the element right before them, and the outlined line. */
     under: () => browser.evaluate<{ after: string | undefined; about: readonly string[] }>(`({ after: document.querySelector(".sheet > div > .thread, .sheet > div > div > .thread")?.closest(".sheet > *").previousElementSibling?.dataset.id, about: [...document.querySelectorAll(".b.about")].map((one) => one.dataset.id) })`),
-    refusal: async (words: string) => { await wait(`document.querySelector(".refused")?.textContent === ${js(words)}`); },
+    refusal: async (words: string) => { await wait(`document.querySelector(".refused, .asking .note")?.textContent === ${js(words)}`); },
     top: (ref: string) => browser.evaluate<number>(`document.querySelector('.b[data-id="${ref}"]').getBoundingClientRect().top`),
     reload: open,
     errors: () => browser.errors,

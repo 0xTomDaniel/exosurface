@@ -30,9 +30,9 @@ export async function presence(pictures: string): Promise<void> {
     console.log("ok shared-page#acceptance-cursor-reads: Ann commented on a line; on both pages Exo's cursor is there and says it is reading");
     /** What the circle says, the line Ann's cursor is in with the letter before it, and where that line stands. */
     const hers = () => ann.browser.evaluate<readonly unknown[]>(`[document.querySelector(".exo-circle [role=img]").ariaLabel, document.activeElement.closest(".b")?.dataset.id, getSelection().focusOffset, document.activeElement.getBoundingClientRect().top]`);
-    assert.deepEqual([(await ann.box())?.focused, await ann.browser.evaluate(`document.querySelector(".exo-circle [role=img]").ariaLabel`)], [true, "Exo is working"], "her cursor is still where she wrote");
+    assert.deepEqual(await ann.browser.evaluate(`[document.activeElement.textContent, document.querySelector(".exo-circle [role=img]").ariaLabel]`), ["Reply", "Exo is working"], "her cursor is in the thread she wrote");
     await ann.clickLine("l5");
-    await ann.boxIs(null);
+    await ann.shows();
     await ann.browser.evaluate("getSelection().collapse(document.activeElement.firstChild, 2)");
     await cursorIs(ann, "l2: Exo is reading", false);
     const before = await hers();

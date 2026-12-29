@@ -1,150 +1,192 @@
-// The input at Exo's circle: it says what the words will be about, a block or the whole surface, and keeps the unsent ones of
-// each. It draws what it is given and says what the person did; where the words are kept and sent is decided outside.
+// Exo's one field: the circle, opened up. In it a person asks Exo, comments on a block and replies in a thread; what the words
+// are stands as a pill inside it. It draws what it is given and says what the person did; whose words they are, where they are
+// kept and how they are sent is decided outside.
+import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef } from "react";
+import { messages } from "../messages.ts";
 import type { Ref } from "./blocks.ts";
 import { whileSeen } from "./seen.ts";
-import { withoutMarks } from "./word-marks.ts";
+import type { ThreadId } from "./threads.ts";
 
-/** What the words are about; null: the whole surface. */
-export type About = Ref | null;
-/** The words not sent yet, by what they are about. */
-export type UnsentAsks = Readonly<Record<string, string>>;
-/** Whether the input is open, and what it is or was last about. */
-export interface AskingAt {
-  readonly about: About;
+/** What the words begin or go on: a thread on a block, made only when they are sent, or the one they answer. */
+export type CommentTarget = { readonly to: "comment"; readonly block: Ref } | { readonly to: "reply"; readonly block: Ref; readonly thread: ThreadId };
+type Target = { readonly to: "exo" } | CommentTarget;
+
+/** Whether the field is open, and what it is or was last for. A new one each time it is opened. */
+export interface FieldAt {
+  readonly target: Target;
   readonly open: boolean;
   /** It opened without the person asking for it, who is typing elsewhere: the cursor stays there. */
   readonly quiet?: boolean;
-  /** It opened without the person asking for it, and took the cursor from here: closed by hand, it gives it back. */
-  readonly from?: HTMLElement | undefined;
+  /** Closed by hand, it gives the cursor to this; else to the circle. */
+  readonly back?: (() => HTMLElement | null | undefined) | undefined;
 }
+export const CLOSED: FieldAt = { target: { to: "exo" }, open: false };
+/** For whoever leads the person elsewhere on the surface: as a press there does. */
+export const shutField = (was: FieldAt): FieldAt => (was.open ? { target: was.target, open: false } : was);
+export const isTyping = (): boolean => document.activeElement?.matches("input, textarea, [contenteditable]:not([contenteditable=false])") === true;
+/** For words that come back: opens the field for them, unless it is open, and leaves the cursor of whoever is typing. */
+export const offerField = (target: Target, back?: FieldAt["back"]) => (was: FieldAt): FieldAt => (was.open ? was : { target, open: true, quiet: isTyping(), back });
 
-/** No ref is empty. */
-const keyOf = (about: About) => about ?? "";
-const unsentOn = (asks: UnsentAsks, about: About): string => asks[keyOf(about)] ?? "";
-function writtenOn(asks: UnsentAsks, about: About, words: string): UnsentAsks {
-  const others = Object.entries(asks).filter(([key]) => key !== keyOf(about));
-  return Object.fromEntries(words === "" ? others : [...others, [keyOf(about), words]]);
-}
-/** Words that come to where others may stand already go in front of those: neither are lost. */
-export function broughtTo(asks: UnsentAsks, about: About, words: string): UnsentAsks {
-  const there = unsentOn(asks, about);
-  return writtenOn(asks, about, there.trim() === "" ? words : words.trim() === "" ? there : `${words}\n${there}`);
-}
+/** A press here is not elsewhere: in the foot, where the field is, or on what opens the field or leads elsewhere by itself, and closes the field itself where it has to. */
+const DECIDE = ".foot, .marks, .menu, .news";
+const isIn = (path: readonly EventTarget[], where: string) => path.some((one) => one instanceof Element && one.matches(where));
 
 export interface AskingProps {
-  /** What the agent is called here, and what the blocks stand on. */
+  /** What the agent is called here. */
   readonly agent: string;
-  readonly whole: "page" | "surface";
-  readonly at: AskingAt;
-  readonly onAt: (at: AskingAt) => void;
-  /** The block the person is in. */
-  readonly here: () => About;
-  /** The words of a block. With none, or with the block gone, there is only the whole surface to be about. */
-  readonly wordsOf: (ref: Ref) => string;
-  readonly unsent: UnsentAsks;
-  readonly onUnsent: (change: (was: UnsentAsks) => UnsentAsks) => void;
-  /** The words are no longer in the input: whoever cannot send them brings them back (`broughtTo`). Absent: nothing can be sent now, and they stay. */
-  readonly onSend: ((about: About, words: string) => void) | undefined;
+  readonly at: FieldAt;
+  readonly onAt: (change: FieldAt | ((was: FieldAt) => FieldAt)) => void;
+  /** What the words are, before the words they are about. Absent: a request about the whole surface. */
+  readonly pill: {
+    readonly says: string;
+    readonly words: string;
+    /** The person wants to see what they write about. */
+    readonly onPress: () => void;
+    /** Takes the pill off. Absent: it stays. */
+    readonly off: { readonly says: string; readonly onPress: () => void } | undefined;
+  } | undefined;
+  /** What has become of that meanwhile, or why the words were not taken. */
+  readonly note: string | undefined;
+  readonly hint: string;
+  readonly words: string;
+  readonly onWords: (now: string) => void;
+  /** What the button says that sends. */
+  readonly sends: string;
+  /** Whoever cannot send the words brings them back. Absent: nothing can be sent now, and they stay. */
+  readonly onSend: ((words: string) => void) | undefined;
   /** The circle itself; what it says is the button's description. */
   readonly children: ReactNode;
 }
 
-export function Asking({ agent, whole, at, onAt, here, wordsOf, unsent, onUnsent, onSend, children }: AskingProps) {
+export function Asking({ agent, at, onAt, pill, note, hint, words, onWords, sends, onSend, children }: AskingProps) {
   const root = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const go = useRef<HTMLButtonElement>(null);
-  const circle = useId();
-  const about = at.about !== null && wordsOf(at.about).trim() !== "" ? at.about : null;
-  const words = unsentOn(unsent, about);
+  const [circle, noted] = [useId(), useId()];
+  const { t } = useMessages(messages);
+  /** What gets the cursor once the field is closed. */
+  const back = useRef<FieldAt["back"]>(undefined);
 
-  /** The words written go along. */
-  const toWhole = (from: Ref) => {
-    onUnsent((was) => broughtTo(writtenOn(was, from, ""), null, unsentOn(was, from)));
-    onAt({ about: null, open: true });
-  };
-  const close = () => { onAt({ about, open: false }); };
   const shut = () => {
-    close();
-    (at.from?.isConnected ? at.from : go.current)?.focus({ preventScroll: true });
+    back.current = at.back ?? (() => go.current);
+    onAt(shutField);
   };
   const press = () => {
     if (at.open) shut();
-    else onAt({ about: here(), open: true });
+    else onAt({ target: { to: "exo" }, open: true });
   };
   const send = () => {
     const said = words.trim();
     if (said === "" || onSend === undefined) return;
-    onUnsent((was) => writtenOn(was, about, ""));
-    close();
-    onSend(about, said);
+    onAt(shutField);
+    onSend(said);
   };
 
   useLayoutEffect(() => {
     if (!at.open || at.quiet) return;
     box.current?.focus({ preventScroll: true });
     box.current?.setSelectionRange(box.current.value.length, box.current.value.length);
-  }, [at.open, at.quiet]);
-  // As each draw has them, for the listeners and for a block that goes while the person writes about it.
-  const now = useRef({ press, close, toWhole });
-  useLayoutEffect(() => { now.current = { press, close, toWhole }; });
-  const gone = at.open && about === null ? at.about : null;
-  useEffect(() => { if (gone !== null) now.current.toWhole(gone); }, [gone]);
-  const isEmptyOpen = at.open && words.trim() === "";
+  }, [at]);
+  useEffect(() => {
+    const { current: to } = back;
+    back.current = undefined;
+    if (!at.open && to) (to() ?? go.current)?.focus({ preventScroll: true });
+  }, [at]);
+  // As each draw has it, for the listeners.
+  const now = useRef(press);
+  useLayoutEffect(() => { now.current = press; });
   useEffect(() => {
     const life = new AbortController();
-    const { signal } = life;
     addEventListener("keydown", whileSeen(() => root.current, (event: KeyboardEvent) => {
       if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "j") return;
       event.preventDefault();
-      now.current.press();
-    }), { signal });
-    if (isEmptyOpen) addEventListener("pointerdown", ({ target }) => {
-      if (!(target instanceof Node && root.current?.contains(target))) now.current.close();
-    }, { capture: true, signal });
+      now.current();
+    }), { signal: life.signal });
     return () => { life.abort(); };
-  }, [isEmptyOpen]);
+  }, []);
+  const { open } = at;
+  useEffect(() => {
+    if (!open) return;
+    const life = new AbortController();
+    const { signal } = life;
+    /** Where the button went down: words selected in the field may end outside it. */
+    let from: readonly EventTarget[] = [];
+    addEventListener("pointerdown", (event) => { from = event.composedPath(); }, { capture: true, signal });
+    // A click, which a finger that scrolls does not make. What it is on has had it by now, and may have opened the field anew.
+    document.addEventListener("click", (event) => {
+      const path = [...from, ...event.composedPath()];
+      from = [];
+      if (isIn(path, DECIDE)) return;
+      onAt((was) => (was.target.to !== "exo" && isIn(path, ".thread") ? was : shutField(was)));
+    }, { signal });
+    return () => { life.abort(); };
+  }, [open, onAt]);
+  // Where a phone's keyboard lies over the page, not beside it, the field stands on the keyboard.
+  useEffect(() => {
+    const { visualViewport: seen } = window;
+    const { current: asking } = root;
+    if (!open || !seen || !asking) return;
+    const life = new AbortController();
+    const stand = () => {
+      const { current: field } = box;
+      // The cursor behind the last word stays in sight when there is room for fewer rows.
+      if (field && field.selectionStart === field.value.length) field.scrollTop = field.scrollHeight;
+      asking.style.setProperty("--under", `${String(seen.scale === 1 ? Math.max(0, Math.round(innerHeight - seen.height - seen.offsetTop)) : 0)}px`);
+    };
+    stand();
+    for (const what of ["resize", "scroll"]) seen.addEventListener(what, stand, { signal: life.signal });
+    return () => {
+      life.abort();
+      asking.style.removeProperty("--under");
+    };
+  }, [open]);
 
   return (
     <div className="asking" ref={root}>
-      <div className="box" hidden={!at.open}>
-        <div className="top">
-          <span className="what">{about === null ? `About the whole ${whole}` : `About: ${withoutMarks(wordsOf(about))}`}</span>
-          {about !== null && <button type="button" onClick={() => { toWhole(about); box.current?.focus(); }}>{`Whole ${whole}`}</button>}
-        </div>
-        <div className="in">
-          <textarea
-            ref={box}
-            rows={1}
-            maxLength={4000}
-            aria-label={`Ask ${agent}`}
-            placeholder={`Ask or tell ${agent} anything`}
-            value={words}
-            onChange={({ currentTarget: { value } }) => { onUnsent((was) => writtenOn(was, about, value)); }}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return;
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                send();
-              } else if (event.key === "Escape") {
-                event.preventDefault();
-                shut();
-              }
-            }}
-          />
-          <button type="button" className="main" onClick={send}>Send</button>
+      <div className="box" hidden={!open}>
+        {pill && (
+          // The cursor stays where the person writes.
+          <div className="what" onMouseDown={(event) => { event.preventDefault(); }}>
+            <button type="button" className="pill" onClick={pill.onPress}>{`${pill.says} “${pill.words}”`}</button>
+            {pill.off && <button type="button" className="off" aria-label={pill.off.says} title={pill.off.says} onClick={pill.off.onPress}>×</button>}
+          </div>
+        )}
+        <textarea
+          ref={box}
+          rows={1}
+          maxLength={4000}
+          aria-label={pill ? `${pill.says} “${pill.words}”` : `Ask ${agent}`}
+          aria-describedby={note === undefined ? undefined : noted}
+          placeholder={hint}
+          value={words}
+          onChange={({ currentTarget: { value } }) => { onWords(value); }}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              send();
+            } else if (event.key === "Escape") {
+              event.preventDefault();
+              shut();
+            }
+          }}
+        />
+        <div className="end">
+          {note !== undefined && <p id={noted} className="note" role="alert">{note}</p>}
+          <button type="button" className="close" title={t("fieldCloseWhy")} onClick={shut}>{t("fieldClose")}</button>
+          <button type="button" className="main" disabled={onSend === undefined} onClick={send}>{sends}</button>
         </div>
       </div>
       <button
         type="button"
         className="go"
         ref={go}
-        aria-expanded={at.open}
+        hidden={open}
+        aria-expanded={open}
         aria-label={`Ask ${agent}`}
         aria-describedby={circle}
         title={`Ask ${agent} (Cmd+J or Ctrl+J)`}
-        // The person stays in their line until the input opens: that is what it is about.
-        onPointerDown={(event) => { event.preventDefault(); }}
         onClick={press}
       >
         <span id={circle} className="circle">{children}</span>

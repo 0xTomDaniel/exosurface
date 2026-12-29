@@ -53,12 +53,12 @@ async function onScreens(session: SessionId, exo: Awaited<ReturnType<typeof clie
   };
 }
 
-void it("shared-page#acceptance-comment-button, -comment-send: Comment opens an empty box; two lines sent with Enter are one comment, at the other person's at once", { skip }, async () => {
+void it("shared-page#acceptance-comment-button, -comment-send: Comment opens the field with a pill that names the line, and sends nothing; two lines sent with Enter are one comment, at the other person's at once", { skip }, async () => {
   const { hers, his, exo, close } = await open(true);
   try {
     await hers.click("Comment on Lunch at one");
-    await hers.boxIs("New comment");
-    assert.deepEqual([await hers.box(), await hers.under(), await his.marks("lunch")], [{ hint: "New comment", words: "", focused: true }, { after: "lunch", about: ["lunch"] }, ""]);
+    await hers.boxIs("Comment on “Lunch at one”");
+    assert.deepEqual([await hers.box(), (await hers.under()).about, await hers.texts(), await his.marks("lunch")], [{ pill: "Comment on “Lunch at one”", words: "", focused: true }, ["lunch"], [], ""]);
     await hers.type("Does one work?");
     await hers.shiftEnter();
     await hers.type("Or two?");
@@ -66,17 +66,17 @@ void it("shared-page#acceptance-comment-button, -comment-send: Comment opens an 
     await hers.shows("You: Does one work?\nOr two?");
     await his.marked("lunch", "1 new 1");
     await hers.marked("lunch", "1");
-    assert.deepEqual(await hers.box(), { hint: "Reply", words: "", focused: true });
+    assert.deepEqual([await hers.box(), await hers.under()], [null, { after: "lunch", about: ["lunch"] }]);
     assert.equal((await exo.read()).blocks.find(({ ref }) => ref === "lunch")?.words[""], "Lunch at one");
     await his.click("Comments on Lunch at one, 1 new");
     await his.shows("Ann: Does one work?\nOr two?New");
-    await his.clickBox();
+    await his.click("Reply");
     await his.type("Exo, what do you say?");
     await his.enter();
     await hers.shows("You: Does one work?\nOr two?", "Bob: Exo, what do you say?New", "Exo: Two is better.New");
     await his.click("Resolve this thread");
-    await his.boxIs(null);
-    await hers.boxIs("Reply and reopen");
+    await his.shows();
+    await hers.waitFor("Reopen this thread");
     await hers.click("Reopen this thread");
     await his.marked("lunch", "3");
   } finally {
@@ -84,122 +84,129 @@ void it("shared-page#acceptance-comment-button, -comment-send: Comment opens an 
   }
 });
 
-void it("shared-page#acceptance-comment-restore: unfinished words in one of two threads are in that thread's box only, and there after a reload", { skip }, async () => {
+void it("shared-page#acceptance-comment-restore: unfinished words for one of two threads are in the field for that thread only, and there after a reload", { skip }, async () => {
   const { hers, cat, close } = await open();
+  const food = { pill: "Reply to “Food?”", words: "Soup, and", focused: true };
   try {
     await cat.add("1", "lunch", "Food?");
     await cat.add("2", "lunch", "Drinks?");
     await hers.marked("lunch", "2 new 2");
     await hers.click("Comments on Lunch at one, 2 new");
-    await hers.clickBox();
+    await hers.click("Reply: Drinks?");
+    await hers.boxIs("Reply to “Drinks?”");
+    await hers.click("Reply: Food?");
     await hers.type("Soup, and");
     // Read after half a second: until then a comment is marked as new.
     await hers.marked("lunch", "2");
     await hers.click("Reply: Drinks?");
+    assert.deepEqual(await hers.box(), { pill: "Reply to “Drinks?”", words: "", focused: true });
     await hers.shows("Cat: Food?", "Cat: Drinks?");
-    assert.equal((await hers.box())?.words, "");
     await hers.click("Reply: Food?");
-    assert.deepEqual(await hers.box(), { hint: "Reply", words: "Soup, and", focused: true });
+    assert.deepEqual(await hers.box(), food);
     await hers.reload();
     await hers.click("Unsent comment on Lunch at one");
-    assert.deepEqual(await hers.box(), { hint: "Reply", words: "Soup, and", focused: true });
+    assert.deepEqual(await hers.box(), food);
+    await hers.shows("Cat: Food?", "Cat: Drinks?");
+    await hers.enter();
+    await hers.shows("Cat: Food?", "You: Soup, and", "Cat: Drinks?");
   } finally {
     await close();
   }
 });
 
-void it("shared-page#acceptance-comment-draft-resolve, -resolve-one, -resolve-last, -reopen", { skip }, async () => {
+void it("shared-page#acceptance-comment-draft-resolve, -comment-reply-reopens, -resolve-one, -resolve-last, -reopen", { skip }, async () => {
   const { hers, cat, close } = await open();
   try {
     await cat.add("1", "lunch", "Food?");
     await hers.marked("lunch", "1 new 1");
     await hers.click("Comments on Lunch at one, 1 new");
-    await hers.boxIs("Reply");
-    await hers.clickBox();
+    await hers.click("Reply");
+    await hers.noted(null);
     await hers.type("Not yet");
     await hers.click("Resolve this thread");
-    await hers.boxIs("Reply and reopen");
-    assert.equal((await hers.box())?.words, "Not yet");
-    await hers.enter();
-    await hers.boxIs("Reply");
+    await hers.noted("This thread is resolved.", "Reply and reopen");
+    assert.deepEqual([await hers.box(), await hers.texts(), await hers.browser.evaluate(`document.querySelector(".asking .off")`)], [{ pill: "Reply to “Food?”", words: "Not yet", focused: true }, ["Cat: Food?New"], null]);
+    await hers.click("Reply and reopen");
+    await hers.boxIs(null);
     await hers.shows("Cat: Food?", "You: Not yet");
+    await hers.waitFor("Resolve this thread");
 
     await cat.add("2", "lunch", "Drinks?");
     await hers.marked("lunch", "3 new 1");
     await hers.click("Resolve this thread");
     await hers.shows("Resolved · Food?", "Cat: Drinks?");
-    await hers.boxIs("New comment");
+    assert.equal(await hers.box(), null);
     await hers.click("Reply: Drinks?");
     await hers.click("Resolve this thread");
     await hers.boxIs(null);
+    await hers.shows();
     await hers.marked("lunch", "");
     await hers.click("Comment on Lunch at one, 2 resolved");
     await hers.shows("Resolved · Food?", "Resolved · Drinks?");
     await hers.click("Resolved: Food?");
     await hers.shows("Cat: Food?", "You: Not yet", "Resolved · Drinks?");
     assert.ok(await hers.has("Reopen this thread"));
+    assert.equal((await hers.box())?.pill, "Comment on “Lunch at one”", "reading an old thread leaves the new comment as it is");
   } finally {
     await close();
   }
 });
 
-void it("shared-page#acceptance-comment-send: on a phone the box is as wide as the comments and its buttons stand below it at the right; on a wide screen all are in one line", { skip }, async () => {
+for (const viewport of [WIDE, NARROW]) void it(`shared-page#acceptance-comment-send: ${String(viewport.width)} pixels wide, all of the field is on the screen and grows upward with its words, also over a phone's keyboard, and its buttons are reached by Tab`, { skip }, async () => {
   const { hers, cat, close } = await open();
   try {
     await cat.add("1", "lunch", "Food?");
+    await hers.browser.size(viewport);
     await hers.marked("lunch", "1 new 1");
     await hers.click("Comments on Lunch at one, 1 new");
-    await hers.boxIs("Reply");
-    /** The room in the comments, and the box and the buttons shown beside it, in their order. */
-    const places = () => hers.browser.evaluate<{ room: readonly [number, number]; box: DOMRect; buttons: readonly DOMRect[]; over: number }>(`(() => {
-      const thread = document.querySelector(".thread"), box = thread.querySelector("textarea"), style = getComputedStyle(thread), at = thread.getBoundingClientRect();
-      const inner = (side) => parseFloat(style["padding" + side]) + parseFloat(style["border" + side + "Width"]);
-      return { room: [at.left + inner("Left"), at.right - inner("Right")], box: box.getBoundingClientRect().toJSON(), over: document.documentElement.scrollWidth - innerWidth,
-        buttons: [...box.parentElement.querySelectorAll("button")].filter((one) => one.checkVisibility()).map((one) => one.getBoundingClientRect().toJSON()) };
-    })()`);
-    const near = (one: number | undefined, other: number, what: string) => { assert.ok(one !== undefined && Math.abs(one - other) < 1, `${what}: ${String(one)} and ${String(other)}`); };
-    const phone = async (count: number) => {
-      const { room: [left, right], box, buttons, over } = await places();
-      near(box.left, left, "the box begins where the comments do");
-      near(box.right, right, "and ends where they do");
-      assert.equal(buttons.length, count);
-      near(buttons.at(-1)?.right, right, "the buttons are at the right");
-      for (const one of buttons) assert.ok(one.top >= box.bottom && one.top === buttons[0]?.top && one.left >= left && one.height >= 24 && one.width >= 24, JSON.stringify(one));
-      assert.ok(over <= 0, "nothing is wider than the page");
-      return box.height;
+    await hers.click("Reply");
+    await hers.wait(`document.querySelector(".asking").getAnimations({ subtree: true }).every((one) => one.playState === "finished" || one.effect.getTiming().iterations === Infinity)`);
+    const place = async () => {
+      const [box, words, over, ...buttons] = await hers.browser.evaluate<readonly [DOMRect, DOMRect, number, ...DOMRect[]]>(`(() => {
+        const box = document.querySelector(".asking .box"), at = (one) => one.getBoundingClientRect().toJSON();
+        return [at(box), at(box.querySelector("textarea")), document.documentElement.scrollWidth - innerWidth, ...[...box.querySelectorAll(".end button")].map(at)];
+      })()`);
+      const height = await hers.browser.evaluate<number>("innerHeight");
+      assert.ok(over <= 0 && box.left >= 0 && box.right <= viewport.width && box.top >= 0 && box.bottom <= height, "on the screen");
+      assert.ok(words.width > box.width - 40, "the words have the whole width");
+      assert.equal(buttons.length, 2);
+      for (const one of buttons) assert.ok(one.top >= words.bottom && one.right < box.right && one.bottom < box.bottom && one.height >= 24, JSON.stringify(one));
+      return box;
     };
-    const wide = await places();
-    for (const one of wide.buttons) assert.ok(one.left >= wide.box.right && one.top < wide.box.bottom && one.bottom > wide.box.top, "beside the box");
-
-    await hers.browser.size(NARROW);
-    const low = await phone(2);
-    await hers.clickBox();
-    await hers.type("Rice, and some fish that we buy at the harbor in the morning, if the boats are back by then");
-    assert.ok(await phone(2) > low, "the box grows with its words");
-    for (const next of ["Send comment", "Resolve this thread"]) {
-      await hers.browser.call("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
-      assert.equal(await hers.browser.evaluate("document.activeElement.ariaLabel"), next);
+    const low = await place();
+    await hers.type("Rice, and some fish that we buy at the harbor in the morning, if the boats are back by then.\nElse soup.\nAnd bread.");
+    const high = await place();
+    assert.ok(high.top < low.top && Math.abs(high.bottom - low.bottom) < 1, "it grows upward");
+    if (viewport.phone) {
+      await hers.type("\nAnd more".repeat(20));
+      await hers.browser.size({ ...viewport, height: 480 });
+      assert.ok((await place()).height <= 240, "half of what the keyboard leaves");
     }
-    await hers.click("Resolve this thread");
-    await hers.boxIs("Reply and reopen");
-    await phone(1);
+    for (const next of ["Close", "Send"]) {
+      await hers.browser.call("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+      assert.equal(await hers.browser.evaluate("document.activeElement.textContent"), next);
+    }
   } finally {
     await close();
   }
 });
 
-void it("shared-page#acceptance-comments-open: the comments of a line in a column stand under the whole row, and stay with a line that is moved, the words and the cursor too", { skip }, async () => {
+void it("shared-page#acceptance-comments-open: the comments of a line in a column stand under the whole row, and stay with a line that is moved, the words and the cursor in the field too", { skip }, async () => {
   const session = await running.session(ann);
   const exo = await clientOf(server, exoOf(session), session);
   assert.ok((await exo.act(...everyKind("a"))).ok);
   const { hers, close } = await onScreens(session, exo, false);
   try {
     await hers.click("Comment on Pack bags");
+    await hers.type("How many?");
+    await hers.enter();
+    await hers.shows("You: How many?");
     assert.deepEqual(await hers.under(), { after: "a-columns", about: ["a-line"] });
+    await hers.click("New comment");
     await hers.type("Which ba");
     assert.ok((await exo.act({ do: "move", ref: "a-line", parent: null, before: "a-heading" })).ok);
     await hers.wait(`document.querySelector(".sheet > .b").dataset.id === "a-line"`);
-    assert.deepEqual([await hers.under(), await hers.box()], [{ after: "a-line", about: ["a-line"] }, { hint: "New comment", words: "Which ba", focused: true }]);
+    assert.deepEqual([await hers.under(), await hers.box()], [{ after: "a-line", about: ["a-line"] }, { pill: "Comment on “Pack bags”", words: "Which ba", focused: true }]);
   } finally {
     await close();
   }
@@ -211,13 +218,13 @@ void it("rule: the comments of a line that is joined to another show on that one
     await cat.add("1", "dinner", "Fish or rice?");
     await hers.click("Comments on Dinner at eight, 1 new");
     await hers.marked("dinner", "1");
-    await hers.clickBox();
+    await hers.click("Reply");
     await hers.type("Rice, and");
     assert.ok((await exo.operate("joined", { do: "join", ref: "dinner", into: "lunch" })).ok);
     await his.marked("lunch", "1 new 1");
     await hers.marked("lunch", "1");
     await hers.shows("Cat: Fish or rice?New");
-    assert.deepEqual([await hers.box(), await hers.under()], [{ hint: "Reply", words: "Rice, and", focused: true }, { after: "lunch", about: ["lunch"] }]);
+    assert.deepEqual([await hers.box(), await hers.under()], [{ pill: "Reply to “Fish or rice?”", words: "Rice, and", focused: true }, { after: "lunch", about: ["lunch"] }]);
     await hers.escape();
     await hers.marked("lunch", "Draft, 1");
     assert.ok((await exo.act({ do: "undo", operation: "joined" })).ok);
@@ -229,19 +236,21 @@ void it("rule: the comments of a line that is joined to another show on that one
   }
 });
 
-void it("rule: a line is joined to another while someone writes a new comment on it: the box goes along with the words and the cursor, an undo brings it back, and what is sent goes to the line it stands on", { skip }, async () => {
+void it("rule: a line is joined to another while someone writes a new comment on it: the pill names that one, the words and the cursor stay, an undo brings it back, and what is sent goes to the line it stands on", { skip }, async () => {
   const { hers, his, exo, close } = await open(true);
   try {
     await hers.click("Comment on Dinner at eight");
     await hers.type("Rice fish?");
-    await hers.browser.evaluate(`document.querySelector(".thread textarea").setSelectionRange(5, 5)`);
+    await hers.browser.evaluate(`document.querySelector(".asking textarea").setSelectionRange(5, 5)`);
     assert.ok((await exo.operate("once", { do: "join", ref: "dinner", into: "lunch" })).ok);
     await hers.wait(`document.querySelector(".b.about")?.dataset.id === "lunch" && !document.querySelector('.b[data-id="dinner"]')`);
     await hers.type("or ");
-    assert.deepEqual([await hers.box(), await hers.under()], [{ hint: "New comment", words: "Rice or fish?", focused: true }, { after: "lunch", about: ["lunch"] }]);
+    await hers.boxIs("Comment on “Lunch at oneDinner at eight”");
+    assert.deepEqual([await hers.box(), (await hers.under()).about], [{ pill: "Comment on “Lunch at oneDinner at eight”", words: "Rice or fish?", focused: true }, ["lunch"]]);
     assert.ok((await exo.act({ do: "undo", operation: "once" })).ok);
     await hers.wait(`document.querySelector(".b.about")?.dataset.id === "dinner"`);
-    assert.deepEqual([await hers.box(), await hers.under()], [{ hint: "New comment", words: "Rice or fish?", focused: true }, { after: "dinner", about: ["dinner"] }]);
+    await hers.boxIs("Comment on “Dinner at eight”");
+    assert.deepEqual([await hers.box(), (await hers.under()).about], [{ pill: "Comment on “Dinner at eight”", words: "Rice or fish?", focused: true }, ["dinner"]]);
     await hers.escape();
     await hers.marked("dinner", "Draft");
     assert.equal(await hers.marks("lunch"), "", "on one line only");
@@ -271,32 +280,144 @@ void it("rule: a new comment refused because its line was joined meanwhile has i
     assert.ok((await exo.act({ do: "join", ref: "dinner", into: "lunch" })).ok);
     await his.wait(`!document.querySelector('.b[data-id="dinner"]')`);
     await hers.release();
-    await hers.refusal("This block is no longer on the surface. Your comment was not added.");
-    assert.deepEqual([await hers.box(), await hers.under()], [{ hint: "New comment", words: "Rice?", focused: true }, { after: "lunch", about: ["lunch"] }]);
+    await hers.noted("This block is no longer on the surface. Your comment was not added.");
+    assert.deepEqual([await hers.box(), (await hers.under()).about], [{ pill: "Comment on “Lunch at oneDinner at eight”", words: "Rice?", focused: true }, ["lunch"]]);
     await hers.enter();
     await his.marked("lunch", "1 new 1");
     await hers.shows("You: Rice?");
-    assert.equal((await hers.box())?.words, "");
+    assert.equal(await hers.box(), null);
   } finally {
     await close();
   }
 });
 
-void it("shared-page#acceptance-draft: a press elsewhere closes the comments, and the block shows a draft", { skip }, async () => {
-  const { hers, close } = await open();
+void it("shared-page#acceptance-draft: a press elsewhere, Escape and Close make the field the circle again, and the block shows a draft", { skip }, async () => {
+  const { hers, his, close } = await open(true);
+  const draft = { pill: "Comment on “Lunch at one”", words: "One question", focused: true };
   try {
     await hers.click("Comment on Lunch at one");
-    await hers.boxIs("New comment");
     await hers.type("One question");
     await hers.clickLine("tea");
     await hers.boxIs(null);
     await hers.marked("lunch", "Draft");
     assert.equal(await hers.browser.evaluate(`document.activeElement.closest(".b")?.dataset.id`), "tea");
-    await hers.click("Unsent comment on Lunch at one");
-    assert.deepEqual(await hers.box(), { hint: "New comment", words: "One question", focused: true });
-    await hers.escape();
-    await hers.boxIs(null);
-    await hers.marked("lunch", "Draft");
+    for (const closes of [() => hers.escape(), () => hers.click("Close")]) {
+      await hers.click("Unsent comment on Lunch at one");
+      assert.deepEqual(await hers.box(), draft);
+      assert.equal(await hers.browser.evaluate(`document.querySelector(".asking .end button").title`), "Your words stay as a draft");
+      await closes();
+      await hers.boxIs(null);
+      await hers.marked("lunch", "Draft");
+      assert.deepEqual([(await hers.under()).about, await his.marks("lunch")], [[], ""]);
+    }
+  } finally {
+    await close();
+  }
+});
+
+void it("rule: Tab, scrolling and the window losing the focus leave the field open for what it is for, and a press on its pill leads back there", { skip }, async () => {
+  const { exo, hers, close } = await open();
+  const { browser } = hers;
+  const top = () => hers.top("lunch");
+  try {
+    assert.ok((await exo.act(...Array.from({ length: 60 }, (_, n) => insert(`more${String(n)}`, plain, { "": `Line ${String(n)}` })))).ok);
+    await hers.wait(`document.querySelector('[data-id="more59"]') !== null`);
+    await hers.click("Comment on Lunch at one");
+    await hers.type("One question");
+    await browser.evaluate(`(document.querySelector(".asking").closest(".exo-editor").querySelector('[data-id="more59"]')).scrollIntoView()`);
+    assert.ok(await top() < 0, "scrolled away");
+    await hers.type("?");
+    for (let n = 0; n < 4; n++) await browser.call("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    assert.equal(await browser.evaluate(`document.activeElement.closest(".asking") === null`), true, "the cursor has left the field");
+    await browser.evaluate(`window.dispatchEvent(new FocusEvent("blur"))`);
+    assert.deepEqual(await hers.box(), { pill: "Comment on “Lunch at one”", words: "One question?", focused: false });
+    await hers.click("Comment on “Lunch at one”");
+    await hers.wait(`((at, bar, foot) => at.top >= bar && at.bottom <= foot)(document.querySelector('.b[data-id="lunch"]').getBoundingClientRect(), document.querySelector(".exo-bar").getBoundingClientRect().bottom, document.querySelector(".foot").getBoundingClientRect().top)`);
+  } finally {
+    await close();
+  }
+});
+
+const LINE_GONE = "This line was removed. Your words are still here. Take the line off to ask Exo instead.";
+void it("shared-page#acceptance-field-gone: a line removed while someone writes a comment on it leaves the words in the field, which says so and posts nothing; back again, it takes the comment", { skip }, async () => {
+  const { hers, his, exo, close } = await open(true);
+  const words = { pill: "Comment on “Dinner at eight”", words: "Rice?", focused: true };
+  try {
+    await hers.click("Comment on Dinner at eight");
+    await hers.type("Rice?");
+    assert.ok((await exo.operate("gone", { do: "remove", ref: "dinner" })).ok);
+    await hers.noted(LINE_GONE);
+    assert.deepEqual(await hers.box(), words);
+    await hers.enter();
+    assert.deepEqual(await hers.box(), words, "Enter sends nothing");
+    assert.deepEqual([await hers.marks("lunch"), await hers.marks("tea")], ["", ""]);
+    assert.ok((await exo.act({ do: "undo", operation: "gone" })).ok);
+    await hers.noted(null);
+    assert.equal(await his.marks("dinner"), "");
+    await hers.enter();
+    await his.marked("dinner", "1 new 1");
+  } finally {
+    await close();
+  }
+});
+
+void it("shared-page#acceptance-field-gone: the pill of a removed line can be taken off: the words stand in front of an unsent request to Exo, on this device alone until Send", { skip }, async () => {
+  const { hers, exo, close } = await open();
+  const OFF = "Take the line off";
+  const both = { pill: null, words: "Rice?\nBook a table", focused: true };
+  try {
+    await hers.click("Ask Exo");
+    await hers.type("Book a table");
+    await hers.click("Comment on Dinner at eight");
+    await hers.type("Rice?");
+    assert.equal(await hers.has(OFF), false, "not while the line is there");
+    assert.ok((await exo.operate("gone", { do: "remove", ref: "dinner" })).ok);
+    await hers.noted(LINE_GONE);
+    const before = (await exo.read()).blocks.length;
+    await hers.click(OFF);
+    await hers.wait(`document.querySelector(".asking .pill") === null`);
+    await hers.noted(null);
+    assert.deepEqual(await hers.box(), both);
+    assert.ok((await exo.act({ do: "undo", operation: "gone" })).ok);
+    await hers.wait(`document.querySelector('.b[data-id="dinner"] .marks button')`);
+    assert.equal(await hers.marks("dinner"), "", "the words are in one place");
+    await hers.reload();
+    await hers.click("Ask Exo");
+    assert.deepEqual([await hers.box(), (await exo.read()).blocks.length], [both, before + 1], "nothing was sent");
+    await hers.enter();
+    await hers.wait(`[...document.querySelectorAll(".sheet .txt")].some((one) => one.textContent.includes("Rice?") && one.textContent.includes("Book a table"))`);
+  } finally {
+    await close();
+  }
+});
+
+void it("rule: one outline shows what the words are about: the line for a comment, for a reply its thread alone", { skip }, async () => {
+  const { hers, cat, close } = await open();
+  const outlined = () => hers.browser.evaluate<readonly string[]>(`[...document.querySelectorAll(".sheet .b, .sheet .th")].filter((one) => getComputedStyle(one).outlineStyle !== "none").map((one) => one.dataset.id ?? one.dataset.t)`);
+  try {
+    await cat.add("1", "lunch", "Food?");
+    await hers.click("Comments on Lunch at one, 1 new");
+    await hers.click("Reply");
+    await hers.boxIs("Reply to “Food?”");
+    assert.deepEqual(await outlined(), ["t-1"]);
+    await hers.click("New comment");
+    await hers.boxIs("Comment on “Lunch at one”");
+    assert.deepEqual(await outlined(), ["lunch"]);
+  } finally {
+    await close();
+  }
+});
+
+void it("rule: the text field is the same one for a request, a comment and a reply, so that a word being composed and undo are not lost", { skip }, async () => {
+  const { hers, cat, close } = await open();
+  try {
+    await cat.add("1", "dinner", "Fish or rice?");
+    await hers.marked("dinner", "1 new 1");
+    await hers.click("Ask Exo");
+    await hers.browser.evaluate(`void (window.first = document.querySelector(".asking textarea"))`);
+    for (const label of ["Comment on Lunch at one", "Comments on Dinner at eight, 1 new", "Reply"]) await hers.click(label);
+    await hers.boxIs("Reply to “Fish or rice?”");
+    assert.equal(await hers.browser.evaluate(`window.first.isConnected && document.activeElement === window.first`), true);
   } finally {
     await close();
   }
@@ -330,13 +451,13 @@ void it("rule: a comment whose answer never came is there once, also when the pa
     await hers.marked("lunch", "1");
     await hers.click("Comments on Lunch at one");
     await hers.shows("You: Once");
-    assert.deepEqual([await his.marks("lunch"), (await hers.box())?.words], ["1 new 1", ""]);
+    assert.deepEqual([await his.marks("lunch"), await hers.box()], ["1 new 1", null]);
   } finally {
     await close();
   }
 });
 
-void it("rule: a refused comment's words are in the box again, with the reason", { skip }, async () => {
+void it("rule: a refused comment's words are in the field again, with the reason", { skip }, async () => {
   const { session, hers, close } = await open();
   const { pi } = await thingsStore(server.host, context);
   const vic = await screenOf(server, await person(server, { name: "Vic", in: [pi], role: "viewer" }, context), session);
@@ -344,8 +465,8 @@ void it("rule: a refused comment's words are in the box again, with the reason",
     await vic.click("Comment on Lunch at one");
     await vic.type("May I?");
     await vic.enter();
-    await vic.refusal("You do not have the right to do this on this surface. Nothing was changed.");
-    assert.deepEqual(await vic.box(), { hint: "New comment", words: "May I?", focused: true });
+    await vic.noted("You do not have the right to do this on this surface. Nothing was changed.");
+    assert.deepEqual(await vic.box(), { pill: "Comment on “Lunch at one”", words: "May I?", focused: true });
     assert.equal(await hers.marks("lunch"), "");
   } finally {
     await vic.close();
@@ -353,14 +474,13 @@ void it("rule: a refused comment's words are in the box again, with the reason",
   }
 });
 
-void it("rule: the cursor is in the box also when a line is pressed right as the reason of a refusal is drawn", { skip }, async () => {
+void it("rule: the cursor is in the field also when Comment is pressed right as the reason of a refusal is drawn", { skip }, async () => {
   const { session, cat, close } = await open();
   const { pi } = await thingsStore(server.host, context);
   const vic = await screenOf(server, await person(server, { name: "Vic", in: [pi], role: "viewer" }, context), session);
   try {
     await cat.add("1", "lunch", "Food?");
     await vic.click("Comments on Lunch at one, 1 new");
-    await vic.boxIs("Reply");
     // The press comes before the page has done what follows that draw.
     await vic.browser.evaluate(`new MutationObserver((_, watch) => {
       if (!document.body.innerText.includes("You do not have the right")) return;
@@ -368,9 +488,9 @@ void it("rule: the cursor is in the box also when a line is pressed right as the
       document.querySelector('.b[data-id="dinner"] .marks .cm').click();
     }).observe(document.body, { subtree: true, childList: true })`);
     await vic.click("Resolve this thread");
-    await vic.boxIs("New comment");
+    await vic.boxIs("Comment on “Dinner at eight”");
     await vic.type("Fish?");
-    assert.deepEqual([await vic.box(), await vic.under()], [{ hint: "New comment", words: "Fish?", focused: true }, { after: "dinner", about: ["dinner"] }]);
+    assert.deepEqual([await vic.box(), (await vic.under()).about], [{ pill: "Comment on “Dinner at eight”", words: "Fish?", focused: true }, ["dinner"]]);
   } finally {
     await vic.close();
     await close();
@@ -386,11 +506,11 @@ void it("rule: a comment that arrives takes no focus and moves no line under the
     await hers.marked("lunch", "1 new 1");
     assert.deepEqual([await hers.box(), await hers.top("tea"), await hers.browser.evaluate(`document.activeElement.closest(".b")?.dataset.id`)], [null, top, "tea"]);
     await hers.click("Comments on Lunch at one, 1 new");
-    await hers.clickBox();
+    await hers.click("Reply");
     await hers.type("Ri");
     await cat.reply("2", "t-1", "Rice is out.");
     await hers.shows("Cat: Fish?\nOr rice?New", "Cat: Rice is out.New");
-    assert.deepEqual(await hers.box(), { hint: "Reply", words: "Ri", focused: true });
+    assert.deepEqual(await hers.box(), { pill: "Reply to “Fish? Or rice?”", words: "Ri", focused: true });
   } finally {
     await close();
   }

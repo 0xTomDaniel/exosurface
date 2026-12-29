@@ -307,7 +307,7 @@ export class RoamWindow {
     const button = `[aria-label=${JSON.stringify(`Comment on ${line}`)}]`;
     await this.#shows(`document.querySelector(${JSON.stringify(button)})?.checkVisibility() === true`);
     await this.browser.click(button);
-    await this.#shows(`document.querySelector(".thread textarea") !== null && document.activeElement === document.querySelector(".thread textarea")`);
+    await this.#shows(`document.querySelector(".asking .box:not([hidden]) textarea") !== null && document.activeElement === document.querySelector(".asking .box:not([hidden]) textarea")`);
     await this.type(words);
     await this.enter();
   }

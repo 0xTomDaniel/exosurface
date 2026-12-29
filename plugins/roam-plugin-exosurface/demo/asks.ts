@@ -149,10 +149,9 @@ runDemo(async () => {
     plays(writes("hotel", line), runs(COMMAND));
     await step("a comment", async () => {
       await pressNamed("Comment on Weekend in Rome");
-      await page.wait(`document.querySelector(".thread textarea") !== null`);
-      await page.evaluate(`document.querySelector(".thread textarea").focus()`);
+      await page.wait(`document.activeElement?.matches(".asking textarea")`);
       await page.call("Input.insertText", { text: "Find us a hotel and book it" });
-      await pressNamed("Send comment");
+      await pressNamed("Send");
       await says(ASKS);
     });
     await step("No", () => answers("No"));

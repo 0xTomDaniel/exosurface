@@ -152,15 +152,19 @@ type DraftPlace = { readonly newOn: Ref } | { readonly replyTo: ThreadId };
 /** One person's unsent words, by `draftKey`. Never saved with the threads, never among the writes. */
 export type Drafts = ReadonlyMap<string, string>;
 
+/** The line of each thread that one person has an unsent reply to, also of one that is gone; null: not known. */
+export type Replies = ReadonlyMap<ThreadId, Ref | null>;
+
 export function draftKey(place: DraftPlace): string {
   return JSON.stringify(place);
 }
 
-/** Where a block holds unsent words: its new comment first, then its oldest thread that has some. */
-export function draftOn(threads: Threads, drafts: Drafts, block: Ref): DraftPlace | null {
+/** Where a block holds unsent words: its new comment first, then its oldest thread that has some, then one of `replies` whose thread is gone. */
+export function draftOn(threads: Threads, drafts: Drafts, block: Ref, replies: Replies = new Map()): DraftPlace | null {
   const places: DraftPlace[] = [
     { newOn: block },
     ...threadsOn(threads, block).map((thread) => ({ replyTo: thread.id })),
+    ...[...replies].flatMap(([thread, line]) => (line === block ? [{ replyTo: thread }] : [])),
   ];
   return places.find((place) => (drafts.get(draftKey(place)) ?? "").trim() !== "") ?? null;
 }
