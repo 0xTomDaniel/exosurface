@@ -110,19 +110,21 @@ void describe("What of a chat file comes", () => {
 
   void it("has a press's words cut as any other text; one whose message did not come next is counted", () => {
     const chat = sessionFile();
-    const press = (label: string, line: string) => { chat.add({ type: "custom", customType: "exosurface-press", data: { label, line } }); };
+    const press = (label: string | undefined, line: string) => { chat.add({ type: "custom", customType: "exosurface-press", data: { label, line } }); };
     press("L".repeat(PART + 5_000), "Pressed long {}");
     chat.person("Pressed long {}");
     press("Never sent", "Pressed never {}");
     press("Not this", "Pressed this {}");
     chat.person("Something else");
-    press("The last", "Pressed last {}");
+    press(undefined, "Pressed bare {}");
+    chat.person("Pressed bare {}");
+    press(undefined, "Pressed last {}");
     const { chats: [found] } = readIn(folderOf({ pressed: chat.text() }));
-    const [, long, other, ...more] = found?.rows ?? [];
+    const [, long, other, bare, ...more] = found?.rows ?? [];
     assert.match(long?.text.slice(-80) ?? "", /^L+\n\[The rest of this text, \d+ letters, did not come from BB\.\]$/);
     assert.ok(Buffer.byteLength(JSON.stringify(long)) < PART + 1_000);
-    assert.deepEqual([other?.text, more], ["Something else", []]);
-    assert.deepEqual(found?.count.left, { "end of a long text": 1, "what a press sent to Exo beside its button's words": 1, "button's words without their message": 3 });
+    assert.deepEqual([other?.text, bare?.text, more], ["Something else", "Pressed bare {}", []]);
+    assert.deepEqual(found?.count.left, { "end of a long text": 1, "what a press sent to Exo beside its button's words": 1, "presses without their message": 3 });
   });
 
   void it("is nothing of a chat that is torn in the middle, a file by a link or from elsewhere, or a folder that others can open", () => {
@@ -479,7 +481,7 @@ void describe("A chat brought from BB", () => {
     assert.match(JSON.stringify(await entries(session)), /7731/);
   });
 
-  void it("is begun anew once when it does not read back as the file has it, and then given up, with what stays in the store", async () => {
+  void it("is begun anew once when it does not read back as the file has it, and then given up, until it is asked for anew", async () => {
     const session = await placed("trip-14");
     const before = await shown(session);
     const { chats: [chat] } = chatsIn(folderOf({ "trip-14": everyKind() }));
@@ -488,17 +490,18 @@ void describe("A chat brought from BB", () => {
     const { bring: part } = await roam.get(EarlierChat, { session }, context);
     // As if a run had stopped after its first part, and that had gone wrong.
     const wrong = () => part({ thread: chat.thread, digest, from: 0, total: rows.length, rows: rows.slice(0, 5).map((row) => ({ ...row, text: `${row.text} wrong` })) }, context);
-    const run = async () => {
-      const [outcome] = await bringChats(roam, [chat], await surfacesOf(roam, session));
+    const run = async (anew = false) => {
+      const [outcome] = await bringChats(roam, [chat], await surfacesOf(roam, session), anew);
       return outcome?.kind === "failed" ? outcome.why : outcome?.kind;
     };
     assert.deepEqual(await wrong(), { rows: 5, spoiled: 0 });
     assert.match(await run() ?? "", /the next run begins anew/);
     assert.deepEqual(await wrong(), { rows: 5, spoiled: 1 });
-    const givenUp = /^it did not come: 2 times .* no other is begun\. 2 copies that nobody sees stay in the store, each with about 1 MB of its rows$/;
-    assert.match(await run() ?? "", givenUp);
-    assert.match(await run() ?? "", givenUp);
+    assert.deepEqual([await run(), await run()], ["given up", "given up"]);
     assert.deepEqual([await wrong(), await shown(session)], [{ rows: 0, spoiled: 2 }, before]);
+    // Nothing goes wrong this time.
+    assert.equal(await run(true), "brought");
+    assert.match(JSON.stringify(await entries(session)), /7731/);
   });
 
   for (const [what, isNew] of [["stays shown when it is at work itself just after the change", true], ["makes room again for the former chat when that one is at work just after the change", false]] as const)

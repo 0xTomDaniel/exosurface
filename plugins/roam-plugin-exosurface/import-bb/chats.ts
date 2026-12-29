@@ -195,7 +195,7 @@ function chatOf(file: Buffer): BbChat {
   let press: z.output<typeof Press> | undefined;
   /** A press whose message did not come next. BB drew the message alone. */
   const dropPress = () => {
-    if (press?.label !== undefined) leave("button's words without their message");
+    if (press !== undefined) leave("presses without their message");
     press = undefined;
   };
   for (const { from, to } of branch.toReversed()) {
@@ -210,10 +210,11 @@ function chatOf(file: Buffer): BbChat {
         tellPages();
         const words = wordsOf(content);
         // As BB's own page shows it: the entry before a press's message has the words on the button.
-        const label = press?.line === words ? press.label : undefined;
+        const its = press?.line === words ? press : undefined;
+        const label = its?.label;
         if (label !== undefined) leave("what a press sent to Exo beside its button's words");
         rows.push({ who: "person", at, text: label === undefined ? words : cut(label) });
-        if (label === undefined) dropPress();
+        if (its === undefined) dropPress();
         press = undefined;
         continue;
       }

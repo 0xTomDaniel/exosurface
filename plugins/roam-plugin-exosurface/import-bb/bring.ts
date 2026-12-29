@@ -14,13 +14,13 @@ import { said } from "./said.ts";
 export interface Which { readonly at: number; readonly session: SessionId }
 /**
  * `here`: it was brought before. `busy`: Exo is at work there, or something waits, so nothing changed for the person: it is to be run
- * again. `count`: of its file. `spoiled`: how many conversations an earlier run left that did not read back as the file has it. `placeless`: no surface has a place that names it.
+ * again. `count`: of its file. `spoiled`: how many conversations an earlier run left that did not read back as the file has it. `given up`: there are so many of those that no other is begun, each with `bytes` of rows. `placeless`: no surface has a place that names it.
  */
 export type Brought = { readonly thread: string } & (
   | { readonly kind: "placeless" }
   | { readonly kind: "unreadable"; readonly why: string }
   | { readonly kind: "empty"; readonly count: ChatCount }
-  | (Which & { readonly count: ChatCount } & ({ readonly kind: "brought"; readonly checked: Checked; readonly spoiled: number } | { readonly kind: "here" | "busy" } | { readonly kind: "failed"; readonly why: string }))
+  | (Which & { readonly count: ChatCount } & ({ readonly kind: "brought"; readonly checked: Checked; readonly spoiled: number } | { readonly kind: "given up"; readonly spoiled: number; readonly bytes: number } | { readonly kind: "here" | "busy" } | { readonly kind: "failed"; readonly why: string }))
 );
 /** `said`: how many entries came since into the chat that is left, and are not in the one that is shown again. */
 export type Back = Which & ({ readonly kind: "back"; readonly said: number } | { readonly kind: "none" | "busy" });
@@ -43,8 +43,8 @@ export async function surfacesOf(roam: Connection, only?: string): Promise<Which
   }
 }
 
-/** Brings `chats` into those of `among` whose places name them, one after the other: no other is read. */
-export async function bringChats(roam: Connection, chats: readonly ListedChat[], among: readonly Which[]): Promise<Brought[]> {
+/** Brings `chats` into those of `among` whose places name them, one after the other: no other is read. `anew`: one that was given up is begun once more. */
+export async function bringChats(roam: Connection, chats: readonly ListedChat[], among: readonly Which[], anew = false): Promise<Brought[]> {
   const places = new Map<string, Which>();
   for (const which of among) {
     // Refused on one of somebody else's where this person may only read.
@@ -69,7 +69,7 @@ export async function bringChats(roam: Connection, chats: readonly ListedChat[],
     const { count } = chat;
     if (chat.rows.length === 0) outcomes.push({ thread, kind: "empty", count });
     else try {
-      outcomes.push({ thread, ...which, count, ...(await brought(roam, which.session, thread, chat)) });
+      outcomes.push({ thread, ...which, count, ...(await brought(roam, which.session, thread, chat, anew)) });
     } catch (error) {
       outcomes.push({ thread, ...which, count, kind: "failed", why: said(error) });
     }
@@ -77,8 +77,8 @@ export async function bringChats(roam: Connection, chats: readonly ListedChat[],
   return outcomes;
 }
 
-const brought = (roam: Connection, session: SessionId, thread: string, { digest, rows }: BbChat) =>
-  chatOn(roam, session, async (chat): Promise<{ kind: "here" | "busy" } | { kind: "brought"; checked: Checked; spoiled: number }> => {
+const brought = (roam: Connection, session: SessionId, thread: string, { digest, rows }: BbChat, anew: boolean) =>
+  chatOn(roam, session, async (chat): Promise<{ kind: "here" | "busy" } | { kind: "given up"; spoiled: number; bytes: number } | { kind: "brought"; checked: Checked; spoiled: number }> => {
     const { main, former } = await chat.shown({}, context);
     if (former !== null) {
       const { said: all, copied, more, rest } = await chat.check({ conversation: main, main }, context);
@@ -90,16 +90,18 @@ const brought = (roam: Connection, session: SessionId, thread: string, { digest,
       await chat.check({ conversation: main, main: former }, context);
     }
     const now = former ?? main;
+    const givenUp = (spoiled: number) => ({ kind: "given up" as const, spoiled, bytes: rows.reduce((sum, row) => sum + Buffer.byteLength(JSON.stringify(row)), 0) });
     for (let from = 0, tries = 0; from < rows.length; ) {
-      const stands = await chat.bring({ thread, digest, from, total: rows.length, rows: partOf(rows, from) }, context);
-      if (stands.spoiled >= SPOILED && stands.rows < rows.length) throw new Error(givenUp(stands.spoiled, rows));
+      const stands = await chat.bring({ thread, digest, anew, from, total: rows.length, rows: partOf(rows, from) }, context);
+      if (stands.spoiled >= SPOILED && stands.rows === 0) return givenUp(stands.spoiled);
       // The first call finds how far a stopped run came; from then on each one adds.
       if (stands.rows <= from && (tries += 1) > 1) throw new Error("Pi Roam takes no more of it");
       from = stands.rows;
     }
     // Read back once more: one that is whole and is not the file's is none of it.
     const { rows: whole, spoiled } = await chat.bring({ thread, digest, from: rows.length, total: rows.length, rows: [] }, context);
-    if (whole < rows.length) throw new Error(spoiled >= SPOILED ? givenUp(spoiled, rows) : NOT_THE_SAME);
+    if (whole < rows.length && spoiled >= SPOILED) return givenUp(spoiled);
+    if (whole < rows.length) throw new Error(NOT_THE_SAME);
     for (let tries = 0; tries < TRIES; tries += 1) {
       let conversation: ConversationKey;
       for (;;) {
@@ -124,8 +126,6 @@ const brought = (roam: Connection, session: SessionId, thread: string, { digest,
   });
 
 const NOT_THE_SAME = "what stands there is not what the file has: its chat stays as it was, and the next run begins anew";
-/** What a chat takes in the store beside its words is not in it: that is Pi Roam's. */
-const givenUp = (spoiled: number, rows: readonly Row[]) => `it did not come: ${String(spoiled)} times what stood there was not what the file has, and no other is begun. ${String(spoiled)} copies that nobody sees stay in the store, each with about ${String(Math.ceil(rows.reduce((sum, row) => sum + Buffer.byteLength(JSON.stringify(row)), 0) / 1e6))} MB of its rows`;
 const IN_BOTH = "something was said in both chats since they changed places: the new one is shown, and --back returns to the former";
 
 /** Makes the former chats of `among` the shown ones again. What was brought stays, and is taken up if it is brought again. */

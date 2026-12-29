@@ -35,8 +35,8 @@ export const Row = union([
 ]);
 export type Row = Static<typeof Row>;
 const chat = { thread: str({ min: 1, max: 200 }), digest: str({ min: 1, max: 100 }) };
-/** One part of a chat: `rows` from the one numbered `from` on, of `total`. */
-const Part = { ...chat, from: int({ min: 0 }), total: int({ min: 1 }), rows: arr(Row) };
+/** One part of a chat: `rows` from the one numbered `from` on, of `total`. `anew`: one more conversation may be begun, however many are spoiled. */
+const Part = { ...chat, anew: opt(bool()), from: int({ min: 0 }), total: int({ min: 1 }), rows: arr(Row) };
 
 /** What stands in the transcript. `thread`: that of its place, null without one. `talked`: a message stands there. */
 const Stands = obj({ thread: nullable(str()), talked: bool() });
@@ -77,7 +77,7 @@ export const EarlierChat = surfacesPlugin.remote("earlier-chat", {
     /**
      * Adds a part of the chat of the place's thread, in one step. One that does not go on where the chat stands changes nothing. The
      * answer is how many rows stand then, and how many conversations were `spoiled`: those rows stand there whole, but do not read back
-     * to the digest, so they are left, seen by nobody, and the chat goes into a new one; with `SPOILED` of them no other is begun.
+     * to the digest, so they are left, seen by nobody, and the chat goes into a new one; with `SPOILED` of them no other is begun but `anew`.
      */
     bring: method(obj(Part), Taken),
   },

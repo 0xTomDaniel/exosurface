@@ -41,6 +41,8 @@ void it("reads every line of the counts, or says which it does not know, and nev
   assert.throws(() => shapesIn(COUNT.replace(/^all: .*\n/m, "")), /not whole/);
   const shapes = shapesIn(COUNT).map(({ shape }) => shape);
   assert.throws(() => withSeen(shapes, SEEN.replace("message user: 10,", "message user: ten,")), /line 5 has no form/);
+  assert.throws(() => withSeen(shapes, SEEN.replace("chats 1,", "chats 2,")), /line 9 has no form/);
+  assert.throws(() => withSeen(shapes, SEEN.replace("message user: 10", "message assistant: 10")), /line 5 has no form/);
   assert.throws(() => withSeen(shapes, SEEN.replace(/ {2}tool result, failed.*\n/, "")), /lacks: tool result, failed/);
 });
 
@@ -50,7 +52,7 @@ void it("writes a chat with those numbers: whose the texts are, the page lines a
   const [shape] = withSeen(shapesIn(COUNT).map((one) => one.shape), SEEN);
   assert.ok(shape !== undefined);
   writeShaped(join(folder, "chat"), shape);
-  interface Entry { type: string; display?: boolean; content?: string; message?: { role: string; content: string | { type: string; text?: string }[]; isError?: boolean; details?: { cards?: { action: string }[] } } }
+  interface Entry { type: string; display?: boolean; content?: string; message?: { role: string; content: string | { type: string; text?: string; data?: string }[]; isError?: boolean; details?: { cards?: { action: string }[] } } }
   const lines = readFileSync(join(folder, "chat"), "utf8").trimEnd().split("\n");
   const entries = lines.map((line) => JSON.parse(line) as Entry);
   const of = (role: string) => entries.flatMap(({ message }) => (message?.role === role ? [message] : []));
@@ -64,6 +66,8 @@ void it("writes a chat with those numbers: whose the texts are, the page lines a
     drew: cards.filter(({ action }) => action === "drew").length, cards: cards.length, failed: results.filter(({ isError }) => isError).length,
     shown: entries.filter(({ display }) => display).length, pictures: pictures.reduce((sum, one) => sum + one, 0), most: Math.max(...pictures),
   }, { rows: 117, people: 10, answers: 48, calls: 50, results: 50, ownTexts: 20, details: 20, drew: 3, cards: 9, failed: 5, shown: 4, pictures: 5, most: 2 });
+  // A store may keep the same one only once.
+  assert.equal(new Set(partsOf("toolResult", "image").flat().map(({ data }) => data)).size, 5);
   assert.ok(Math.abs(Math.max(...lines.map((line) => line.length)) / 700_000 - 1) < 0.02);
   const words = [...partsOf("user", "text"), ...partsOf("assistant", "text")].flat().reduce((sum, { text }) => sum + (text?.length ?? 0), 0) + entries.reduce((sum, { content }) => sum + (content?.length ?? 0), 0);
   assert.ok(Math.abs(words / 14_000 - 1) < 0.1, String(words));

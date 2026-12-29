@@ -63,18 +63,19 @@ const aloneOf = (shape: Shape) => Math.max(countOf(shape, "exo") - countOf(shape
 /** The shapes with what the second count printed of the same chats: which page lines, failures, errors and reports BB showed. Together they have exactly its numbers. */
 export function withSeen(shapes: readonly Shape[], printed: string): Shape[] {
   const lines = printed.trimEnd().split("\n");
-  const said = new Map(lines.slice(0, -1).map((line, at) => {
+  if (!new RegExp(`^chats ${String(shapes.length)}, rows not readable \\d+$`).test(lines.at(-1) ?? "")) throw unknown(lines.length - 1);
+  const said = new Map<string, number>();
+  for (const [at, line] of lines.slice(0, -1).entries()) {
     const [, kind, count] = /^((?: {2})?\w[\w.,() -]*): (\d+), bytes \d+, longest \d+$/.exec(line) ?? [];
-    if (kind === undefined) throw unknown(at);
-    return [kind, Number(count)] as const;
-  }));
+    if (kind === undefined || said.has(kind)) throw unknown(at);
+    said.set(kind, Number(count));
+  }
   const numberOf = (kind: string) => {
     const count = said.get(kind);
     if (count === undefined) throw new Error(`the count lacks: ${kind.trim()}`);
     return count;
   };
   const sum = (of: (shape: Shape) => number) => shapes.reduce((all, shape) => all + of(shape), 0);
-  if (!new RegExp(`^chats ${String(shapes.length)}, rows not readable \\d+$`).test(lines.at(-1) ?? "")) throw unknown(lines.length - 1);
   for (const [kind, counted] of [["message user", "person"], ["message assistant", "exo"], ["message toolResult", "tool result"]] as const) if (numberOf(kind) !== sum((shape) => countOf(shape, counted))) throw new Error(`the two counts are not of the same chats: ${counted}`);
   const standIn: Readonly<Record<(typeof SEEN)[keyof typeof SEEN], (shape: Shape) => number>> = {
     drew: (shape) => countOf(shape, "result details"),
@@ -125,10 +126,11 @@ export const madeUp = (size: number) => {
   return text.slice(0, size);
 };
 
-/** A picture of noise, which takes `size` letters in base64. */
+/** A picture of noise, which takes `size` letters in base64. No two are the same: a store may keep the same one only once. */
 function picture(size: number): string {
   const side = Math.max(Math.floor(Math.sqrt((size * 3) / 4 / 3)), 1);
-  const lines = Array.from({ length: side }, (_none, at) => Buffer.concat([Buffer.alloc(1), NOISE.subarray((at * side * 3) % (NOISE.length - side * 3)).subarray(0, side * 3)]));
+  const [shift, turn] = [Math.floor(next() * NOISE.length), Math.floor(next() * 256)];
+  const lines = Array.from({ length: side }, (_none, at) => Buffer.concat([Buffer.alloc(1), NOISE.subarray((shift + at * side * 3) % (NOISE.length - side * 3)).subarray(0, side * 3).map((byte) => byte ^ turn)]));
   const chunk = (name: string, data: Buffer) => {
     const named = Buffer.concat([Buffer.from(name), data]);
     const [length, sum] = [Buffer.alloc(4), Buffer.alloc(4)];

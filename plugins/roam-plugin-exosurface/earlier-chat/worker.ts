@@ -52,7 +52,7 @@ export function serveEarlierChatOnWorker(host: ServerHost): void {
           const brought = await durable.commit((tx) => broughtAs(tx, main), ctx);
           return { main: conversationKey(main), former: brought?.former ?? null };
         },
-        bring: async ({ thread, digest, from, total, rows, by }, ctx) => {
+        bring: async ({ thread, digest, from, total, rows, by, anew = false }, ctx) => {
           if ((await stands(undefined, ctx)).thread !== thread) throw new Error("exosurface: this surface has no place for that chat");
           const { durable, main } = await opened(ctx);
           const of = `${session} ${digest} ${conversationKey(main)}`;
@@ -61,7 +61,7 @@ export function serveEarlierChatOnWorker(host: ServerHost): void {
             const isKnown = known?.of === of && from < total && (await tx.scanEntries({ conversationId: known.id, order: "descending" }, 1)).items[0]?.id === known.newest;
             const { own, spoiled } = isKnown ? { own: { id: known.id, old: { entries: known.rows } }, spoiled: known.spoiled } : await unfinished(tx, digest, main);
             const there = own?.old.entries ?? 0;
-            if (there !== from || there === total || (own === undefined && spoiled >= SPOILED)) return { rows: there, spoiled };
+            if (there !== from || there === total || (own === undefined && spoiled >= SPOILED && !anew)) return { rows: there, spoiled };
             const id = own?.id ?? (await tx.createConversation({ ownership: { kind: "ownerless" } })).id;
             if (own === undefined) await tx.appendEntry(BroughtEntry, id, { data: { version: 1, from: "bb", thread, digest, rows: total, former: conversationKey(main) } });
             let newest: EntryId | undefined;

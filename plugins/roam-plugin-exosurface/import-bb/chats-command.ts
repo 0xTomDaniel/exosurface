@@ -1,10 +1,11 @@
 // Brings the chats of surfaces that came from BB (command.ts, which is to be run first) into those surfaces' own chats, above what is said there since:
-//   node import-bb/chats-command.ts FOLDER --pi NAME | --dir FOLDER [--only SURFACE]
+//   node import-bb/chats-command.ts FOLDER --pi NAME | --dir FOLDER [--only SURFACE] [--anew]
 //   node import-bb/chats-command.ts FOLDER --count
 //   node import-bb/chats-command.ts --back --pi NAME | --dir FOLDER [--only SURFACE]
 // FOLDER is private (700) and only read; what it holds: chats.ts. Run again, also after a stop, nothing comes twice. A surface where Exo
 // is at work is left, and is to be run again. It prints numbers and ids alone, no name and no word.
 // --only: one surface, by its number in the list, "Home", or its session's id.
+// --anew: a chat that was given up, as it did not read back as its file has it, is begun once more by this run; nothing else changes.
 // --count: brings nothing and asks no Pi Roam; says in numbers and kinds alone what is there.
 // --back: every surface shows the chat again that it had before.
 import { parseArgs } from "node:util";
@@ -14,11 +15,11 @@ import { type ChatCount, chatsIn, type FoundChats, type ListedChat, Unreadable }
 import { runningRoam } from "./running.ts";
 import { said } from "./said.ts";
 
-const USAGE = "usage: node import-bb/chats-command.ts FOLDER --pi NAME | --dir FOLDER | --count [--only SURFACE], or --back --pi NAME | --dir FOLDER [--only SURFACE]";
+const USAGE = "usage: node import-bb/chats-command.ts FOLDER --pi NAME | --dir FOLDER [--only SURFACE] [--anew], or FOLDER --count, or --back --pi NAME | --dir FOLDER [--only SURFACE]";
 
 async function run(): Promise<boolean> {
-  const { positionals: [folder, ...more], values: { pi, dir, only, count = false, back = false } } = parseArgs({ allowPositionals: true, options: { pi: { type: "string" }, dir: { type: "string" }, only: { type: "string" }, count: { type: "boolean" }, back: { type: "boolean" } } });
-  if ((folder === undefined) !== back || more.length > 0 || [pi !== undefined, dir !== undefined, count].filter(Boolean).length !== 1 || (count && (back || only !== undefined))) throw new Error(USAGE);
+  const { positionals: [folder, ...more], values: { pi, dir, only, count = false, back = false, anew = false } } = parseArgs({ allowPositionals: true, options: { pi: { type: "string" }, dir: { type: "string" }, only: { type: "string" }, count: { type: "boolean" }, back: { type: "boolean" }, anew: { type: "boolean" } } });
+  if ((folder === undefined) !== back || more.length > 0 || [pi !== undefined, dir !== undefined, count].filter(Boolean).length !== 1 || (count && (back || only !== undefined)) || (anew && (back || count))) throw new Error(USAGE);
   const found = folder === undefined ? undefined : chatsIn(folder);
   if (count && found !== undefined) {
     const all = found.chats.map(countOf);
@@ -39,7 +40,7 @@ async function run(): Promise<boolean> {
       return outcomes.every(({ kind }) => kind !== "busy");
     }
     // With one surface asked for, the chats of the others are no news.
-    const outcomes = (await bringChats(roam, found.chats, among)).filter(({ kind }) => only === undefined || kind !== "placeless");
+    const outcomes = (await bringChats(roam, found.chats, among, anew)).filter(({ kind }) => only === undefined || kind !== "placeless");
     console.log([
       ...outcomes.map((one) => `${"at" in one ? named(one) : `chat of ${one.thread}`}: ${outcome(one)}${"count" in one ? `; ${numbers(one.count)}` : ""}`),
       ...(only !== undefined && outcomes.length === 0 ? ["NOTHING BROUGHT: the folder has no chat for that surface"] : []),
@@ -59,6 +60,7 @@ function outcome(one: Brought): string {
     case "brought": return `brought, ${checkedAs(one.checked)}${one.spoiled === 0 ? "" : `; begun anew, as ${String(one.spoiled)} brought before did not read back as the file has it`}`;
     case "here": return "here already, left as it is";
     case "busy": return "NOT BROUGHT, Exo is at work there or something waits: run it again";
+    case "given up": return `GIVEN UP, ${String(one.spoiled)} times what stood there was not what the file has. Nothing of the surface changed, and to run it again will not help; ${String(one.spoiled)} copies that nobody sees stay in the store, each with about ${String(Math.ceil(one.bytes / 1e6))} MB of rows. Once the cause is mended, --anew lets one run begin one more`;
     case "failed": return `NOT BROUGHT, run it again: ${one.why}`;
     case "unreadable": return `NOT BROUGHT, ${one.why}`;
     case "placeless": return "NO SURFACE has a place for it, left";
