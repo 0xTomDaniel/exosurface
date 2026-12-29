@@ -183,9 +183,10 @@ export function listed({ versions, next }: Lines): Static<typeof Listing> {
     version: one.id, who: one.author.kind === "exo" ? "Exo" : one.author.name, at: whenOf(Date.parse(one.time)), ...(one.did !== null && { did: said(one.did) }), ...(one.for !== null && { for: said(one.for) }),
   }));
   let left = LETTERS - 100;
-  const cut = all.findIndex((one) => (left -= JSON.stringify(one).length + 1) < 0);
+  // At least one, however long.
+  const cut = all.findIndex((one, at) => (left -= JSON.stringify(one).length + 1) < 0 && at > 0);
   // The name of the last one given is where the list goes on.
-  return cut < 1 ? { versions: all, next } : { versions: all.slice(0, cut), next: all[cut - 1]?.version ?? null };
+  return cut < 0 ? { versions: all, next } : { versions: all.slice(0, cut), next: all[cut - 1]?.version ?? null };
 }
 
 const byName = ({ author, text }: Message) => ({ by: author.kind === "exo" ? "Exo" : author.name, text });

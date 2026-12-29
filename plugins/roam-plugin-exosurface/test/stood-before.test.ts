@@ -260,3 +260,55 @@ return { first, matches, stood };`);
   }, context);
   await assert.rejects(search({ words: "Walnut", after: first.before.next }, context), (error) => !String(error).includes("old") && /no access to this surface|do not have the right to read/.test(String(error)));
 });
+
+void it("rule: who wrote and who took away are those whose act did it: not who turned the line into another kind with its words kept, nor who changed the same cell just before or after", async () => {
+  const { session, page } = await surfaceOf(line("a", "Walnut hers"), line("b", ""), drawing("t", "table", [{ id: "n", holds: "number" }], "Costs"), rowOf("t", "t1", "Ferry", { n: { number: 17, unit: "mm" } }));
+  const bob = await versionsPage(server, await personAt(server, "Bob"), session);
+  named(await page.finish("one"));
+  const cell = (number: number) => ({ do: "value", ref: "t1", field: "cell:n", value: { number, unit: "mm" } }) as const;
+  // Bob turns Ann's line, and one that is still empty; then Ann removes the one and types in the other. Exo's turning has a version of its round.
+  done(await bob.act(...["a", "b"].map((ref) => ({ do: "turn", ref, block: { type: "input", text: true, value: { holds: "check", value: false } } }) as const)));
+  done(await page.act({ do: "remove", ref: "a" }));
+  await (await (await page.text("b")).typist()).type("Chestnut");
+  done(await page.act(cell(18)));
+  done(await bob.act(cell(19)));
+  named(await page.finish("two"));
+  done(await page.act(cell(20)));
+  done(await bob.act(cell(21)));
+  done(await page.act(text("b", "Chestnut", "Oak")));
+  named(await page.finish("three"));
+  const told = await searches(session, "Walnut", "Chestnut", "17 mm", "19 mm");
+  const who = (words: string) => { const hit = told[words]?.before.found[0]; return [hit?.wrote.who, hit?.gone.how, hit?.gone.who]; };
+  assert.deepEqual(["Walnut", "Chestnut", "17 mm", "19 mm"].map(who), [["Ann", "removed", "Ann"], ["Ann", "changed", "Ann"], ["Ann", "changed", "Ann"], ["Bob", "changed", "Ann"]]);
+});
+
+void it("rule: a list that goes on after a new version was made gives each text once and leaves none out", async () => {
+  const lines = Array.from({ length: 60 }, (_, n) => line(`old${String(n)}`, `Walnut ${String(n)} ${"and so on ".repeat(12)}`));
+  const { session, page } = await surfaceOf(line("top", "Trip"), ...lines);
+  named(await page.finish("one"));
+  done(await page.act(...lines.map(({ block: { ref } }) => ({ do: "remove", ref }) as const)));
+  const part = (after: string | null) => exo<Searched>(session, `return ${call("search", { words: "Walnut", ...(after !== null && { after }) })};`);
+  const found: string[] = [];
+  let parts = 0;
+  for (let after: string | null = null, on = true; on; on = after !== null) {
+    const { before: stood } = await part(after);
+    found.push(...stood.found.map(({ ref }) => ref));
+    after = stood.next;
+    if (parts++ === 0) named(await page.finish("two"));
+    assert.ok(parts < 60, "it does not end");
+  }
+  assert.ok(parts > 1);
+  assert.deepEqual(found.toSorted(), lines.map(({ block: { ref } }) => ref).toSorted());
+});
+
+void it("rule: a line that went is found also when another one says the same; one whose words went on in another line is not", async () => {
+  const { session, page } = await surfaceOf(line("a", "Team standup"), line("b", "Team standup"), line("c", ""), line("d", "Packing list"), line("e", "Plans "), line("f", "Harbour walk"));
+  named(await page.finish("one"));
+  done(await page.act({ do: "remove", ref: "a" }));
+  const found = async () => Object.fromEntries(Object.entries(await searches(session, "Team standup", "Packing", "Harbour")).map(([words, { before: { found } }]) => [words, found.map(({ ref }) => ref)]));
+  assert.deepEqual(await found(), { "Team standup": ["a"], Packing: [], Harbour: [] });
+  done(await page.act({ do: "join", ref: "d", into: "c" }));
+  assert.deepEqual(await found(), { "Team standup": ["a"], Packing: [], Harbour: [] }, "joined, before a version");
+  named(await page.finish("two"));
+  assert.deepEqual(await found(), { "Team standup": ["a"], Packing: [], Harbour: [] }, "joined, and in a version");
+});

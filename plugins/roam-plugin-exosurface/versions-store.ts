@@ -259,9 +259,10 @@ export function versionsOf(self: Pick<RowsSelf, "table">) {
       }
       let unreadable = false;
       // A version of before there were parts is taken apart here, its parts under numbers that no stored one has.
-      const known = new Map([...bodies].map(([number, body]) => [body, number]));
+      let known: Map<string, number> | undefined;
       let below = 0;
       const numberOf = (body: string): number => {
+        known ??= new Map([...bodies].map(([one, its]) => [its, one]));
         const number = known.get(body) ?? --below;
         known.set(body, number);
         bodies.set(number, body);
