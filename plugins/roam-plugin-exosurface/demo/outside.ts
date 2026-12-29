@@ -3,6 +3,7 @@ import type { Browser } from "@earendil-works/pi-roam/v1/testing";
 import { dataIn, exo, type Estimate, PERSON, PRESS } from "./estimate.ts";
 import { limited } from "./limits.ts";
 import { type Answer, type ModelMessage, type ModelRequest, type Script, wordsOf } from "./scripted-model.ts";
+import { VIEW_WORDS, viewIn } from "./view.ts";
 
 const isPress = (message: ModelMessage) => message.role === "user" && PRESS.test(wordsOf(message));
 
@@ -67,8 +68,8 @@ export async function watchWords({ page }: Estimate): Promise<() => Promise<stri
 /** What a request has for Exo alone: the names of its data, how it is to answer, and the names of the act and its thread. */
 export const forExoAlone = (request: string): readonly string[] => {
   const act = dataIn(request, "surface-act") as { readonly act: string; readonly thread?: string } | null;
-  const start = dataIn(request, "surface-start") as { readonly answer: string } | null;
-  return ["<sender", "surface-act", "surface-start", "surface-thread", "surface-changes", "surface-press", ...(act ? [act.act, act.thread ?? act.act] : []), ...(start ? [start.answer] : [])];
+  const view = viewIn(request);
+  return ["<sender", "surface-act", "surface-start", ...VIEW_WORDS, "surface-thread", "surface-changes", "surface-press", ...(act ? [act.act, act.thread ?? act.act] : []), ...(view ? [view.answer] : [])];
 };
 /** Which of `words` the page showed in any of its `frames`. */
 export const shownIn = (frames: readonly string[], words: readonly string[]): readonly string[] => words.filter((one) => frames.some((frame) => frame.includes(one)));

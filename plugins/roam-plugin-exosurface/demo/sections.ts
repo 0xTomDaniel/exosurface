@@ -1,11 +1,14 @@
 // The demo behind demo/surface-turns sections: a surface with a Budget and an Itinerary, a comment on an amount of Budget and one
 // press there. Exo starts each with all of Budget and the index; on the press it reads Itinerary by its ref and finds a date in it.
 import assert from "node:assert/strict";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { owner } from "@earendil-works/pi-roam/v1/testing";
 import { actIn, BLOCKS, dataIn, type Estimate, exo, openEstimate, PRESS, TOOLS } from "./estimate.ts";
 import { limited } from "./limits.ts";
 import { forExoAlone, shownIn, watchPage } from "./outside.ts";
 import { type Script, wordsOf } from "./scripted-model.ts";
 import { handsOn } from "./surface-page.ts";
+import { viewIn } from "./view.ts";
 
 const heading = (ref: string, words: string) => ({ ref, type: "text", value: { as: "heading", level: 1 }, words: { "": words } });
 const BUDGET = [
@@ -34,12 +37,15 @@ const looking: Script = (request) => {
   return last?.role === "tool" && wordsOf(last).includes("matches") ? exo({ messages: [press] }) : { say: "" };
 };
 
-/** Checks that this request brings all of Budget as it stands, with what was `typed` in its fields, the index of both sections, and nothing of Itinerary's body. */
-function startsInBudget(request: string, typed: Readonly<Record<string, string>> = {}): void {
-  const { sections, index } = dataIn(request, "surface-start") as { readonly sections: unknown; readonly index: unknown };
+/** Checks that this request brings all of Budget as it stands, with what was `typed` in its fields `by` a person since Exo's turn before, the index of both sections, which says so, and nothing of Itinerary's body. */
+function startsInBudget(request: string, { typed, by }: { readonly typed: Readonly<Record<string, string>>; readonly by?: string } = { typed: {} }): void {
+  const { sections, index } = viewIn(request) ?? {};
+  const [budget] = (index ?? []) as { readonly changed?: { readonly at: string } }[];
+  const at = budget?.changed?.at ?? "";
+  if (by !== undefined) assert.match(at, /^[A-Z][a-z]{2} \d{4}-\d\d-\d\d \d\d:\d\d [+-]\d\d:\d\d$/, "when Budget was changed");
   const blocks = BUDGET.map(({ ref, type, value, words }) => ({ ref, type, value, parent: null, words: { ...words, ...(ref in typed && { value: typed[ref] }) } }));
   assert.deepEqual(sections, [{ ref: "budget", path: ["Budget"], keep: [], blocks, next: null }]);
-  assert.deepEqual(index, [{ ref: "budget", path: ["Budget"], level: 1 }, { ref: "days", path: ["Itinerary"], level: 1 }]);
+  assert.deepEqual(index, [{ ref: "budget", path: ["Budget"], level: 1, ...(by !== undefined && { changed: { by, at } }) }, { ref: "days", path: ["Itinerary"], level: 1 }]);
   assert.doesNotMatch(request, /steps|timeline|belem|14 May/i, "nothing of Itinerary's body");
 }
 /** Checks that no frame of the page showed anything of the request but the person's own words, and each section's name once. */
@@ -89,7 +95,9 @@ export async function sections(): Promise<void> {
     assert.equal(turns.length, 1, "one press is one turn");
     const [request = ""] = turns;
     console.log(`the request Exo received:\n${request}`);
-    startsInBudget(request, { quantity: "6", price: "7" });
+    // Exo's turn before was its reply to the comment: the two amounts were typed after it.
+    startsInBudget(request, { typed: { quantity: "6", price: "7" }, by: (await owner(estimate.page.server, context)).name });
+    console.log("ok: its index says who changed Budget since Exo's reply, and when");
     notShown(await page.until("Total: 42"), request);
     const looked = (estimate.model.requests.at(-1)?.messages ?? []).filter(({ role }) => role === "tool").map(wordsOf).find((words) => words.includes("matches")) ?? "";
     console.log(`what Exo read of Itinerary by its ref, and what its search for "14 may" found:\n${looked}`);

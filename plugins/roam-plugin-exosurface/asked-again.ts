@@ -6,14 +6,14 @@ import { conversationId } from "@earendil-works/pi-roam/v1/harness";
 import type { ContextEdit, Conversation, EntryRecord } from "@earendil-works/pi-roam/v1/worker";
 import { SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ExoConversation, type Repeated } from "./contract.ts";
-import { causeOf, tellBroken, underWay } from "./ending.ts";
+import { causeOf, goOn, tellBroken, underWay } from "./ending.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerCtx, ServerHost } from "./server-host.ts";
 
 /** Stands in place of the failed act's words. A note on the conversation, so that it does not read as a request itself. */
 const ASKED_AGAIN = "(An earlier message stood here. Its turn stopped early. Its words are in a later message.)";
 /** Only what the model is given changes by it: it says nothing itself. */
-const ASKED_AGAIN_ENTRY = surfacesPlugin.id("asked-again");
+export const ASKED_AGAIN_ENTRY = surfacesPlugin.id("asked-again");
 
 export function serveConversation(host: ServerHost): void {
   host.serve(
@@ -35,6 +35,10 @@ export function serveConversation(host: ServerHost): void {
         tellBroken: async (_asked, ctx) => {
           const conversation = await main(ctx);
           return conversation === undefined ? { kept: true, broke: false } : tellBroken(session, conversation, ctx);
+        },
+        goOn: async ({ next }, ctx) => {
+          const conversation = await main(ctx);
+          return { did: conversation === undefined ? "nothing" : await goOn(conversation, next, ctx) };
         },
         underWay: async (_asked, ctx) => {
           const own = await opened(ctx);

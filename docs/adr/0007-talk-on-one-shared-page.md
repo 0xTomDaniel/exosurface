@@ -12,3 +12,5 @@ A conversation can change topic without the person wanting to put their work awa
 ## Consequences
 
 The [shared page](../specs/shared-page.spec.html) needs room for weeks of work. The old page strip is not how it handles growth. Page rules stay independent of the host, so retiring BB does not change how people edit or how Exo reads a saved page.
+
+What an answer on the page is, and what the chat under it is: [ADR 0009](0009-the-surface-is-the-conversation-the-chat-is-a-record.md).

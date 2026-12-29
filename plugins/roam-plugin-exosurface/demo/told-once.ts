@@ -1,9 +1,10 @@
 // The demo behind demo/surface-turns told-once, and what the test shares with it: on an open trip the person finishes a change to
 // the tram's line, to which Exo has nothing to add, so all that Exo was told is in the request the model received.
 import assert from "node:assert/strict";
-import { dataIn, PRESS, receipts } from "./estimate.ts";
+import { PRESS, receipts } from "./estimate.ts";
 import { changesIn, openItinerary, OUTLINE } from "./itinerary.ts";
 import { watchPage } from "./outside.ts";
+import { VIEW_WORDS, viewIn } from "./view.ts";
 
 /** Changes the tram's time on the open page and finishes it, once. Gives what Exo got since, but for a later press, and every state of the page's words from the finish on. */
 export async function finishOnce(page: Awaited<ReturnType<typeof openItinerary>>) {
@@ -29,11 +30,11 @@ const count = (words: string, line: string) => words.split("\n").filter((one) =>
 /** What of a turn's own words, the time before and the outline the page showed at any moment; none: no screen shows it. */
 const shownOf = (frames: readonly string[]): readonly string[] =>
   frames.flatMap((words) => [
-    ...["finished a change", "surface-changes", "surface-start", "12:00"].filter((told) => words.includes(told)),
+    ...["finished a change", "surface-changes", "surface-start", ...VIEW_WORDS, "12:00"].filter((told) => words.includes(told)),
     ...OUTLINE.flatMap(({ path }) => path.slice(-1)).filter((title) => count(words, title) !== 1).map((title) => `${title}, ${String(count(words, title))} times`),
   ]);
-/** The outline in a turn's words. */
-const outlineIn = (words: string): unknown => (dataIn(words, "surface-start") as { readonly index?: unknown } | null)?.index;
+/** The outline in a turn's words, without its marks of who changed what: they depend on the turns before (test/turn-view.test.ts). */
+const outlineIn = (words: string): unknown => (viewIn(words)?.index as Record<string, unknown>[] | undefined)?.map(({ ref, path, level }) => ({ ref, path, level }));
 
 /** The whole criterion: one turn for the change, nothing else told in it, the line before and after, the outline, and none of it on the page. */
 export function checkToldOnce({ looks, frames }: Told): void {

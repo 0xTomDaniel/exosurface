@@ -11,7 +11,7 @@
 // Only a turn that a person's act on the surface started (dispatch.ts) is judged: a session's own chat, its coding work and
 // its subagents end in words as they should.
 import { bool, type Context, int, isChordError, type JsonValue, lit, nullable, obj, oneOf, reportError, type SessionId, sleep, type Static, union } from "@earendil-works/pi-roam/v1";
-import { drawnInput, inputAuthor } from "@earendil-works/pi-roam/v1/harness";
+import { drawnInput, inputAuthor, inputDraft } from "@earendil-works/pi-roam/v1/harness";
 import {
   type AssistantMessage,
   chord,
@@ -26,6 +26,7 @@ import {
   hook,
   type HookApi,
   hookTask,
+  InboxDoc,
   LiveDoc,
   type TaskId,
   type ToolExecutionApi,
@@ -175,6 +176,18 @@ export async function tellBroken(session: SessionId, conversation: Conversation,
   return { kept, broke: last?.how === "broke" };
 }
 
+/** Pi Roam starts the acts behind a turn that was stopped or broke only with another input. */
+const GO_ON = "The turn before this one broke and is over. Answer only what is new here.";
+/** Has Exo go on with what waits behind a turn that is over. Looked at and asked in one step: an act that Pi Roam has begun by then is not waiting. */
+export const goOn = (conversation: Conversation, next: CauseId, context: Context): Promise<"asked" | "busy" | "nothing"> =>
+  conversation.commit(async (tx) => {
+    if ((await tx.doc(LiveDoc, conversation.id)).run !== undefined) return "busy";
+    if ((await tx.doc(InboxDoc, conversation.id)).items.length === 0) return "nothing";
+    const author = { kind: "plugin", plugin: surfacesPlugin.name, name: "Exosurface" } as const;
+    await conversation.admit(tx, { ...inputDraft(author, GO_ON, []), requestId: `${surfacesPlugin.id("go-on")}:${next}`, whenBusy: "reject" });
+    return "asked";
+  }, context);
+
 /** The acts that the turn under way answers: none without one, or when it has an input that is not the plugin's. A turn that was not taken up again yet stays so. */
 export const underWay = (durable: Pick<Conversation, "commit">, conversationId: ConversationId, context: Context): Promise<CauseId[]> =>
   durable.commit(async (tx) => {
@@ -303,7 +316,7 @@ async function causesIn(api: Pick<HookApi, "entries">, first: EntryId, last: Ent
 }
 
 /** The round under way: its name, the acts it answers, and whether Exo was sent back in it already. */
-async function roundOf(api: HookApi, context: Context): Promise<{ round?: number; causes: CauseId[]; told: boolean }> {
+export async function roundOf(api: HookApi, context: Context): Promise<{ round?: EntryId; causes: CauseId[]; told: boolean }> {
   const round = (await api.snapshot(LiveDoc, api.conversationId, context))?.run?.first;
   const causes: CauseId[] = [];
   let told = false;

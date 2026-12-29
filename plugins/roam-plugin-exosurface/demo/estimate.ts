@@ -30,6 +30,7 @@ import { closing, limited } from "./limits.ts";
 import { PAGE_WORDS } from "./page-words.ts";
 import { PLUGIN_FOLDER } from "./plugin-folder.ts";
 import { type Answer, type ModelRequest, type Script, type ScriptedModel, scriptedModel, wordsOf } from "./scripted-model.ts";
+import { withoutView } from "./view.ts";
 
 /** What code called at Pi Roam's server or from a client gets. */
 type RoamCtx = Parameters<Parameters<OpenedPage["server"]["host"]["root"]>[0]>[0];
@@ -58,8 +59,8 @@ interface PressRead {
 export const PRESS = /<surface-press>(.*?)<\/surface-press>/s;
 /** The data `tag` in the words Exo got for an act, or null. */
 export const dataIn = (words: string, tag: string): unknown => JSON.parse(new RegExp(`<${tag}>(.*?)</${tag}>`, "s").exec(words)?.[1] ?? "null");
-/** The act itself in the words Exo got for it, without the section and the index that go with it. */
-export const actIn = (words: string): string => words.replace(/<(surface-start|surface-changes)>.*?<\/\1>/gs, "");
+/** The act itself in the words Exo got for it, without the view of the surface that goes with it, which older builds kept as `surface-start`. */
+export const actIn = (words: string): string => withoutView(words).replace(/<(surface-start|surface-changes)>.*?<\/\1>/gs, "");
 
 /** Exo writes `total` on the surface. */
 export function drawTotal(total: string): Answer {
@@ -326,11 +327,11 @@ export async function startSession(server: TestServer, as: PagePerson, model: Sc
 
 /**
  * What Exo was asked, from the requests `model` received in its one session: the person's words, oldest first, each when a
- * request first brought them. Pi Roam opens one turn with all it accepted while Exo worked, each act a message of its own.
+ * request first brought them, and behind them the view of the surface that this request had. Pi Roam opens one turn with all it accepted while Exo worked, each act a message of its own.
  */
 export const turnsOf = ({ requests }: ScriptedModel): readonly string[] => {
   const asked = requests.map(({ messages }) => messages.filter(({ role }) => role === "user").map(wordsOf));
-  return asked.flatMap((words, at) => words.slice(asked[at - 1]?.length ?? 0));
+  return asked.flatMap((words, at) => words.slice(asked[at - 1]?.length ?? 0).map((said) => said + (requests[at]?.view ?? "")));
 };
 
 /** Starts it all, has Exo draw the page, and opens the session's surface in the browser. `script`: another Exo than `exo`; `signIn`: who the person is; `drawn`: true in the page once it shows what Exo drew; `on`: the server, which then stays when this closes. */
