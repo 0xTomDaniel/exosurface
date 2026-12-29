@@ -2,9 +2,10 @@
 // is one component of the version's page, or the words and values of one block; what differs from one version to the next is
 // one or two of them. A reader gets every version as it was recorded, letter by letter, and no row of one is ever changed.
 // This file alone knows the form; the rows are made in the store that keeps the surface.
-import { and, eq, evolveTable, int, lte, query, SessionId, str } from "@earendil-works/pi-roam/v1";
+import { and, eq, evolveTable, gt, gte, int, lte, query, SessionId, str } from "@earendil-works/pi-roam/v1";
 import { type Finished, type OperationRow, roundEnded } from "../roam-page-code/built/live-document.js";
 import { actIn, madeIn } from "../roam-page-code/built/live-sections.js";
+import { othersTurn } from "./others-turn.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerTx } from "./server-host.ts";
 import type { RowsSelf } from "./surface-store.ts";
@@ -22,6 +23,7 @@ type Version = NonNullable<NonNullable<Extract<Finished, { ok: true }>["save"]>[
 /** `messages`: the number of the messages without their components and data, then those of the lists of parts. */
 type Listed = Omit<Version, "messages"> & { readonly messages: readonly number[] };
 interface Component {
+  readonly [prop: string]: unknown;
   readonly id: string;
   readonly children?: readonly string[];
   readonly child?: string;
@@ -111,6 +113,17 @@ export interface UnreadableLine extends Pick<Version, "id" | "revision"> {
 const actsOf = (rows: readonly unknown[]) => rows.flatMap((row) => actIn(row) ?? []);
 /** Puts a listed version together; null when it cannot be read. */
 export type Whole = () => unknown;
+
+/** One version after another: what `came` into it since the one before, and what of that one `went`. `time`: null when its row does not say it. */
+export interface Step extends Pick<Version, "id" | "revision"> {
+  readonly time: string | null;
+  readonly came: readonly StoredPart[];
+  readonly went: readonly StoredPart[];
+}
+/** What a part is: a component of the page, or the data of the block `ref`. The same part is the same object in each step. */
+export type StoredPart = { readonly component: Component } | { readonly ref: string; readonly data: Readonly<Record<string, unknown>> };
+/** So many rows are read at once: others are served in between. */
+const AT_ONCE = 250;
 
 /** The versions, for the store that keeps the surface. */
 export function versionsOf(self: Pick<RowsSelf, "table">) {
@@ -217,6 +230,74 @@ export function versionsOf(self: Pick<RowsSelf, "table">) {
       }
       return told(false);
     },
+    /** Every version, the oldest first, by what changed from one to the next, and whether some of what is kept could not be read. `read` runs each of its short reads by itself. */
+    steps: async (session: SessionId, read: <T>(use: (tx: ServerTx) => Promise<T>) => Promise<T>): Promise<{ readonly steps: Step[]; readonly unreadable: boolean }> => {
+      const rows: { readonly id: string; readonly revision: number; readonly last: number; readonly body: string }[] = [];
+      const had = new Set<string>();
+      const letOthers = othersTurn();
+      for (let from = 0; ;) {
+        await letOthers();
+        // By by_revision. Several may have one revision.
+        const { items } = await read((tx) => tx.page(versions, query(Versions).where((one) => and(eq(one.session, session), gte(one.revision, from))).orderBy((one) => one.revision), AT_ONCE + had.size));
+        const more = items.filter(({ id }) => !had.has(id));
+        rows.push(...more);
+        const at = more.at(-1)?.revision;
+        if (at === undefined) break;
+        if (at !== from) had.clear();
+        for (const { id, revision } of more) if (revision === at) had.add(id);
+        from = at;
+      }
+      // After the versions: a part is saved with the first that has it, and never changes.
+      const bodies = new Map<number, string>();
+      for (let from = 0; ;) {
+        await letOthers();
+        const { items } = await read((tx) => tx.page(parts, query(Parts).where((one) => and(eq(one.session, session), gt(one.number, from))).orderBy((one) => one.number), AT_ONCE));
+        for (const { number, body } of items) bodies.set(number, body);
+        const last = items.at(-1);
+        if (last === undefined) break;
+        from = last.number;
+      }
+      let unreadable = false;
+      // A version of before there were parts is taken apart here, its parts under numbers that no stored one has.
+      let known: Map<string, number> | undefined;
+      let below = 0;
+      const numberOf = (body: string): number => {
+        known ??= new Map([...bodies].map(([one, its]) => [its, one]));
+        const number = known.get(body) ?? --below;
+        known.set(body, number);
+        bodies.set(number, body);
+        return number;
+      };
+      const partsRead = new Map<number, StoredPart | null>();
+      const partIn = (number: number): StoredPart[] => {
+        let part = partsRead.get(number);
+        if (part === undefined) {
+          part = partOf(number, bodies.get(number));
+          partsRead.set(number, part);
+        }
+        if (part === null) unreadable = true;
+        return part === null ? [] : [part];
+      };
+      const steps: Step[] = [];
+      let before = new Map<number, readonly number[]>();
+      for (const row of rows) {
+        await letOthers();
+        const version = listOf(row);
+        try {
+          if (version === null) throw new Broken("its row is damaged");
+          const [, ...lists] = (row.last === 0 ? listed(version as unknown as Version, numberOf) : version).messages;
+          const now = new Map(lists.map((list) => [list, before.get(list) ?? listIn(list, bodies.get(list) ?? "")]));
+          const changed = (one: typeof now, other: typeof now) => new Set([...one].flatMap(([list, numbers]) => (other.has(list) ? [] : numbers)));
+          const [came, went] = [changed(now, before), changed(before, now)];
+          steps.push({ id: row.id, revision: row.revision, time: madeIn(version)?.time ?? null, came: [...came].filter((one) => !went.has(one)).flatMap(partIn), went: [...went].filter((one) => !came.has(one)).flatMap(partIn) });
+          before = now;
+        } catch {
+          // Whatever is wrong with it, the others are read.
+          unreadable = true;
+        }
+      }
+      return { steps, unreadable };
+    },
     /** A version exactly as it was recorded, null when there is none of that id, or why it cannot be read. */
     read: async (tx: ServerTx, session: SessionId, id: string): Promise<{ readonly ok: true; readonly version: unknown } | { readonly ok: false; readonly reason: string }> => {
       const row = await tx.get(versions, { session, id });
@@ -243,6 +324,15 @@ export function versionsOf(self: Pick<RowsSelf, "table">) {
       tx.deleteWhere(parts, (row) => eq(row.session, session));
     },
   };
+}
+function partOf(number: number, body = ""): StoredPart | null {
+  try {
+    if (body.startsWith("{")) return { component: readPart<Component>(number, body, ({ id }) => typeof id === "string") };
+    const [one] = Object.entries(readPart<object>(number, `{${body}}`, (read) => Object.keys(read).length === 1));
+    return one === undefined ? null : { ref: one[0], data: one[1] as Readonly<Record<string, unknown>> };
+  } catch {
+    return null;
+  }
 }
 /** The body of a version's row; null for a damaged one. Where `last` is 0 its messages are the version's own. */
 function listOf({ last, body }: { readonly last: number; readonly body: string }): Listed | null {

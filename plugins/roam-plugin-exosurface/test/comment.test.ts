@@ -36,7 +36,7 @@ beforeEach(async () => {
   server = await startServer();
   ann = await personAt(server, "Ann");
   session = await startSession(server, ann, model);
-  const drawn = await (await clientOf(server, exoOf(session), session)).act(
+  const drawn = await (await clientOf(server, exoOf(session), session)).actIn(0,
     insert("costs", heading, { "": "Costs" }), insert("budget", plain, { "": "Budget: 900" }),
     insert("days", heading, { "": "Days" }), insert("itinerary", plain, { "": "Rome, then Bari" }),
     insert("go", { type: "button", text: true, value: { action: "book", sends: [], look: "primary" } }, { "": "Book it" }),
@@ -106,7 +106,7 @@ void it("roam-page-turns#acceptance-queued-pages, acceptance-answer-here: takes 
 
 void it("roam-page-turns#acceptance-isolation: a question goes to Exo in the session it was asked in, and its answer too, while the person opens another of theirs with the same block", async () => {
   const other = await startSession(server, ann, model);
-  assert.ok((await (await clientOf(server, exoOf(other), other)).act(insert("budget", plain, { "": "Budget: 500" }))).ok);
+  assert.ok((await (await clientOf(server, exoOf(other), other)).actIn(0, insert("budget", plain, { "": "Budget: 500" }))).ok);
   const client = await server.client(ann, context);
   const answer = model.hold();
   assert.deepEqual(await (await actsOf(ann)).comment({ cause: "one", page: "a page", message: "m1", text: "Too much?", on: { block: "budget", thread: "t-budget" } }, context), { ok: true });

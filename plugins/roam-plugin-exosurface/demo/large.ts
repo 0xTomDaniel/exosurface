@@ -113,7 +113,7 @@ export async function openLarge() {
     const exo = await clientOf(server, exoOf(session), session);
     // In several changes: Pi Roam ends a connection that sends more than one transfer holds.
     for (let from = 0; from < TRIP.length; from += 60) {
-      const drawn = await exo.act(...TRIP.slice(from, from + 60));
+      const drawn = await exo.actIn(0, ...TRIP.slice(from, from + 60));
       if (!drawn.ok) throw new Error(drawn.say);
     }
     const page = await clientOf(server, tom, session);
