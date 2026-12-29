@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# demo/in-own-root COMMAND...   starts a Pi Roam demo's command where Pi Roam's server can start.
+# demo/in-own-root COMMAND...   starts a Pi Roam demo's command, or the tests (package.json), where Pi Roam's server can start.
 #
 # Pi Roam reads its configuration only when every folder above it belongs to the user or to root. A sandbox that maps
 # the user's id alone (the kit's QC sandbox) shows root's folders, / included, as nobody's, and the server refuses. There,
