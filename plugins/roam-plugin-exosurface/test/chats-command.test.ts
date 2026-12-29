@@ -23,21 +23,20 @@ void it("brings all chats or one surface's, takes them back, and says by its end
     const roam = await machine.start();
     const host = await roam.client(roam.owner, context);
     const mine = await host.get(MyHome, {}, context);
+    const made = async (act: string) => {
+      const { session } = await mine.newSurface({ act, model: null }, context);
+      assert.ok(session !== null);
+      await mine.opened({ session }, context);
+      return { session, chat: await host.get(EarlierChat, { session }, context) };
+    };
+    const { session: other, chat: its } = await made("other");
+    const { session, chat } = await made("one");
+    await Promise.all([its.place({ thread: "spoiled" }, context), chat.place({ thread: "thread-1" }, context)]);
     // In one surface two whole copies stand that are not what the file has.
-    const { session: other } = await mine.newSurface({ act: "other", model: null }, context);
-    assert.ok(other !== null);
-    await mine.opened({ session: other }, context);
-    const its = await host.get(EarlierChat, { session: other }, context);
-    await its.place({ thread: "spoiled" }, context);
     const read = chatsIn(chats).chats.find(({ thread }) => thread === "spoiled")?.read();
     assert.ok(read !== undefined);
     const { digest, rows } = read;
     for (let time = 0; time < 2; time += 1) await its.bring({ thread: "spoiled", digest, from: 0, total: rows.length, rows: rows.map((row) => ({ ...row, text: `${row.text} wrong` })) }, context);
-    const { session } = await mine.newSurface({ act: "one", model: null }, context);
-    assert.ok(session !== null);
-    await mine.opened({ session }, context);
-    const chat = await host.get(EarlierChat, { session }, context);
-    await chat.place({ thread: "thread-1" }, context);
     const run = (...args: string[]) => new Promise<readonly [unknown, string]>((done) => {
       execFile(process.execPath, ["--disable-warning=ExperimentalWarning", "import-bb/chats-command.ts", ...args], { cwd: join(import.meta.dirname, ".."), env: machine.env }, (error, stdout, stderr) => {
         const said = (stdout + stderr).trim();
@@ -46,7 +45,8 @@ void it("brings all chats or one surface's, takes them back, and says by its end
       });
     });
     const surface = `surface 1 (${session}): `;
-    const [code, all] = await run(chats, "--pi", "default");
+    // The second asks no Pi Roam, so it may run beside the first.
+    const [[code, all], [wrong, usage]] = await Promise.all([run(chats, "--pi", "default"), run(chats, "--everything")]);
     const [first, second, third, ...more] = all.split("\n");
     assert.deepEqual([code, more], [1, []]);
     assert.ok(first?.startsWith(`${surface}brought, read back: person 2, exo 4, step 1, summary 1, note 1, from 2020-11-03 to 2020-11-03; said since: 0 of 0 entries the same; `), first);
@@ -56,13 +56,12 @@ void it("brings all chats or one surface's, takes them back, and says by its end
 
     const [again, here] = await run(chats, "--pi", "default", "--only", "1");
     assert.deepEqual([again, here.startsWith(`${surface}here already, left as it is; `), here.includes("nowhere")], [0, true, false]);
-    assert.deepEqual(await run("--back", "--pi", "default", "--only", session), [0, `${surface}shows its former chat again; 0 entries said since are not in it`]);
-    assert.equal((await chat.shown({}, context)).former, null);
     assert.deepEqual(await run(chats, "--pi", "default", "--only", "9"), [1, "no surface of yours is that one: --only takes its number in the list, Home, or its session's id"]);
     const [end, line] = await run(chats, "--pi", "default", "--only", other, "--anew");
     assert.deepEqual([end, line.includes("): brought, read back: ")], [0, true], line);
-    const [wrong, usage] = await run(chats, "--everything");
     assert.deepEqual([wrong, usage.startsWith("usage: ")], [1, true]);
+    assert.deepEqual(await run("--back", "--pi", "default", "--only", session), [0, `${surface}shows its former chat again; 0 entries said since are not in it`]);
+    assert.equal((await chat.shown({}, context)).former, null);
   } finally {
     await machine.stop();
     rmSync(own, { recursive: true, force: true });
