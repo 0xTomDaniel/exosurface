@@ -6,7 +6,7 @@ import { conversationId } from "@earendil-works/pi-roam/v1/harness";
 import type { ContextEdit, Conversation, EntryRecord } from "@earendil-works/pi-roam/v1/worker";
 import { SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ExoConversation, type Repeated } from "./contract.ts";
-import { causeOf, tellBroken, underWay } from "./ending.ts";
+import { causeOf, goOn, tellBroken, underWay } from "./ending.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerCtx, ServerHost } from "./server-host.ts";
 
@@ -35,6 +35,10 @@ export function serveConversation(host: ServerHost): void {
         tellBroken: async (_asked, ctx) => {
           const conversation = await main(ctx);
           return conversation === undefined ? { kept: true, broke: false } : tellBroken(session, conversation, ctx);
+        },
+        goOn: async ({ next }, ctx) => {
+          const conversation = await main(ctx);
+          return { did: conversation === undefined ? "nothing" : await goOn(conversation, next, ctx) };
         },
         underWay: async (_asked, ctx) => {
           const own = await opened(ctx);
