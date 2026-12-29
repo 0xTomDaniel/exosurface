@@ -71,6 +71,26 @@ for (const viewport of SIZES)
     }
   });
 
+for (const viewport of SIZES)
+  void it(`rule: at ${String(viewport.width)} a field for a long text grows with its words past three lines, shows all of them and keeps them`, { skip }, async () => {
+    const surface = await openSurface([field("long", true)], viewport);
+    try {
+      const one = `document.querySelector('[data-words="long"] textarea')`;
+      const words = ["Window seat", "Two", "Three", "Four", "Five", "Six"].join("\n");
+      await surface.browser.wait(`${one}?.disabled === false`);
+      const before = await surface.browser.evaluate<number>(`${one}.clientHeight`);
+      await surface.browser.evaluate(`${one}.focus(); ${one}.setSelectionRange(11, 11)`);
+      await surface.type(words.slice("Window seat".length));
+      await surface.saved((blocks) => { assert.equal(blocks.get("long")?.words["value"], words); });
+      const after = await surface.browser.evaluate<{ readonly words: string; readonly height: number; readonly whole: number }>(`(({ value, clientHeight, scrollHeight }) => ({ words: value, height: clientHeight, whole: scrollHeight }))(${one})`);
+      assert.equal(after.words, words);
+      assert.ok(after.height > before * 1.5 && after.whole <= after.height, JSON.stringify({ before, after }));
+      assert.deepEqual(surface.errors(), []);
+    } finally {
+      await surface.close();
+    }
+  });
+
 const choice = (ref: string, chips: boolean, picked: string[] = []): Insert[] => [
   insert(ref, { type: "input", text: true, value: { holds: "choice", many: false, picked: picked.map((one) => `${ref}-${one}`), ...(chips && { chips }) } }, { "": "Pace" }),
   ...["Slow", "**Fast**", "As it comes"].map((words, n) => insert(`${ref}-${String(n)}`, { type: "option", text: true, value: { sends: String(n) } }, { "": words }, ref)),

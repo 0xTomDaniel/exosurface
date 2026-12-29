@@ -20,10 +20,10 @@ const { inserts } = translated({ from: "Home/colours", name: "Colours", data: {}
 
 for (const width of [1100, 390])
   for (const [scheme, page, marked, neutral, accentBar, plainBar] of [
-    // The marked column: 7 parts of BB's accent in 100, on the page's ground. The neutral tone, an accent bar and one without a tone have
-    // the page's own colours.
-    ["light", [255, 255, 255], [240, 244, 254], [99, 99, 107], [122, 69, 214], [31, 111, 235]],
-    ["dark", [22, 22, 24], [25, 27, 36], [165, 165, 175], [189, 147, 255], [108, 168, 255]],
+    // The marked column: 7 parts of BB's accent in 100, on the page's ground. The neutral tone and a bar without a tone have the page's own
+    // colours, an accent bar that of an accent row's edge, light and dark.
+    ["light", [255, 255, 255], [240, 244, 254], [99, 99, 107], [62, 95, 216], [31, 111, 235]],
+    ["dark", [22, 22, 24], [25, 27, 36], [165, 165, 175], [62, 95, 216], [108, 168, 255]],
   ] as const satisfies readonly (readonly [string, Colour, Colour, Colour, Colour, Colour])[])
     void it(`a table's row, its marked column and a bar are drawn in their colours, ${scheme}, ${String(width)} wide`, { skip }, async (t) => {
       const viewport: Viewport = { width, height: 1100, phone: width === 390 };
