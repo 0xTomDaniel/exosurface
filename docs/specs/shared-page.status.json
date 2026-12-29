@@ -1075,6 +1075,27 @@
       "tests": [
         "plugins/roam-plugin-exosurface/test/backup.test.ts"
       ]
+    },
+    "acceptance-range-menu": {
+      "status": "planned"
+    },
+    "acceptance-range-delete": {
+      "status": "planned"
+    },
+    "acceptance-range-move": {
+      "status": "planned"
+    },
+    "acceptance-range-undo": {
+      "status": "planned"
+    },
+    "acceptance-range-keys": {
+      "status": "planned"
+    },
+    "acceptance-range-kept": {
+      "status": "planned"
+    },
+    "acceptance-range-heading": {
+      "status": "planned"
     }
   }
 }
