@@ -469,3 +469,109 @@ void it("rule: why a version was not brought back is told before an open questio
   await closed();
   assert.deepEqual(browser.errors, []);
 });
+
+/** Tom at a surface of his, to comment and to answer there. */
+async function commenting() {
+  const his = await surface(), { browser, open, press, closed } = his;
+  const button = (name: string) => `[...document.querySelectorAll(".exo-editor button")].find((one) => (one.ariaLabel ?? one.textContent) === ${JSON.stringify(name)})`;
+  const click = async (find: string) => {
+    await browser.wait(`${find} !== undefined && ${find} !== null`);
+    await browser.evaluate(`${find}.click()`);
+  };
+  const texts = (which: string) => `JSON.stringify([...document.querySelectorAll(${JSON.stringify(which)})].map((one) => one.textContent))`;
+  return {
+    ...his,
+    click: (name: string) => click(button(name)),
+    /** Sends `words` from the open comments' box. */
+    sends: async (words: string) => {
+      await browser.wait(`document.querySelector(".thread textarea") !== null`);
+      await browser.evaluate(`document.querySelector(".thread textarea").focus()`);
+      await browser.call("Input.insertText", { text: words });
+      await click(`document.querySelector('.thread button[aria-label="Send comment"]')`);
+      await browser.wait(`[...document.querySelectorAll(".thread .msg")].some((one) => one.textContent === ${JSON.stringify(`You: ${words}`)})`);
+    },
+    /** Answers from the bar, which closes the comments, and opens those on `on` again. */
+    answers: async (answer: string, on?: string) => {
+      await open();
+      await press(answer);
+      await closed();
+      if (on !== undefined) await click(button(`Comments on ${on}`));
+    },
+    /** Waits until the open comments have this receipt, and under it what became of what Exo asked there. */
+    told: async (receipt: string, ...asked: readonly string[]) => {
+      await browser.wait(`${texts(".thread .rec:not(.asked)")} === ${JSON.stringify(JSON.stringify([receipt]))}`);
+      await browser.wait(`${texts(".thread .rec.asked")} === ${JSON.stringify(JSON.stringify(asked))}`);
+    },
+  };
+}
+
+void it("rule: a comment whose question got a no says so under Seen, and under Done when Exo had changed something first; of another person by name; also after a reload, on a phone and folded", { skip }, async () => {
+  assert.ok(roam);
+  const { session, browser, click, sends, answers, told, says, rests, reload } = await commenting();
+  const RUN = "Run: touch booking.txt";
+  roam.plays(runs("touch booking.txt"));
+  await click("Comment on Hotel: none yet");
+  await sends("Book it for me");
+  await says(`Exo asks you: ${RUN}`);
+  await answers("No", "Hotel: none yet");
+  await told("Seen", `You answered No: ${RUN}`);
+  await rests();
+  roam.plays(writes("hotel", "Hotel: looking"), runs("touch booking.txt"));
+  await sends("Try once more");
+  await says(`Exo asks you: ${RUN}`);
+  await answers("Decline", "Hotel: looking");
+  await told("Done in under a minute", `You declined: ${RUN}`);
+  await browser.size(PHONE);
+  await reload();
+  await click("Comments on Hotel: looking");
+  await told("Done in under a minute", `You declined: ${RUN}`);
+  await click("New comment");
+  await told("Done in under a minute", `You declined: ${RUN}`);
+  assert.deepEqual(await browser.evaluate(`[...document.querySelectorAll(".rec.asked")].map((one) => one.scrollWidth <= one.clientWidth + 1 && one.getBoundingClientRect().right <= innerWidth)`), [true], "whole on a phone");
+
+  const bobs = await person(roam.server, { name: "Bob" }, context);
+  const by = { kind: "person", person: roam.tom.person } as const;
+  await (await thingsStore(roam.server.host, context)).setRole({ workspace: session, party: { kind: "person", person: bobs.person }, role: "participant", source: by, by }, context);
+  const bob = await seenBy(bobs, session, false);
+  await rests();
+  roam.plays(runs("touch booking.txt"));
+  await click("Open thread, 1 reply: Book it for me");
+  await sends("And now?");
+  await bob.says(`Exo asks you: ${RUN}`);
+  await bob.open();
+  await bob.press("No");
+  await told("Seen", `Bob answered No: ${RUN}`);
+  assert.deepEqual([browser.errors, bob.browser.errors, roam.server.errors], [[], [], []]);
+});
+
+void it("rule: a no to what another act asked, or a turn that began by itself, stands under no comment that waited meanwhile", { skip }, async () => {
+  assert.ok(roam);
+  const { window, browser, click, sends, answers, told, says, rests } = await commenting();
+  const RUN = "Run: touch booking.txt";
+  const first = held(runs("touch booking.txt"));
+  roam.plays(first.waits, { say: "" }, writes("hotel", "Hotel: one"));
+  await window.press("Book it");
+  await click("Comment on Hotel: none yet");
+  await sends("Which one?");
+  await told("Sent");
+  first.go();
+  await says(`Exo asks you: ${RUN} · 1 more request waits its turn.`);
+  await answers("No", "Hotel: one");
+  await told("Done in under a minute");
+  await rests();
+
+  roam.plays(asksSignIn(roam.unused[1]), { say: "" });
+  await window.press("Find a table");
+  await says("Exo asks you: Sign in to boats");
+  await rests();
+  const itself = held(runs("touch booking.txt"));
+  roam.plays(itself.waits, { say: "" }, writes("hotel", "Hotel: two"));
+  await answers("Sign in", "Hotel: one");
+  await sends("Another?");
+  await told("Sent");
+  itself.go();
+  await says(`Exo asks you: ${RUN}`);
+  await answers("No", "Hotel: two");
+  await told("Done in under a minute");
+  assert.deepEqual([browser.errors, roam.server.errors], [[], []]);
+});

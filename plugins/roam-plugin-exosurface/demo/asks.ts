@@ -138,6 +138,33 @@ runDemo(async () => {
       await pictures(`${answer.toLowerCase()}-bar-${width}`);
     }
     await did("after a no, and after Decline, the bar says so, and nothing of a change");
+    const line = `Hotel: looking at ${width}`, NO = `You answered No: Run: ${COMMAND}`;
+    const underReceipt = `document.querySelector(".thread .rec.asked")?.textContent === ${JSON.stringify(NO)}`;
+    const pressNamed = async (name: string) => {
+      const button = `[...document.querySelectorAll(".exo-editor button")].find((one) => (one.ariaLabel ?? one.textContent)?.startsWith(${JSON.stringify(name)}))`;
+      await page.wait(`${button} !== undefined`);
+      await page.evaluate(`${button}.click()`);
+    };
+    await rests();
+    plays(writes("hotel", line), runs(COMMAND));
+    await step("a comment", async () => {
+      await pressNamed("Comment on Weekend in Rome");
+      await page.wait(`document.querySelector(".thread textarea") !== null`);
+      await page.evaluate(`document.querySelector(".thread textarea").focus()`);
+      await page.call("Input.insertText", { text: "Find us a hotel and book it" });
+      await pressNamed("Send comment");
+      await says(ASKS);
+    });
+    await step("No", () => answers("No"));
+    await rests();
+    await step("the comment after the no", async () => {
+      await visit(size);
+      await pressNamed("Comments on Weekend in Rome");
+      await page.wait(`document.querySelector(".thread .rec")?.textContent === "Done in under a minute" && ${underReceipt}`);
+    });
+    await pictures(`comment-after-no-${width}`);
+    await did("the comment that asked says Done, for what Exo changed, and right under it that the command got a no, after a reload too");
+    await step("Resolve", () => pressNamed("Resolve this thread"));
 
     plays(runs(COMMAND), writes("hotel", `Hotel: booked at ${width}`));
     await step("the press", async () => { await pressOn("Book the hotel"); await says(ASKS); await answers("Yes"); });

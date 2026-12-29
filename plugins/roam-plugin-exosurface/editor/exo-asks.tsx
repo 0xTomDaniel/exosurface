@@ -1,11 +1,15 @@
 // What Exo asks the person before it can go on, as a yes to a command or a sign-in, and what became of it: in Exo's bar, in place of
-// what Exo does. The question, its form and its answers are Pi Roam's own, in Pi Roam's own sheet over the surface.
+// what Exo does; after a no also under the comment that asked. The question, its form and its answers are Pi Roam's own, in Pi Roam's own sheet over the surface.
 import { Text } from "@earendil-works/elanor-react";
 import { type RequestId, RequestInbox, type RequestView, type SessionId } from "@earendil-works/pi-roam/v1";
-import { PageConnection, RequestSheet, type RequestSettlement, SheetFrame, useAction, useHeld, useMessages, useMessageText, useRegistry, useRequest, useSheet } from "@earendil-works/pi-roam/v1/web";
+import { type ConversationKey, drawnInput } from "@earendil-works/pi-roam/v1/harness";
+import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
+import { type EntryRecord, PageConnection, RequestSheet, type RequestSettlement, SheetFrame, useAction, useHeld, useMessages, useMessageText, useRegistry, useRequest, useSheet } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import { z } from "zod";
+import { ActEntry } from "../contract.ts";
 import { messages } from "../messages.ts";
-import type { ExoOnSurface } from "./exo-on-surface.ts";
+import type { CauseState, ExoOnSurface } from "./exo-on-surface.ts";
 import { DOUBLE_MS } from "./exo-more.tsx";
 
 /** As many as Pi Roam gives at once. */
@@ -13,13 +17,13 @@ const PAGE = 100;
 /** So long after a read that failed the next one begins; after each further failure twice as long, up to the longest. */
 const [AGAIN_MS, LONGEST_MS] = [5_000, 60_000];
 
-interface Questions {
+export interface Questions {
   /** Those this person may answer, the oldest first. */
   readonly open: readonly RequestId[];
-  /** The one that was over last, among Pi Roam's newest hundred. */
-  readonly last?: RequestView | undefined;
+  /** Those that are over, the last one first, among Pi Roam's newest hundred. */
+  readonly closed: readonly RequestView[];
 }
-const NONE: Questions = { open: [] };
+const NONE: Questions = { open: [], closed: [] };
 
 /** The questions of `session` that Pi Roam gives this person; one that only others may answer is not among them. */
 export function useQuestions(session: SessionId): Questions {
@@ -44,9 +48,9 @@ export function useQuestions(session: SessionId): Questions {
       }
       if (isOver()) return;
       const closed = (await plain.page({ closed: true, limit: PAGE }, ctx)).rows.filter(isHere);
-      const last = closed.sort((one, other) => endOf(other) - endOf(one))[0];
+      closed.sort((one, other) => endOf(other) - endOf(one));
       // A question that is over stays as it is.
-      if (!isOver()) setQuestions((before) => (before.last?.request === last?.request && before.open.join() === open.toReversed().join() ? before : { open: open.toReversed(), last }));
+      if (!isOver()) setQuestions((before) => (idsOf(before.closed) === idsOf(closed) && before.open.join() === open.toReversed().join() ? before : { open: open.toReversed(), closed }));
     });
     return reply.kind === "done";
   });
@@ -74,6 +78,7 @@ export function useQuestions(session: SessionId): Questions {
   }, [held, revision, isConnected, session]);
   return questions;
 }
+const idsOf = (all: readonly RequestView[]): string => all.map(({ request }) => request).join();
 const endOf = ({ outcome }: RequestView): number => outcome?.at ?? 0;
 
 /** Whether the bar still says what became of `last`: after a yes until the act that asked is over, else until the next act here. */
@@ -91,7 +96,7 @@ function isNo(result: unknown): boolean {
 }
 
 /** What the bar has to say of Exo's questions, in place of its `words`; undefined: nothing. `me`: the person who reads it. */
-export function askedOf({ open, last }: Questions, { working, paused, causes }: ExoOnSurface, me: string | undefined): ((words: ReactNode) => ReactNode) | undefined {
+export function askedOf({ open, closed: [last] }: Questions, { working, paused, causes }: ExoOnSurface, me: string | undefined): ((words: ReactNode) => ReactNode) | undefined {
   const [request] = open;
   if (request !== undefined) return (words) => <Asked words={words} request={request} of={open.length} me={me} behind={working ? causes.filter(({ state }) => state === "saved").length : 0} />;
   return !paused && last && isNews(last, causes) ? (words) => <Asked words={words} request={last.request} of={0} me={me} behind={0} /> : undefined;
@@ -138,6 +143,50 @@ function Question({ state, title, more, close }: { readonly state: ReturnType<ty
       </div>
     </SheetFrame>
   );
+}
+
+/** The questions that got a no while `act` was under way. Another act or a turn of Exo's own may have asked them: `Refused` finds out. */
+export const refusedIn = (closed: Questions["closed"], { saved, ended }: CauseState): readonly RequestView[] =>
+  closed.filter(({ outcome, raisedAt }) => (outcome?.kind === "declined" || (outcome?.kind === "resolved" && isNo(outcome.result))) && raisedAt > Date.parse(saved) && (ended === undefined || raisedAt < Date.parse(ended)));
+
+/** What is read of an entry of Pi Roam's transcript, which has no type of its own there. */
+const Entries = z.array(z.object({ id: z.number(), kind: z.string(), data: z.unknown(), model: z.array(z.object({ role: z.string(), content: z.unknown() })).optional() }));
+const Calls = z.array(z.object({ type: z.string(), id: z.string().optional() }));
+/** The act whose turn made `toolCall`, by the transcript up to it: what the turn began with. undefined: another input, more than one act, or it is not told here. */
+function askerOf(items: readonly unknown[], toolCall: string): string | undefined {
+  const all = Entries.safeParse(items).data?.sort((one, other) => other.id - one.id) ?? [];
+  // A call in a script of Exo's is named by the script's own call, then "/".
+  const [call] = toolCall.split("/");
+  const at = all.findIndex(({ model }) => model?.some(({ role, content }) => role === "assistant" && Calls.safeParse(content).data?.some(({ id }) => id === call)));
+  if (at < 0) return undefined;
+  const [act, other] = all.slice(at).filter(({ model }) => model?.some(({ role }) => role === "user"));
+  if (act === undefined) return undefined;
+  // Acts that Exo got at once stand side by side, with no word of Exo's between them; one may be past the end of a full page.
+  const between = all.slice(all.indexOf(act), other && all.indexOf(other));
+  const isAlone = between.some(({ model }) => model?.some(({ role }) => role === "assistant")) || (other === undefined && items.length < PAGE);
+  // Cast: only dispatch.ts writes this kind, always with its cause.
+  return isAlone && act.kind === ActEntry.kind ? (drawnInput(act)?.data as { cause: string } | undefined)?.cause : undefined;
+}
+
+/** That `question` got a no, under the receipt of the act `cause`; nothing unless it was that act's, or while that is not known. */
+export function Refused({ question: { request, conversation }, cause, me }: { readonly question: RequestView; readonly cause: string; readonly me: string }) {
+  return conversation?.entry !== undefined && conversation.toolCall !== undefined
+    && <RefusedAt request={request} session={conversation.session} conversation={conversation.key as ConversationKey} entry={Number(conversation.entry) as EntryRecord["id"]} toolCall={conversation.toolCall} cause={cause} me={me} />;
+}
+function RefusedAt({ request, session, conversation, entry, toolCall, cause, me }: { readonly request: RequestId; readonly session: SessionId; readonly conversation: ConversationKey; readonly entry: EntryRecord["id"]; readonly toolCall: string; readonly cause: string; readonly me: string }) {
+  const { t } = useMessages(messages);
+  const hold = useHeld(AgentConversation, { session, conversation }, []);
+  const read = hold.kind === "ready" ? hold.held.can.read : undefined;
+  const action = useAction(hold.kind === "ready" ? hold.held : undefined);
+  const [asker, setAsker] = useState<string>();
+  const look = useEffectEvent(async (from: NonNullable<typeof read>) => {
+    await action.overlap(async (ctx) => { setAsker(askerOf((await from.entries({ maxEntry: entry, limit: PAGE }, ctx)).items, toolCall)); });
+  });
+  useEffect(() => {
+    if (read) queueMicrotask(() => { void look(read); });
+  }, [read, entry]);
+  const { shown, settled, renderDescription } = useRequest(request);
+  return asker === cause && shown && settled && <p className="dim rec asked">{saidOf(settled, me, t)} {renderDescription(shown)}</p>;
 }
 
 interface Say {
