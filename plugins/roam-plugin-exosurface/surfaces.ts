@@ -100,8 +100,8 @@ export interface Surfaces<Rows> {
    * order, or with `ref` or `from` that section as it was then. `after` as in `section`, for this version alone.
    */
   version(asked: { readonly session: SessionId; readonly version: string; readonly ref?: string | undefined; readonly from?: string | undefined; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<ReturnType<typeof versionPart>>;
-  /** The versions of this surface, the newest first, a part at a time, read as `read` is, each with what it changed since the one before. `after`: the `next` of the part before. */
-  versions(asked: { readonly session: SessionId; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; versions: ((VersionLine & Told) | UnreadableLine)[]; next: string | null } | Unread>;
+  /** The versions of this surface, the newest first, a part at a time, read as `read` is, each with what it changed since the one before. `after`: the `next` of the part before; `day`: from the last one of that day or before it on. */
+  versions(asked: { readonly session: SessionId; readonly after?: string | undefined; readonly day?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; versions: ((VersionLine & Told) | UnreadableLine)[]; next: string | null } | Unread>;
   /**
    * Brings `version` back for a person, or with `ref` that block of it alone, as their one operation `id`, with its version. The surface as it
    * was just before has a version of its own first. Worked out on the surface as it is, anew when someone changes that meanwhile.
@@ -391,8 +391,8 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
       return kept.ok ? kept.part : kept;
     },
     // All of it is made ready before `reading` asks for the last time whether they may read.
-    versions: ({ session, after }, may, ctx) => reading(may, ctx, async () => {
-      const { wholes, acts, more, versions: lines } = await store.versions(session, { after, most: LISTED }, ctx);
+    versions: ({ session, after, day }, may, ctx) => reading(may, ctx, async () => {
+      const { wholes, acts, more, versions: lines } = await store.versions(session, { after, day, most: LISTED }, ctx);
       const blocksOf = (n: number): Blocks | null => { const row = wholes[n]?.() ?? null; return row === null ? null : (savedIn(row)?.blocks ?? null); };
       const versions: ((VersionLine & Told) | UnreadableLine)[] = [];
       let was = more ? blocksOf(lines.length) : [];

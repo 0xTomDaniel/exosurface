@@ -63,12 +63,12 @@ export default defineFacet((host) => {
         structuredOutputSchema: ReadingOrListing,
         replay: "safe",
         execute: async ({ versions, ...asked }: Static<typeof LookOrList>, _api, context) => {
-          const { after, ...of } = asked;
-          if (versions !== undefined && Object.keys(of).length > 0)
-            throw invalid("args", "`versions` goes with `after` alone: read({versions: true}) lists them, and read({version}), with `ref` or `from` for a section, reads one.");
+          const { after, day, ...of } = asked;
+          if (versions === undefined ? day !== undefined : Object.keys(of).length > 0)
+            throw invalid("args", "`versions` goes with `day` and `after` alone, and `day` with it: read({versions: true}) lists them, and read({version}), with `ref` or `from` for a section, reads one.");
           return answered(await chord(async (ctx) => {
             const acts = await actsOf(runtime.value.session, ctx);
-            return versions === undefined ? acts.read(asked, ctx) : listed(await acts.versions(after === undefined ? {} : { after }, ctx));
+            return versions === undefined ? acts.read({ ...of, ...(after !== undefined && { after }) }, ctx) : listed(await acts.versions({ ...(after !== undefined && { after }), ...(day !== undefined && { day }) }, ctx));
           }, context));
         },
       }),

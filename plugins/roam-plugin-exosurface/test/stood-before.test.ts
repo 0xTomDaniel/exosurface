@@ -226,7 +226,7 @@ void it("shared-page#acceptance-version-list: Exo asks for the versions, the new
   assert.deepEqual([told.all[0]?.who, told.all[0]?.did], ["Ann", { did: "changed", many: 1, words: "Note 59" }]);
   assert.match(told.all[0]?.at ?? "", DAY);
   const refused = await exo<{ refused: string }[]>(session, `const out = []; for (const more of [{ ref: "a" }, { from: "a" }, { version: "x" }]) out.push(await failed(() => tools.${TOOLS}__read({ versions: true, ...more }))); return out;`);
-  for (const one of refused) assert.match(one.refused, /`versions` goes with `after` alone/);
+  for (const one of refused) assert.match(one.refused, /`versions` goes with `day` and `after` alone/);
   const read = await exo<{ section: { blocks: { words: Record<string, string> }[] } }>(session, `${all} return await tools.${TOOLS}__read({ version: all[52].version });`);
   assert.equal(read.section.blocks[0]?.words[""], "Note 7");
 
@@ -260,6 +260,35 @@ void it("shared-page#acceptance-version-list: what stood here last week? The lis
   server = await server.restart(context);
   const read = await exo<{ section: { blocks: { words: Record<string, string> }[] } }>(session, `const { versions } = ${call("read", { versions: true })}; const [then] = versions.filter(({ at }) => at.includes(${JSON.stringify(whenOf(Date.parse(ago)).slice(4, 14))})); return await tools.${TOOLS}__read({ version: then.version });`);
   assert.deepEqual(read.section.blocks.map(({ words }) => words[""]), ["Dinner at the harbour", "Tickets"]);
+});
+
+void it("shared-page#acceptance-version-list: what stood here last week, on a surface with many versions? The list begins at the last version of that day or before it, and goes on from there", async () => {
+  const { session, page } = await surfaceOf(line("a", "Note 0"));
+  const names = [named(await page.finish("n0"))];
+  for (let n = 1; n < 120; n++) {
+    done(await page.act(text("a", `Note ${String(n - 1)}`, `Note ${String(n)}`)));
+    names.push(named(await page.finish(`n${String(n)}`)));
+  }
+  // Three on every second day, the last of them today, as their rows say.
+  const daysAgo = (n: number) => Date.now() - (39 - Math.floor(n / 3)) * 2 * 86_400_000;
+  const rows = new Map(versionRows(server.dataDir, session).map(({ name, body }) => [name, body]));
+  for (const [n, name] of names.entries()) damageVersions(server.dataDir, session, name, JSON.stringify({ ...(JSON.parse(rows.get(name) ?? "") as object), time: new Date(daysAgo(n)).toISOString() }));
+  server = await server.restart(context);
+  const day = (ago: number) => whenOf(Date.now() - ago * 86_400_000).slice(4, 14);
+  const from = (one: string, after = "") => `await tools.${TOOLS}__read({ versions: true, day: ${JSON.stringify(one)}${after} })`;
+  const read = await exo<{ then: string[]; more: string[]; words: string; between: string; refused: { refused: string }[] }>(session, `const list = ${from(day(8))}, then = list.versions.map(({ version }) => version);
+const old = await tools.${TOOLS}__read({ version: then[0] });
+const more = (${from(day(8), ", after: list.next")}).versions.map(({ version }) => version);
+const between = (${from(day(7))}).versions[0].version;
+const refused = []; for (const asked of [{ versions: true, day: ${JSON.stringify(day(100))} }, { versions: true, day: "last week" }, { day: ${JSON.stringify(day(8))} }]) refused.push(await failed(() => tools.${TOOLS}__read(asked)));
+return { then, more, words: old.section.blocks[0].words[""], between, refused };`);
+  // Eight days ago: the 36th group of three.
+  const older = names.slice(0, 108).reverse();
+  assert.deepEqual([...read.then, ...read.more], older.slice(0, read.then.length + read.more.length));
+  assert.ok(read.then.length > 0 && read.more.length > 0);
+  assert.deepEqual([read.words, read.between], ["Note 107", names[107]]);
+  assert.match(read.refused[0]?.refused ?? "", new RegExp(`no version of ${day(100)} or before.*${day(78)}`));
+  assert.ok(read.refused.slice(1).every(({ refused }) => refused !== ""));
 });
 
 void it("shared-page#acceptance-old-words: of every kind of block the old words are found, by the block and the slot they stood in", async () => {

@@ -194,8 +194,8 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
      * is as Exo last knew it is not told. With none left, or while Exo is paused, it is ok and nothing is kept.
      */
     look: method(obj({ ...byPerson, at, finished }), Acted),
-    /** The versions of the surface, the newest first, a part at a time: `next` goes in `after`, null when there are no more. Reading them, and one of them by `read`, changes nothing. */
-    versions: method(obj({ after: opt(str()) }), obj({ versions: arr(VersionLine), next: nullable(str()) })),
+    /** The versions of the surface, the newest first, a part at a time: `next` goes in `after`, null when there are no more; `day`: from the last one of that day or before it on. Reading them, and one of them by `read`, changes nothing. */
+    versions: method(obj({ after: opt(str()), day: opt(str()) }), obj({ versions: arr(VersionLine), next: nullable(str()) })),
     /**
      * Brings the version `version` back, or with `ref` that block of it alone, as the person's one operation `cause`, which `undo` takes back
      * whole. The surface as it was has a version of its own first, and it has one after. A block added since goes to Removed, unless it is kept.
