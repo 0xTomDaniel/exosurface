@@ -2,10 +2,9 @@
 // comments come from their own rows, as the conversation has only the scripts that wrote them. Pi Roam's own history search leaves out what a person said on the surface, as its index takes only Pi Roam's own kinds of entries, and gives no date (#709). This
 // keeps no index: each search reads the transcript, 28,000 entries in less than half a second.
 import { createHash } from "node:crypto";
-import { agentTool, type Context, type RequestId, type Static, Workspace } from "@earendil-works/pi-roam/v1";
+import { agentTool, arr, checkValue, type Context, int, lit, obj, type RequestId, type Schema, type Static, str, Workspace } from "@earendil-works/pi-roam/v1";
 import { INPUT_ENTRY, inputAuthor } from "@earendil-works/pi-roam/v1/harness";
 import { type EntryId, type EntryRecord, LiveDoc, type ToolExecutionApi } from "@earendil-works/pi-roam/v1/worker";
-import { z } from "zod";
 import { sentWith, wordsIn } from "./act-data.ts";
 import { ASKED_AGAIN_ENTRY } from "./asked-again.ts";
 import { ActEntry, type Answerer, type SaidAsked, type SaidByExo } from "./contract.ts";
@@ -39,14 +38,16 @@ function saidIn(entry: EntryRecord): { readonly who: string; readonly text: stri
 }
 
 /** What Pi Roam keeps of an answer in the sheet of a question: neither who gave it nor the question, only the call that asked. */
-const Reply = z.object({ request: z.string(), status: z.literal("resolved"), answer: z.object({ text: z.string() }), toolCall: z.string() });
+const Reply = obj({ request: str<RequestId>(), status: lit("resolved"), answer: obj({ text: str() }, { open: true }), toolCall: str() }, { open: true });
 /** The calls a script made, their arguments as JSON, which Pi Roam cuts at 200 letters, "..." in the place of the rest. */
-const ScriptCalls = z.object({ calls: z.array(z.object({ id: z.number(), name: z.string(), args: z.string() })) });
-const Question = z.object({ question: z.string() });
+const ScriptCalls = obj({ calls: arr(obj({ id: int(), name: str(), args: str() }, { open: true })) }, { open: true });
+const Question = obj({ question: str() }, { open: true });
+/** `value` when it has the shape of `schema`. */
+const readAs = <Value>(schema: Schema<Value>, value: unknown): Value | undefined => (checkValue(schema, value) === undefined ? value as Value : undefined); // Cast: it was just checked.
 const ASK = agentTool(Workspace.name, "ask");
 /** The question in the arguments of a call that asked, as far as they are kept; "…" stands where it was cut. */
 function questionIn(args: string): string | undefined {
-  const read = (json: string) => { try { return Question.safeParse(JSON.parse(json)).data?.question; } catch { return undefined; } };
+  const read = (json: string) => { try { return readAs(Question, JSON.parse(json))?.question; } catch { return undefined; } };
   // Whole letters alone: one that is written with a "\\" may be cut too.
   const [, kept, end] = /^\{"question":"((?:[^"\\]|\\u[0-9a-f]{4}|\\[^u])*)("?)/.exec(args.slice(0, -"...".length)) ?? [];
   return read(args) ?? (kept === undefined ? undefined : read(`{"question":"${kept}${end === "" ? "…" : ""}"}`));
@@ -55,9 +56,9 @@ function questionIn(args: string): string | undefined {
 function askedIn({ kind, model = [] }: EntryRecord): (readonly [string, string | undefined])[] {
   return model.flatMap((message) => {
     if (message.role === "assistant" && kind === "pi.assistant")
-      return message.content.flatMap((part) => (part.type === "toolCall" && part.name === ASK ? [[part.id, Question.safeParse(part.arguments).data?.question] as const] : []));
+      return message.content.flatMap((part) => (part.type === "toolCall" && part.name === ASK ? [[part.id, readAs(Question, part.arguments)?.question] as const] : []));
     if (message.role !== "toolResult") return [];
-    return (ScriptCalls.safeParse(message.details).data?.calls ?? []).flatMap(({ id, name, args }) => (name === ASK ? [[`${message.toolCallId}/c${String(id)}`, questionIn(args)] as const] : []));
+    return (readAs(ScriptCalls, message.details)?.calls ?? []).flatMap(({ id, name, args }) => (name === ASK ? [[`${message.toolCallId}/c${String(id)}`, questionIn(args)] as const] : []));
   });
 }
 
@@ -93,11 +94,10 @@ export async function saidWith(words: string, room: number, { comments, whoAnswe
       open.delete(call);
       questions.set(call, question);
     }
-    const reply = entry.id < round && entry.kind === "pi.things.reply" ? Reply.safeParse(entry.data).data : undefined;
+    const reply = entry.id < round && entry.kind === "pi.things.reply" ? readAs(Reply, entry.data) : undefined;
     if (reply !== undefined) {
       const place = { at: entry.model?.[0]?.timestamp ?? 0, entry: entry.id };
-      // Cast: Pi Roam wrote it.
-      if (cursor === undefined || newestFirst(cursor, place) < 0) open.set(reply.toolCall, { ...place, request: reply.request as RequestId, answer: reply.answer.text });
+      if (cursor === undefined || newestFirst(cursor, place) < 0) open.set(reply.toolCall, { ...place, request: reply.request, answer: reply.answer.text });
       continue;
     }
     const said = entry.id < round && !again.has(entry.id) ? saidIn(entry) : undefined;
