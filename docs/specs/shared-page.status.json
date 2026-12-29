@@ -999,6 +999,14 @@
         "plugins/roam-plugin-exosurface/test/present.test.ts"
       ]
     },
+    "acceptance-old-words": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-version-list": {
+      "status": "planned",
+      "pr": null
+    },
     "acceptance-section-search": {
       "status": "built",
       "pr": 600,
