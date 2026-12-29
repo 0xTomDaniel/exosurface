@@ -1,6 +1,6 @@
 # Work with Exo on the surface, and keep the chat as a technical record
 
-A surface answer has the rank of a text message and is its **visual** counterpart. A surface is a highly visual collaboration of a person and Exo, not a place where text answers are put. The chat is the model's raw inference record: a technical store, like a database. No person is sent there, and no text, button, error or guide of ours names it as a place to go.
+A surface answer has the rank of a text message and is its **visual** counterpart. A surface is a highly visual collaboration of a person and Exo, not a place where text answers are put. The chat is the model's raw inference record: a technical store, like a database. It is no place to work: nothing on a surface needs it or sends a person there, and no text, button, error or guide of ours names it as a place to go. Reading the record is open to a person who wants to.
 
 The owner's words, 2026-12-29 ([#695](https://github.com/0xTomDaniel/exosurface/issues/695)):
 
@@ -16,7 +16,7 @@ On "visual":
 
 ## What "visual" means
 
-*Our reading, for the owner to confirm.* Not only images. Visual is layout, structure, state and things to act on: tables, timelines, cards, values, controls, diagrams. Images join where they help. Words are one part of it, and a short line is right where that is the clearest form.
+Not only images. Visual is layout, structure, state and things to act on: tables, timelines, cards, values, controls, diagrams. Images join where they help. Words are one part of it, and a short line is right where that is the clearest form.
 
 ## Considered options
 
@@ -27,5 +27,5 @@ On "visual":
 
 - A turn without words is a whole turn, Exo's and the person's: a changed table is an answer, a press is a reply.
 - What a person needs that stands only in the chat gets its own design on the surface.
-- Old conversations brought from BB are for Exo to look up, not for a person to read. The person asks Exo. *Our reading, for the owner to confirm.*
+- Old conversations brought from BB stand in the surface's own chat thread, natively: one transcript with what came after ([#680](https://github.com/0xTomDaniel/exosurface/issues/680)). Exo looks things up there, and a person can read them there too.
 - The [shared page](../specs/shared-page.spec.html#talk-one-place) already has no chat column and no transcript. This decision holds for every screen, text and error of ours.
