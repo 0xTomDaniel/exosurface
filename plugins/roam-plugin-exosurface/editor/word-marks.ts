@@ -115,38 +115,32 @@ function pair(all: (Piece | Stars)[], open: Open, last: Stars): void {
     all.splice(from + 1, all.length, { as: many === 2 ? "bold" : "italics", open: mark, inside, close: mark }, last);
   }
 }
-/** An address of the web, a phone number or one mail address, that shows whom it leads to: words that show such a one themselves show the same. */
+/** An address of the web, a phone number or one mail address, that shows whom it leads to. Words with a number, a mail or a web address are no phone or mail link to another one. */
 function isHonest(address: string, said: string): boolean {
   const words = said.normalize("NFKC").replace(/\p{Cf}/gu, "").trim();
   const [, phone] = /^tel:(\+?[\d .()-]+)$/i.exec(address.replaceAll("%20", " ")) ?? [];
   // Nothing behind a "?" and no "%": either could hold a second address.
   const [, mail] = /^mailto:([\w.+~'-]+@[a-z\d-]+(?:\.[a-z\d-]+)+)$/i.exec(address) ?? [];
-  if (phone === undefined && mail === undefined) return isWeb(address, words);
+  if (phone === undefined && mail === undefined) return isWeb(address, said);
   if (WEB.test(words)) return false;
   if (mail === undefined) return /\d/.test(phone ?? "") && mailsIn(words).length === 0 && numbersIn(words, /\p{L}/u.test(words) ? 3 : 1).every((one) => isSameNumber(one, phone ?? ""));
-  return mailsIn(words).every((one) => one.toLowerCase().startsWith(mail.toLowerCase()) && /^[.!?]*$/.test(one.slice(mail.length))) && !showsNumber(words);
+  return mailsIn(words).every((one) => one.toLowerCase().startsWith(mail.toLowerCase()) && /^[.!?]*$/.test(one.slice(mail.length))) && (/\p{L}/u.test(words) || !/\p{N}/u.test(words));
 }
-/** An address of the web without a name and password in it. */
-function isWeb(address: string, words: string): boolean {
+/** An address of the web that shows whom it leads to: no name and password in it, and words that are an address themselves are of the same place. */
+function isWeb(address: string, said: string): boolean {
   const to = /^https?:\/\//i.test(address) ? read(address) : null;
   if (to?.username !== "" || to.password !== "") return false;
-  if (!/^(?:https?:\/\/|www\.)\S*$/i.test(words)) {
-    const others = words.replace(/(?:https?:\/\/|www\.)\S*/gi, " ");
-    return mailsIn(others).length === 0 && !showsNumber(others);
-  }
+  const words = said.replace(/\p{Cf}/gu, "").trim();
+  if (!/^(?:https?:\/\/|www\.)\S*$/i.test(words)) return true;
   const shown = read(/^www/i.test(words) ? `https://${words}` : words);
   return placeOf(shown) === placeOf(to);
 }
 const WEB = /https?:\/\/|(?<![\p{L}\p{N}])www\./iu;
-const partsWithoutSpace = (words: string) => words.split(/[\s<>()[\]",;:]+/);
 const isMail = (one: string) => /^[^@]+@[^@]+$/.test(one) && /\.\p{L}/u.test(one.slice(one.indexOf("@")));
-const mailsIn = (words: string) => partsWithoutSpace(words).filter(isMail);
+const mailsIn = (words: string) => words.split(/[\s<>()[\]",;:]+/).filter(isMail);
 /** The numbers of that many digits and more, however they are parted. */
 const numbersIn = (words: string, least: number) => (words.match(/(?:\+[\s.()/·•\p{Pd}\p{M}]*)?\p{N}(?:[\s.()/·•\p{Pd}\p{M}]*\p{N})*/gu) ?? []).filter((one) => digitsOf(one).length >= least);
 const digitsOf = (number: string) => number.replace(/\P{N}/gu, "");
-/** Whether words that lead to no phone show a number of one: not a day, years or a room. */
-const showsNumber = (words: string) => numbersIn(partsWithoutSpace(words.replace(DAYS, " x ")).map((one) => (isMail(one) ? "x" : one)).join(" "), 7).length > 0;
-const DAYS = /(?<!\d)(?:(?:19|20)\d\d([./-])\d\d?\1\d\d?|\d\d?([./-])\d\d?\2(?:19|20)\d\d|(?:19|20)\d\d ?[/\p{Pd}] ?(?:19|20)\d\d)(?!\d)/gu;
 /** The link may have a country code that the words do not show; a 0 that they begin with is then dropped. */
 function isSameNumber(shown: string, to: string): boolean {
   const [from, all] = [digitsOf(shown), digitsOf(to)];
