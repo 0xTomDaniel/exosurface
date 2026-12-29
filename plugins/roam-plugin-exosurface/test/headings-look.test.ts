@@ -20,9 +20,9 @@ const each = (at: string, parent: string | null): Insert[] => [
 const PLACES: readonly Insert[] = [
   ...each("page", null),
   group("cols", "columns"), group("left", "stack", "cols"), group("right", "stack", "cols"), insert("near", plain, { "": "Beside" }, "right"), ...each("column", "left"),
-  group("card", "card"), ...each("card", "card").filter(({ block }) => block.ref !== "card"),
+  group("card", "card"), ...each("card", "card"),
   group("tabs", "tabs"), group("tab", "tab", "tabs"), ...each("tab", "tab"),
-  insert("fold", { type: "group", text: true, value: { as: "toggle", open: true } }, { "": "More" }), ...each("fold", "fold").filter(({ block }) => block.ref !== "fold"),
+  insert("fold", { type: "group", text: true, value: { as: "toggle", open: true } }, { "": "More" }), ...each("fold", "fold"),
 ];
 
 for (const viewport of [WIDE, NARROW])
@@ -49,6 +49,8 @@ for (const viewport of [WIDE, NARROW])
           assert.ok(small.size < text.size && small.color !== text.color, where);
         }
       }
+      const names = await surface.browser.evaluate<readonly string[]>(`${JSON.stringify(LEVELS)}.map((level) => document.querySelector('.b[data-id="page-' + level + '"] .txt').ariaLabel)`);
+      assert.deepEqual(names, ["Big heading", "Heading", "Heading", "Heading", "Heading"], "as a screen reader is told");
       const looks = looksOn(surface, viewport);
       assert.deepEqual([await looks.styles("page-small"), await looks.reads("page-small")], [["bold: of May"], "Prices of May"]);
       await surface.putCaret("page-small", 6);

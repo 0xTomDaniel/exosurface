@@ -113,6 +113,7 @@ const Holds = createContext<"blocks" | "columns" | "bullets" | null>("blocks");
 interface Choice {
   readonly picked: readonly string[];
   readonly options: readonly { readonly label: string; readonly value: string }[];
+  readonly chips: boolean;
 }
 const Chosen = createContext<{ readonly ref: Ref; readonly choice: Choice } | null>(null);
 const Choosing = createContext<(choice: Choice) => void>(() => undefined);
@@ -276,7 +277,7 @@ function Drawn(held: Held) {
   const [first, ...rest] = useChildren(held);
   const bullet = useContext(Bullet);
   const exos = useContext(InExos);
-  const [choice, setChoice] = useState<Choice>({ picked: [], options: [] });
+  const [choice, setChoice] = useState<Choice>({ picked: [], options: [], chips: false });
   const ref = refOf(held.id) ?? "";
   useLine({ type: bullet ? "bullet" : "view" });
   const inside = rest.map((id) => <Whole key={id} id={id}>{held.buildChild(id)}</Whole>);
@@ -285,7 +286,7 @@ function Drawn(held: Held) {
     <>
       <Choosing.Provider value={setChoice}>{first !== undefined && held.buildChild(first)}</Choosing.Provider>
       <Filled.Provider value={null}>
-        {picks ? <Chosen.Provider value={{ ref, choice }}><div className="panes">{inside}</div></Chosen.Provider> : <RowsOf metadata={held.metadata} exos={exos} draw={({ ref: one, form, now }, as, className) => <InnerLine key={one} id={idOf(one)} as={as} className={className} row={{ form, now }} />}>{inside}</RowsOf>}
+        {picks ? <Chosen.Provider value={{ ref, choice }}><div className={choice.chips ? "chips" : "panes"}>{inside}</div></Chosen.Provider> : <RowsOf metadata={held.metadata} exos={exos} draw={({ ref: one, form, now }, as, className) => <InnerLine key={one} id={idOf(one)} as={as} className={className} row={{ form, now }} />}>{inside}</RowsOf>}
       </Filled.Provider>
     </>
   );
@@ -324,19 +325,22 @@ function Option(held: Held) {
   const { ref, choice } = chosen;
   const label = choice.options.find(({ value }) => value === own)?.label ?? "";
   const on = choice.picked.includes(own);
+  const pick = { "aria-label": `${on ? "Picked: " : "Pick: "}${withoutMarks(label)}`, "aria-pressed": on, disabled: !mayChange, onClick: () => { picked(ref, own); } };
+  // An option that holds more than its words has the room for it.
+  if (choice.chips && ids.length === 0) return example ? <span className="chip"><Look words={label} /></span> : <button type="button" className={`chip pick${on ? " main" : ""}`} {...pick}><Look words={label} /></button>;
   return (
     <div className={`pane${on ? " sel" : choice.picked.length > 0 ? " unsel" : ""}`}>
       <h4><Look words={label} /></h4>
       <Chosen.Provider value={null}>{ids.map((id) => held.buildChild(id))}</Chosen.Provider>
-      {!example && <button type="button" className={`pick${on ? " main" : ""}`} aria-label={`${on ? "Picked: " : "Pick: "}${withoutMarks(label)}`} aria-pressed={on} disabled={!mayChange} onClick={() => { picked(ref, own); }}>
+      {!example && <button type="button" className={`pick${on ? " main" : ""}`} {...pick}>
         {on ? "Picked" : "Pick this"}
       </button>}
     </div>
   );
 }
-function ChoicePickerView({ props: { label = "", options, value } }: ViewProps<{ readonly label?: string; readonly options: Choice["options"]; readonly value: readonly string[] }>) {
+function ChoicePickerView({ props: { label = "", options, value, displayStyle } }: ViewProps<{ readonly label?: string; readonly displayStyle?: string; readonly options: Choice["options"]; readonly value: readonly string[] }>) {
   const choosing = useContext(Choosing);
-  const choice = JSON.stringify({ picked: value, options: options.map((one) => ({ label: one.label, value: one.value })) } satisfies Choice);
+  const choice = JSON.stringify({ picked: value, options: options.map((one) => ({ label: one.label, value: one.value })), chips: displayStyle === "chips" } satisfies Choice);
   useLine({ words: label });
   useLayoutEffect(() => {
     choosing(JSON.parse(choice) as Choice);
@@ -480,7 +484,7 @@ const HINTS: Readonly<Record<string, string>> = {
   todo: "To-do", time: "What happens?", amount: "What for?", callout: "Callout",
 };
 const NAMES: Readonly<Record<string, string>> = {
-  view: "Caption", text: "Text", h1: "Big heading", h2: "Heading", bullet: "Bullet", todo: "To-do", time: "Time and plan",
+  view: "Caption", text: "Text", h1: "Big heading", h2: "Heading", h3: "Heading", h4: "Heading", h5: "Heading", bullet: "Bullet", todo: "To-do", time: "Time and plan",
   amount: "Number or amount", callout: "Callout", divider: "Divider",
 };
 function element<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, className: string): HTMLElementTagNameMap[Tag] {

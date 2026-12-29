@@ -35,7 +35,8 @@
 .b[data-type=bar] .track{padding:0}
 .b[data-type=bar] .track i{height:16px;border-radius:5px;min-width:0}
 [class*=exo-tone]>.b[data-type=bar] .track i{background:var(--tone)}
-.b[data-type=bar] .track i.pi{background:var(--pi)}
+/* The accent is a blue near that of the bars without a tone: its words tell them apart. */
+.exo-tone-accent>.b[data-type=bar] :is(.txt,.val),.viz .bar1.exo-tone-accent>span{font-weight:650}
 .b[data-type=fill] .ln{font-size:.82rem;color:var(--exo-quiet)}
 .b[data-type=fill] .txt{flex:0 1 auto}
 .b[data-type=fill]>.val{font-family:var(--exo-display);font-size:1.9rem;font-weight:650;line-height:1.1;letter-spacing:-.02em;max-width:100%;color:color-mix(in oklab,var(--tone) 75%,var(--exo-ink))}

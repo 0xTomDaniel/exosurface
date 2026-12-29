@@ -30,7 +30,7 @@ button.main{background:var(--pi);border-color:var(--pi);color:var(--on);font-wei
 .slash [aria-selected=true]{background:var(--soft)}
 .b[data-type=h1]{font-size:30px;font-weight:700;line-height:1.25;margin-bottom:6px}
 .b[data-type=h2]{font-size:20px;font-weight:650;line-height:1.35;margin-top:14px}
-/* Their rows are as high as a line's, so that its handle and its fold arrow fit. */
+/* Lines of 24px, so that a line's handle and fold arrow fit. */
 .b[data-type=h3]{font-size:18px;font-weight:650;line-height:24px;margin-top:12px}
 .b[data-type=h4]{font-size:16px;font-weight:650;line-height:24px;margin-top:10px}
 .b[data-type=h5]{font-size:14px;font-weight:650;line-height:24px;margin-top:8px}
@@ -105,9 +105,13 @@ button.main{background:var(--pi);border-color:var(--pi);color:var(--on);font-wei
 .viz .pane.sel{border:2px solid var(--pi);padding:11px}
 .viz .pane.unsel{opacity:.55}
 .viz .pick{margin-top:auto;align-self:start}
+.viz .chips{display:flex;flex-wrap:wrap;gap:8px}
+.viz .chips>.pane{flex:1 1 230px}
+.viz .chip{border-radius:99px;padding:5px 13px;overflow-wrap:anywhere}
+.viz span.chip{border:1px solid var(--line);font-size:13px}
 .viz .bar1{display:grid;grid-template-columns:minmax(70px,130px) 1fr auto;gap:10px;align-items:center;margin:6px 0}
 .viz .bar1 i{display:block;height:16px;border-radius:5px;background:var(--you)}
-.viz .bar1 i.pi{background:var(--pi)}
+.viz .bar1.exo-tone-accent i{background:var(--tone)}
 .viz .scroll{overflow-x:auto}
 .viz table{border-collapse:collapse;width:100%}
 .viz th,.viz td{text-align:left;vertical-align:top;padding:6px 10px;border-bottom:1px solid var(--line)}
