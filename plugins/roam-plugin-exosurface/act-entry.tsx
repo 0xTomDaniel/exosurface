@@ -1,15 +1,18 @@
-// A person's act in Pi Roam's own chat of the session: their words, without the data Exo gets with them (`withData`, dispatch.ts).
+// A person's act in Pi Roam's own chat of the session: their words, without the data Exo gets with them (`withData`, act-data.ts).
 // Pi Roam draws the message around it. Only what is drawn: the entry and what Exo reads stay as they are.
 import { Message } from "@earendil-works/elanor-react";
 import type { SessionId, Static } from "@earendil-works/pi-roam/v1";
 import { type ConversationKey, drawnInput, saidParts } from "@earendil-works/pi-roam/v1/harness";
 import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
-import { messages } from "@earendil-works/pi-roam/v1/transcript";
+import { messages as chatMessages } from "@earendil-works/pi-roam/v1/transcript";
 import { type ConversationView, useHeld, useMessages, useWatch } from "@earendil-works/pi-roam/v1/web";
 import type { EntryRendererProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useMemo } from "react";
+import { z } from "zod";
+import { withData } from "./act-data.ts";
 import styles from "./act-entry.module.css";
 import { type ActData, ActEntry } from "./contract.ts";
+import { messages } from "./messages.ts";
 
 type Act = Static<typeof ActData>;
 type Data = Readonly<Record<string, unknown>>;
@@ -19,18 +22,18 @@ interface Block {
   readonly data: Data;
 }
 
-/** The block `tag` that `text` ends with, letter for letter as `withData` writes one; data holds no "<", so the last one before its end begins it. */
+/** The block `tag` that `text` ends with, letter for letter as `withData` writes one: the last "<" before its end begins it. */
 function lastBlock(text: string, tag: string): Block | undefined {
   const [open, close] = [`\n<${tag}>`, `</${tag}>`];
   if (!text.endsWith(close)) return undefined;
   const end = text.length - close.length;
   const at = text.lastIndexOf("<", end - 1) - 1;
   if (at < 0 || !text.startsWith(open, at)) return undefined;
-  const written = text.slice(at + open.length, end);
+  const before = text.slice(0, at);
   try {
-    const data: unknown = JSON.parse(written);
-    if (typeof data !== "object" || data === null || JSON.stringify(data).replaceAll("<", "\\u003c") !== written) return undefined;
-    return { before: text.slice(0, at), data: data as Data };
+    const data: unknown = JSON.parse(text.slice(at + open.length, end));
+    if (typeof data !== "object" || data === null || withData(before, tag, data) !== text) return undefined;
+    return { before, data: data as Data }; // Cast: what it holds is unknown still.
   } catch {
     return undefined;
   }
@@ -42,7 +45,8 @@ const OWN: Readonly<Record<string, string>> = { press: "surface-press", choice: 
 /**
  * The person's words in what Exo got for an act: without the blocks the plugin put behind them, each at most once, from the last to the
  * first. What looks like one in the words themselves stays. Known limit: words of a request that end in an exact copy of a
- * `surface-changes` or `surface-line` lose it here when the act had none itself. The act's row tells them apart (`said`, dispatch.ts); the entry cannot.
+ * `surface-changes` or `surface-line` lose it here when the act had none itself; and of a `surface-start` or `surface-over`, in a request
+ * kept by a build of before turns had a start (#467). The act's row tells them apart (`said`, dispatch.ts); the entry cannot.
  */
 function wordsIn(text: string): string {
   let left = text;
@@ -77,24 +81,33 @@ export function ActWords({ entry, committed, session, conversation }: EntryRende
   return <Words text={sentWith(committed, message?.role === "user" ? message.content : undefined)} />;
 }
 
-interface Queued {
-  readonly entry?: Placed;
-  readonly content?: unknown;
-}
+/** What is read of Pi Roam's queue, which has no type of its own there. */
+const Queue = z.object({ items: z.array(z.object({ entry: z.object({ kind: z.string(), data: z.unknown() }).optional(), content: z.unknown() })) });
+/** An act's message in it: who sent it, then the text. */
+const Sent = z.array(z.object({ type: z.literal("text"), text: z.string() })).min(2);
 
-/** An act that waits behind Exo's turn. Pi Roam gives its renderer no words then, so they are read where its chat reads them: in the conversation's queue. */
+/**
+ * An act that waits behind Exo's turn. Pi Roam gives its renderer no words then, so they are read where its chat reads them: in the
+ * conversation's queue. From one that is not as it is known here, the act shows only that it waits.
+ */
 function Waiting({ cause, session, conversation }: Act & { readonly session: SessionId; readonly conversation: ConversationKey }) {
+  const { t } = useMessages(messages);
   const hold = useHeld(AgentConversation, { session, conversation }, []);
   // Cast: Pi Roam sends its view as unknown (its docs/sessions.md).
   const view = useWatch(hold.kind === "ready" ? hold.held.can.read?.view : undefined) as ConversationView | null | undefined;
-  const queue = view?.docs["pi.inbox"] as { readonly items?: readonly Queued[] } | undefined;
-  const queued = queue?.items?.find(({ entry }) => entry?.kind === ActEntry.kind && (drawnInput(entry)?.data as Act | undefined)?.cause === cause);
-  return queued === undefined ? null : <Words text={sentWith(queued.entry, queued.content)} />;
+  const inbox = view?.docs["pi.inbox"];
+  if (inbox === undefined) return null; // On its way, or empty by now.
+  const queue = Queue.safeParse(inbox);
+  // Cast: only dispatch.ts writes this kind, always with its cause.
+  const queued = queue.data?.items.find(({ entry }) => entry?.kind === ActEntry.kind && (drawnInput(entry)?.data as Act | undefined)?.cause === cause);
+  if (queue.success && queued === undefined) return null; // Exo has it by now.
+  const sent = Sent.safeParse(queued?.content);
+  return sent.success ? <Words text={sentWith(queued?.entry, sent.data)} /> : <p className={styles["words"]}>{t("actWaits")}</p>;
 }
 
 /** Drawn as Pi Roam draws a message's own words: as written, cut at twelve lines with Show more. */
 function Words({ text }: { readonly text: string }) {
-  const { t } = useMessages(messages);
+  const { t } = useMessages(chatMessages);
   const words = useMemo(() => wordsIn(text), [text]);
   return (
     <Message.Text showMoreLabel={t("showMore")} showLessLabel={t("showLess")}>
