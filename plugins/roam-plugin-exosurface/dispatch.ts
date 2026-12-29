@@ -297,10 +297,10 @@ export function dispatchesOf(self: RowStore) {
       const row = await tx.get(rows, { session, cause });
       return row && { kind: row.kind, ref: row.ref, ...(row.thread !== undefined && { thread: row.thread }) };
     },
-    /** The blocks these acts are about, those they say were changed or taken back too; none for the whole surface. */
+    /** The blocks these acts are about, those the person selected and those they say were changed or taken back too; none for the whole surface. */
     blocksOf: async (tx: Tx, session: SessionId, causes: readonly CauseId[]): Promise<readonly string[]> => {
       const acts = await Promise.all(causes.map((cause) => tx.get(rows, { session, cause })));
-      return [...new Set(acts.flatMap((row) => (row === undefined ? [] : [...(row.ref === null ? [] : [row.ref]), ...changedIn(row.text)])))];
+      return [...new Set(acts.flatMap((row) => (row === undefined ? [] : [...(row.ref === null ? [] : [row.ref]), ...(row.about ?? []), ...changedIn(row.text)])))];
     },
     /** The acts Exo changed the surface for, or that `commented` names, the oldest first: of `causes`, else every one of the session. */
     changedFor: async (tx: Tx, session: SessionId, commented: ReadonlySet<string>, causes?: readonly CauseId[]): Promise<Changer[]> => {
