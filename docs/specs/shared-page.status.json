@@ -1223,8 +1223,8 @@
     "acceptance-view-follows": {
       "status": "built",
       "pr": 755,
-      "record": "20261229T212138Z-817d9dc8",
-      "commit": "6547795006afaf6105c510d762eb91d4fc8322e1",
+      "record": "20261229T223748Z-661aed1c",
+      "commit": "eebd55d0010526e97ccd2c18151e6330ccb2864a",
       "tests": [
         "plugins/roam-plugin-exosurface/test/turn-view.test.ts"
       ]
@@ -1232,8 +1232,8 @@
     "acceptance-view-last-worked": {
       "status": "built",
       "pr": 755,
-      "record": "20261229T212139Z-08a27a3a",
-      "commit": "6547795006afaf6105c510d762eb91d4fc8322e1",
+      "record": "20261229T223748Z-d7741125",
+      "commit": "eebd55d0010526e97ccd2c18151e6330ccb2864a",
       "tests": [
         "plugins/roam-plugin-exosurface/test/turn-view.test.ts"
       ]
@@ -1241,8 +1241,8 @@
     "acceptance-view-changed-by-hand": {
       "status": "built",
       "pr": 755,
-      "record": "20261229T212139Z-7877c353",
-      "commit": "6547795006afaf6105c510d762eb91d4fc8322e1",
+      "record": "20261229T223749Z-547358fb",
+      "commit": "eebd55d0010526e97ccd2c18151e6330ccb2864a",
       "tests": [
         "plugins/roam-plugin-exosurface/test/turn-view.test.ts"
       ]
