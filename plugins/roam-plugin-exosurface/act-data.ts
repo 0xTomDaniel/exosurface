@@ -2,6 +2,9 @@
 // the chat is drawn and where Exo looks for what was said (said.ts).
 import { type drawnInput, saidParts } from "@earendil-works/pi-roam/v1/harness";
 
+/** The block with what a turn starts with (turn-start.ts). */
+export const START = "surface-start";
+
 /** The person's words, then what goes with them as data. Data holds no "<", so no value in it looks like a tag. */
 export const withData = (text: string, tag: string, data: object): string =>
   `${text}\n<${tag}>${JSON.stringify(data).replaceAll("<", "\\u003c")}</${tag}>`;
@@ -49,7 +52,7 @@ export function wordsIn(text: string): string {
   };
   const { kind = "press", ref } = take("surface-act") ?? {};
   take("surface-over");
-  take("surface-start");
+  take(START);
   take("surface-changes", ({ changes }) => Array.isArray(changes) && changes.length > 0);
   const own = OWN[String(kind)];
   if (own !== undefined) take(own);

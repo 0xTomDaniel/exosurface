@@ -33,6 +33,7 @@ const INDEX = [
 ];
 
 interface Start {
+  readonly today: string;
   readonly answer: string;
   readonly revision: number;
   readonly sections: readonly { readonly ref: string | null; readonly path: readonly string[]; readonly blocks: readonly { readonly ref: string; readonly words: Record<string, string> }[]; readonly keep: readonly object[] }[];
@@ -121,9 +122,32 @@ void it("acceptance-turn-context: a comment, a finished change and a request sta
 
     const all = await turns(6);
     assert.deepEqual(all.map((words) => /About [a-z ]+/.exec(words)?.[0]), ["About a cost", "About a change", "About two changes", "About the opening", "About everything", "About a gone block"]);
-    assert.ok(all[0]?.includes(first));
+    assert.doesNotMatch(first, /"today"/, "an act that waits is kept without a day");
+    assert.ok(all[0]?.replace(/"today":"[^"]*",/, "").includes(first));
     const starts = all.map(startOf);
     assert.deepEqual(starts.map(refsOf), [[BUDGET], [BUDGET], [BUDGET, ["days", "belem"]], [["hello"]], [], []]);
     for (const { index } of starts) assert.deepEqual(index, INDEX);
     for (const at of [0, 1, 3, 4, 5]) assert.doesNotMatch(all[at] ?? "", /Belem/);
   }, { "server.ts": "./test/asking-server.ts" }));
+
+void it("a turn says which day and time it began on, by the clock of the machine Pi runs on, also where that is another day than UTC's", async () => {
+  const { TZ } = process.env;
+  // Never the day it is in UTC.
+  const [zone, offset, hours] = new Date().getUTCHours() < 11 ? ["Etc/GMT+12", "-12:00", -12] as const : ["Etc/GMT-14", "+14:00", 14] as const;
+  process.env["TZ"] = zone;
+  try {
+    await onTrip(async ({ host, session, turns }) => {
+      const from = Date.now();
+      assert.deepEqual(await (await host.get(SurfaceActs, { session }, context)).press({ cause: "one press", ref: "check", page: "a page" }, context), { ok: true });
+      const [words] = await turns(1);
+      const there = [from, Date.now()].map((time) => new Date(time + hours * 3_600_000));
+      const days = there.map((time) => `${time.toUTCString().slice(0, 3)} ${time.toISOString().slice(0, 16).replace("T", " ")} ${offset}`);
+      const { today } = startOf(words);
+      assert.ok(days.includes(today), `${today} is none of ${days.join()}`);
+      assert.notEqual(today.slice(4, 14), new Date(from).toISOString().slice(0, 10));
+    });
+  } finally {
+    if (TZ === undefined) delete process.env["TZ"];
+    else process.env["TZ"] = TZ;
+  }
+});

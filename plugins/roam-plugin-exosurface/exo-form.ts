@@ -138,10 +138,12 @@ const ANSWER =
   "The person sees only the surface, never the Chat. Answer on the surface, a comment with reply; once it stands there, end the turn without any words.";
 /** Whom to ask for what is long ago: told where `ANSWER` is, as Pi Roam's own words name only its history search, which lacks what a person said on a surface (#709). */
 const FINDS = "search({words}): what stands or was ever said here, with dates.";
+/** The letters `today` takes in a turn's start, which is put there only as the model is asked (today.ts). */
+const TODAY = '"today":"Wed 2026-07-08 18:40 -06:00",'.length;
 /** What a turn starts with, as Exo reads it: `start` in the letters that are left for it of one answer. */
 export const starting = (start: (letters: number) => Start) => {
   const told = { answer: ANSWER, find: FINDS };
-  return { ...told, ...start(LETTERS - JSON.stringify(told).length) };
+  return { ...told, ...start(LETTERS - TODAY - JSON.stringify(told).length) };
 };
 
 const byName = ({ author, text }: Message) => ({ by: author.kind === "exo" ? "Exo" : author.name, text });

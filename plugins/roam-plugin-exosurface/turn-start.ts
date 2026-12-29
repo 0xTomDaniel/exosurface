@@ -4,7 +4,7 @@
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { startPart } from "../roam-page-code/built/live-sections.js";
 import { type Access, isUnanswered } from "./access.ts";
-import { withData } from "./act-data.ts";
+import { START, withData } from "./act-data.ts";
 import { starting } from "./exo-form.ts";
 import type { ServerCtx } from "./server-host.ts";
 import type { Surfaces } from "./surfaces.ts";
@@ -26,7 +26,7 @@ export async function turnStart(
     const now = await surfaces.read(session, mayRead, ctx);
     if (!now.ok) return { ok: false, again: false, say: `${now.reason} Nothing was sent.` };
     const start = starting((letters) => startPart(now, refs, letters));
-    return { ok: true, told: (words) => withData(words, "surface-start", start) };
+    return { ok: true, told: (words) => withData(words, START, start) };
   } catch (error) {
     if (!isUnanswered(error)) throw error;
     return { ok: false, again: true, say: "Pi Roam does not say now who may read this surface. Nothing was sent; send it again." };

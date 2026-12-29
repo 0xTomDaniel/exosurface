@@ -461,10 +461,10 @@ void describe("A chat brought from BB", () => {
     const [key, nuts, code, stay, some, ...none] = all;
     assert.ok(key && nuts && code && stay && some);
     assert.deepEqual(turns(key), [[me.name, "The spare key hangs behind the blue barrel."]]);
-    const at = Date.parse(key.found[0]?.at ?? "");
+    const at = Date.parse(key.found[0]?.at.slice(4) ?? "");
     assert.ok(at >= from - 60_000 && at <= Date.now(), key.found[0]?.at);
     assert.deepEqual(turns(nuts), [[me.name, "Grandma cannot eat walnuts."]], "once, though it was asked twice");
-    assert.deepEqual(code.found.map(({ who, at: when, words }) => [who, when, words]), [["Exo", "2020-11-03 02:06 -07:00", "In the **Hotel Quirinale**, four nights. The door code is 7731."]]);
+    assert.deepEqual(code.found.map(({ who, at: when, words }) => [who, when, words]), [["Exo", "Tue 2020-11-03 02:06 -07:00", "In the **Hotel Quirinale**, four nights. The door code is 7731."]]);
     assert.deepEqual(turns(stay), [[me.name, "Where do we stay in Lisbon?"]]);
     // No turn has both words: those that have one, and it says so.
     assert.deepEqual([some.some, turns(some)], [true, turns(key)]);
@@ -483,11 +483,11 @@ void describe("A chat brought from BB", () => {
     await bring(roam, session, { "looked-3": chat.text() });
     const [said] = await saidWith(session, { words: "CLOCKWORDS" });
     assert.deepEqual(said?.found.map(({ words, at }) => [words.slice(11), at]).toReversed(), [
-      ["2026-07-09T00:30Z", "2026-07-08 18:30 -06:00"],
-      ["2026-03-08T08:30Z", "2026-03-08 01:30 -07:00"],
-      ["2026-03-08T09:30Z", "2026-03-08 03:30 -06:00"],
-      ["2026-11-01T07:30Z", "2026-11-01 01:30 -06:00"],
-      ["2026-11-01T08:30Z", "2026-11-01 01:30 -07:00"],
+      ["2026-07-09T00:30Z", "Wed 2026-07-08 18:30 -06:00"],
+      ["2026-03-08T08:30Z", "Sun 2026-03-08 01:30 -07:00"],
+      ["2026-03-08T09:30Z", "Sun 2026-03-08 03:30 -06:00"],
+      ["2026-11-01T07:30Z", "Sun 2026-11-01 01:30 -06:00"],
+      ["2026-11-01T08:30Z", "Sun 2026-11-01 01:30 -07:00"],
     ]);
   });
 

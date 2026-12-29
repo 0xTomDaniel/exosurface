@@ -12,6 +12,7 @@ import { keptFromExo } from "./home/stays/exo.ts";
 import { seeingModels, serveAsking } from "./naming/worker.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { cursorIn, saidWith } from "./said.ts";
+import { datedTurns } from "./today.ts";
 
 type ActsCtx = Parameters<Parameters<typeof chord>[0]>[0];
 const actsOf = (session: SessionId, ctx: ActsCtx) => ctx.get(SurfaceActs, { session });
@@ -49,7 +50,7 @@ export default defineFacet((host) => {
           );
         },
       });
-    self.contribute(HarnessPlugins, [endingExtension(() => runtime.value.session, seal), keptFromExo(() => runtime.value.session), seeingModels]);
+    self.contribute(HarnessPlugins, [endingExtension(() => runtime.value.session, seal), keptFromExo(() => runtime.value.session), seeingModels, datedTurns]);
     switchedTools(self, SurfaceToolsKind, [
       defineTool({
         name: agentTool(SurfaceToolsKind.name, "read"),
