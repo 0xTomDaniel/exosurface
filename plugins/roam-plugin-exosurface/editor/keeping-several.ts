@@ -78,6 +78,11 @@ export function openSeveral({ box, frames, blocks, mayChange, offered, signal }:
     menu.close();
     draw();
   };
+  /** The item, which ends the choice when it does something, as do those of the menu that it opens. */
+  const ending = (item: MenuItem): MenuItem => ("run" in item ? { ...item, run: () => { end(); item.run(); } } : { ...item, menu: () => {
+    const its = item.menu();
+    return { ...its, items: its.items.map(ending) };
+  } });
   const handleAt = (target: EventTarget | null) => (target instanceof Element ? target.closest<HTMLElement>(".hd") : null);
   /** The handle of a set of columns stands in an element of its own above them, that of a table's row in its first cell. */
   const refOf = (handle: HTMLElement): Ref | undefined => {
@@ -106,7 +111,7 @@ export function openSeveral({ box, frames, blocks, mayChange, offered, signal }:
     const ref = handle && refOf(handle);
     if (!ref || !mayChange() || !isOurs(ref, event)) return;
     event.stopPropagation();
-    if (!event.shiftKey && isChosen(ref)) menu.open(handle, { title: `${String(chosen.length)} selected`, items: offered(chosen).map((item) => ("run" in item ? { ...item, run: () => { end(); item.run(); } } : item)) });
+    if (!event.shiftKey && isChosen(ref)) menu.open(handle, { title: `${String(chosen.length)} selected`, items: offered(chosen).map(ending) });
     else choose(from ?? ref, ref);
   }, { capture: true, signal });
   box.addEventListener("keydown", (event) => {
