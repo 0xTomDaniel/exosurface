@@ -178,9 +178,10 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
     /**
      * Keeps a person's request in their own words, about block `ref` or the whole surface. With `line`, for one about the whole
      * surface, its words stand there too: a new plain line `line.ref` under `parent`, before its child `before` (null: last),
-     * in the same save, or neither is kept.
+     * in the same save, or neither is kept. With `about`, the words are about these blocks, in reading order, and stand nowhere on
+     * the surface: `ref` is null and there is no `line`. While one of them is gone it is refused.
      */
-    request: method(obj({ ...byPerson, ...before, text: str(), ref: nullable(str()), line: opt(obj({ ref: str({ min: 1, max: 200 }), parent: nullable(str()), before: nullable(str()) })) }), Acted),
+    request: method(obj({ ...byPerson, ...before, text: str(), ref: nullable(str()), about: opt(arr(str(), { min: 1 })), line: opt(obj({ ref: str({ min: 1, max: 200 }), parent: nullable(str()), before: nullable(str()) })) }), Acted),
     /**
      * Keeps a person's comment in its thread, and the act for Exo with it: a new thread on `block`, its id made by the page, or
      * a reply in one that is there. `message`: the message's own id, made by the page. Under a new cause, a reply that is there

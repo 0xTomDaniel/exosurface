@@ -1,7 +1,7 @@
 // Where a list stands that opens at a line: a block's menu, the slash list.
 
-/** The greatest height of a list, and the air between it, what it belongs to and the edge of the window. */
-const MOST = 330;
+/** The greatest height of a list, in which the menu of a line shows whole, and the air between it, what it belongs to and the edge of the window. */
+const MOST = 400;
 const AIR = 4;
 
 /** From where to where the window shows the page: less than its height while the keyboard of a phone is up. Zoomed in with two fingers, the whole of it. */

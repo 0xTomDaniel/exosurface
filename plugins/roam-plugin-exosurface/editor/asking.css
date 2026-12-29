@@ -19,6 +19,8 @@
 .asking textarea::placeholder{color:var(--dim);opacity:1}
 .asking .end{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;width:100%}
 .asking .note{flex:1 1 230px;min-width:0;margin:0;padding:0 4px;color:var(--no);font-size:13px;line-height:1.4;overflow-wrap:anywhere}
+.asking .unsent-too{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;margin:0;padding:0 4px;color:var(--dim);font-size:13px;line-height:1.4}
+.asking .unsent-too button{min-height:28px;padding:2px 12px;border-radius:14px;font-size:13px}
 .asking .end button{flex:none;min-height:32px;padding:3px 14px;border-radius:16px;font-size:14px}
 .asking .close{border-color:transparent;background:none;color:var(--dim)}
 .asking .main:disabled{opacity:.45;cursor:default}

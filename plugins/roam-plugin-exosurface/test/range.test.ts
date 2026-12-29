@@ -91,7 +91,7 @@ void it("acceptance-range-menu: the menu says that three are selected; a priorit
     const { revision } = await surface.exo.read();
     await selects("train", "keys", "door");
     assert.equal(await surface.browser.evaluate(`document.querySelector("[role=menu] .dim").textContent`), "3 selected");
-    assert.deepEqual(await hand.items(), [KEEP_ALL, "Priority…", "Turn into…", "Duplicate", "Move up", "Move down", "Delete"]);
+    assert.deepEqual(await hand.items(), ["Ask Exo", KEEP_ALL, "Priority…", "Turn into…", "Duplicate", "Move up", "Move down", "Delete"]);
     await hand.choose("Priority…");
     assert.deepEqual(await hand.items(), PRIORITIES);
     await hand.choose("High");

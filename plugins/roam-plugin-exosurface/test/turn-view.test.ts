@@ -35,7 +35,8 @@ function saved(server: TestServer, session: SessionId): string {
 }
 
 type Says = (cause: string, block: string, text: string, ...answers: (Answer | (() => Promise<Answer>))[]) => Promise<void>;
-async function talking(use: (at: { server: TestServer; session: SessionId; requests: readonly ModelRequest[]; model: ScriptedModel; comment: Says; mine: Awaited<ReturnType<typeof clientOf>> }) => Promise<void>) {
+type Asks = (cause: string, about: string[], text: string, ...answers: (Answer | (() => Promise<Answer>))[]) => Promise<void>;
+async function talking(use: (at: { server: TestServer; session: SessionId; requests: readonly ModelRequest[]; model: ScriptedModel; comment: Says; request: Asks; mine: Awaited<ReturnType<typeof clientOf>> }) => Promise<void>) {
   const next: (Answer | (() => Promise<Answer>))[] = [];
   const model = await scriptedModel(() => { const one = next.shift() ?? { say: "" }; return typeof one === "function" ? one() : one; });
   try {
@@ -46,15 +47,20 @@ async function talking(use: (at: { server: TestServer; session: SessionId; reque
       const mine = await clientOf(server, tom, session);
       assert.ok((await mine.act(insert("budget", heading, { "": "Budget" }), insert("limit", plain, { "": "Limit 0" }), insert("days", heading, { "": "Days" }), insert("belem", plain, { "": `Belem ${MARK}` }))).ok);
       const host = await server.client(tom, context);
-      const { comment } = await host.get(SurfaceActs, { session }, context);
+      const { comment, request } = await host.get(SurfaceActs, { session }, context);
       const { exo } = await host.get(SurfaceReport, { session }, context);
       const says: Says = async (cause, block, text, ...answers) => {
         next.push(...answers);
         assert.deepEqual(await comment({ page: "a page", cause, message: cause, text, on: { block, thread: cause } }, context), { ok: true });
       };
+      const over = (cause: string) => until(exo, ({ working, causes }) => !working && causes.some((one) => one.cause === cause && one.ended !== undefined), within(cause, context));
       await use({ server, session, requests: model.requests, model, mine, comment: async (cause, ...rest) => {
         await says(cause, ...rest);
-        await until(exo, ({ working, causes }) => !working && causes.some((one) => one.cause === cause && one.ended !== undefined), within(cause, context));
+        await over(cause);
+      }, request: async (cause, about, text, ...answers) => {
+        next.push(...answers);
+        assert.deepEqual(await request({ page: "a page", cause, text, ref: null, about }, context), { ok: true });
+        await over(cause);
       } });
       assert.deepEqual(server.errors, []);
     } finally {
@@ -103,6 +109,28 @@ void it("each request ends with the surface as it stands at that step, begins as
     const kept = saved(server, session);
     assert.match(kept, /About three/);
     assert.doesNotMatch(kept, new RegExp(`${MARK}|surface-start|<surface>|<now>|\\\\"index\\\\"`));
+  }));
+
+void it("shared-page#acceptance-ask-on-block: each request of a turn about selected blocks ends with the sections of all of them, as they stand then, and none is saved", () =>
+  talking(async ({ server, session, requests, request, mine }) => {
+    assert.ok((await mine.act(insert("tram", plain, { "": "Tram tickets" }, null, "days"), insert("food", heading, { "": "Food" }), insert("lunch", plain, { "": "Lunch LUNCHWORDS" }))).ok);
+    const step = async (): Promise<Answer> => {
+      assert.ok((await mine.act({ do: "text", ref: "limit", old: "Limit 0", new: "Limit 1" })).ok);
+      return { run: "return 1;" };
+    };
+    await request("three", ["limit", "tram", "lunch"], "Shorten these", step, { run: `const { revision } = await tools.${TOOLS}__read({}); await tools.${TOOLS}__remove({ revision, refs: ["lunch"] });` }, { say: "" });
+    assert.deepEqual(requests.map((one) => viewOf(one)?.sections.map(({ blocks }) => blocks.map(({ words }) => words[""]))), [
+      [["Budget", "Limit 0", "Tram tickets"], ["Food", "Lunch LUNCHWORDS"]],
+      [["Budget", "Limit 1", "Tram tickets"], ["Food", "Lunch LUNCHWORDS"]],
+      // Exo removed the one selected there.
+      [["Budget", "Limit 1", "Tram tickets"]],
+    ]);
+    const kept = saved(server, session);
+    assert.match(kept, /Shorten these/);
+    assert.doesNotMatch(kept, /LUNCHWORDS/);
+    // They are no part of the next one's.
+    await request("one", ["belem"], "And this", { say: "" });
+    assert.deepEqual(viewOf(requests.at(-1) ?? { messages: [] })?.sections.map(({ blocks }) => blocks.map(({ ref }) => ref)), [["days", "belem"]]);
   }));
 
 /** A turn of the session's own chat, or of a build before #740 with `act`. */

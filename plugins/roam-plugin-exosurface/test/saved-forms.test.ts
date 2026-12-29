@@ -49,6 +49,6 @@ void it("acceptance-safe-update: a table that grew on main opens from its versio
     await host.root((ctx) => ctx.get(StoreObject, {}), context);
     const now = rows();
     // What the versions since added, as they give it to an act from before them. None of them has a step that writes the row, so Pi Roam keeps its version 1 on it.
-    assert.deepEqual(now, before.map((row) => ({ ...row, begun: 0, changed: 0, endedAt: null, end: null, listed: 0, said: null, repeats: null, repeats$v: null, $v: 1 })));
+    assert.deepEqual(now, before.map((row) => ({ ...row, begun: 0, changed: 0, endedAt: null, end: null, listed: 0, said: null, repeats: null, repeats$v: null, about: null, about$v: null, $v: 1 })));
   });
 });

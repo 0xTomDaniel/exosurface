@@ -315,17 +315,22 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
             const taken = await surfaces.operate({ ...operation, edits: [] }, () => mayEdit.value, ctx);
             return taken.ok ? { ok: true, revision: taken.revision } : refused(taken);
           }),
-        request: ({ cause, page, text, ref, line, ...before }, ctx) =>
+        request: ({ cause, page, text, ref, about, line, ...before }, ctx) =>
           byCaller(async (by) => {
             const act: Act = { kind: "request", cause, ...by, page };
             const asks: Asks = {
-              refs: ref === null ? [] : [ref],
+              refs: about ?? (ref === null ? [] : [ref]),
               ask: async (now) => {
                 if (text.trim() === "") throw new NoAct("The request is empty. Nothing was sent.");
                 if (ref !== null && !(await now.surface()).blocks.has(ref)) throw new NoAct("This block is no longer on the surface. Nothing was sent.");
-                return { ref, text, said: text };
+                if (about !== undefined) {
+                  const { blocks } = await now.surface();
+                  if (!about.every((one) => blocks.has(one))) throw new NoAct("A block you selected is no longer on the surface. Nothing was sent.");
+                }
+                return { ref, text, said: text, ...(about !== undefined && { about }) };
               },
             };
+            if (about !== undefined && (ref !== null || line !== undefined)) throw invalid("args", "a request with `about` has no ref and no line");
             if (line === undefined) return keepWith(act, before, asks, ctx);
             if (ref !== null) throw invalid("args", "a request with a line is about the whole surface");
             if (text.trim() === "") throw new NoAct("The request is empty. Nothing was sent.");
