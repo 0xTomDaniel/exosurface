@@ -2,8 +2,10 @@
 import { defineFacet, sessionOf, Translations } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { thingPage, useWorkspace, type WorkspaceViewProps, workspaceView } from "@earendil-works/pi-roam/v1/web";
+import { entryRenderer } from "@earendil-works/pi-roam/v1/web/transcript";
 import { SurfaceView } from "./contract.ts";
 import { SurfaceTextsKind } from "./document-contract.ts";
+import { CutEntry } from "./earlier-chat/contract.ts";
 import { contributeHomesStay } from "./home/stays/web.tsx";
 import { contributeHome } from "./home/web.tsx";
 import { messages, pageTexts } from "./messages.ts";
@@ -22,6 +24,8 @@ export default defineFacet((_host, self) => {
   });
   // Its name alone, for a list that ever shows it: nobody opens or makes one.
   thingPage(self, SurfaceTextsKind, { title: messages.message("surfaceTexts"), icon: () => null, views: [], configuration: true, face: { share: false, manage: [] } });
+  // The note where BB's chat ends is the model's alone; without this, Pi Roam draws it as somebody's message.
+  entryRenderer(self, CutEntry, () => null);
   self.contribute(Translations, pageTexts);
 });
 

@@ -60,7 +60,7 @@ const stored = z.object({ sessionId: z.unknown(), epoch: z.unknown(), workspace:
 const LIVE = [".bb", ".exo-bb-spike", ".exo-a2ui-spike"].map((name) => join(homedir(), name));
 
 /** The real path of `path`, which is not one that BB may be using. */
-function notLive(path: string): string {
+export function notLive(path: string): string {
   const real = realpathSync(path);
   const named = ["BB_DATA_DIR", "EXOSURFACE_HOME"].map((name) => process.env[name] ?? "").filter((one) => one !== "");
   const live = [...LIVE, ...named].map((one) => (existsSync(one) ? realpathSync(one) : one));

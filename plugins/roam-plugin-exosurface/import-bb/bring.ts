@@ -1,0 +1,153 @@
+// Brings chats into the surfaces whose places name them, as the first turns of the surface's own chat: into a new conversation of its
+// session go the old turns, then a copy of what was said since; read back and compared, that one becomes the session's chat. Nobody
+// sees it before, and a run that was stopped is taken up where it stands. The former chat stays, and `backAgain` returns to it.
+import { BACKGROUND_CONTEXT as context, idOf, type SessionId, ThingsList, until, withTicks } from "@earendil-works/pi-roam/v1";
+import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
+import { AgentKind } from "@earendil-works/pi-roam/v1/sessions";
+import { SurfaceReport } from "../contract.ts";
+import type { Checked, Row } from "../earlier-chat/contract.ts";
+import type { BbChat } from "./chats.ts";
+import { chatOn, type Connection, homeOf, sessionsOf, unlessRefused } from "./import.ts";
+
+/** A surface as a run names it, without its name. `at`: which it is in the person's list, from 1; 0 is their Home. */
+export interface Which { readonly at: number; readonly session: SessionId }
+/**
+ * `here`: it was brought before. `busy`: Exo is at work there, or something waits, so nothing changed for the person: it is to be run
+ * again. `placeless`: no surface has a place that names it.
+ */
+export type Brought = { readonly thread: string } & (
+  | { readonly kind: "placeless" | "empty" }
+  | (Which & ({ readonly kind: "brought"; readonly checked: Checked } | { readonly kind: "here" | "busy" } | { readonly kind: "failed"; readonly why: string }))
+);
+/** `said`: how many entries came since into the chat that is left, and are not in the one that is shown again. */
+export type Back = Which & ({ readonly kind: "back"; readonly said: number } | { readonly kind: "none" | "busy" });
+
+/** The most bytes of rows in one call: Pi Roam's link takes a mebibyte. */
+const PART = 400_000;
+/** How often it is tried again when something was said just as the chats changed places. */
+const TRIES = 3;
+
+/** Every surface of the person's, or the one that `only` names: by its place in their list, "Home" or 0, or its session. */
+export async function surfacesOf(roam: Connection, only?: string): Promise<Which[]> {
+  const mine = await homeOf(roam);
+  try {
+    const home = await until(mine.session, () => true, context);
+    const all = [...(home === null ? [] : [{ at: 0, session: home }]), ...[...(await sessionsOf(roam)).keys()].map((session, at) => ({ at: at + 1, session }))];
+    if (only === undefined) return all;
+    const one = all.filter(({ at, session }) => only === session || only === String(at) || (only === "Home" && at === 0));
+    if (one.length === 0) throw new Error("no surface of yours is that one: --only takes its number in the list, Home, or its session's id");
+    return one;
+  } finally {
+    mine.release();
+  }
+}
+
+/** Brings `chats` into those of `among` whose places name them. The rest of the chats is told as placeless only when all surfaces are asked. */
+export async function bringChats(roam: Connection, chats: readonly BbChat[], among: readonly Which[]): Promise<Brought[]> {
+  const places = new Map<string, Which>();
+  for (const which of among) {
+    // Refused on one of somebody else's where this person may only read.
+    const stands = await unlessRefused(chatOn(roam, which.session, (chat) => chat.look({}, context)));
+    if (stands !== undefined && stands.thread !== null) places.set(stands.thread, which);
+  }
+  const outcomes: Brought[] = [];
+  for (const chat of chats) {
+    const { thread } = chat;
+    const which = places.get(thread);
+    if (which === undefined) outcomes.push({ thread, kind: "placeless" });
+    else if (chat.rows.length === 0) outcomes.push({ thread, kind: "empty" });
+    else try {
+      outcomes.push({ thread, ...which, ...(await brought(roam, which.session, chat)) });
+    } catch (error) {
+      outcomes.push({ thread, ...which, kind: "failed", why: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  return outcomes;
+}
+
+const brought = (roam: Connection, session: SessionId, { thread, digest, rows, count }: BbChat) =>
+  chatOn(roam, session, async (chat): Promise<{ kind: "here" | "busy" } | { kind: "brought"; checked: Checked }> => {
+    const { main, former } = await chat.shown({}, context);
+    if (former !== null) return { kind: "here" };
+    for (let from = 0, tries = 0; from < rows.length; ) {
+      const stands = await chat.bring({ thread, digest, from, total: rows.length, rows: partOf(rows, from) }, context);
+      // The first call finds how far a stopped run came; from then on each one adds.
+      if (stands.rows <= from && (tries += 1) > 1) throw new Error("Pi Roam takes no more of it");
+      from = stands.rows;
+    }
+    for (let tries = 0; tries < TRIES; tries += 1) {
+      let conversation: ConversationKey;
+      for (;;) {
+        const now = await chat.follow({ thread, digest }, context);
+        conversation = now.conversation;
+        if (!now.left) break;
+      }
+      if (!(await isAtRest(roam, session))) return { kind: "busy" };
+      const checked = await chat.check({ conversation, main }, context);
+      if (!checked.rest) return { kind: "busy" };
+      const { person, exo, step, summary } = checked.rows;
+      const isWhole = person === count.rows["person"] && exo === count.rows["exo"] && step === count.rows["step"] && summary === count.rows["summary"];
+      if (!isWhole || checked.first !== rows[0]?.at || checked.last !== rows.at(-1)?.at || checked.more > 0) throw new Error("what stands there is not what the file has: its chat stays as it was");
+      if (checked.copied < checked.said) continue;
+      await makeMain(roam, session, conversation);
+      const after = await chat.check({ conversation, main: conversation }, context);
+      if (after.copied === after.said && (after.rest || after.more > 0)) return { kind: "brought", checked };
+      if (after.more > 0) throw new Error("something was said in both chats as they changed places: the new one is shown, and --back returns to the former");
+      // Something was said in the former one just before: it is copied too.
+      await makeMain(roam, session, main);
+      await chat.check({ conversation, main }, context);
+    }
+    return { kind: "busy" };
+  });
+
+/** Makes the former chats of `among` the shown ones again. What was brought stays, and is taken up if it is brought again. */
+export async function backAgain(roam: Connection, among: readonly Which[]): Promise<Back[]> {
+  const outcomes: Back[] = [];
+  for (const which of among) {
+    const back = await unlessRefused(chatOn(roam, which.session, async (chat): Promise<{ kind: "none" | "busy" } | { kind: "back"; said: number }> => {
+      const { main, former } = await chat.shown({}, context);
+      if (former === null) return { kind: "none" };
+      const { rest, more } = await chat.check({ conversation: main, main }, context);
+      if (!rest || !(await isAtRest(roam, which.session))) return { kind: "busy" };
+      await makeMain(roam, which.session, former);
+      await chat.check({ conversation: main, main: former }, context);
+      return { kind: "back", said: more };
+    }));
+    outcomes.push({ ...which, ...(back ?? { kind: "none" as const }) });
+  }
+  return outcomes;
+}
+
+/** Whether Exo is at rest there, and no act of a person's is on its way to it. One that waits because Exo is paused goes into whichever chat is shown then. */
+async function isAtRest(roam: Connection, session: SessionId): Promise<boolean> {
+  const report = await roam.get(SurfaceReport, { session }, context);
+  try {
+    const { working, paused, causes } = await until(report.exo, () => true, context);
+    return !working && !causes.some(({ state }) => state === "taken" || (state === "saved" && !paused));
+  } finally {
+    report.release();
+  }
+}
+
+async function makeMain(roam: Connection, session: SessionId, conversation: ConversationKey): Promise<void> {
+  const things = await roam.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" }, context);
+  const [row] = (await until(things.list, ({ rows }) => rows.length > 0, context)).rows;
+  things.release();
+  const thing = row && idOf(AgentKind, row);
+  if (thing === undefined) throw new Error("that surface has no agent");
+  const agent = await roam.get(AgentKind.contract, { workspace: session, thing }, context);
+  try {
+    const may = withTicks(agent, "configure");
+    if (may === undefined) throw new Error("this person may not choose which chat that surface shows");
+    await may.setMain({ conversation }, context);
+  } finally {
+    agent.release();
+  }
+}
+
+function partOf(rows: readonly Row[], from: number): Row[] {
+  let bytes = 0;
+  const rest = rows.slice(from);
+  const end = rest.findIndex((row, at) => (bytes += Buffer.byteLength(JSON.stringify(row))) > PART && at > 0);
+  return end === -1 ? rest : rest.slice(0, end);
+}
