@@ -23,6 +23,8 @@ export interface ScriptedModel {
   readonly baseUrl: string;
   /** Every request that offered tools, a session's turn, oldest first. */
   readonly requests: readonly ModelRequest[];
+  /** The ids of the models it says it offers, to who asks for them. */
+  offered: readonly string[];
   /** How many of them were given up by who asked, before the answer. */
   givenUp(): number;
   /** From now on every answer waits, so Exo is at work, until the returned function is called. */
@@ -43,6 +45,11 @@ export async function scriptedModel(answer: Script, aside: Script = () => ({ say
   let calls = 0, givenUp = 0;
   let free = Promise.resolve();
   const server = createServer((incoming, response) => {
+    if (incoming.method === "GET") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ object: "list", data: scripted.offered.map((id) => ({ id, object: "model" })) }));
+      return;
+    }
     const chunks: Buffer[] = [];
     incoming.on("data", (chunk: Buffer) => chunks.push(chunk));
     incoming.on("end", () => {
@@ -87,7 +94,8 @@ export async function scriptedModel(answer: Script, aside: Script = () => ({ say
     );
   };
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return {
+  const scripted: ScriptedModel = {
+    offered: [],
     baseUrl: `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/v1`,
     requests,
     givenUp: () => givenUp,
@@ -106,4 +114,5 @@ export async function scriptedModel(answer: Script, aside: Script = () => ({ say
         server.closeAllConnections();
       }),
   };
+  return scripted;
 }

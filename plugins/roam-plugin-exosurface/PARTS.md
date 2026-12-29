@@ -25,7 +25,7 @@ Also new here: `editor/title.tsx` and `editor/title.css` are the surface's name 
 
 `editor/undoing.ts` is the order of a person's own acts for undo and redo. Changed there: only this person's letters go back, wherever they stand, and what the document refuses is left out with its reason. Proved by `test/undoing.test.ts` and `demo/surface undo`.
 
-`way-back/lines.tsx` is what the foot says of the surface's model: that another took over, and that it is silent, with the one button for that. Proved by `test/model-line.test.ts`; what happens behind it by `test/model-goes-on.test.ts` and `test/model-fails.test.ts`.
+`way-back/lines.tsx` is what the foot says of the surface's model: that another took over, and that it is silent, with the one button for that, and what Exo set for the whole Pi from there (`settings/`, no part of its own on the screen). Proved by `test/model-line.test.ts` and `test/exo-settings.test.ts`; what happens behind it by `test/model-goes-on.test.ts` and `test/model-fails.test.ts`.
 
 Not kept yet: the original's other buttons in that bar.
 

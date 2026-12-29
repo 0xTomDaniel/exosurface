@@ -12,6 +12,7 @@ import { Change, Comment, Found, GUIDE, Insert, Look, Mark, Move, Reading, Remov
 import { keptFromExo } from "./home/stays/exo.ts";
 import { seeingModels, serveAsking } from "./naming/worker.ts";
 import { surfacesPlugin } from "./plugin.ts";
+import { Asked, ExoSettings, SAYS as SETTINGS_SAYS, Told } from "./settings/contract.ts";
 import { silenceExtension } from "./way-back/silence.ts";
 
 type ActsCtx = Parameters<Parameters<typeof chord>[0]>[0];
@@ -86,10 +87,20 @@ export default defineFacet((host) => {
       changing("comment", Comment, Replied, (acts, change, ctx) => acts.commentByExo(change, ctx)),
     ]);
     switchesTools(self, SurfaceToolsKind, {
-      description: "The surface this session shares with the person: read its sections, search it, put blocks on it, change, move and remove them, write whole sections back, keep them, set their priority, begin comments and reply to them.",
+      // Pi Roam cuts it, so `settings` is named early: Exo looks for it here.
+      description: "The surface this session shares with the person: read, search and change it, begin comments and reply. And `settings`: add or remove models and MCP servers, set the default model.",
       instructions: GUIDE,
       names: SURFACE_TOOLS,
       seed: "Exosurface",
+      // Beside the kind's own tools, not among the switched ones: that list is a saved form.
+      own: () => [defineTool({
+        name: "settings",
+        description: SETTINGS_SAYS,
+        parameters: Asked,
+        structuredOutputSchema: Told,
+        scope: "main",
+        execute: async (asked: Static<typeof Asked>, _api, context) => answered(await chord(async (ctx) => (await ctx.get(ExoSettings, { session: runtime.value.session })).ask(asked, ctx), context)),
+      })],
     });
   });
 });

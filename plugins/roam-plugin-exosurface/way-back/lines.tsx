@@ -1,10 +1,16 @@
-// What a surface says of its model, at its foot: that another took over, and that it is silent, with the one button for that.
+// What a surface says of its model, at its foot: that another took over, and that it is silent, with the one button for that; and what Exo
+// set for the whole Pi from here.
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { useAction, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useState } from "react";
 import { focusBeside } from "../editor/status-line.tsx";
 import { messages } from "../messages.ts";
 import { type Line, SurfaceModel } from "./contract.ts";
+
+/** The most lines at once. */
+const MOST = 3;
+/** The most of a server's address or program that is shown. */
+const LONG = 300;
 
 /** Null when there is nothing to say. `mayWrite`: the person may press, and hide a line for everyone; else they hide it for themselves. */
 export function useModelLines(session: SessionId, mayWrite: boolean): ReactNode {
@@ -15,9 +21,15 @@ export function useModelLines(session: SessionId, mayWrite: boolean): ReactNode 
   const [hidden, setHidden] = useState<readonly string[]>([]);
   if (held === undefined) return null;
   const { silent } = held.data;
-  const lines = held.data.lines.filter(({ id }) => !hidden.includes(id));
+  // The foot stands over the surface: an older one comes when a newer is hidden.
+  const lines = held.data.lines.filter(({ id }) => !hidden.includes(id)).slice(-MOST);
   if (silent === null && lines.length === 0) return null;
-  const say = ({ why, from, to }: Line) => (why === "failed" ? t("modelFailed", from, to) : from === to ? t("modelAgain", to) : t("modelLeft", from, to));
+  const say = (line: Line) => {
+    if (line.do === "set" && (line.what === "modelAdded" || line.what === "modelRemoved")) return t(line.what, line.name);
+    if (line.do === "set") return t(line.what, line.name, line.more.length > LONG ? `${line.more.slice(0, LONG)}…` : line.more);
+    const { why, from, to } = line;
+    return why === "failed" ? t("modelFailed", from, to) : from === to ? t("modelAgain", to) : t("modelLeft", from, to);
+  };
   const hide = (id: string) => {
     setHidden((was) => [...was, id]);
     if (mayWrite) void action.overlap((ctx) => held.plain.hide({ id }, ctx));

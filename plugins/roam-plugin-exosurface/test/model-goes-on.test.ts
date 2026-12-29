@@ -160,7 +160,7 @@ void it("a turn whose worker dies as its model fails goes on all the same, and w
   await roam.restart();
   const held = await surface.held();
   const [line] = await until(held.lines, (lines) => lines.length > 0, within("the line", context));
-  assert.deepEqual({ why: line?.why, from: line?.from, to: line?.to }, { why: "failed", from: "other", to: "start" });
-  await held.hide({ id: line?.id ?? "" }, context);
+  assert.deepEqual(line, { id: line?.id, do: "wentOn", why: "failed", from: "other", to: "start" });
+  await held.hide({ id: line.id }, context);
   await until(held.lines, (lines) => lines.length === 0, within("the line to go", context));
 });

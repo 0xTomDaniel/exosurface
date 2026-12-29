@@ -12,16 +12,13 @@ import { screenOf } from "./comments/screen.ts";
 import { skip } from "./one-server.ts";
 import { eventually } from "./rounds.ts";
 import { exoOf, personAt } from "./support.ts";
-import { inserts, twoModels } from "./support/two-models.ts";
+import { foot, inserts, twoModels } from "./support/two-models.ts";
 
 // Awaited here, so that the server's start and its first page, for which it builds the plugin's screen, are in no test's time.
 const roam = await twoModels();
 after(() => roam.close());
 if (skip === false) await (await screenOf(roam.server, roam.tom, (await roam.surfaceOn("start")).session)).close();
 
-/** Waits until the foot says just this about the surface's model, and has these buttons for it. */
-const foot = ({ wait }: Awaited<ReturnType<typeof screenOf>>, ...said: readonly string[]) =>
-  wait(`JSON.stringify([...document.querySelectorAll(".foot .answered")].flatMap((row) => [row.querySelector("[role=status]").textContent, ...[...row.querySelectorAll("button")].map((one) => one.ariaLabel ?? one.textContent)])) === ${JSON.stringify(JSON.stringify(said))}`);
 void it("the foot of the page says that a model is silent, with one button for who may write there, also after a reload; two presses on two pages go on once", { skip }, async (t) => {
   const surface = await roam.surfaceOn("other");
   const [gina, held] = [await personAt(roam.server, "Gina"), Promise.withResolvers<Answer>()];

@@ -27,12 +27,12 @@ export async function putEntry(path: string, signal: AbortSignal | undefined): P
     return await replaced(path, before, after, signal);
   } catch (error) {
     if (signal?.aborted === true) throw error;
-    return { kind: "not", problem: isCode(error, "EACCES", "EPERM", "EROFS") ? "readOnly" : "failed", why: String(error) };
+    return { kind: "not", problem: isClosed(error) ? "readOnly" : "failed", why: String(error) };
   }
 }
 
 /** Puts `after` in the place of `before`, whole or not at all, and not once `signal` has ended; undefined: there was no file. */
-async function replaced(path: string, before: Buffer | undefined, after: string, signal: AbortSignal | undefined): Promise<Outcome> {
+export async function replaced(path: string, before: Buffer | undefined, after: string, signal: AbortSignal | undefined): Promise<Outcome> {
   // Behind a link the file it leads to is replaced, and the link stays.
   const target = before === undefined ? path : await realpath(path);
   const own = before === undefined ? undefined : await stat(target);
@@ -71,7 +71,7 @@ async function replaced(path: string, before: Buffer | undefined, after: string,
 }
 
 /** The file's bytes; undefined when there is none. A link that leads nowhere is an error, not an absent file. */
-async function bytesOf(path: string): Promise<Buffer | undefined> {
+export async function bytesOf(path: string): Promise<Buffer | undefined> {
   try {
     await lstat(path);
   } catch (error) {
@@ -81,4 +81,6 @@ async function bytesOf(path: string): Promise<Buffer | undefined> {
   return readFile(path);
 }
 
+/** Whether a file could not be written because this user may not. */
+export const isClosed = (error: unknown) => isCode(error, "EACCES", "EPERM", "EROFS");
 const isCode = (error: unknown, ...codes: readonly string[]) => error instanceof Error && "code" in error && codes.includes(String(error.code));

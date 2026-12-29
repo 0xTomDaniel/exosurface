@@ -11,10 +11,11 @@ import { owner, type PagePerson, type TestServer, thingsStore } from "@earendil-
 import { SurfaceActs } from "../../contract.ts";
 import { TOOLS } from "../../demo/estimate.ts";
 import { follow } from "../../demo/report-follower.ts";
-import { type Answer, scriptedModel } from "../../demo/scripted-model.ts";
+import { type Answer, type Script, scriptedModel } from "../../demo/scripted-model.ts";
 import type { ExoOnSurface } from "../../editor/exo-on-surface.ts";
 import { SurfaceModel } from "../../way-back/contract.ts";
 import { insert, plain } from "../every-kind.ts";
+import type { screenOf } from "../comments/screen.ts";
 import { startServer } from "../start-server.ts";
 import { clientOf } from "../support.ts";
 import { providerOf } from "./compaction.ts";
@@ -26,11 +27,15 @@ export const inserts = (ref: string): Answer => ({
 });
 export const isOver = (cause: string) => ({ causes }: ExoOnSurface) => causes.some((one) => one.cause === cause && one.ended !== undefined);
 
-/** `folder`: other plugins than this package's own. */
-export async function twoModels(folder?: string) {
+/** Waits until the foot of a page says just this about the surface's model and what Exo set, and has these buttons for it. */
+export const foot = ({ wait }: Awaited<ReturnType<typeof screenOf>>, ...said: readonly string[]) =>
+  wait(`JSON.stringify([...document.querySelectorAll(".foot .answered")].flatMap((row) => [row.querySelector("[role=status]").textContent, ...[...row.querySelectorAll("button")].map((one) => one.ariaLabel ?? one.textContent)])) === ${JSON.stringify(JSON.stringify(said))}`);
+
+/** `folder`: other plugins than this package's own. `aside`: what a model answers to a request without tools. */
+export async function twoModels(folder?: string, aside?: Script) {
   /** What each model answers to its next requests; with none left it ends the turn. */
   const answers: Record<string, (Answer | Promise<Answer>)[]> = {};
-  const model = await scriptedModel(({ model: id = "" }) => answers[id]?.shift() ?? { say: "" });
+  const model = await scriptedModel(({ model: id = "" }) => answers[id]?.shift() ?? { say: "" }, aside);
   let server: TestServer;
   let tom: PagePerson;
   let provider: ProviderId;
@@ -47,7 +52,7 @@ export async function twoModels(folder?: string) {
     await modelsSetting(server, tom, async (held) => { await withTicks(held, "edit")?.setStart({ choice: choice("start") }, context); });
   } catch (error) { await close(); throw error; }
   return {
-    answers, close, offers, tom,
+    answers, close, model, offers, tom,
     /** Pi Roam as it runs now. */
     get server() { return server; },
     restart: async () => { server = await server.restart(context); },
@@ -62,6 +67,7 @@ export async function twoModels(folder?: string) {
       await page.act(insert("first", plain, { "": "first" }));
       const from = model.requests.length;
       const held = async () => (await server.client(tom, context)).get(SurfaceModel, { session }, context);
+      const lines = async () => until((await held()).lines, () => true, context);
       return {
         session, held,
         /** The models asked since, by their ids. */
@@ -72,7 +78,9 @@ export async function twoModels(folder?: string) {
           assert.deepEqual(await acts.request({ cause, page: "a page", text, ref: null }, context), { ok: true });
         },
         ends: async (cause: string) => (await follow(server, tom, session)).hears(`the end of ${cause}`, isOver(cause)),
-        told: async () => (await until((await held()).lines, () => true, context)).map(({ why, from: was, to }) => ({ why, from: was, to })),
+        told: async () => (await lines()).flatMap((line) => (line.do === "wentOn" ? [{ why: line.why, from: line.from, to: line.to }] : [])),
+        /** What Exo set from here, as its lines say. */
+        set: async () => (await lines()).flatMap((line) => (line.do === "set" ? [[line.what, line.name, line.more]] : [])),
       };
     },
   };

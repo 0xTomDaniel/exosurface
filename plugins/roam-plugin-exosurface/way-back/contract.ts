@@ -1,12 +1,24 @@
 // What a surface does when its model fails or stays silent: the names its facets share.
-import { arr, bool, int, lit, method, nul, nullable, obj, oneOf, Server, SessionId, type Static, str } from "@earendil-works/pi-roam/v1";
+import { arr, bool, int, lit, method, nul, nullable, obj, oneOf, Server, SessionId, opt, type Static, str, union, unknown } from "@earendil-works/pi-roam/v1";
+import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { surfacesPlugin } from "../plugin.ts";
 
 /** Why a turn went on: its model `failed`; a person had enough of a `silent` one; or a change of the Pi's models was under way, and it went on with the same (`changing`), which nobody is told. */
 export const Why = oneOf("failed", "silent", "changing");
 export type Why = Static<typeof Why>;
+/** What of this Pi's settings Exo changed (settings/). */
+const Setting = oneOf("modelAdded", "modelRemoved", "default", "serverAdded", "serverRemoved");
+/**
+ * A change of Exo's to this Pi's settings, as it is saved. `name`: the model or the server; `more`: how much the default thinks, a server's address or
+ * program. `back`: what taking it back needs, null when it cannot be (a default that is null leaves the choice to Pi Roam); no key is ever in it. `of`: the change that this one took back.
+ */
+export const Changed = obj({
+  do: lit("set"), what: Setting, name: str(), more: str(),
+  back: nullable(union([obj({ entry: unknown() }), obj({ before: nullable(ModelChoice), after: nullable(ModelChoice) })])), of: opt(str()),
+});
+export type Changed = Static<typeof Changed>;
 /** A line about the surface's model or this Pi's settings, for everyone on the surface until someone hides it. `from` and `to`: the models' ids; the same: it was tried again. */
-export const Line = obj({ id: str(), do: lit("wentOn"), why: Why, from: str(), to: str() });
+export const Line = union([obj({ id: str(), do: lit("wentOn"), why: Why, from: str(), to: str() }), obj({ id: str(), do: lit("set"), what: Setting, name: str(), more: str() })]);
 export type Line = Static<typeof Line>;
 
 /** A turn that ended without an answer at the request `task`. `why`: the surface's model was not there (`none`), the request failed (`error`), or it was ended. */
