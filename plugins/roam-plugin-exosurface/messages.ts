@@ -8,6 +8,7 @@ export const messages = surfacesPlugin.messages({
   en: {
     surface: "Surface",
     surfaceTexts: "Exosurface: text of surfaces (internal)",
+    actWaits: "Waiting for Exo",
     gone: "This block was removed.",
     mayNotWrite: "You may not write on this surface.",
     elsewhere: "This surface is open in another tab.",

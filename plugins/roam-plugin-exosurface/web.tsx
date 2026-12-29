@@ -1,8 +1,10 @@
-// The plugin on the page: Exo's app (home/), and the view of a session's surface.
+// The plugin on the page: Exo's app (home/), the view of a session's surface, and a person's acts in its chat.
 import { defineFacet, sessionOf, Translations } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { thingPage, useWorkspace, type WorkspaceViewProps, workspaceView } from "@earendil-works/pi-roam/v1/web";
-import { SurfaceView } from "./contract.ts";
+import { entryRenderer } from "@earendil-works/pi-roam/v1/web/transcript";
+import { ActWords } from "./act-entry.tsx";
+import { ActEntry, SurfaceView } from "./contract.ts";
 import { SurfaceTextsKind } from "./document-contract.ts";
 import { contributeHomesStay } from "./home/stays/web.tsx";
 import { contributeHome } from "./home/web.tsx";
@@ -20,6 +22,7 @@ export default defineFacet((_host, self) => {
     component: SurfaceScreenOf,
     kinds: [SessionWorkspace],
   });
+  entryRenderer(self, ActEntry, ActWords);
   // Its name alone, for a list that ever shows it: nobody opens or makes one.
   thingPage(self, SurfaceTextsKind, { title: messages.message("surfaceTexts"), icon: () => null, views: [], configuration: true, face: { share: false, manage: [] } });
   self.contribute(Translations, pageTexts);

@@ -4,7 +4,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { eq, int, SessionId, str } from "@earendil-works/pi-roam/v1";
 import type { ChangedState } from "../roam-page-code/built/live-before.js";
-import { withData } from "./dispatch.ts";
+import { withData } from "./act-data.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerTx } from "./server-host.ts";
 import type { NotTaken, RowsSelf, Since, TakenBack } from "./surface-store.ts";

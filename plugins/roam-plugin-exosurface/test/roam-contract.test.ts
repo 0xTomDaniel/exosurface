@@ -337,10 +337,11 @@ void it("a held worker that dies is failed for a second at least, then comes bac
 });
 
 // Documented, not under /v1: `surface-view.tsx` draws diagrams with the Markdown Pi Roam shares with its plugins
-// (`@earendil-works/elanor-markdown/react`, its docs/target-api.md, "Host packages"). Ours is there for its types alone.
-void it("the Markdown we take the types of is the one Pi Roam runs", () => {
+// (`@earendil-works/elanor-markdown/react`, its docs/target-api.md, "Host packages"), and `act-entry.tsx` a message's words with its
+// Elanor. Ours are there for their types alone.
+void it("the Markdown and the Elanor we take the types of are the ones Pi Roam runs", () => {
   const read = createRequire(import.meta.url);
-  const pins = z.object({ "@earendil-works/elanor-markdown": z.string() });
+  const pins = z.object({ "@earendil-works/elanor-markdown": z.string(), "@earendil-works/elanor-react": z.string() });
   const ours = z.object({ devDependencies: pins }).parse(read("../package.json"));
   const roams = z.object({ dependencies: pins }).parse(read("../node_modules/@earendil-works/pi-roam/package.json"));
   assert.deepEqual(ours.devDependencies, roams.dependencies);
