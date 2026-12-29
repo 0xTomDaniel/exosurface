@@ -36,7 +36,7 @@ const looking: Script = (request) => {
 
 /** Checks that this request brings all of Budget as it stands, with what was `typed` in its fields, the index of both sections, and nothing of Itinerary's body. */
 function startsInBudget(request: string, typed: Readonly<Record<string, string>> = {}): void {
-  const { sections, index } = dataIn(request, "surface-start") as { readonly sections: unknown; readonly index: unknown };
+  const { sections, index } = dataIn(request, "surface") as { readonly sections: unknown; readonly index: unknown };
   const blocks = BUDGET.map(({ ref, type, value, words }) => ({ ref, type, value, parent: null, words: { ...words, ...(ref in typed && { value: typed[ref] }) } }));
   assert.deepEqual(sections, [{ ref: "budget", path: ["Budget"], keep: [], blocks, next: null }]);
   assert.deepEqual(index, [{ ref: "budget", path: ["Budget"], level: 1 }, { ref: "days", path: ["Itinerary"], level: 1 }]);

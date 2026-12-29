@@ -67,8 +67,8 @@ export async function watchWords({ page }: Estimate): Promise<() => Promise<stri
 /** What a request has for Exo alone: the names of its data, how it is to answer, and the names of the act and its thread. */
 export const forExoAlone = (request: string): readonly string[] => {
   const act = dataIn(request, "surface-act") as { readonly act: string; readonly thread?: string } | null;
-  const start = dataIn(request, "surface-start") as { readonly answer: string } | null;
-  return ["<sender", "surface-act", "surface-start", "surface-thread", "surface-changes", "surface-press", ...(act ? [act.act, act.thread ?? act.act] : []), ...(start ? [start.answer] : [])];
+  const start = dataIn(request, "surface") as { readonly answer: string } | null;
+  return ["<sender", "surface-act", "surface", "surface-thread", "surface-changes", "surface-press", ...(act ? [act.act, act.thread ?? act.act] : []), ...(start ? [start.answer] : [])];
 };
 /** Which of `words` the page showed in any of its `frames`. */
 export const shownIn = (frames: readonly string[], words: readonly string[]): readonly string[] => words.filter((one) => frames.some((frame) => frame.includes(one)));

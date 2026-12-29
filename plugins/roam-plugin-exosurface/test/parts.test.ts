@@ -25,7 +25,7 @@ void it("shared-page#acceptance-section-context: a comment on a cost in Budget s
   assert.deepEqual(index.slice(0, 2).map(({ ref }) => ref), ["budget", "days"]);
   assert.notEqual(next, null, "the index goes on");
   assert.doesNotMatch(words, /Belem|14 May|Day trips/);
-  const data = /<surface-start>(.*)<\/surface-start>/s.exec(words)?.[1] ?? "";
+  const data = /<surface>(.*)<\/surface>/s.exec(words)?.[1] ?? "";
   assert.ok(data.length > 0 && data.length <= BUDGET, `${String(data.length)} letters`);
 });
 
