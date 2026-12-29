@@ -397,9 +397,29 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           reads(told.matches[0]?.ref);
           return told;
         },
-        view: async ({ causes }, ctx) => {
+        view: async ({ round, causes }, ctx) => {
           if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo is shown the surface this way");
-          const about = await surfaces.save({ session }, () => mayRead.value, ctx, (tx, { dispatches }) => dispatches.blocksOf(tx, session, causes));
+          // The section in the view follows Exo's work, never a person's clicks (#744, ADR 0011).
+          const about = await surfaces.save({ session }, () => mayRead.value, ctx, async (tx, { dispatches, threads, turns }, now) => {
+            const { blocks } = await now.surface();
+            const lastOf = (refs: readonly string[] = []) => refs.filter((ref) => blocks.has(ref)).slice(-1);
+            // Where it last changed the surface in this turn. A read does not count: its answer stays in the talk, and the view does not.
+            const worked = lastOf((await now.exoChanged({ round }))?.refs);
+            if (worked.length > 0) return worked;
+            const asked = await dispatches.blocksOf(tx, session, causes);
+            // A comment is about its line, also when that is gone.
+            const acts = await Promise.all(causes.map((cause) => dispatches.actOf(tx, session, cause)));
+            if (asked.length > 0 || acts.some((act) => act?.kind === "comment")) return asked;
+            // Of the whole surface: where it last changed anything in a turn before, or since then answered a comment or a request.
+            const changed = await now.exoChanged({ before: round });
+            for await (const id of turns.answeredIn(tx, session, changed?.round ?? 0, round)) {
+              const act = await dispatches.actOf(tx, session, id);
+              const block = act === undefined ? (await threads.about(tx, session, id))?.thread.block : act.kind === "edit" ? undefined : act.ref;
+              const there = block == null ? null : await now.standsAt(block);
+              if (there !== null) return [there];
+            }
+            return lastOf(changed?.refs);
+          });
           if (!about.ok) throw invalid("args", about.say);
           const now = await surfaces.read(session, () => mayRead.value, ctx);
           if (!now.ok) throw invalid("args", now.reason);

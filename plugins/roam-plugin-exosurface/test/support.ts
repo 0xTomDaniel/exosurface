@@ -86,7 +86,7 @@ export async function clientOf(server: Pick<Server, "client">, who: PiRoamPrinci
     letGo: (one: Pick<Parameters<typeof letGo>[0], "ref" | "field" | "value">) => letGo({ ...one, ...from }, context),
     finish: (id: string) => finish({ id, ...from }, context),
     endRound: (round: number) => endRound({ round }, context),
-    /** Takes `edits` in a round of Exo's other than the one it names by itself. */
+    /** Takes `edits` in a round of Exo's other than the one it names by itself; 0 is before any turn of the session's worker, whose rounds are small numbers too. */
     actIn: (round: number, ...edits: Edits) => operate({ id: randomUUID(), seen: live.value.revision, round, edits }, context),
     version: (id: string) => version({ id }, context),
     text: async (ref: string, slot = "") => textOf(await host.get(SurfaceWords, { session, ref, slot, page }, context), context),

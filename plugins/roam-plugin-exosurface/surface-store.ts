@@ -106,6 +106,8 @@ export interface SaveNow {
   words(ref: string, slot: string): string;
   /** The block `ref` itself, or the line its words went to at the end of a chain of joins; null when that one is gone too. */
   standsAt(ref: string): Promise<string | null>;
+  /** Exo's last change of the surface in its `round`, or in the last round `before` one that made any; its blocks in reading order, new ones last. */
+  exoChanged(of: { readonly round: number } | { readonly before: number }): Promise<{ readonly round: number; readonly refs: readonly string[] } | undefined>;
 }
 /**
  * A caller's own writes with no operation, through `rows`, on its own tables only: `tx` would take others, and must not be
@@ -784,6 +786,20 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       }
       return null;
     };
+    const exoChanged = async (tx: ServerTx, session: SessionId, of: Parameters<SaveNow["exoChanged"]>[0]): ReturnType<SaveNow["exoChanged"]> => {
+      const last = "round" in of ? await tx.get(rounds, { session, round: of.round })
+        : (await tx.page(rounds, query(Rounds).where((row) => and(eq(row.session, session), lt(row.round, of.before))).orderBy((row) => row.round, "desc"), 1)).items[0];
+      if (last === undefined) return undefined;
+      // By by_revision. A version recorded then has that revision too, and changed nothing.
+      for await (const { body } of tx.rows(operations, query(Operations).where((row) => and(eq(row.session, session), eq(row.revision, last.changed))))) {
+        const { changed } = parsed(body) as OperationRow;
+        if (changed.length > 0) return { round: last.round, refs: changed.map(({ ref }) => ref) };
+      }
+      return undefined;
+    };
+    const seenIn = (tx: ServerTx, session: SessionId, words: SaveNow["words"]): SaveNow => ({
+      surface: () => surfaceIn(tx, session), words, standsAt: (ref) => standsAt(tx, session, ref), exoChanged: (of) => exoChanged(tx, session, of),
+    });
     /** Runs `use` with what this save sees, and ends the save when a text it read was not in hand. */
     const seeing = async <T>(tx: ServerTx, session: SessionId, inHand: TextsInHand, use: (now: SaveNow) => Promise<T>): Promise<T> => {
       const read = wordsIn(session, (await inHand.read(runIn(tx))).words);
@@ -796,7 +812,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
           throw error;
         }
       };
-      const value = await use({ surface: () => surfaceIn(tx, session), words, standsAt: (ref) => standsAt(tx, session, ref) });
+      const value = await use(seenIn(tx, session, words));
       // Also when `use` went on without the words.
       const [miss] = missed;
       if (miss !== undefined) throw miss;
@@ -908,7 +924,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
         saving(mayEdit, ctx, async (tx) => {
           const words = await savedWords(tx, session);
           const finished = await finishIn(tx, session, done, words, () => onOpenPage(tx, page));
-          await alongside?.(tx, callersRows, { version: finished.version, revision: finished.revision }, { surface: () => surfaceIn(tx, session), words, standsAt: (ref) => standsAt(tx, session, ref) });
+          await alongside?.(tx, callersRows, { version: finished.version, revision: finished.revision }, seenIn(tx, session, words));
           return finished;
         }),
       changedNothing: (session, { id, author, time, revision }, { mayEdit, page }, ctx) =>

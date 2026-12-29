@@ -60,7 +60,7 @@ async function tripOn(server: TestServer, model: ScriptedModel) {
   const tom = await owner(server, context);
   const session = await startSession(server, tom, model);
   const exo = await clientOf(server, exoOf(session), session);
-  assert.ok((await exo.act(...TRIP)).ok);
+  assert.ok((await exo.actIn(0, ...TRIP)).ok);
   const mine = await clientOf(server, tom, session);
   assert.ok((await mine.act({ do: "keep", ref: "limit", keep: "words" })).ok);
   const host = await server.client(tom, context);
@@ -100,7 +100,7 @@ void it("a press in Budget starts with all of Budget, its Keep rules and the ind
     assert.match(second, /A jazz evening/);
   }));
 
-void it("acceptance-turn-context: a comment, a finished change and a request are shown the same, two sections for changes in two, and the index alone when the block is gone", () =>
+void it("acceptance-turn-context: a comment, a finished change and a request are shown the same, two sections for changes in two, the section Exo made last for the whole surface, and the index alone when the block is gone", () =>
   onTrip(async ({ host, session, mine, turns }) => {
     const { comment, look, request } = await host.get(SurfaceActs, { session }, context);
     const page = "a page";
@@ -120,7 +120,7 @@ void it("acceptance-turn-context: a comment, a finished change and a request are
     assert.deepEqual(await comment({ page, cause: "again", message: "again", text: "About it again", on: { thread: "a gone block" } }, context), { ok: true });
 
     const all = (await turns(7)).map(startOf);
-    assert.deepEqual(all.map(refsOf), [[BUDGET], [BUDGET], [BUDGET, ["days", "belem"]], [["hello"]], [], [BUDGET], []]);
+    assert.deepEqual(all.map(refsOf), [[BUDGET], [BUDGET], [BUDGET, ["days", "belem"]], [["hello"]], [["days", "belem"]], [BUDGET], []]);
     for (const { index } of all) assert.deepEqual(index, INDEX);
   }));
 

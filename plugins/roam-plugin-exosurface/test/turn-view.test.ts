@@ -34,28 +34,39 @@ function saved(server: TestServer, session: SessionId): string {
   return own.map((file) => read(file, `select record from "pi.harness.durable:entries"`)).join() + read(join(server.dataDir, "server", "store.sqlite"), `select * from "exosurface.surfaces.surface-store:exosurface.surfaces.dispatches"`);
 }
 
+const refsIn = (request: ModelRequest) => viewOf(request)?.sections.map(({ blocks }) => blocks.map(({ ref }) => ref));
 type Says = (cause: string, block: string, text: string, ...answers: (Answer | (() => Promise<Answer>))[]) => Promise<void>;
-async function talking(use: (at: { server: TestServer; session: SessionId; requests: readonly ModelRequest[]; model: ScriptedModel; comment: Says; mine: Awaited<ReturnType<typeof clientOf>> }) => Promise<void>) {
+/** A request about the whole surface. */
+type Asks = (cause: string, ...answers: (Answer | (() => Promise<Answer>))[]) => Promise<void>;
+/** A person who comments, asks and finishes changes on it; each waits until Exo's turn for it is over. */
+async function talking(use: (at: { server: TestServer; session: SessionId; requests: readonly ModelRequest[]; model: ScriptedModel; comment: Says; asks: Asks; finishes: (cause: string, block: string) => Promise<void>; restart: () => Promise<void>; mine: Awaited<ReturnType<typeof clientOf>> }) => Promise<void>) {
   const next: (Answer | (() => Promise<Answer>))[] = [];
   const model = await scriptedModel(() => { const one = next.shift() ?? { say: "" }; return typeof one === "function" ? one() : one; });
   try {
-    const server = await startServer();
+    let server = await startServer();
     try {
       const tom = await owner(server, context);
       const session = await startSession(server, tom, model);
       const mine = await clientOf(server, tom, session);
       assert.ok((await mine.act(insert("budget", heading, { "": "Budget" }), insert("limit", plain, { "": "Limit 0" }), insert("days", heading, { "": "Days" }), insert("belem", plain, { "": `Belem ${MARK}` }))).ok);
-      const host = await server.client(tom, context);
-      const { comment } = await host.get(SurfaceActs, { session }, context);
-      const { exo } = await host.get(SurfaceReport, { session }, context);
-      const says: Says = async (cause, block, text, ...answers) => {
+      const page = "a page";
+      const during = async (cause: string, act: (acts: Awaited<ReturnType<typeof actsNow>>) => Promise<unknown>, answers: Parameters<Says>[3][] = []) => {
         next.push(...answers);
-        assert.deepEqual(await comment({ page: "a page", cause, message: cause, text, on: { block, thread: cause } }, context), { ok: true });
-      };
-      await use({ server, session, requests: model.requests, model, mine, comment: async (cause, ...rest) => {
-        await says(cause, ...rest);
+        assert.deepEqual(await act(await actsNow()), { ok: true });
+        const { exo } = await (await server.client(tom, context)).get(SurfaceReport, { session }, context);
         await until(exo, ({ working, causes }) => !working && causes.some((one) => one.cause === cause && one.ended !== undefined), within(cause, context));
-      } });
+      };
+      const actsNow = async () => (await server.client(tom, context)).get(SurfaceActs, { session }, context);
+      await use({
+        server, session, requests: model.requests, model, mine,
+        comment: (cause, block, text, ...answers) => during(cause, ({ comment }) => comment({ page, cause, message: cause, text, on: { block, thread: cause } }, context), answers),
+        asks: (cause, ...answers) => during(cause, ({ request }) => request({ page, cause, text: `About ${cause}`, ref: null }, context), answers),
+        finishes: async (cause, block) => {
+          const { revision } = await mine.read();
+          await during(cause, ({ look }) => look({ page, cause, at: revision, finished: [block] }, context));
+        },
+        restart: async () => { server = await server.restart(context); },
+      });
       assert.deepEqual(server.errors, []);
     } finally {
       await server.close(context);
@@ -138,6 +149,46 @@ void it("a session without a surface has no view, and its requests are as they w
     await come(at.requests, count + 1);
     assert.equal(at.requests.at(-1)?.view, undefined);
     assert.doesNotMatch(JSON.stringify(at.requests.at(-1)?.messages), /<now>|<surface>/);
+  }));
+
+const [BUDGET, DAYS] = [["budget", "limit"], ["days", "belem"]];
+const reads = (ref: string): Answer => ({ run: `await tools.${TOOLS}__read({ ref: "${ref}" });` });
+const changes = (ref: string, old: string, now: string): Answer => ({ run: `const { revision } = await tools.${TOOLS}__read({ ref: "${ref}" }); await tools.${TOOLS}__change({ revision, edits: [${JSON.stringify({ ref, old, new: now })}] });` });
+const removes = (ref: string): Answer => ({ run: `const { revision } = await tools.${TOOLS}__read({ ref: "${ref}" }); await tools.${TOOLS}__remove({ revision, refs: ["${ref}"] });` });
+const replies = (thread: string): Answer => ({ run: `await tools.${TOOLS}__reply({ thread: "${thread}", text: "Yes" });` });
+const DONE: Answer = { say: "" };
+
+void it("shared-page#acceptance-view-follows: the view keeps the section the turn is about while a person types in another and Exo reads it, goes to the one Exo changes, and comes back with its work", () =>
+  talking(async ({ requests, comment, mine }) => {
+    const typed = async () => {
+      await (await (await mine.text("belem")).typist()).type("Old ");
+      return reads("days");
+    };
+    await comment("one", "limit", "Is it enough?", typed, changes("belem", "Belem", "Alfama"), changes("limit", "Limit 0", "Limit 1"), changes("belem", "Alfama", "Sintra"), removes("belem"), DONE);
+    // Of the line it removed no section is left to tell: then what the turn is about.
+    assert.deepEqual(requests.map(refsIn), [[BUDGET], [BUDGET], [DAYS], [BUDGET], [DAYS], [BUDGET]]);
+  }));
+
+void it("shared-page#acceptance-view-last-worked: asked about the whole surface, the view has the section Exo last changed or answered in, also after a restart, and none before there is one", () =>
+  talking(async ({ requests, asks, comment, finishes, restart, mine }) => {
+    const seen = async (what: string) => {
+      const from = requests.length;
+      await asks(what);
+      return requests.slice(from).map(refsIn);
+    };
+    assert.deepEqual(await seen("nothing yet"), [[]]);
+    await comment("silent", "limit", "Hm");
+    assert.deepEqual(await seen("after a comment it left without an answer"), [[]]);
+    await comment("change", "limit", "Another place, please", changes("belem", "Belem", "Alfama"), DONE);
+    assert.deepEqual(await seen("after a change"), [[DAYS]]);
+    await comment("answer", "limit", "Enough?", replies("answer"), DONE);
+    assert.deepEqual(await seen("after an answer"), [[BUDGET]]);
+    assert.ok((await mine.act({ do: "text", ref: "belem", old: "Alfama", new: "Sintra" })).ok);
+    await finishes("a finished change", "belem");
+    assert.deepEqual(await seen("after a finished change of a person's"), [[BUDGET]]);
+    await restart();
+    assert.deepEqual(await seen("after a restart"), [[BUDGET]]);
+    assert.doesNotMatch(requests.at(-1)?.view ?? "", /Sintra/);
   }));
 
 void it("words that look like the changes sent with an act, but hold none, do not cost Exo its view", () =>

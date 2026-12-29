@@ -6,8 +6,10 @@ import {
   arr,
   bool,
   eq,
+  gt,
   int,
   json,
+  lt,
   obj,
   queries,
   query,
@@ -102,6 +104,11 @@ export function turnsOf(self: Pick<StoreSelf, "table" | "queries">) {
     answerTo: async (tx: Tx, session: SessionId, round: number, act: OpenAct & { readonly cause: CauseId }): Promise<"reply" | "words" | undefined> => {
       if (await isReplied(tx, session, round, act.cause, act)) return "reply";
       return (await tx.get(rows, { session, round }))?.answered === false ? "words" : undefined;
+    },
+    /** The threads and acts Exo answered in a comment in the rounds between these two, the newest round first; which of the two an id is, the caller knows. */
+    answeredIn: async function* (tx: Tx, session: SessionId, after: number, before: number): AsyncGenerator<string> {
+      const its = query(Replies).where((row) => and(eq(row.session, session), gt(row.round, after), lt(row.round, before)));
+      for await (const { thread } of tx.rows(replies, its.orderBy((row) => row.round, "desc"))) yield thread;
     },
     /** Deletes every row of a session that is removed for good. Again, or with nothing there, it changes nothing. */
     forget: (tx: Tx, session: SessionId): void => {

@@ -18,21 +18,21 @@ const ASK_MS = 1_000;
 /** The renders, for the conversation `main` of a session with a surface alone: a helper's and a plain chat get none. */
 export function viewNow(session: () => SessionId, main: () => ConversationId | undefined): { readonly now: Render; readonly surface: Render } {
   let isSurface = false;
-  /** The acts of the turn under way, none for one that a surface's own chat began; undefined where there is no surface. The server's yes stays. */
-  const causesHere = async (api: HookApi, context: Context): Promise<readonly CauseId[] | undefined> => {
+  /** The turn under way with its acts, none for one that a surface's own chat began; undefined where there is no surface. The server's yes stays. */
+  const turnHere = async (api: HookApi, context: Context): Promise<{ readonly round: number; readonly causes: CauseId[] } | undefined> => {
     if (api.conversationId !== main()) return undefined;
-    const { causes } = await roundOf(api, context);
+    const { round = 0, causes } = await roundOf(api, context);
     isSurface ||= causes.length > 0;
     // Without an answer it throws, and Exo reads that the view could not be read (present.ts), not nothing.
     isSurface ||= await chord(async (ctx) => (await ctx.get(KeptFromExo, { session: session() })).isKept({}, ctx), withAbortSignal(AbortSignal.timeout(ASK_MS), context));
-    return isSurface ? causes : undefined;
+    return isSurface ? { round, causes } : undefined;
   };
   return {
-    now: async (_request, api, context) => ((await causesHere(api, context)) === undefined ? undefined : whenOf(Date.now())),
+    now: async (_request, api, context) => ((await turnHere(api, context)) === undefined ? undefined : whenOf(Date.now())),
     surface: async (_request, api, context) => {
-      const causes = await causesHere(api, context);
-      if (causes === undefined) return undefined;
-      return (await chord(async (ctx) => (await ctx.get(SurfaceActs, { session: session() })).view({ causes: [...causes] }, ctx), context)).view;
+      const turn = await turnHere(api, context);
+      if (turn === undefined) return undefined;
+      return (await chord(async (ctx) => (await ctx.get(SurfaceActs, { session: session() })).view(turn, ctx), context)).view;
     },
   };
 }
