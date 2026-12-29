@@ -14,6 +14,8 @@ interface ThreadView {
   readonly receipt: Receipt | null;
   /** What Exo answered all the same, when that is not on the surface: it stands under the receipt. */
   readonly inWords?: ReactNode;
+  /** What Exo asked for it and got a no to: under the receipt, which else would say no more than Seen or Done. */
+  readonly refused?: ReactNode;
   /** What Exo did for the thread, by the message it stands under. */
   readonly did?: ReadonlyMap<Message["id"], ReactNode>;
 }
@@ -146,7 +148,7 @@ function ReplyBox({
 }
 
 function OpenThread({
-  view: { thread, newAfter, receipt, inWords, did },
+  view: { thread, newAfter, receipt, inWords, refused, did },
   person,
   agent,
   onReopen,
@@ -184,6 +186,7 @@ function OpenThread({
           </p>
         ),
         message === newest && !thread.resolved && inWords,
+        message === newest && !thread.resolved && refused,
       ])}
       {thread.resolved && (
         <div className="side">
@@ -231,7 +234,7 @@ function ResolvedLine({
 }
 
 function FoldedThread({
-  view: { thread, newAfter, unread, receipt },
+  view: { thread, newAfter, unread, receipt, refused },
   person,
   agent,
   onOpen,
@@ -296,6 +299,7 @@ function FoldedThread({
           </button>
         )}
       </div>
+      {refused}
     </>
   );
 }

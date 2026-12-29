@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# What Exo asks a person, answered on the surface: a command that waits for a yes, and the sign-in of an MCP server, in a real
+# headless Chromium on Pi Roam as a person runs it. The plugin that asks, the MCP server and its sign-in are made up, the model is
+# scripted. The demo itself is demo/asks.ts (in the TypeScript gate).
+# Exit 0 only when every check of it held.
+set -euo pipefail
+demo=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+PATH="$(cd "$demo/../../.." && just pinned-path)" # the Node mise.toml pins (justfile)
+cd "$demo/.."
+node ../roam-page-code/build.ts # before the sandbox, where the checkout is read-only
+# Every wait of the demo has its own limit; were it to hang all the same, this ends it and all it started.
+exec timeout -k 40 240 "$demo/in-own-root" node --disable-warning=ExperimentalWarning --import ./demo/chromium.ts --import @earendil-works/pi-roam/v1/testing/register demo/asks.ts "$@"

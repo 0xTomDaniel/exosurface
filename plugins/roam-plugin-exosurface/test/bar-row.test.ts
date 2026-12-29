@@ -11,6 +11,8 @@ import { foldingOn, heading, line } from "./folding-hands.ts";
 import { DOTS, keepingOn } from "./keeping-hands.ts";
 import { oneServer, skip } from "./one-server.ts";
 import { clientOf, exoOf, personAt } from "./support.ts";
+import { versionsOn } from "./versions-hands.ts";
+import { done, named as versionNamed, versionsPage } from "./versions-page.ts";
 
 const openSurface = await oneServer();
 const PHONE: Viewport = { width: 390, height: 844, phone: true };
@@ -112,6 +114,7 @@ void it("on a phone the first needed button stands beside the outline, the other
   await shows(browser, "1 new reply", "Outline", "More");
   await press("More");
   await shows(browser, "1 new reply", "Outline", "More", "Versions", "Removed 1", "Clear all but kept", "Pause Exo");
+  assert.ok(await browser.evaluate(`(({ width }) => width < 100)((() => { const words = document.createRange(); words.selectNodeContents(${named("Pause Exo")}); return words.getBoundingClientRect(); })())`), "the words of Pause Exo stand together");
   await press("Pause Exo");
   await shows(browser, "Resume Exo", "Outline", "More. Waiting there: 1 new reply");
   assert.ok(await browser.evaluate(`((mark) => mark.checkVisibility() && mark.getBoundingClientRect().width > 6)(${DOTS}.querySelector("span"))`), "a mark on the dots");
@@ -434,5 +437,44 @@ void it("on a phone New replies, once all are read, gives its place to Find Exo 
   await shows(browser, "Find Exo", "Outline", "More");
   await pressAt(browser, "finger", place);
   await browser.wait(`((at) => at.top > 40 && at.bottom < innerHeight)(document.querySelector('.b[data-id="l49"]').getBoundingClientRect())`);
+  assert.deepEqual(ann.errors(), []);
+});
+
+void it("rule: beside Exo's sidebar at 1100 every button there can be stands in the row and none over its edge; Pause and Resume are short there, and keep their names", { skip }, async (t) => {
+  // The page has an edge of 16px at each side: the bar is as wide as beside the sidebar of Exo's app at 1100.
+  const ann = await openSurface([], { width: 892, height: 800, phone: false });
+  t.after(() => ann.close());
+  const { browser, page: { server, as } } = ann;
+  const mine = await versionsPage(server, as, ann.session), hands = versionsOn(browser), { barHas } = keepingOn(browser);
+  done(await mine.act(...LINES));
+  versionNamed(await mine.finish("first"));
+  done(await mine.act(line("late", "Added since")));
+  versionNamed(await mine.finish("second"));
+  await ann.upToDate();
+  await hands.look(`added ${String(LINES.length)} blocks`);
+  await hands.press("Bring this version back");
+  await barHas("Undo", true);
+  const bob = await personAt(server, "Bob");
+  const replies = await commenter(server, ann.session, bob);
+  await replies.add("r0", "l44", "Is this right?");
+  await barHas("1 new reply", true);
+  const { revision } = await (await clientOf(server, bob, ann.session, context, "their page")).read();
+  await (await (await server.client(exoOf(ann.session), context)).get(SurfaceActs, { session: ann.session }, context)).change({ id: "write", round: 1, asked: { revision, edits: [{ ref: "l49", old: "Line", new: "Stop" }] } }, context);
+  await barHas("Find Exo", true);
+  const row = async (last: string, reads: string, news = "1 new reply") => {
+    await shows(browser, "Undo", news, "Find Exo", "Outline", "Versions", "Removed 1", "Clear all but kept", last);
+    assert.deepEqual(await browser.evaluate(`((bar) => {
+      const all = [...bar.querySelectorAll("button")].filter((one) => one.checkVisibility({ opacityProperty: true }) && one.ariaLabel !== "Show all of it"), { right } = bar.getBoundingClientRect();
+      return [bar.offsetWidth, all.at(-1).innerText, all.filter((one) => one.getBoundingClientRect().right > right).map((one) => one.innerText)];
+    })(document.querySelector(".exo-bar"))`), [860, reads, []]);
+  };
+  await row("Pause Exo", "Pause");
+  await foldingOn(browser).click(named("Pause Exo"));
+  await row("Resume Exo", "Resume");
+  await foldingOn(browser).click(named("Resume Exo"));
+  for (let n = 1; n < 12; n++) await replies.add(`r${String(n)}`, "l44", "Is this right?");
+  await row("Pause Exo", "Pause", "12 new replies");
+  await foldingOn(browser).click(named("Pause Exo"));
+  await row("Resume Exo", "Resume", "12 new replies");
   assert.deepEqual(ann.errors(), []);
 });

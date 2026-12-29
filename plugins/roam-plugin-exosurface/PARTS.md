@@ -21,6 +21,8 @@ New here, with no original: `threads-store.ts`, `surface-threads.ts` and `editor
 
 Also new here: `editor/title.tsx` and `editor/title.css` are the surface's name as its title, and a rename there. Proved by `test/title.test.ts` and `demo/surface title`.
 
+Also new here: `editor/exo-asks.tsx` is what Exo asks a person, in the status line's place, with its styles in `editor/exo-status.css`. Proved by `test/asks.test.ts` and `demo/asks`.
+
 `editor/asking.tsx`, `editor/asking-line.ts` and `editor/asking-live.tsx` are the circle's input and "@Exo" in a line. Changed there: each block has its own unsent words, and a request from a line that is refused comes back into the circle's input about that line, not into the line: the reason may be that the person may no longer write there, or that the line is gone. Proved by `test/asking.test.ts`.
 
 `editor/undoing.ts` is the order of a person's own acts for undo and redo. Changed there: only this person's letters go back, wherever they stand, and what the document refuses is left out with its reason. Proved by `test/undoing.test.ts` and `demo/surface undo`.

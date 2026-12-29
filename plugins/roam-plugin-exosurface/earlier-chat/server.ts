@@ -18,7 +18,7 @@ export function serveEarlierChat(host: ServerHost): void {
       };
       /** What makes or reads a chat to be shown in place of this one is for who may choose that, as Pi Roam's `setMain` is. */
       const onChosen = async <T>(ask: (root: ServerCtx) => Promise<T>, ctx: ServerCtx): Promise<T> => {
-        if (!isYes(mayChoose.value)) throw forbidden("exosurface: only a person who may choose this surface's chat");
+        if (!isYes(mayChoose.value)) throw forbidden("exosurface: only a person who may configure this surface's Exo");
         return onWorker(ask, ctx);
       };
       return {

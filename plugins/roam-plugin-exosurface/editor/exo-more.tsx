@@ -112,8 +112,8 @@ function useWidth(bar: HTMLElement | null): number {
   return width;
 }
 
-/** So soon after Put back a press on Resume is the second of a double tap: Resume has come to the place it was made at. */
-const DOUBLE_MS = 500;
+/** So soon after a press another is the second of a double tap, on whatever has come to the place it was made at: Resume after Put back, the answers to a question of Exo's. */
+export const DOUBLE_MS = 500;
 
 /** A button may go, or another come in its place, or get the focus, while a finger or a key is on it: a press counts only where it began, and a key held down once. A double tap on Put back does not let Exo go on for everyone. */
 function useSafePresses(bar: HTMLElement | null): void {

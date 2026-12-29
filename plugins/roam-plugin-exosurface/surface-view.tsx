@@ -14,6 +14,7 @@ import { CommentPlaces } from "./editor/comment-places.ts";
 import { SurfaceRemoved, useExoMarks, useRound } from "./editor/exo-marks-live.tsx";
 import { useExoCursor } from "./editor/exo-cursor-live.tsx";
 import { BarButton } from "./editor/exo-more.tsx";
+import { askedOf, useQuestions } from "./editor/exo-asks.tsx";
 import { ExoBar, ExoCircle, isLooking } from "./editor/exo-status.tsx";
 import { KeptLetters, useKeptText, useLetters } from "./editor/kept-text.tsx";
 import { useCursorBack, useNoField } from "./editor/cursor-back.ts";
@@ -28,7 +29,7 @@ import { SurfaceOutline } from "./editor/outline.tsx";
 import { putInTitle, SurfaceTitle } from "./editor/title.tsx";
 import type { Suggested } from "./editor/suggestion.ts";
 import { type BringBack, useVersions } from "./editor/versions.tsx";
-import { Elsewhere, StatusLine, useClearLine, useNote, useReason, type Wrong } from "./editor/status-line.tsx";
+import { Elsewhere, READ_MS, StatusLine, useClearLine, useLate, useNote, useReason, type Wrong } from "./editor/status-line.tsx";
 import { messages } from "./messages.ts";
 import { type OperateCall, type Operation, operateCall, WrittenSince } from "./operate-call.ts";
 import { useModelLines } from "./way-back/lines.tsx";
@@ -370,6 +371,10 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
     queueMicrotask(() => { page?.renewed(); });
   }, [page, place.page]);
   const { paused } = exo;
+  const questions = useQuestions(session);
+  // Of what was brought back Undo tells too, so an open question comes before it at once; before why something was not, once that was read.
+  const isRead = useLate(versions.said, READ_MS);
+  const mayAsk = versions.said === undefined || (questions.open.length > 0 && (versions.undo !== null || isRead));
   const looks = waiting.filter(({ kind }) => kind === "look");
   const status = { exo, sending: looks.some(({ state }) => state !== "again") };
   // While the page has no delivery, as when it takes the surface back, a look would go nowhere; of a person who may not edit it would be refused.
@@ -411,7 +416,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   return (
     <div className={versions.isLooking ? "exo-editor looks" : "exo-editor"}>
       {versions.look}
-      <ExoBar {...status} waiting={waits} said={versions.said} note={note} t={t} onPause={mayType ? pause : undefined}>
+      <ExoBar {...status} waiting={waits} said={versions.said} note={note} asks={mayAsk ? askedOf(questions, exo, me?.kind === "person" ? me.person : undefined) : undefined} t={t} onPause={mayType ? pause : undefined}>
         {versions.undo}
         {newsSays !== undefined && <BarButton id="news" name={newsSays}><span ref={setNews} className="news" /></BarButton>}
         {presence.find}
@@ -423,7 +428,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       <SurfaceTitle {...title} field={name} said={setSaid} toLines={(at) => page?.toFirst(at) ?? false} />
       <div ref={setBox} className="sheet" />
       {presence.cursor}
-      <SurfaceComments opener={opener} leadsTo={openFolds} news={news} newsSay={setNewsSays} session={session} place={place} places={comments} causes={exo.causes} undelivered={exo.undelivered} post={acts.plain.comment} did={{ marks, responses: document.plain.responses, newest: live.other, mayEdit: mayType }} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
+      <SurfaceComments opener={opener} leadsTo={openFolds} news={news} newsSay={setNewsSays} session={session} place={place} places={comments} causes={exo.causes} undelivered={exo.undelivered} asked={questions.closed} post={acts.plain.comment} did={{ marks, responses: document.plain.responses, newest: live.other, mayEdit: mayType }} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
         saved={async () => {
           await delivery?.allSettled();
           await letters.current?.allSaved();
