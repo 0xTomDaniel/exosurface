@@ -8,6 +8,8 @@ import { withData } from "./act-data.ts";
 import { SurfaceActs } from "./contract.ts";
 import { type Asked, type Dispatch, dispatchesOf, pickText, pressText } from "./dispatch.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
+import type { Message } from "./editor/threads.ts";
+import { HoldingMost, wordsSought } from "./holding-most.ts";
 import { changeEdits, insertEdits, markEdits, moveEdits, removeEdits, threadWritten, valueEdits, type Write, writtenBack } from "./exo-form.ts";
 import { cursorsOf } from "./exo-cursor.ts";
 import { changesOf, knownOf, withChanges } from "./finished.ts";
@@ -400,6 +402,17 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           const told = answered(await surfaces.search({ session, ...asked }, () => mayRead.value, ctx));
           reads(told.matches[0]?.ref);
           return told;
+        },
+        said: async ({ words, held, before = Infinity }, ctx) => {
+          // It saves nothing: a save sees the comments and the surface at one moment, and asks for the right before and after.
+          const told = await surfaces.save({ session }, () => mayRead.value, ctx, async (tx, { threads }, now) => {
+            const { blocks, revision } = await now.surface();
+            const its = new HoldingMost<Pick<Message, "at" | "thread" | "block"> & { readonly entry: 0 }>(wordsSought(words), held);
+            for await (const { at, thread, block, text } of threads.saidByExo(tx, session)) if (at < before) its.look(text, { at, thread, block, entry: 0 });
+            return { revision, held: its.held, found: its.found.map(({ at, thread, block, words }) => ({ at, thread, words, ...(!blocks.has(block) && { blockGone: true as const }) })) };
+          });
+          if (!told.ok) throw invalid("args", told.say);
+          return told.value;
         },
         insert: (change, ctx) => draw(change, insertEdits, ctx),
         change: (change, ctx) => draw(change, changeEdits, ctx),
