@@ -207,6 +207,22 @@ async function selected(pictures: string): Promise<void> {
           assert.deepEqual([await marks(), (await hers.read()).blocks.length], [["", "", "", "", "2"], TRIP.length]);
           await picture("selected-replied");
           console.log(`ok shared-page#acceptance-field-back: ${width} wide, the reply with the words begun before is in that thread, and nowhere else`);
+
+          await select();
+          await page.click("Ask Exo");
+          await page.type("Now translate them");
+          await page.click("Close");
+          await page.click("Comment on Pack the bags on Friday evening");
+          await page.type("Which bags?");
+          assert.ok((await hers.act({ do: "remove", ref: "bags" })).ok);
+          await page.click("Take the line off");
+          await says("a comment whose line is gone, taken off it", 'To Exo / "Which bags?", the cursor in it');
+          await page.wait(`document.querySelector(".asking .unsent-too span")?.textContent === "Another request of yours was not sent."`);
+          await picture("waits");
+          await page.click("Show it");
+          await says("Show it", '3 blocks / "Now translate them", the cursor in it');
+          await picture("waits-shown");
+          console.log(`ok: ${width} wide, words about the whole surface and a request about three lines are never put together`);
           assert.deepEqual([page.errors(), server.errors], [[], []]);
         } finally {
           await page.close();

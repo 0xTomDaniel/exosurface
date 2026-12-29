@@ -51,6 +51,8 @@ export interface AskingProps {
   } | undefined;
   /** What has become of that meanwhile, or why the words were not taken. */
   readonly note: string | undefined;
+  /** Other words of the person's that were not sent, and what brings them here. */
+  readonly waits?: { readonly says: string; readonly show: string; readonly onShow: () => void } | undefined;
   readonly hint: string;
   readonly words: string;
   readonly onWords: (now: string) => void;
@@ -62,7 +64,7 @@ export interface AskingProps {
   readonly children: ReactNode;
 }
 
-export function Asking({ agent, at, onAt, onAsk, pill, note, hint, words, onWords, sends, onSend, children }: AskingProps) {
+export function Asking({ agent, at, onAt, onAsk, pill, note, waits, hint, words, onWords, sends, onSend, children }: AskingProps) {
   const root = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const go = useRef<HTMLButtonElement>(null);
@@ -182,6 +184,11 @@ export function Asking({ agent, at, onAt, onAsk, pill, note, hint, words, onWord
             }
           }}
         />
+        {waits && (
+          <p className="unsent-too">
+            <span role="status">{waits.says}</span> <button type="button" onClick={waits.onShow}>{waits.show}</button>
+          </p>
+        )}
         <div className="end">
           {note !== undefined && <p id={noted} className="note" role="alert">{note}</p>}
           <button type="button" className="close" title={t("fieldCloseWhy")} onClick={shut}>{t("fieldClose")}</button>

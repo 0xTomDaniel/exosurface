@@ -6,9 +6,10 @@ import { plugin, useMessages, usePageSlot } from "@earendil-works/pi-roam/v1/web
 import { type ReactNode, type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useRef } from "react";
 import type { Settled } from "../deliver.ts";
 import { messages } from "../messages.ts";
-import { brought, inFrontOf, keyOf, UnsentSlot, written } from "../unsent-comments.ts";
+import { brought, keyOf, UnsentSlot, written } from "../unsent-comments.ts";
 import { Asking, type AskingProps, isTyping, offerField } from "./asking.tsx";
 import { type AskedPage, useLeft } from "./asking-blocks.ts";
+import * as drafts from "./asking-drafts.ts";
 import "./asking.css";
 import { followLines, type LineAsk, OWN_LINE } from "./asking-line.ts";
 import type { Ref } from "./blocks.ts";
@@ -19,6 +20,8 @@ const Asks = obj({
   words: map(str()),
   /** The blocks that request is about, as the person selected them. Absent or empty: the whole surface. */
   about: opt(arr(str())),
+  /** Other requests that were not sent, about something else than that one. */
+  waiting: opt(arr(obj({ text: str(), about: arr(str()) }))),
   /** The questions on their way. */
   sent: arr(obj({
     /** The act's own id, the same when it is sent again. */
@@ -41,8 +44,11 @@ const Asks = obj({
 type Asks = Readonly<Static<typeof Asks>>;
 export type SentAsk = Readonly<Asks["sent"][number]>;
 const WHOLE = "";
-/** The blocks the unsent request is about; undefined: the whole surface. */
-const aboutIn = ({ about }: Pick<Asks, "about">) => (about?.length ? about : undefined);
+const draftsIn = ({ words, about = [], waiting = [] }: Asks): drafts.Drafts => [{ text: words[WHOLE] ?? "", about }, ...waiting];
+const keep = ({ words, ...was }: Asks, [{ text, about }, ...waiting]: drafts.Drafts): Asks => {
+  const others = Object.entries(words).filter(([block]) => block !== WHOLE);
+  return { ...was, words: Object.fromEntries(text === "" ? others : [...others, [WHOLE, text]]), about: [...about], waiting: waiting.map((one) => ({ text: one.text, about: [...one.about] })) };
+};
 /** How long the circle is there alone on a new surface. */
 const MEET_MS = 1200;
 
@@ -114,28 +120,35 @@ export function AskExo({ session, box, wordsOf, page, opener, isNew, send, newId
   const [unsent, setUnsent] = usePageSlot(UnsentSlot, session);
   const { t } = useMessages(messages);
   const { target } = at;
-  const about = aboutIn(asks);
+  const [draft, ...waiting] = draftsIn(asks);
+  const about = draft.about.length > 0 ? draft.about : undefined;
+  const change = (to: (was: drafts.Drafts) => drafts.Drafts) => { setAsks((was) => keep(was, to(draftsIn(was)))); };
   const { refs: left, words: onlyWords = "" } = useLeft(page, about ?? []);
   const askNow = () => {
     const chosen = page?.chosen() ?? [];
     // Selected anew, they take the place of those before; with none selected those stay.
-    if (chosen.length > 0) setAsks((was) => ({ ...was, about: [...chosen] }));
+    change(([now, ...others]) => (chosen.length > 0 ? [{ ...now, about: chosen }, ...others] : drafts.isBegun(now) ? [now, ...others] : drafts.next([now, ...others])));
     onAt({ target: { to: "exo" }, open: true });
   };
   useImperativeHandle(opener, () => askNow);
+  /** What the person has selected now, for an answer that comes later. */
+  const selected = useRef<() => readonly Ref[]>(() => []);
+  useLayoutEffect(() => { selected.current = () => page?.chosen() ?? []; });
   const follow = async (ask: SentAsk, end: Promise<Settled>) => {
     const how = await end;
     // The next page that has the surface sends it.
     if (how.how === "unknown") return;
     const { block } = ask;
     if (how.how === "refused" && block !== null) setUnsent((was) => brought(was, keyOf({ to: "comment", block }), ask.text));
-    setAsks(({ words, sent, ...was }) => ({
-      ...was,
-      // Those selected since for the next request stay.
-      ...(how.how === "refused" && ask.about && !aboutIn(was) && { about: ask.about }),
-      words: how.how === "refused" && block === null ? { ...words, [WHOLE]: inFrontOf(words[WHOLE] ?? "", ask.text) } : words,
-      sent: sent.filter(({ cause }) => cause !== ask.cause),
-    }));
+    const chosen = selected.current();
+    setAsks((all) => {
+      const was = { ...all, sent: all.sent.filter(({ cause }) => cause !== ask.cause) };
+      if (how.how !== "refused" || block !== null) return was;
+      const [now, ...others] = draftsIn(was);
+      // Blocks that are selected are for the next request, also before the field is opened for it.
+      const here = drafts.isBegun(now) || chosen.length === 0 ? now : { ...now, about: chosen };
+      return keep(was, drafts.cameBack([here, ...others], { text: ask.text, about: ask.about ?? [] }));
+    });
     ended(how);
     if (how.how !== "refused") return;
     onAt(offerField(block === null ? { to: "exo" } : { to: "comment", block }));
@@ -144,10 +157,10 @@ export function AskExo({ session, box, wordsOf, page, opener, isNew, send, newId
   useLayoutEffect(() => {
     again.current = () => { if (send) for (const ask of asks.sent) void follow(ask, send(ask)); };
   });
-  const ask = (what: Pick<SentAsk, "block" | "comment" | "line" | "about">, text: string) => {
+  const ask = (what: Pick<SentAsk, "block" | "comment" | "line" | "about">, text: string, from: (was: Asks) => Asks = (was) => was) => {
     if (send === undefined) return;
     const one = { cause: newId(), ...what, text, finished: [...takeAlong()] };
-    setAsks((was) => ({ ...was, sent: [...was.sent, one] }));
+    setAsks((was) => ({ ...from(was), sent: [...was.sent, one] }));
     const end = send(one);
     void follow(one, end);
     void end.then(({ how }) => {
@@ -197,7 +210,7 @@ export function AskExo({ session, box, wordsOf, page, opener, isNew, send, newId
   const gone = now === undefined || now.is === "there" || now.is === "resolved" ? undefined : GONE[now.is];
   const blocks = onlyWords.trim() !== "" ? `“${onlyWords}”` : t("fieldBlocks", left.length);
   const takeOff = () => {
-    setAsks((was) => ({ ...was, about: [] }));
+    change(([now, ...others]) => [{ ...now, about: [] }, ...others]);
     page?.endChoice();
   };
   const field = target.to === "exo"
@@ -208,12 +221,20 @@ export function AskExo({ session, box, wordsOf, page, opener, isNew, send, newId
         off: { says: t("fieldBlocksOff", about.length), onPress: takeOff },
       },
       note: about && left.length < about.length ? t("fieldBlocksGone", about.length - left.length, left.length) : undefined, hint: t("fieldAsk"), sends: t("fieldSend"),
-      words: asks.words[WHOLE] ?? "",
-      onWords: (now: string) => { setAsks((was) => ({ ...was, words: now === "" ? {} : { [WHOLE]: now } })); },
+      waits: waiting.length === 0 ? undefined : {
+        says: t("fieldWaits", waiting.length), show: t("fieldWaitsShow"),
+        onShow: () => {
+          change(drafts.next);
+          // What is selected is not what the other is about.
+          page?.endChoice();
+          onAt({ target: { to: "exo" }, open: true });
+        },
+      },
+      words: draft.text,
+      onWords: (text: string) => { change(([now, ...others]) => [{ ...now, text }, ...others]); },
       onSend: about && left.length === 0 ? undefined : send && ((text: string) => {
-        setAsks((was) => ({ ...was, words: {} }));
-        ask({ block: null, comment: null, ...(about ? { about: [...left] } : { line: { ref: newId(), ...placeInView(box, wordsOf) } }) }, text);
-        takeOff();
+        ask({ block: null, comment: null, ...(about ? { about: [...left] } : { line: { ref: newId(), ...placeInView(box, wordsOf) } }) }, text, (was) => keep(was, [{ text: "", about: [] }, ...draftsIn(was).slice(1)]));
+        page?.endChoice();
       }),
     }
     : {
@@ -225,7 +246,8 @@ export function AskExo({ session, box, wordsOf, page, opener, isNew, send, newId
           onPress: () => {
             const key = keyOf(target);
             // There first, then gone here: never in neither.
-            setAsks((was) => ({ ...was, words: { [WHOLE]: inFrontOf(was.words[WHOLE] ?? "", unsent.words[key] ?? "") } }));
+            const text = unsent.words[key] ?? "";
+            if (text.trim() !== "") change((was) => drafts.brought(was, { text, about: [] }));
             setUnsent((was) => written(was, key, ""));
             onAt({ target: { to: "exo" }, open: true });
           },

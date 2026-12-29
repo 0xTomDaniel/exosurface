@@ -177,6 +177,7 @@ export async function screenOf(server: TestServer, who: Person, session: Session
     shiftEnter: () => press("Enter", 13, 8, "\r"),
     end: () => press("End", 35),
     down: () => press("ArrowDown", 40),
+    backspace: () => press("Backspace", 8),
     escape: () => press("Escape", 27),
     /** Exo's field: what its pill says the words are, null for a request; its words, and whether the cursor is in it. null: it is the circle. */
     box: () => browser.evaluate<{ pill: string | null; words: string; focused: boolean } | null>(`(() => { const one = ${BOX}; return one ? { pill: ${FIELD}.querySelector(".pill")?.textContent ?? null, words: one.value, focused: document.activeElement === one } : null; })()`),

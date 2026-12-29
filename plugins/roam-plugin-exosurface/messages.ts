@@ -75,6 +75,8 @@ export const messages = surfacesPlugin.messages({
       : gone === 1
         ? "The block you selected was removed. Your words are still here. Take it off to ask about the whole surface."
         : "The blocks you selected were removed. Your words are still here. Take them off to ask about the whole surface."),
+    fieldWaits: (count: number) => (count === 1 ? "Another request of yours was not sent." : `${String(count)} other requests of yours were not sent.`),
+    fieldWaitsShow: "Show it",
     fieldComment: "Comment on",
     fieldCommentHint: "Write a comment",
     fieldReply: "Reply to",

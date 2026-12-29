@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { dataIn } from "../demo/estimate.ts";
 import { wordsOf } from "../demo/scripted-model.ts";
 import { NARROW, WIDE } from "../demo/surface-page.ts";
@@ -27,11 +29,11 @@ const LINES = [["bags", "Pack bags"], ["train", "Book the train"], ["door", "Loc
 const THREE = ["train", "door", "keys"];
 
 interface Got { readonly act: string; readonly kind: string; readonly about?: readonly string[] }
-/** A surface of five lines, open at Ann's. */
-async function open(viewport = WIDE) {
+/** A surface of five lines, Ann's own or Bob's, open at hers. */
+async function open(viewport = WIDE, whose = ann) {
   const { server, model } = running;
   const first = model.requests.length;
-  const session = await running.session(ann);
+  const session = await running.session(whose);
   const exo = await clientOf(server, exoOf(session), session);
   assert.ok((await exo.act(...LINES.map(([ref, words]) => insert(ref, plain, { "": words })))).ok);
   const hers = await screenOf(server, ann, session, viewport);
@@ -46,6 +48,17 @@ async function open(viewport = WIDE) {
     },
     /** Waits for the field to be open with that pill, null for none, these words and the cursor in it. */
     field: (pill: string | null, words: string) => hers.wait(`((box) => box && !box.hidden && (box.querySelector(".pill")?.textContent ?? null) === ${JSON.stringify(pill)} && box.querySelector("textarea").value === ${JSON.stringify(words)} && document.activeElement === box.querySelector("textarea"))(document.querySelector(".asking .box"))`),
+    /** Waits until the field says this of another request; null: nothing. */
+    waits: async (says: string | null) => {
+      const line = `document.querySelector(".asking .box:not([hidden]) .unsent-too")`;
+      await hers.wait(`(${line}?.querySelector("span").textContent ?? null) === ${JSON.stringify(says)}`);
+      if (says !== null) await hers.wait(`(() => { const [box, ...parts] = [${line}.closest(".box"), ...${line}.children].map((one) => one.getBoundingClientRect()); return parts.every((one) => one.left > box.left && one.right < box.right && one.top > box.top && one.bottom < box.bottom); })()`);
+    },
+    /** Bob gives Ann this role on his surface. */
+    role: async (role: "editor" | "viewer") => {
+      const by = { kind: "person", person: bob.person } as const;
+      await (await thingsStore(server.host, context)).setRole({ workspace: session, party: { kind: "person", person: ann.person }, role, source: by, by }, context);
+    },
     /** Which blocks each request that the model got from this surface was about, once there are so many; null: the whole surface. */
     asked: async (count: number) => {
       const got = () => {
@@ -195,6 +208,140 @@ void it("rule: a selected line that is removed before the request is sent is sai
     await field(null, "Shorten these");
     await hers.enter();
     assert.deepEqual(await asked(1), [null]);
+  } finally {
+    await close();
+  }
+});
+
+const WAITS = "Another request of yours was not sent.";
+/** Two of the three lines her request is about are gone before it arrives, which her page has not heard; what she does `meanwhile` is done before the server refuses it. */
+async function refusedAfter({ exo, hers, selects, field }: Awaited<ReturnType<typeof open>>, meanwhile: () => Promise<void>) {
+  await selects("train", "keys");
+  await hers.click("Ask Exo");
+  await hers.type("Shorten these");
+  await field("3 blocks", "Shorten these");
+  await hers.hold();
+  assert.ok((await exo.act({ do: "remove", ref: "door" }, { do: "remove", ref: "keys" })).ok);
+  await hers.enter();
+  await meanwhile();
+  await hers.release();
+}
+
+void it("rule: a request about blocks that is refused after others were selected waits with its own, over a reload too, and each is sent about its own", { skip }, async () => {
+  const surface = await open();
+  const { hers, page, field, waits, asked, close } = surface;
+  try {
+    await refusedAfter(surface, async () => {
+      // Selected, and nothing written yet.
+      await hers.clickLine("go");
+      await page.hold("bags", "shift");
+      await page.hold("train", "shift");
+      await page.chosen(["bags", "train"]);
+    });
+    await waits(WAITS);
+    assert.deepEqual(await hers.box(), { pill: "2 blocks", words: "", focused: false }, "it opened by itself: her cursor stays in the line");
+    await hers.clickBox();
+    await hers.type("Translate these");
+    await field("2 blocks", "Translate these");
+    await hers.reload();
+    await hers.click("Ask Exo");
+    await field("2 blocks", "Translate these");
+    await waits(WAITS);
+    await hers.click("Show it");
+    await field("“Book the train”", "Shorten these");
+    await waits(WAITS);
+    await hers.click("Show it");
+    await field("2 blocks", "Translate these");
+    await hers.enter();
+    await hers.boxIs(null);
+    assert.deepEqual(await asked(1), [["bags", "train"]], "the other is not sent by itself");
+    await hers.click("Ask Exo");
+    await field("“Book the train”", "Shorten these");
+    await waits(null);
+    await hers.enter();
+    assert.deepEqual(await asked(2), [["bags", "train"], ["train"]]);
+  } finally {
+    await close();
+  }
+});
+
+void it("rule: a request about blocks that is refused after one about the whole surface was begun waits with its blocks, and is there once that is emptied", { skip }, async () => {
+  const surface = await open();
+  const { hers, field, waits, asked, close } = surface;
+  try {
+    await refusedAfter(surface, async () => {
+      await hers.click("Ask Exo");
+      await hers.type("Plan");
+    });
+    await waits(WAITS);
+    await field(null, "Plan");
+    for (let left = "Plan".length; left > 0; left--) await hers.backspace();
+    await field(null, "");
+    await hers.click("Close");
+    await hers.click("Ask Exo");
+    await field("“Book the train”", "Shorten these");
+    await waits(null);
+    assert.deepEqual(await asked(0), []);
+  } finally {
+    await close();
+  }
+});
+
+void it("rule: a request about the whole surface that is refused after lines were selected waits without them; refused again it joins only its own", { skip }, async () => {
+  const { hers, role, selects, field, waits, asked, close } = await open(WIDE, bob);
+  const refuse = async () => {
+    await role("viewer");
+    await hers.release();
+  };
+  try {
+    await hers.click("Ask Exo");
+    await hers.type("Plan the evening");
+    await hers.hold();
+    await hers.enter();
+    await selects("bags", "train");
+    await hers.click("Ask Exo");
+    await hers.type("Shorten these");
+    await refuse();
+    await waits(WAITS);
+    await role("editor");
+    await field("2 blocks", "Shorten these");
+    await hers.click("Show it");
+    await field(null, "Plan the evening");
+    await hers.hold();
+    await hers.enter();
+    await hers.click("Ask Exo");
+    await field("2 blocks", "Shorten these");
+    await hers.click("Take the blocks off");
+    await field(null, "Shorten these");
+    await refuse();
+    // Both are about the whole surface now.
+    await field(null, "Plan the evening\nShorten these");
+    await waits(null);
+    assert.deepEqual(await asked(0), []);
+  } finally {
+    await close();
+  }
+});
+
+void it("shared-page#acceptance-field-gone: the words of a comment whose line is gone, its pill taken off, are about the whole surface; an unsent request about blocks waits with its own", { skip }, async () => {
+  const { exo, hers, selects, field, waits, asked, close } = await open();
+  try {
+    await selects("bags", "train");
+    await hers.click("Ask Exo");
+    await hers.type("Shorten these");
+    await hers.click("Close");
+    await hers.click("Comment on Lock the door");
+    await hers.type("Which door?");
+    assert.ok((await exo.act({ do: "remove", ref: "door" })).ok);
+    await hers.click("Take the line off");
+    await field(null, "Which door?");
+    await waits(WAITS);
+    await hers.enter();
+    await hers.boxIs(null);
+    assert.deepEqual(await asked(1), [null]);
+    await hers.click("Ask Exo");
+    await field("2 blocks", "Shorten these");
+    await waits(null);
   } finally {
     await close();
   }
