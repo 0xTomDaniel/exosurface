@@ -63,12 +63,12 @@ export default defineFacet((host) => {
         structuredOutputSchema: ReadingOrListing,
         replay: "safe",
         execute: async ({ versions, ...asked }: Static<typeof LookOrList>, _api, context) => {
-          const { after, ...of } = asked;
-          if (versions !== undefined && Object.keys(of).length > 0)
-            throw invalid("args", "`versions` goes with `after` alone: read({versions: true}) lists them, and read({version}), with `ref` or `from` for a section, reads one.");
+          const { after, day, ...of } = asked;
+          if (versions === undefined ? day !== undefined : Object.keys(of).length > 0)
+            throw invalid("args", "`versions` goes with `day` and `after` alone, and `day` with it: read({versions: true}) lists them, and read({version}), with `ref` or `from` for a section, reads one.");
           return answered(await chord(async (ctx) => {
             const acts = await actsOf(runtime.value.session, ctx);
-            return versions === undefined ? acts.read(asked, ctx) : listed(await acts.versions(after === undefined ? {} : { after }, ctx));
+            return versions === undefined ? acts.read({ ...of, ...(after !== undefined && { after }) }, ctx) : listed(await acts.versions({ ...(after !== undefined && { after }), ...(day !== undefined && { day }) }, ctx));
           }, context));
         },
       }),
@@ -81,7 +81,7 @@ export default defineFacet((host) => {
         execute: async ({ words, after }: Static<typeof Search>, api, context) => {
           const cursor = cursorIn(after, words);
           const asking = <Told>(send: (acts: Acts, ctx: ActsCtx) => Promise<Told>) => chord(async (ctx) => send(await actsOf(runtime.value.session, ctx), ctx), context);
-          const said = () => saidWith(words, SAID_LETTERS, (asked) => asking((acts, ctx) => acts.said(asked, ctx)), api, context, cursor);
+          const said = () => saidWith(words, SAID_LETTERS, { comments: (asked) => asking((acts, ctx) => acts.said(asked, ctx)), whoAnswered: (requests) => asking((acts, ctx) => acts.whoAnswered({ requests }, ctx)) }, api, context, cursor);
           // Each part goes on with one of the two. The surface is not searched for more of what was said: Exo would be seen to read there.
           if (cursor !== undefined) return answered({ matches: [], next: null, before: { found: [], next: null }, ...(await said()) });
           const found = await asking((acts, ctx) => acts.search({ words, ...(after !== undefined && { after }) }, ctx));
