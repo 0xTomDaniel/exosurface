@@ -167,6 +167,11 @@ export function threadsOf(self: RowsSelf) {
     openOn: async (tx: ServerTx, session: SessionId, block: string): Promise<readonly Message[]> =>
       (await threadsAt(tx, session, block)).filter((thread) => !thread.resolved).map((thread) => thread.messages[0]),
     madeIn,
+    /** What Exo wrote and is not taken back, the newest first. */
+    saidByExo: async function* (tx: ServerTx, session: SessionId): AsyncGenerator<Message> {
+      for await (const row of tx.rows(messages, query(Messages).where((one) => and(eq(one.session, session), eq(one.gone, false))).orderBy((one) => one.at, "desc")))
+        if (row.author.kind === "exo") yield messageOf(row);
+    },
     /** Takes back those of `ids` that Exo wrote, with `cause` only for that act, but for each that someone answered. `by`: the revision of the operation that does. Says whether any went. */
     takeBack: async (tx: ServerTx, session: SessionId, { by, ids, cause }: { readonly by: number; readonly ids: readonly string[]; readonly cause?: string | undefined }): Promise<boolean> => {
       const its = (await madeIn(tx, session)).filter((one) => ids.includes(one.id) && !one.answered && (cause === undefined || one.cause === cause));

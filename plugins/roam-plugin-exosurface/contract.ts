@@ -11,7 +11,7 @@ import {
   opt,
   Server,
   Session,
-  SessionId,
+  type RequestId, SessionId,
   type Static,
   str,
   union,
@@ -150,6 +150,14 @@ const VersionLine = union([obj({ id: str(), revision: int(), unreadable: lit(tru
   did: nullable(obj({ did: oneOf("added", "changed", "removed", "moved", "ticked", "unticked"), many: int({ min: 1 }), words: nullable(str()) })),
   for: nullable(obj({ kind: oneOf("edit", "comment", "request", "choice", "press"), name: str(), words: nullable(str()) })),
 })]);
+/** Which of Exo's comments: those from before the time `before` that have at least `held` of `words`. */
+export const SaidAsked = obj({ words: str(), held: int({ min: 1 }), before: opt(int()) });
+export type SaidAsked = Static<typeof SaidAsked>;
+/** Those that have the most of the words, `held`, the newest first. `at`: the time in milliseconds. `blockGone`: the block it is on is no longer on the surface. */
+export const SaidByExo = obj({ revision: int(), held: int(), found: arr(obj({ thread: str(), at: int(), words: str(), blockGone: opt(lit(true)) })) });
+export type SaidByExo = Static<typeof SaidByExo>;
+/** Who answered a question of Exo's in its sheet, and when, in milliseconds. No `who`: Pi Roam no longer has the name. */
+export const Answerer = obj({ who: opt(str()), at: int() });
 /** What is done on a session's live document beside editing it in place: a person's acts for Exo, and Exo's reading and changes. */
 export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
   version: 1,
@@ -186,8 +194,8 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
      * is as Exo last knew it is not told. With none left, or while Exo is paused, it is ok and nothing is kept.
      */
     look: method(obj({ ...byPerson, at, finished }), Acted),
-    /** The versions of the surface, the newest first, a part at a time: `next` goes in `after`, null when there are no more. Reading them, and one of them by `read`, changes nothing. */
-    versions: method(obj({ after: opt(str()) }), obj({ versions: arr(VersionLine), next: nullable(str()) })),
+    /** The versions of the surface, the newest first, a part at a time: `next` goes in `after`, null when there are no more; `day`: from the last one of that day or before it on. Reading them, and one of them by `read`, changes nothing. */
+    versions: method(obj({ after: opt(str()), day: opt(str()) }), obj({ versions: arr(VersionLine), next: nullable(str()) })),
     /**
      * Brings the version `version` back, or with `ref` that block of it alone, as the person's one operation `cause`, which `undo` takes back
      * whole. The surface as it was has a version of its own first, and it has one after. A block added since goes to Removed, unless it is kept.
@@ -196,6 +204,12 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
     bringBack: method(obj({ ...byPerson, version: str({ min: 1 }), ref: opt(str({ min: 1 })) }), union([obj({ ok: lit(true), revision: int(), refs: arr(str()) }), NotActed])),
     read: method(Look, Reading),
     search: method(Search, Found),
+    /** What stands on the surface now, as JSON, for the turn of these acts (`starting` of exo-form.ts): the sections they are about whole and the index of all. It says nothing of where Exo reads. */
+    view: method(obj({ causes: arr(str<CauseId>()) }), obj({ view: str() })),
+    /** What Exo wrote in comments and replies with these words and is not taken back, for the rest of its search (said.ts). It says nothing of where Exo reads. */
+    said: method(SaidAsked, SaidByExo),
+    /** Who answered each of these requests of this session's Exo, in their order; null for one that is not its own, has no answer or is gone. */
+    whoAnswered: method(obj({ requests: arr(str<RequestId>()) }), arr(nullable(Answerer))),
     insert: method(obj({ ...byExo, asked: Insert }), Revised),
     change: method(obj({ ...byExo, asked: Change }), Revised),
     remove: method(obj({ ...byExo, asked: Remove }), Revised),

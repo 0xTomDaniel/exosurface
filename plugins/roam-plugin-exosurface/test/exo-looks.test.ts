@@ -46,7 +46,7 @@ async function withoutRole(server: TestServer, session: SessionId): Promise<void
 
 interface Block { readonly ref: string; readonly words: Readonly<Record<string, string>> }
 interface Read { readonly revision: number; readonly section: { readonly ref: string | null; readonly path: readonly string[]; readonly blocks: readonly Block[] }; readonly index?: readonly { readonly ref: string | null }[] }
-interface Looked { readonly names: readonly string[]; readonly start: Read; readonly days: Read; readonly found: object; readonly gone: string; readonly blank: string }
+interface Looked { readonly names: readonly string[]; readonly start: Read; readonly days: Read; readonly found: { readonly matches: readonly { readonly wrote?: { readonly at?: string } }[] }; readonly gone: string; readonly blank: string }
 
 /** What a script gave back as `looked`, however Pi Roam wraps its answer. */
 function lookedIn(words: string): unknown {
@@ -92,7 +92,9 @@ void it("Exo reads Itinerary by its ref and finds a date folded away in it, and 
   assert.deepEqual([start.revision, refs(start), start.index?.map(({ ref }) => ref)], [1, ["hello"], [null, "budget", "days"]]);
   assert.deepEqual([days.revision, days.section.ref, days.section.path, refs(days), days.index], [1, "days", ["Itinerary"], ["days", "more", "steps", "belem"], undefined]);
   assert.deepEqual(days.section.blocks[3], { ref: "belem", type: "item", value: { fields: { when: { time: "14 May" } } }, parent: "steps", words: { "": "Belem by tram" } });
-  assert.deepEqual(found, { revision: 1, next: null, matches: [{ ref: "belem", section: "days", path: ["Itinerary"], excerpt: "14 May" }] });
+  const at = found.matches[0]?.wrote?.at;
+  assert.match(at ?? "", /^\w{3} \d{4}-\d\d-\d\d \d\d:\d\d /);
+  assert.deepEqual(found, { revision: 1, next: null, matches: [{ ref: "belem", section: "days", path: ["Itinerary"], excerpt: "14 May", wrote: { who: "Exo", at } }], said: { found: [], next: null }, before: { found: [], next: null } });
   assert.match(gone, /The block nowhere is not on this surface\./);
   assert.match(blank, /Say which words to look for\./);
 });

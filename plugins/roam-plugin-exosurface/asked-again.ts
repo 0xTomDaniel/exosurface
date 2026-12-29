@@ -13,7 +13,7 @@ import type { ServerCtx, ServerHost } from "./server-host.ts";
 /** Stands in place of the failed act's words. A note on the conversation, so that it does not read as a request itself. */
 const ASKED_AGAIN = "(An earlier message stood here. Its turn stopped early. Its words are in a later message.)";
 /** Only what the model is given changes by it: it says nothing itself. */
-const ASKED_AGAIN_ENTRY = surfacesPlugin.id("asked-again");
+export const ASKED_AGAIN_ENTRY = surfacesPlugin.id("asked-again");
 
 export function serveConversation(host: ServerHost): void {
   host.serve(
