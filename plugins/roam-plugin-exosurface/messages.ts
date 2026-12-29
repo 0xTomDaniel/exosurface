@@ -79,6 +79,7 @@ export const messages = surfacesPlugin.messages({
     default: (model: string, thinking: string) => (model === "" ? "Exo set that Pi Roam chooses the model of new surfaces." : `Exo set what new surfaces start with: ${model}, thinking ${thinking}.`),
     serverAdded: (name: string, reach: string) => `Exo added the MCP server ${name} (${reach}), for every surface of this Pi.`,
     serverRemoved: (name: string, reach: string) => `Exo removed the MCP server ${name} (${reach}), for every surface of this Pi.`,
+    undoIt: "Tell Exo to undo it.",
     goOnWith: (model: string) => `Go on with ${model}`,
     tryAgain: "Try again",
     exoReads: "Exo is reading",

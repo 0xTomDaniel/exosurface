@@ -9,6 +9,8 @@ export interface ModelMessage {
 }
 export interface ModelRequest {
   readonly model?: string;
+  /** How much it is to think; nothing said when that is off. */
+  readonly reasoning_effort?: string;
   readonly messages: readonly ModelMessage[];
   readonly tools?: readonly unknown[];
 }

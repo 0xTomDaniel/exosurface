@@ -2,16 +2,19 @@
 // mode in the session's real worker, on Pi Roam's offline test server. The provider, what it offers and the MCP server are made up.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, type SessionId, until } from "@earendil-works/pi-roam/v1";
 import { type PagePerson, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { TOOLS } from "../demo/estimate.ts";
+import type { Answer } from "../demo/scripted-model.ts";
 import { screenOf } from "./comments/screen.ts";
 import { skip } from "./one-server.ts";
+import { eventually } from "./rounds.ts";
+import { storedAct, storedActs } from "./stored.ts";
 import { saidTo } from "./support/exo-tries.ts";
 import { send } from "./support/naming.ts";
 import { foot, twoModels } from "./support/two-models.ts";
@@ -30,7 +33,14 @@ process.env["HOME"] = home;
 assert.equal(homedir(), home);
 const mcpFile = join(home, ".config/pi/mcp.json");
 // Awaited here, so that the server's start, its first page and its first worker are in no test's time.
-const roam = await twoModels(undefined, ({ model = "" }) => (model === "dead" ? { refuse: "Gone.", status: 404 } : model === "busy" ? { refuse: "Busy.", status: 503 } : { say: "ok" }));
+/** What somebody does while a new model is asked its question, once. */
+let meanwhile: (() => Promise<void>) | undefined;
+const roam = await twoModels({ aside: async ({ model = "" }) => {
+  const does = meanwhile;
+  meanwhile = undefined;
+  await does?.();
+  return model === "dead" ? { refuse: "Gone.", status: 404 } : model === "busy" ? { refuse: "Busy.", status: 503 } : { say: "ok" };
+} });
 roam.model.offered = ["start", "other", "third", "fourth", "dead", "busy"];
 after(async () => {
   try { await roam.close(); } finally {
@@ -83,14 +93,19 @@ void it("what Exo set stands at the foot of the page, the newest three, a server
   t.after(() => page.close());
   // Longer than the screen is wide, and nothing to break it at.
   const url = `https://example.com/${"longpath".repeat(12)}`;
-  await runs(session, `${settings({ do: "add_model", model: "fourth" })}; ${settings({ do: "add_mcp", name: "notes", url })}; ${settings({ do: "undo" })}; ${settings({ do: "undo" })}; return 1;`);
-  const hide = "Hide this";
-  const [server, model] = [`Exo removed the MCP server notes (${url}), for every surface of this Pi.`, "Exo removed the model fourth, for every surface of this Pi."];
-  await foot(page, server, hide, model, hide);
+  await runs(session, `${[
+    { do: "add_mcp", name: "notes", url }, { do: "add_model", model: "fourth" }, { do: "undo" }, { do: "add_model", model: "third" }, { do: "remove_model", model: "third" },
+  ].map(settings).join("; ")}; return 1;`);
+  const [hide, undo] = ["Hide this", "Tell Exo to undo it."];
+  const server = `Exo added the MCP server notes (${url}), for every surface of this Pi. ${undo}`;
+  const [added, removed] = [`Exo added the model third, for every surface of this Pi. ${undo}`, `Exo removed the model third, for every surface of this Pi. ${undo}`];
+  // The server's is the oldest of the four; what was taken back can't be once more, and does not say so.
+  await foot(page, server, hide, added, hide, removed, hide);
   const right = await page.browser.evaluate<number>('Math.max(...[...document.querySelectorAll(".foot .answered button")].map((one) => one.getBoundingClientRect().right))');
   assert.ok(right <= 390, `a button ends at ${String(right)}, off the screen`);
   await page.click(hide);
-  await foot(page, model, hide);
+  await foot(page, "Exo removed the model fourth, for every surface of this Pi.", hide, added, hide, removed, hide);
+  await sets(session, { do: "remove_mcp", name: "notes" });
 });
 
 void it("a model that is not offered or does not answer is not added; the start model and the default stay", async () => {
@@ -165,6 +180,75 @@ void it("only an act of an Admin of the Pi lets Exo change a setting: not a gues
   assert.equal((await sets(session, { do: "add_model", model: "third" }, { kind: "look" })).why, ADMIN);
   assert.equal(await readFile(modelsFile(), "utf8"), was);
   for (const kind of ["comment", "press"] as const) assert.equal((await sets(session, { do: "set_default", thinking: "off" }, { kind })).ok, true);
+});
+
+void it("a turn that answers an Admin and a guest at once changes nothing, nor does one that a helper's report begins", async () => {
+  const { session } = await roam.surfaceOn("start");
+  const guest = await personAt(roam.server, "Gil");
+  const by = { kind: "person", person: roam.tom.person } as const;
+  await (await thingsStore(roam.server.host, context)).setRole({ workspace: session, party: { kind: "person", person: guest.person }, role: "editor", source: by, by }, context);
+  const [first, code] = [Promise.withResolvers<Answer>(), `return "BOTH " + JSON.stringify(${settings({ do: "set_default", thinking: "off" })});`];
+  (roam.answers["start"] ??= []).push(first.promise, { run: code });
+  const from = roam.model.requests.length;
+  await send(roam.server, roam.tom, session, "request", "Do it.");
+  await eventually("Exo at work", () => roam.model.requests.length > from);
+  // Both wait behind that turn: Pi Roam gives Exo what waits as one turn.
+  await send(roam.server, roam.tom, session, "request", "Then this.");
+  await send(roam.server, guest, session, "request", "And this.");
+  const { dataDir } = roam.server;
+  await eventually("both to wait", () => storedActs(dataDir, session).filter(({ cause }) => typeof storedAct(dataDir, session, cause)?.["acceptedAt"] === "number").length === 3);
+  first.resolve({ say: "" });
+  assert.equal((JSON.parse(await saidTo(roam.model, /BOTH (.*)$/m)) as Told).why, ADMIN);
+
+  roam.answers["other"] = [{ say: "Hello from the helper." }];
+  roam.answers["start"] = [{ run: `const rows = await tools.pi__providers__model_provider__models({ query: "other" });
+    return await tools.pi__subagents__tools__spawn({ name: "helper", task: "Say hello.", model: { provider: rows[0].provider, model: "other", thinking: "off" } });` }, { say: "" }, { run: code.replace("BOTH", "HELPED") }];
+  await send(roam.server, roam.tom, session, "request", "Have a helper say hello.");
+  assert.equal((JSON.parse(await saidTo(roam.model, /HELPED (.*)$/m)) as Told).why, ADMIN);
+});
+
+void it("a removed model whose entry has headers of its own can't be taken back, and nothing says what they were", async () => {
+  const { session, set, held } = await roam.surfaceOn("start");
+  const good = await readFile(modelsFile(), "utf8");
+  try {
+    await writeFile(modelsFile(), good.replace('"id":"other"', '"id":"other","headers":{"x-made-up":"made-up-secret"}'));
+    const removed = await sets(session, { do: "remove_model", model: "other" });
+    assert.match(removed.done ?? "", /cannot be undone/);
+    const [line] = await until((await held()).lines, (lines) => lines.length > 0, context);
+    assert.deepEqual([await set(), line?.do === "set" && line.canUndo], [[["modelRemoved", "other", ""]], false]);
+    const undone = await sets(session, { do: "undo" });
+    assert.match(undone.why ?? "", /cannot be taken back/);
+    assert.ok(!JSON.stringify([removed, line, undone]).includes("made-up-secret"));
+  } finally {
+    await writeFile(modelsFile(), good);
+  }
+});
+
+void it("a file that somebody saves meanwhile, or that is read-only or broken, stays as it is; a changed one keeps who may read it", async () => {
+  const { session } = await roam.surfaceOn("start");
+  const good = await readFile(modelsFile(), "utf8");
+  try {
+    // While the new model is asked its question.
+    const byHand = `${good}\n`;
+    meanwhile = () => writeFile(modelsFile(), byHand);
+    assert.match((await sets(session, { do: "add_model", model: "third" })).why ?? "", /somebody else saved this Pi's models\.json at the same moment/);
+    assert.equal(await readFile(modelsFile(), "utf8"), byHand);
+    await chmod(modelsFile(), 0o400);
+    assert.match((await sets(session, { do: "add_model", model: "third" })).why ?? "", /models\.json is read-only/);
+    await chmod(modelsFile(), 0o640);
+    assert.equal((await sets(session, { do: "add_model", model: "third" })).ok, true);
+    assert.equal((await stat(modelsFile())).mode & 0o777, 0o640);
+    assert.equal((await sets(session, { do: "remove_model", model: "third" })).ok, true);
+    await mkdir(join(home, ".config/pi"), { recursive: true });
+    await writeFile(mcpFile, "{ broken");
+    assert.match((await sets(session, { do: "add_mcp", name: "sums", ...PROGRAM })).why ?? "", /mcp\.json is broken/);
+    assert.equal(await readFile(mcpFile, "utf8"), "{ broken");
+  } finally {
+    meanwhile = undefined;
+    await rm(mcpFile, { force: true });
+    await chmod(modelsFile(), 0o600);
+    await writeFile(modelsFile(), good);
+  }
 });
 
 void it("a file that has comments is left as it is, and one that Pi Roam does not take is put back at once", async () => {

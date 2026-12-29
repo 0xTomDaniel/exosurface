@@ -2,7 +2,7 @@
 // asks the same words under a new act, and the failed one still stands in the conversation: Exo would read them twice.
 // And how its last turn ended, for a server that was away then, and which turn is under way.
 import { isDeepStrictEqual } from "node:util";
-import { allow, constant, deny, sleep, until } from "@earendil-works/pi-roam/v1";
+import { allow, constant, deny, sleep, until, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import { conversationId } from "@earendil-works/pi-roam/v1/harness";
 import type { ContextEdit, Conversation, EntryRecord } from "@earendil-works/pi-roam/v1/worker";
 import { SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
@@ -18,6 +18,8 @@ const ASKED_AGAIN_ENTRY = surfacesPlugin.id("asked-again");
 
 /** How soon it looks again whether the conversation has a model that was chosen for it. */
 const AGAIN_MS = 20;
+/** The longest it waits for that. */
+const CHOSEN_MS = 30_000;
 
 export function serveConversation(host: ServerHost): void {
   host.serve(
@@ -45,15 +47,23 @@ export function serveConversation(host: ServerHost): void {
           return { causes: own === undefined ? [] : await underWay(own.open.durable, own.id, ctx) };
         },
         wentOn: async ({ task, model }, ctx) => {
-          await until(settings, (now) => now !== undefined && (!now?.known || isDeepStrictEqual(now.conversations.get(now.main)?.model ?? now.model, model)), ctx);
-          const conversation = await main(ctx);
-          if (conversation === undefined) return { went: false };
-          for (;;) {
-            const has = await conversation.agent(ctx);
-            if (has.model?.provider === model.provider && has.model.modelId === model.model) break;
-            await sleep(AGAIN_MS, ctx);
+          const late = AbortSignal.timeout(CHOSEN_MS);
+          const soon = withAbortSignal(late, ctx);
+          try {
+            await until(settings, (now) => now !== undefined && (!now?.known || isDeepStrictEqual(now.conversations.get(now.main)?.model ?? now.model, model)), soon);
+            const conversation = await main(ctx);
+            if (conversation === undefined) return { went: false, before: false };
+            for (;;) {
+              const has = await conversation.agent(soon);
+              if (has.model?.provider === model.provider && has.model.modelId === model.model) break;
+              await sleep(AGAIN_MS, soon);
+            }
+            return await wentOn(conversation, task, ctx);
+          } catch (error) {
+            // Somebody chose another meanwhile, or the model is gone: whoever waits behind this is not held up by it.
+            if (late.aborted && ctx.abortSignal?.aborted !== true) return { went: false, before: false };
+            throw error;
           }
-          return { went: await wentOn(conversation, task, ctx) };
         },
         endSilent: async ({ task }, ctx) => {
           const own = await opened(ctx);

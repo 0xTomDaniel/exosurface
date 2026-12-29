@@ -5,8 +5,10 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
 import { SessionModels } from "@earendil-works/pi-roam/v1/providers";
+import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { TOOLS } from "../demo/estimate.ts";
 import { follow, words } from "../demo/report-follower.ts";
@@ -20,11 +22,17 @@ let roam: Awaited<ReturnType<typeof twoModels>>;
 before(async () => {
   const folder = await pluginsWith({});
   await writeFile(join(folder, PACKAGE, "way-back/silent-ms.ts"), "export const SILENT_MS = 500;\n");
-  roam = await twoModels(folder);
+  roam = await twoModels({ folder });
 });
 after(() => roam.close());
 
 const NO: Answer = { refuse: "No such model." };
+/** Waits until Pi Roam offers the model `id`, or no longer. */
+const offered = (id: string, is: boolean) => roam.server.host.root(async (ctx) => {
+  const { pi } = await thingsStore(roam.server.host, context);
+  const models = await ctx.get(SessionModels, { workspace: pi, agents: "new" });
+  await eventually(`the list ${is ? "with" : "without"} ${id}`, async () => (await models.list?.({}, ctx) ?? []).some((row) => row.models.some((one) => one.model === id)) === is);
+}, context);
 
 void it("a turn whose model fails after a change ends well with the start model, which the surface says and stays on", async () => {
   const surface = await roam.surfaceOn("other");
@@ -46,11 +54,7 @@ void it("a model that is no longer in the Pi's list leaves no surface without Ex
   const surface = await roam.surfaceOn("other");
   await roam.offers("start");
   try {
-    await roam.server.host.root(async (ctx) => {
-      const { pi } = await thingsStore(roam.server.host, context);
-      const models = await ctx.get(SessionModels, { workspace: pi, agents: "new" });
-      await eventually("the list without it", async () => !(await models.list?.({}, ctx) ?? []).some((row) => row.models.some((one) => one.model === "other")));
-    }, context);
+    await offered("other", false);
     roam.answers["start"] = [inserts("one")];
     await surface.ask("a");
     assert.deepEqual(words(await surface.ends("a")), ["done"]);
@@ -60,6 +64,16 @@ void it("a model that is no longer in the Pi's list leaves no surface without Ex
     await roam.offers("other", "start");
     await providerOf(roam.server, "other");
   }
+});
+
+void it("a request that the closing server cut goes on with the surface's own model, and nobody is told", async () => {
+  const surface = await roam.surfaceOn("other");
+  // Pi Roam's own words for it, which it gives as the request's failure.
+  roam.answers["other"] = [inserts("one"), { refuse: "the link closed" }, inserts("two")];
+  await surface.ask("a");
+  assert.deepEqual(words(await surface.ends("a")), ["done"]);
+  assert.deepEqual(surface.asked(), ["other", "other", "other", "other"]);
+  assert.deepEqual([await surface.lines(), await surface.told()], [["one", "two"], []]);
 });
 
 void it("a start model that fails too is told as it always was, and is not tried a third time", async () => {
@@ -130,18 +144,99 @@ void it("the tries Pi Roam makes by itself count as one silence", async () => {
   assert.deepEqual(surface.asked(), ["other", "other"]);
 });
 
-void it("a tool at work is no silent model", async () => {
+/** Every silence that is told on the surface from now on. */
+async function silences(surface: Awaited<ReturnType<typeof roam.surfaceOn>>) {
+  const heard = new Set<unknown>();
+  until((await surface.held()).silent, (now) => { if (now !== null) heard.add(now); return false; }, context).catch(() => undefined);
+  return heard;
+}
+/** A healthy model takes a while, though less than a silence. */
+const after200 = (answer: Answer) => async () => { await sleep(200); return answer; };
+
+void it("a tool at work is no silent model, nor is the healthy request after it", async () => {
   const surface = await roam.surfaceOn("other");
-  roam.answers["other"] = [{ run: `for (let left = 160; left > 0; left -= 1) await tools.${TOOLS}__read({}); return 1;` }];
-  const held = await surface.held();
-  const heard: unknown[] = [];
-  until(held.silent, (now) => { heard.push(now); return false; }, context).catch(() => undefined);
+  roam.answers["other"] = [{ run: `for (let left = 160; left > 0; left -= 1) await tools.${TOOLS}__read({}); return 1;` }, after200({ say: "" })];
+  const heard = await silences(surface);
   const from = Date.now();
   await surface.ask("a");
   await surface.ends("a");
   assert.ok(Date.now() - from > 1_000, "the tool was at work for longer than a silence");
   assert.deepEqual(surface.asked(), ["other", "other"]);
-  assert.deepEqual([...new Set(heard)], [null]);
+  assert.deepEqual([...heard], []);
+});
+
+void it("a turn of many short steps that takes longer than a silence is no silent model", async () => {
+  const surface = await roam.surfaceOn("other");
+  roam.answers["other"] = [...Array.from({ length: 6 }, () => after200({ run: "return 1;" })), after200({ say: "" })];
+  const heard = await silences(surface);
+  await surface.ask("a");
+  await surface.ends("a");
+  assert.equal(surface.asked().length, 7);
+  assert.deepEqual([...heard], []);
+});
+
+void it("a silent start model that a surface has think at its own level is tried again at that level", async () => {
+  const surface = await roam.surfaceOn("start", "low");
+  roam.answers["start"] = [new Promise<Answer>(() => undefined), inserts("one")];
+  await surface.ask("a");
+  const held = await surface.held();
+  const silent = await until(held.silent, (now) => now !== null, within("the silence", context));
+  assert.equal(silent?.from, silent?.to);
+  assert.deepEqual(await held.goOn({ task: silent?.task ?? 0 }, context), { went: true });
+  assert.deepEqual(words(await surface.ends("a")), ["done"]);
+  assert.deepEqual([surface.asked(), surface.thinking()], [["start", "start", "start"], ["low", "low", "low"]]);
+});
+
+void it("a start model that is no longer offered is not what a silent one goes on with: the surface's own is tried again", async () => {
+  await roam.offers("other");
+  try {
+    await offered("start", false);
+    const surface = await roam.surfaceOn("other");
+    roam.answers["other"] = [new Promise<Answer>(() => undefined), inserts("one")];
+    await surface.ask("a");
+    const held = await surface.held();
+    const silent = await until(held.silent, (now) => now !== null, within("the silence", context));
+    assert.deepEqual([silent?.from, silent?.to], ["other", "other"]);
+    assert.deepEqual(await held.goOn({ task: silent?.task ?? 0 }, context), { went: true });
+    assert.deepEqual(words(await surface.ends("a")), ["done"]);
+    assert.deepEqual(surface.asked(), ["other", "other", "other"]);
+  } finally {
+    await roam.offers("other", "start");
+    await offered("start", true);
+  }
+});
+
+void it("a person who stops Exo and one who presses the button at the same moment end the request once, and the act has one end", async () => {
+  const surface = await roam.surfaceOn("other");
+  roam.answers["other"] = [new Promise<Answer>(() => undefined)];
+  await surface.ask("a");
+  const held = await surface.held();
+  const silent = await until(held.silent, (now) => now !== null, within("the silence", context));
+  const stop = () => roam.server.host.root(async (ctx) => (await ctx.get(SessionControl, { session: surface.session })).stop({}, ctx), context);
+  const [{ went }] = await Promise.all([held.goOn({ task: silent?.task ?? 0 }, context), stop()]);
+  const end = words(await surface.ends("a"));
+  // Stopped after it went on, it is stopped all the same.
+  assert.ok(end.length === 1 && (went ? ["nothing to add", "stopped"] : ["stopped"]).includes(end[0] ?? ""), JSON.stringify({ went, end }));
+  if (!went) assert.deepEqual([surface.asked(), await surface.told()], [["other"], []]);
+});
+
+void it("a server that stops between the end of a silent request and going on goes on with it at its next start, once", async () => {
+  const surface = await roam.surfaceOn("other");
+  roam.answers["other"] = [inserts("one"), new Promise<Answer>(() => undefined)];
+  // The worker of the server that stops may take an answer with it, so the next has it too.
+  const two = { run: `const { revision, section } = await tools.${TOOLS}__read({}); return section.blocks.some(({ ref }) => ref === "two") || await tools.${TOOLS}__insert({ revision, blocks: [{ ref: "two", type: "text", value: { as: "plain" }, words: { "": "two" } }] });` };
+  roam.answers["start"] = [two, two, two];
+  await surface.ask("a");
+  const held = await surface.held();
+  const silent = await until(held.silent, (now) => now !== null, within("the silence", context));
+  const before = roam.model.givenUp();
+  held.goOn({ task: silent?.task ?? 0 }, context).catch(() => undefined);
+  await eventually("the request to be given up", () => roam.model.givenUp() > before);
+  await roam.restart();
+  assert.deepEqual(words(await surface.ends("a")), ["done"]);
+  assert.deepEqual(await surface.lines(), ["one", "two"]);
+  await until((await surface.held()).lines, (lines) => lines.length > 0, within("the line", context));
+  assert.deepEqual(await surface.told(), [{ why: "silent", from: "other", to: "start" }]);
 });
 
 void it("a turn whose worker dies as its model fails goes on all the same, and what the surface says outlives a restart until it is hidden", async () => {

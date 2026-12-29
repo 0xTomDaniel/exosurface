@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { constants, linkSync, readFileSync, renameSync } from "node:fs";
 import { access, lstat, open, readFile, realpath, rm, stat } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { NotKept } from "./contract.ts";
 import { withEntry } from "./entry.ts";
@@ -42,7 +42,7 @@ export async function replaced(path: string, before: Buffer | undefined, after: 
     const still = Date.now() - own.mtimeMs;
     if (still < STILL_MS) await sleep(Math.min(STILL_MS, STILL_MS - still), undefined, signal === undefined ? {} : { signal });
   }
-  const written = join(dirname(target), `.pi.json.${randomUUID()}`);
+  const written = join(dirname(target), `.${basename(target)}.${randomUUID()}`);
   try {
     const file = await open(written, "wx", 0o600);
     try {

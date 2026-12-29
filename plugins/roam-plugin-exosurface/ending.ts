@@ -185,14 +185,15 @@ export async function tellBroken(session: SessionId, conversation: Conversation,
 
 /** What a turn ends with when its model is why. */
 const OF_MODEL: ReadonlySet<string> = new Set(["model_error", "no_model"]);
-/** Has the round that ended at `task` go on from there: once, by the id Pi Roam keeps of it. False when another began since. */
-export const wentOn = (conversation: Conversation, task: number, context: Context): Promise<boolean> =>
+/** Has the round that ended at `task` go on from there: once, by the id Pi Roam keeps of it. Not when another began since. `before`: an earlier call had it go on. */
+export const wentOn = (conversation: Conversation, task: number, context: Context): Promise<{ went: boolean; before: boolean }> =>
   conversation.commit(async (tx) => {
     const { run, runFailure } = await tx.doc(LiveDoc, conversation.id);
     const requestId = `${WENT_ON}:${String(task)}`;
-    if (run !== undefined || runFailure?.taskId !== task || (await tx.submissionByRequest(conversation.id, requestId)) !== undefined) return false;
+    const before = (await tx.submissionByRequest(conversation.id, requestId)) !== undefined;
+    if (before || run !== undefined || runFailure?.taskId !== task) return { went: false, before };
     await conversation.admit(tx, { type: "continue", requestId });
-    return true;
+    return { went: true, before };
   }, context);
 
 /** The round under way and the task of its request, when its model has sent nothing for that; undefined when it sends or has answered, or a tool is at work. */
@@ -201,7 +202,7 @@ export const silentIn = async (tx: Pick<Tx, "doc">, conversationId: Conversation
   return run?.first !== undefined && generation !== undefined && generation.message === undefined && tools === undefined ? { round: run.first, task: run.taskId } : undefined;
 };
 /** Ends that request alone: the round is then Pi Roam's last failed one, with all that waits behind it. */
-export async function endSilent(durable: Pick<Harness, "commit" | "abortTask">, conversationId: ConversationId, task: number, ctx: Context): Promise<boolean> {
+export async function endSilent(durable: Pick<Harness, "commit" | "abortTask" | "waitForTask">, conversationId: ConversationId, task: number, ctx: Context): Promise<boolean> {
   // Pi Roam takes the two one after the other with nothing between. An answer that came before them is kept: the first then calls the second off.
   const { context, cancel } = withCancel(ctx);
   const still = durable.commit(async (tx) => {
@@ -209,7 +210,12 @@ export async function endSilent(durable: Pick<Harness, "commit" | "abortTask">, 
     if (!isSilent) cancel();
     return isSilent;
   }, ctx);
-  const ended = durable.abortTask(task as TaskId, context).then((how) => how === "marked", (error: unknown) => {
+  const ended = durable.abortTask(task as TaskId, context).then(async (how) => {
+    if (how !== "marked") return false;
+    // Marked is not over: only then has Pi Roam the round as one that failed, which can go on.
+    await durable.waitForTask(task as TaskId, ctx);
+    return true;
+  }).catch((error: unknown) => {
     if (context.abortSignal?.aborted === true && ctx.abortSignal?.aborted !== true) return false;
     throw error;
   });

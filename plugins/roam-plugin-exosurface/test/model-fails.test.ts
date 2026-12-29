@@ -51,7 +51,7 @@ async function broken() {
   await talk.say(ASKED, inserts("one"), { refuse: "No such model." });
   const task = await requestOf(talk.session);
   const choice = { provider: await providerOf(server, START.id), model: START.id as ModelId, thinking: "off" as const };
-  const wentOn = () => server.host.root(async (ctx) => (await ctx.get(ExoConversation, { session: talk.session })).wentOn({ task, model: choice }, ctx), context);
+  const wentOn = () => server.host.root(async (ctx) => (await ctx.get(ExoConversation, { session: talk.session })).wentOn({ task, model: choice }, ctx), context).then(({ went }) => ({ went }));
   const { read } = await clientOf(server, ann, talk.session);
   return { talk, wentOn, lines: async () => (await read()).blocks.map(({ ref }) => ref) };
 }
@@ -115,11 +115,14 @@ async function silent() {
   const exo = <T>(ask: (held: Awaited<ReturnType<typeof hold>>, ctx: Root) => Promise<T>) => server.host.root(async (ctx) => ask(await hold(ctx), ctx), context);
   type Root = Parameters<Parameters<typeof server.host.root>[0]>[0];
   const hold = (ctx: Root) => ctx.get(ExoConversation, { session: talk.session });
+  const own = { ...choice, provider: await providerOf(server, FAILS.id), model: FAILS.id as ModelId };
   const { read } = await clientOf(server, ann, talk.session);
   return {
     talk, says, answers: resolve,
+    /** Has it go on with its own model. */
+    triedAgain: () => exo((held, ctx) => held.wentOn({ task, model: own }, ctx)).then(({ went }) => ({ went })),
     end: () => exo((held, ctx) => held.endSilent({ task }, ctx)),
-    wentOn: () => exo((held, ctx) => held.wentOn({ task, model: choice }, ctx)),
+    wentOn: () => exo((held, ctx) => held.wentOn({ task, model: choice }, ctx)).then(({ went }) => ({ went })),
     lines: async () => (await read()).blocks.map(({ ref }) => ref),
   };
 }
@@ -144,6 +147,20 @@ void it("a request whose model says nothing is ended alone, and the turn goes on
     assert.deepEqual((await lines()).sort(), ["one", "two"]);
   } finally {
     talk.release();
+  }
+});
+
+void it("a request that was ended goes on at once, with nothing in between: the turn is over by then", async () => {
+  for (let n = 0; n < 5; n += 1) {
+    const { talk, says, end, triedAgain } = await silent();
+    try {
+      model.answers({ say: "Both are there." });
+      assert.deepEqual([await end(), await triedAgain()], [{ ended: true }, { went: true }]);
+      await answered(talk);
+      await says;
+    } finally {
+      talk.release();
+    }
   }
 });
 

@@ -2,11 +2,11 @@
 // this Pi's models.json lists, plain servers of the machine's mcp.json, and model and thinking of what new sessions start with. Never a
 // key, an address of a provider, a role or a sign-in. Only for a turn that an Admin of the Pi began by an act on the surface.
 //
-// One change at a time for the whole Pi. Each leaves a row in the store of way-back/, which is its line on the surface and what `undo` reads.
+// One change at a time for the whole Pi. Each has a row in the store of way-back/, kept before it is made: its line on the surface once it is, and what `undo` reads.
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { allow, BACKGROUND_CONTEXT, constant, deny, idOf, type SessionId, ThingsList, until, withAbortSignal, withTicks, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { allow, awaitWithContext, BACKGROUND_CONTEXT, constant, contribute, deny, idOf, reportError, type SessionId, ThingsList, until, uuidv7, withAbortSignal, withTicks, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { builtInKindOf, CompatibleKind, type ModelId, SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { callerKey, Gives, keyedThingId, OneThing, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
@@ -14,6 +14,7 @@ import { SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
 import { ExoConversation } from "../contract.ts";
 import { ModelsKind } from "../naming/contract.ts";
 import { startNow } from "../naming/models.ts";
+import { surfacesPlugin } from "../plugin.ts";
 import type { ServerCtx, ServerHost } from "../server-host.ts";
 import { StoreObject } from "../surface-store.ts";
 import type { Changed } from "../way-back/contract.ts";
@@ -30,11 +31,31 @@ const CALL_MS = 180_000;
 const MANY = 1_000;
 const ONLY_ADMIN = "only somebody who may change this Pi's settings can ask for that, by a request, a comment or a press on this surface.";
 
-/** What a change is remembered as; `done`: in words for Exo. */
-interface Made { readonly done: string; readonly changed?: Omit<Changed, "do"> }
+/** What there is to do. `done`: in words for Exo, once it is. */
+type Made = { readonly done: string } | { readonly done: string; readonly write: () => Promise<void>; readonly changed: Omit<Changed, "do" | "about"> };
 
 export function serveExoSettings(host: ServerHost): void {
   let last: Promise<unknown> = Promise.resolve();
+  /** Settles what a server that died left half way. What can't be looked at now is looked at before the next change. */
+  const settle = async (runtime: Config, ctx: ServerCtx) => {
+    const back = await ctx.get(WayBack, {});
+    const left = await back.unsettled({}, ctx);
+    // A server that just started may not have read models.json yet.
+    if (left.length > 0) await awaitWithContext(runtime.config.reconcile(ctx), ctx);
+    for (const row of left) {
+      const stands = await orNothing(settingsOf(row.session, runtime, ctx).then((settings) => settings.stands(row.what)));
+      if (stands !== undefined) await back.changed({ ...row, stands }, ctx);
+    }
+  };
+  contribute(host, surfacesPlugin.id("exo-settings-left"), (self) => {
+    const runtime = self.registry(ServerRuntime);
+    self.onLive((context) => {
+      const left = runtime.value.host.root((ctx) => settle(runtime.value, ctx), context).catch((error: unknown) => {
+        if (context.abortSignal?.aborted !== true) reportError("exosurface: what Exo last changed of the settings is not known", error);
+      });
+      last = Promise.all([last, left]);
+    });
+  });
   host.serve(
     ExoSettings,
     ({ session }, _caller, _admitted, self) => {
@@ -42,10 +63,21 @@ export function serveExoSettings(host: ServerHost): void {
       const answer = async (asked: Asked, ctx: ServerCtx): Promise<Told> => {
         try {
           if (asked.do !== "look" && !(await isAdmins(session, ctx))) throw new Refused(ONLY_ADMIN);
+          if (asked.do !== "look") await settle(runtime.value, ctx);
           const settings = await settingsOf(session, runtime.value, ctx);
-          const { done, changed } = await settings.make(asked);
-          if (changed !== undefined) await (await ctx.get(WayBack, {})).changed({ session, what: { do: "set", ...changed } }, ctx);
-          return { ok: true, done, now: await settings.now(asked.do === "look") };
+          const made = await settings.make(asked);
+          if ("write" in made) {
+            const back = await ctx.get(WayBack, {});
+            const row = { session, id: `set ${uuidv7()}`, what: { do: "set", ...made.changed } } as const;
+            // Kept before it is made: a server that dies in between finds it at its next start.
+            await back.changes(row, ctx);
+            try {
+              await made.write();
+            } finally {
+              await back.changed({ ...row, stands: await settings.stands(row.what) }, ctx);
+            }
+          }
+          return { ok: true, done: made.done, now: await settings.now(asked.do === "look") };
         } catch (error) {
           if (error instanceof Refused) return { ok: false, why: `Nothing was changed: ${error.message}` };
           throw error;
@@ -137,8 +169,7 @@ async function settingsOf(session: SessionId, { config }: Config, ctx: ServerCtx
     const before = await defaults.now();
     const said = choice === null ? "new surfaces start with what Pi Roam chooses" : `new surfaces start with ${choice.model}, thinking ${choice.thinking}`;
     if (isDeepStrictEqual(before, choice)) return { done: `${said}, already` };
-    await defaults.set(choice);
-    return { done: said, changed: { what: "default", name: choice?.model ?? "", more: choice?.thinking ?? "", back: { before, after: choice } } };
+    return { done: said, write: () => defaults.set(choice), changed: { what: "default", name: choice?.model ?? "", more: choice?.thinking ?? "", back: { before, after: choice } } };
   };
 
   const makes: Record<Exclude<Asked["do"], "look">, (asked: Asked) => Promise<Made>> = {
@@ -155,8 +186,7 @@ async function settingsOf(session: SessionId, { config }: Config, ctx: ServerCtx
       if (api === undefined) throw new Refused(`${id} was asked one question and did not answer.`);
       // What the start model can do, but not what it costs: that is not known of this one.
       const entry = { ...Object.fromEntries(Object.entries(plainOf(like)).filter(([field]) => field !== "cost")), id, name: id, api };
-      await saveModels(own, [...own.models, entry]);
-      return { done: `${id} answered a question and is there now`, changed: { what: "modelAdded", name: id, more: "", back: { entry } } };
+      return { done: `${id} answered a question and is there now`, write: () => saveModels(own, [...own.models, entry]), changed: { what: "modelAdded", name: id, more: "", back: { entry } } };
     },
     remove_model: async ({ model: id }) => {
       const own = await ownEntry();
@@ -164,10 +194,9 @@ async function settingsOf(session: SessionId, { config }: Config, ctx: ServerCtx
       const entry = own.models[at];
       if (id === undefined || entry === undefined) throw new Refused("no such model is there to remove.");
       await isKept(id);
-      await saveModels(own, own.models.filter((one) => one !== entry));
       // What may hold a key or an address is kept nowhere.
       const canBack = isDeepStrictEqual(plainOf(entry), entry);
-      return { done: `${id} is gone; a surface that used it goes on with ${own.start.model}${canBack ? "" : ". This cannot be undone: its entry had an address or headers of its own"}`, changed: { what: "modelRemoved", name: id, more: "", back: canBack ? { entry } : null } };
+      return { done: `${id} is gone; a surface that used it goes on with ${own.start.model}${canBack ? "" : ". This cannot be undone: its entry had an address or headers of its own"}`, write: () => saveModels(own, own.models.filter((one) => one !== entry)), changed: { what: "modelRemoved", name: id, more: "", back: canBack ? { entry } : null } };
     },
     set_default: async ({ model: id, thinking }) => {
       const before = await defaults.now();
@@ -187,8 +216,7 @@ async function settingsOf(session: SessionId, { config }: Config, ctx: ServerCtx
       const read = await serversFile();
       const servers = serversIn(read);
       if (Object.keys(servers).some((one) => isAlike(one, name))) throw new Refused("a server of that name is there already.");
-      await saveServers(read, { ...servers, [name]: entry });
-      return { done: `${name} is there; its tools come in a moment, if it answers`, changed: { what: "serverAdded", name, more: reachOf(entry) ?? "", back: { entry } } };
+      return { done: `${name} is there; its tools come in a moment, if it answers`, write: () => saveServers(read, { ...servers, [name]: entry }), changed: { what: "serverAdded", name, more: reachOf(entry) ?? "", back: { entry } } };
     },
     remove_mcp: async ({ name = "" }) => {
       const read = await serversFile();
@@ -196,8 +224,7 @@ async function settingsOf(session: SessionId, { config }: Config, ctx: ServerCtx
       if (!isObject(entry)) throw new Refused("no server of that name is there.");
       const reach = reachOf(entry);
       if (reach === null) throw new Refused("a person set that server up, and it may hold a key. A person can remove it.");
-      await saveServers(read, others);
-      return { done: `${name} is gone`, changed: { what: "serverRemoved", name, more: reach, back: { entry } } };
+      return { done: `${name} is gone`, write: () => saveServers(read, others), changed: { what: "serverRemoved", name, more: reach, back: { entry } } };
     },
     undo: async () => {
       const found = await back.lastChange({ session }, ctx);
@@ -218,31 +245,33 @@ async function settingsOf(session: SessionId, { config }: Config, ctx: ServerCtx
           const there = own.models.find((one) => one["id"] === name);
           if (what === "modelRemoved") {
             if (there !== undefined) throw since;
-            await saveModels(own, [...own.models, entry]);
-            return { done: `${name} is there again`, changed: { what: "modelAdded", name, more: "", back: null } };
+            return { done: `${name} is there again`, write: () => saveModels(own, [...own.models, entry]), changed: { what: "modelAdded", name, more: "", back: { entry } } };
           }
           if (!isDeepStrictEqual(there, entry)) throw since;
           await isKept(name);
-          await saveModels(own, own.models.filter((one) => one !== there));
-          return { done: `${name} is gone again`, changed: { what: "modelRemoved", name, more: "", back: null } };
+          return { done: `${name} is gone again`, write: () => saveModels(own, own.models.filter((one) => one !== there)), changed: { what: "modelRemoved", name, more: "", back: { entry } } };
         }
         const read = await serversFile();
         const { [name]: there, ...others } = serversIn(read);
         const more = reachOf(entry) ?? "";
         if (what === "serverRemoved") {
           if (Object.keys(others).some((one) => isAlike(one, name)) || there !== undefined) throw since;
-          await saveServers(read, { ...others, [name]: entry });
-          return { done: `${name} is there again`, changed: { what: "serverAdded", name, more, back: null } };
+          return { done: `${name} is there again`, write: () => saveServers(read, { ...others, [name]: entry }), changed: { what: "serverAdded", name, more, back: { entry } } };
         }
         if (!isDeepStrictEqual(there, entry)) throw since;
-        await saveServers(read, others);
-        return { done: `${name} is gone again`, changed: { what: "serverRemoved", name, more, back: null } };
+        return { done: `${name} is gone again`, write: () => saveServers(read, others), changed: { what: "serverRemoved", name, more, back: { entry } } };
       })();
-      return { ...made, ...(made.changed && { changed: { ...made.changed, of: id } }) };
+      return "write" in made ? { ...made, changed: { ...made.changed, of: id } } : made;
     },
   };
 
   return {
+    /** Whether just what Exo was about to write is there now: anything else is somebody's own, and no line or undo of Exo's may be about it. */
+    stands: async ({ what, name, back: made }: Changed): Promise<boolean> => {
+      if (what === "default") return made !== null && "after" in made && isDeepStrictEqual(await defaults.now(), made.after);
+      const there = what === "modelAdded" || what === "modelRemoved" ? (await ownEntry()).models.find((one) => one["id"] === name) : serversIn(await serversFile())[name];
+      return what === "modelRemoved" || what === "serverRemoved" ? there === undefined : made !== null && "entry" in made && isDeepStrictEqual(there, made.entry);
+    },
     make: (asked: Asked): Promise<Made> => (asked.do === "look" ? Promise.resolve({ done: "looked, nothing changed" }) : makes[asked.do](asked)),
     now: async (offers: boolean): Promise<Now> => {
       // Where there is nothing Exo may change, the rest is told all the same.

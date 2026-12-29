@@ -7,8 +7,14 @@ import { focusBeside } from "../editor/status-line.tsx";
 import { messages } from "../messages.ts";
 import { type Line, SurfaceModel } from "./contract.ts";
 
-/** The most lines at once. */
+/** The most lines at once, but for new MCP servers: nobody was asked before one was added, so its line stays until it is hidden. */
 const MOST = 3;
+const isServer = (line: Line) => line.do === "set" && line.what === "serverAdded";
+function newest(lines: readonly Line[]): readonly Line[] {
+  const others = lines.filter((line) => !isServer(line));
+  const gone = new Set(others.slice(0, Math.max(0, Math.min(others.length, lines.length - MOST))));
+  return lines.filter((line) => !gone.has(line));
+}
 /** The most of a server's address or program that is shown. */
 const LONG = 300;
 
@@ -22,11 +28,14 @@ export function useModelLines(session: SessionId, mayWrite: boolean): ReactNode 
   if (held === undefined) return null;
   const { silent } = held.data;
   // The foot stands over the surface: an older one comes when a newer is hidden.
-  const lines = held.data.lines.filter(({ id }) => !hidden.includes(id)).slice(-MOST);
+  const lines = newest(held.data.lines.filter(({ id }) => !hidden.includes(id)));
   if (silent === null && lines.length === 0) return null;
   const say = (line: Line) => {
-    if (line.do === "set" && (line.what === "modelAdded" || line.what === "modelRemoved")) return t(line.what, line.name);
-    if (line.do === "set") return t(line.what, line.name, line.more.length > LONG ? `${line.more.slice(0, LONG)}…` : line.more);
+    if (line.do === "set") {
+      const said = line.what === "modelAdded" || line.what === "modelRemoved" ? t(line.what, line.name)
+        : t(line.what, line.name, line.more.length > LONG ? `${line.more.slice(0, LONG)}…` : line.more);
+      return line.canUndo ? `${said} ${t("undoIt")}` : said;
+    }
     const { why, from, to } = line;
     return why === "failed" ? t("modelFailed", from, to) : from === to ? t("modelAgain", to) : t("modelLeft", from, to);
   };

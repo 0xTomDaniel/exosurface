@@ -2,8 +2,10 @@
 // Its turn goes on from the last step that was finished, in the same conversation, so what Exo changed before stands once.
 //
 // A row is saved before anything is done and says what was done after it: a server or a worker that stops in between goes on
-// with it, since the worker asks here about each turn that ended without an answer until it is told (`ending.ts`).
-import { allow, and, contribute, deny, EpochMs, epochNow, eq, forbidden, idOf, int, json, lit, map, method, nul, obj, opt, queries, query, SessionId, type Static, str, ThingsList, until, withTicks, type WorkspaceId, bool, nullable, union, uuidv7 } from "@earendil-works/pi-roam/v1";
+// with it, since the worker asks here about each turn that ended without an answer until it is told (`ending.ts`), and a server
+// that starts says of each row left open whether its turn went on.
+import { isDeepStrictEqual } from "node:util";
+import { allow, and, arr, contribute, deny, EpochMs, epochNow, eq, forbidden, idOf, int, json, lit, map, method, nul, obj, opt, queries, query, SessionId, type Static, str, ThingsList, reportError, until, withTicks, type WorkspaceId, bool, nullable, union } from "@earendil-works/pi-roam/v1";
 import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
@@ -30,6 +32,9 @@ const Lines = surfacesPlugin.table("lines", {
 
 const Silence = obj({ round: int(), task: int() });
 
+const change = { session: SessionId, id: str(), what: Changed };
+const Change = obj(change);
+
 /** The one place that sets a surface's model back, one at a time for each surface. */
 export const WayBack = surfacesPlugin.local("way-back", {
   version: 1,
@@ -42,8 +47,14 @@ export const WayBack = surfacesPlugin.local("way-back", {
     silence: method(obj({ session: SessionId, round: int(), task: int(), is: bool() }), nul()),
     goOn: method(obj({ session: SessionId, task: int() }), bool()),
     hide: method(obj({ session: SessionId, id: str() }), nul()),
-    /** Keeps what Exo changed of this Pi's settings from the surface, for its line there. */
-    changed: method(obj({ session: SessionId, what: Changed }), nul()),
+    /** Settles the turns that a server which stopped sent on and could not say so. */
+    takeUp: method(obj({}), nul()),
+    /** Keeps what Exo is about to change of this Pi's settings from the surface. */
+    changes: method(Change, nul()),
+    /** It was changed, and has its line there; or not, when it does not stand, and nothing is left of it. */
+    changed: method(obj({ ...change, stands: bool() }), nul()),
+    /** What Exo was about to change when a server died. */
+    unsettled: method(obj({}), arr(Change)),
     /** The newest change made from the surface that was not taken back, and is none that took one back; null: there is none. */
     lastChange: method(obj({ session: SessionId }), nullable(obj({ id: str(), what: Changed }))),
     forget: method(obj({ session: SessionId }), nul()),
@@ -53,7 +64,15 @@ export const WayBack = surfacesPlugin.local("way-back", {
 export function serveWayBack(host: ServerHost): void {
   serveSurfaceModel(host);
   // What it knows of silences is in memory alone, so it stays there.
-  contribute(host, surfacesPlugin.id("way-back-held"), (self) => { self.get(WayBack, {}); });
+  contribute(host, surfacesPlugin.id("way-back-held"), (self) => {
+    const back = self.get(WayBack, {});
+    const runtime = self.registry(ServerRuntime);
+    self.onLive((context) => {
+      void runtime.value.host.root((ctx) => back.takeUp({}, ctx), context).catch((error: unknown) => {
+        if (context.abortSignal?.aborted !== true) reportError("exosurface: whether a turn went on is not known", error);
+      });
+    });
+  });
   host.serve(WayBack, (_params, self) => {
     const rows = self.table(Lines);
     const runtime = self.registry(ServerRuntime);
@@ -80,21 +99,23 @@ export function serveWayBack(host: ServerHost): void {
       const id = `model ${String(what.task)}`;
       tx.put(rows, { session, id, at: (await tx.get(rows, { session, id }))?.at ?? epochNow(), what, shown });
     }, ctx);
-    /** Does what the row `what` says, from wherever it was left. `before`: what comes first; false calls it off. */
-    const go = async (session: SessionId, what: Went, server: ServerCtx, before = () => Promise.resolve(true)): Promise<boolean> => {
+    /** Does what the row `what` says, from wherever it was left. `before`: what comes first; false calls it off. `mayWait`: its request may not be over yet, and then the row stays open. */
+    const go = async (session: SessionId, what: Went, server: ServerCtx, before = () => Promise.resolve(true), mayWait = false): Promise<boolean> => {
       await put(session, what, false, server);
       if (!(await before())) {
         await self.tx((tx) => { tx.delete(rows, { session, id: `model ${String(what.task)}` }); return Promise.resolve(); }, server);
         return false;
       }
       const exo = await agentOf(session, server);
-      if (!isSame(exo.model, what.to)) await exo.choose(what.to);
-      const { went } = await (await server.get(ExoConversation, { session })).wentOn({ task: what.task, model: what.to }, server);
-      await put(session, { ...what, went }, what.why !== "changing", server);
+      if (!isDeepStrictEqual(exo.model, what.to)) await exo.choose(what.to);
+      const { went: now, before: already } = await (await server.get(ExoConversation, { session })).wentOn({ task: what.task, model: what.to }, server);
+      // Sent on by a server that stopped before it could say so here.
+      const went = now || already;
+      if (went || !mayWait) await put(session, { ...what, went }, went && what.why !== "changing", server);
       return went;
     };
     return {
-      lines: self.queries(rows, { map: ({ id, what }): Line => (what.do === "set" ? { id, do: what.do, what: what.what, name: what.name, more: what.more } : { id, do: what.do, why: what.why, from: what.from, to: what.to.model }), reads: ["id", "what"] }, {
+      lines: self.queries(rows, { map: ({ id, what }): Line => (what.do === "set" ? { id, do: what.do, what: what.what, name: what.name, more: what.more, canUndo: what.back !== null && what.of === undefined } : { id, do: what.do, why: what.why, from: what.from, to: what.to.model }), reads: ["id", "what"] }, {
         shown: ({ session }: { session: SessionId }) => query(Lines).where((row) => and(eq(row.session, session), eq(row.shown, true))).orderBy((row) => row.at, "asc"),
       }),
       silent: self.derive([silent], ([now]) => now),
@@ -114,7 +135,7 @@ export function serveWayBack(host: ServerHost): void {
         if (own === null) return false;
         const wasSent = (reason: Why) => all.some((what) => what.round === round && what.why === reason);
         const step = { do: "wentOn", round, task, from: own.model } as const;
-        if ((why === "none" || detail.includes(NOT_IN_FORCE)) && !wasSent("changing")) {
+        if ((why === "none" || PASSING.some((one) => detail.includes(one))) && !wasSent("changing")) {
           await runtime.value.config.check(server);
           if (await isOffered(session, own, server)) return go(session, { ...step, why: "changing", to: own }, server);
         }
@@ -127,24 +148,51 @@ export function serveWayBack(host: ServerHost): void {
         // A second press, before the worker has told that the silence is over.
         if (now?.task !== task || (await rowsOf(session, server)).some(({ what }) => what.do === "wentOn" && what.task === task)) return false;
         const { model: own } = await agentOf(session, server);
-        const to = (await startNow(server)) ?? own;
-        if (own === null || to === null) return false;
+        if (own === null) return false;
+        const to = await instead(session, own, server);
         return go(session, { do: "wentOn", why: "silent", round: now.round, task, from: own.model, to }, server, async () =>
           (await (await server.get(ExoConversation, { session })).endSilent({ task }, server)).ended);
       }, ctx),
+      takeUp: async (_asked, ctx) => {
+        const open = await self.tx(async (tx) => {
+          const all = [];
+          for await (const { session, what } of tx.rows(rows, query(Lines))) if (what.do === "wentOn" && what.went === undefined) all.push({ session, task: what.task });
+          return all;
+        }, ctx);
+        await Promise.all(open.map(({ session, task }) => inTurn(session, async (server) => {
+          const what = (await rowsOf(session, server)).map((row) => row.what).find((one) => one.do === "wentOn" && one.task === task);
+          if (what?.do === "wentOn" && what.went === undefined) await go(session, what, server, undefined, true);
+        }, ctx)));
+        return null;
+      },
       hide: ({ session, id }, ctx) => self.tx(async (tx) => {
         if ((await tx.get(rows, { session, id })) !== undefined) tx.update(rows, { session, id }, { shown: false });
         return null;
       }, ctx),
-      changed: ({ session, what }, ctx) => self.tx((tx) => {
+      changes: ({ session, id, what }, ctx) => self.tx((tx) => {
+        tx.put(rows, { session, id, at: epochNow(), what: { ...what, about: true }, shown: false });
+        return Promise.resolve(null);
+      }, ctx),
+      unsettled: (_asked, ctx) => self.tx(async (tx) => {
+        const all = [];
+        for await (const { session, id, what } of tx.rows(rows, query(Lines))) if (what.do === "set" && what.about === true) all.push({ session, id, what });
+        return all;
+      }, ctx),
+      changed: ({ session, id, what: noted, stands }, ctx) => self.tx((tx) => {
+        const what = { ...noted };
+        delete what.about;
+        if (!stands) {
+          tx.delete(rows, { session, id });
+          return Promise.resolve(null);
+        }
         const { of } = what;
         // The change that was taken back has no line any more: this one's says it.
         if (of !== undefined) tx.update(rows, { session, id: of }, { shown: false });
-        tx.put(rows, { session, id: `set ${uuidv7()}`, at: epochNow(), what, shown: true });
+        tx.put(rows, { session, id, at: epochNow(), what, shown: true });
         return Promise.resolve(null);
       }, ctx),
       lastChange: async ({ session }, ctx) => {
-        const all = (await rowsOf(session, ctx)).flatMap(({ id, what }) => (what.do === "set" ? [{ id, what }] : []));
+        const all = (await rowsOf(session, ctx)).flatMap(({ id, what }) => (what.do === "set" && what.about !== true ? [{ id, what }] : []));
         const over = new Set(all.map(({ what }) => what.of));
         // Its ids begin with their time.
         return all.filter(({ id, what }) => what.of === undefined && !over.has(id)).sort((one, two) => (one.id < two.id ? 1 : -1))[0] ?? null;
@@ -157,8 +205,8 @@ export function serveWayBack(host: ServerHost): void {
   });
 }
 
-/** What Pi Roam says of a request made while it reads a changed models.json: it has no code for it here. */
-const NOT_IN_FORCE = "kept-pending";
+/** What Pi Roam says of a request made while it reads a changed models.json, and of one its closing server cut: it has no code for either here. */
+const PASSING = ["kept-pending", "the link closed"];
 const isSame = (one: ModelChoice | null, other: ModelChoice) => one?.provider === other.provider && one.model === other.model;
 
 /** Takes the lines of a session deleted for good away. It may run more than once. */
@@ -184,6 +232,12 @@ async function agentOf(session: SessionId, ctx: ServerCtx) {
     /** Ends once its model is another than `id`. */
     leaves: async (id: string) => { await until(settings, (now) => { const one = chosen(now); return one != null && one.model !== id; }, ctx); },
   };
+}
+
+/** What a surface goes on with when its model `own` is silent: the start model, or `own` again, as it is set there, when that is the start model or the start model is not to be had. */
+async function instead(session: SessionId, own: ModelChoice, ctx: ServerCtx): Promise<ModelChoice> {
+  const start = await startNow(ctx);
+  return start !== null && !isSame(start, own) && (await isOffered(session, start, ctx)) ? start : own;
 }
 
 async function isOffered(session: SessionId, { provider, model }: ModelChoice, ctx: ServerCtx): Promise<boolean> {
@@ -212,8 +266,8 @@ function serveSurfaceModel(host: ServerHost): void {
       self.onLive((ctx) => runtime.value.host.root(async (server) => {
         for (let task = await until(now, (one) => one !== null, server); ; task = await until(now, (one) => one !== null && one.task !== task?.task, server)) {
           if (task === null) continue;
-          const [{ model }, start] = await Promise.all([agentOf(session, server), startNow(server)]);
-          if (model !== null) names.set({ task: task.task, from: model.model, to: (start ?? model).model });
+          const { model } = await agentOf(session, server);
+          if (model !== null) names.set({ task: task.task, from: model.model, to: (await instead(session, model, server)).model });
         }
       }, ctx));
       // A line that says what the surface stays on goes when somebody chooses another.
