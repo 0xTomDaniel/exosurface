@@ -61,7 +61,7 @@ function page(outline: string) {
     blocks, saved,
     /** Lets `ref` go at a place: what the document then holds, and the mark. */
     drop: (ref: Ref, x: number, y: number, wide = true) => {
-      const drop = dropAt({ blocks, ref }, { ...drawn, wide }, { x, y });
+      const drop = dropAt({ blocks, refs: [ref] }, { ...drawn, wide }, { x, y });
       assert.ok(drop);
       const edits = drop.edits(made());
       return { edits, mark: drop.mark, then: edits.length === 0 ? "as it was" : saved(edits) };
@@ -74,7 +74,7 @@ void it("a line goes between two others by one move, and its mark stands between
   assert.deepEqual(drop("a", 300, 45), { edits: [{ do: "move", ref: "a", parent: null, before: "c" }], mark: { left: 40, top: 39, width: 800, height: 3 }, then: "b a c d" });
   assert.equal(drop("a", 300, 500).then, "b c d a");
   assert.deepEqual(drop("b", 300, 25).edits, [], "let go where it stands");
-  assert.equal(dropAt({ blocks: page("a").blocks, ref: "gone" }, { rectOf: () => undefined, page: rect(0, 0, 1, 1), wide: true }, { x: 0, y: 0 }), undefined);
+  assert.equal(dropAt({ blocks: page("a").blocks, refs: ["gone"] }, { rectOf: () => undefined, page: rect(0, 0, 1, 1), wide: true }, { x: 0, y: 0 }), undefined);
 });
 
 void it("at a line's right edge it makes columns, at the columns' right edge one more, up to four", () => {
@@ -104,6 +104,11 @@ void it("a heading goes with its section, and never into it", () => {
   assert.equal(drop("1b", 800, 5).then, "new1 new1/new2 new2/one new2/1a new2/1c new1/new3 new3/1b two 2a");
 });
 
+void it("a heading goes beside the heading right below it, each with its section", () => {
+  const { drop } = page("a\none h2\nb\ntwo h2\nc");
+  assert.equal(drop("one", 800, 65).then, "a new1 new1/new2 new2/two new2/c new1/new3 new3/one new3/b");
+});
+
 void it("acceptance-item: a step goes among the steps of its own drawing and nowhere else, wherever it is let go; one step up or down too", () => {
   const { blocks, drop, saved } = page("a\nt steps\n  1 item\n  2 item\n  3 item\n  4 item\nk columns\n  l column\n    b\n  r column\n    u steps\n      5 item\n      6 item");
   const now = (steps: string) => `a t ${steps} k k/l l/b k/r r/u u/5 u/6`;
@@ -116,7 +121,7 @@ void it("acceptance-item: a step goes among the steps of its own drawing and now
       assert.ok(then === "as it was" || [now("t/2 t/1 t/3 t/4"), now("t/1 t/3 t/2 t/4"), now("t/1 t/3 t/4 t/2")].includes(then), `${String(x)}, ${String(y)}: ${then}`);
     }
   assert.match(drop("5", 100, 5).then, / u\/5 u\/6$|^as it was$/, "one in a column stays in its drawing too");
-  assert.deepEqual([step(blocks, "2", "down"), step(blocks, "1", "up"), step(blocks, "4", "down")], [{ do: "move", ref: "2", parent: "t", before: "4" }, null, null]);
+  assert.deepEqual([step(blocks, ["2"], "down"), step(blocks, ["1"], "up"), step(blocks, ["4"], "down")], [[{ do: "move", ref: "2", parent: "t", before: "4" }], [], []]);
   assert.equal(saved([{ do: "move", ref: "2", parent: "t", before: "4" }]), now("t/1 t/3 t/2 t/4"));
 });
 
@@ -126,7 +131,7 @@ void it("rule: a line in a card goes among the lines of its card, and one of the
     for (let y = -20; y < 200; y += 5) assert.match(drop("1", x, y).then, /^(as it was|a c (c\/\d ?){3} b)$/);
   assert.equal(drop("1", 300, 500).then, "a c c/2 c/3 c/1 b");
   for (let y = -20; y < 200; y += 5) assert.doesNotMatch(drop("a", 300, y).then, /\/a/);
-  assert.deepEqual([step(blocks, "3", "up"), step(blocks, "3", "down")], [{ do: "move", ref: "3", parent: "c", before: "2" }, null]);
+  assert.deepEqual([step(blocks, ["3"], "up"), step(blocks, ["3"], "down")], [[{ do: "move", ref: "3", parent: "c", before: "2" }], []]);
 });
 
 void it("rule: steps, rows and the lines of a card have a handle; the points of a line chart have none", () => {
@@ -153,8 +158,8 @@ void it("the document takes every place that is offered for any block", () => {
 void it("one step up or down: a line past one block, a heading with its section past a whole section", () => {
   const { blocks, saved } = page("intro\none h2\n1a\ntwo h2\n2a\n2b");
   const go = (ref: Ref, way: "up" | "down") => {
-    const edit = step(blocks, ref, way);
-    return edit === null ? null : saved([edit] as Parameters<typeof saved>[0]);
+    const edits = step(blocks, [ref], way);
+    return edits.length === 0 ? null : saved(edits);
   };
   assert.equal(go("2a", "down"), "intro one 1a two 2b 2a");
   assert.equal(go("2a", "up"), "intro one 1a 2a two 2b");
@@ -167,7 +172,7 @@ void it("rule: one of a kept group takes the group along, and nothing steps into
   const { blocks, drop } = page("a\nb\nh h2\nc\nd\ne");
   const by = { kind: "person", person: "ann", name: "Ann" } as const;
   const kept = blocks.map((block) => ({ ...block, keep: ["b", "h"].includes(block.ref) ? { what: "words", by, group: "g" } as const : ["d", "e"].includes(block.ref) ? { what: "words", by, group: "i" } as const : null }));
-  const before = (ref: Ref, way: "up" | "down") => { const edit = step(kept, ref, way); return edit?.do === "move" ? edit.before : edit; };
+  const before = (ref: Ref, way: "up" | "down") => { const [edit = null] = step(kept, [ref], way); return edit?.do === "move" ? edit.before : edit; };
   assert.deepEqual([before("h", "up"), before("h", "down"), before("a", "down"), before("c", "up"), before("c", "down"), before("e", "up"), before("d", "down")], ["a", "d", "c", "b", null, "c", null]);
   assert.equal(drop("a", 300, 45).then, "b a h c d e");
 });

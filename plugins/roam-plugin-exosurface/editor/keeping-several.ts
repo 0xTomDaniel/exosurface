@@ -21,6 +21,10 @@ export interface SeveralOptions {
 export interface Several {
   /** Chooses `ref`; from now on a tap on another handle chooses all up to it. */
   start(ref: Ref): void;
+  /** Chooses the blocks from one to the other, as they were before an item of their menu ended it. */
+  choose(one: Ref, other: Ref): void;
+  /** The chosen blocks, in reading order. */
+  chosen(): readonly Ref[];
   /** The blocks were just drawn. */
   drawn(): void;
 }
@@ -57,7 +61,10 @@ export function openSeveral({ box, frames, blocks, mayChange, offered, signal }:
   let chosen: readonly MenuBlock[] = [];
 
   const draw = () => {
+    const were = chosen;
     chosen = from !== undefined && to !== undefined && mayChange() ? between(blocks(), from, to) : [];
+    // It is about those that were chosen when it opened.
+    if (were.length !== chosen.length || were.some(({ ref }, n) => ref !== chosen[n]?.ref)) menu.close();
     if (chosen.length === 0) {
       to = undefined;
       isTapping = false;
@@ -87,7 +94,7 @@ export function openSeveral({ box, frames, blocks, mayChange, offered, signal }:
   const isChosen = (ref: Ref) => chosen.some((block) => block.ref === ref);
   const isOurs = (ref: Ref, { shiftKey }: MouseEvent) => shiftKey || isTapping || (to !== undefined && isChosen(ref));
 
-  // Before the handle hears it, which would drag the block or open its own menu.
+  // Before the handle hears it, which would drag the block or open its own menu. One that is chosen it drags with the others.
   box.addEventListener("pointerdown", (event) => {
     const handle = handleAt(event.target);
     const ref = handle && refOf(handle);
@@ -97,6 +104,7 @@ export function openSeveral({ box, frames, blocks, mayChange, offered, signal }:
       from = ref;
       return;
     }
+    if (!event.shiftKey && isChosen(ref)) return;
     // The cursor stays in the line it is in.
     event.preventDefault();
     event.stopPropagation();
@@ -106,6 +114,8 @@ export function openSeveral({ box, frames, blocks, mayChange, offered, signal }:
     const ref = handle && refOf(handle);
     if (!ref || !mayChange() || !isOurs(ref, event)) return;
     event.stopPropagation();
+    // A pointer's press on a chosen one is told by its end, as on any other: after a finger's drag the browser makes no click of the next.
+    if (!event.shiftKey && event.detail > 0 && isChosen(ref)) return;
     if (!event.shiftKey && isChosen(ref)) menu.open(handle, { title: `${String(chosen.length)} selected`, items: offered(chosen).map((item) => ("run" in item ? { ...item, run: () => { end(); item.run(); } } : item)) });
     else choose(from ?? ref, ref);
   }, { capture: true, signal });
@@ -146,6 +156,8 @@ export function openSeveral({ box, frames, blocks, mayChange, offered, signal }:
       isTapping = true;
       choose(ref, ref);
     },
+    choose,
+    chosen: () => chosen.map(({ ref }) => ref),
     drawn: draw,
   };
 }

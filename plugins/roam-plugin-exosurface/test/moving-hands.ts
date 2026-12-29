@@ -31,6 +31,10 @@ export function handleOn(browser: Browser) {
   };
   const itemOf = (name: string) => `[...${MENU}.querySelectorAll("[role=menuitem]")].find((item) => item.textContent === ${JSON.stringify(name)})`;
   const items = () => browser.evaluate<readonly string[]>(`[...(${MENU}?.querySelectorAll("[role=menuitem]") ?? [])].map((item) => item.textContent)`);
+  const placeAt = async (to: To): Promise<Point> => {
+    const target = await box("above" in to ? to.above : "below" in to ? to.below : to.rightOf);
+    return "above" in to ? { x: target.left + 60, y: target.top + 2 } : "below" in to ? { x: target.left + 60, y: target.bottom - 2 } : { x: target.right - 20, y: (target.top + target.bottom) / 2 };
+  };
   let at: Point = { x: 0, y: 0 };
   /** Drags the handle of a block to a place, and holds it there. */
   const lift = async (ref: string, to: To) => {
@@ -42,16 +46,27 @@ export function handleOn(browser: Browser) {
     await mouse("mouseMoved", from, 0);
     await mouse("mousePressed", from);
     await mouse("mouseMoved", { x: from.x + 4, y: from.y + 8 });
-    const target = await box("above" in to ? to.above : "below" in to ? to.below : to.rightOf);
-    at = "above" in to ? { x: target.left + 60, y: target.top + 2 } : "below" in to ? { x: target.left + 60, y: target.bottom - 2 } : { x: target.right - 20, y: (target.top + target.bottom) / 2 };
+    at = await placeAt(to);
     await mouse("mouseMoved", at);
   };
-  const letGo = () => mouse("mouseReleased", at);
+  /** Until a click is heard again: the page swallows those that the browser makes of a drag's end, until a timer that may wait for the next frame. */
+  const settled = () => browser.evaluate("new Promise((done) => { requestAnimationFrame(() => { requestAnimationFrame(() => { setTimeout(done); }); }); })");
+  const letGo = async () => {
+    await mouse("mouseReleased", at);
+    await settled();
+  };
   return {
     handle, there, mouse, middle, items, lift, letGo, touch: tap,
     drag: async (ref: string, to: To) => {
       await lift(ref, to);
       await letGo();
+    },
+    /** The same with a finger. */
+    dragByFinger: async (ref: string, to: To) => {
+      await there(ref, true);
+      const from = await middle(handle(ref));
+      for (const [type, points] of [["touchStart", [from]], ["touchMove", [{ x: from.x + 4, y: from.y + 8 }]], ["touchMove", [await placeAt(to)]], ["touchEnd", []]] as const) await browser.call("Input.dispatchTouchEvent", { type, touchPoints: points });
+      await settled();
     },
     /** The blocks shown as lifted. */
     lifted: () => browser.evaluate<readonly string[]>(`[...document.querySelectorAll(".sheet .lift")].map((one) => one.dataset.id)`),

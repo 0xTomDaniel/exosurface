@@ -21,6 +21,7 @@ import { letterAt, openMarkedLines } from "./marked-lines.ts";
 import { besideMarks, withoutMarks } from "./word-marks.ts";
 import { openHandles } from "./moving-handles.ts";
 import { toldOf } from "./moving-items.ts";
+import { headsOf } from "./moving.ts";
 import { type Marker, markerBehind, markerIn, markerTyped, openPriorityTags, typedPriority } from "./priority.ts";
 import { suggestibleSaid as valueSaid, type SurfaceBlock } from "./surface-page.ts";
 import { editOf, fieldAt, lineAt, type SharedText, typeIn, type Typing, writeField } from "./typed.ts";
@@ -804,28 +805,31 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     getSelection()?.collapse(line.firstChild ?? line, Math.min(at, line.textContent.length));
     line.scrollIntoView({ block: "nearest" });
   };
+  /** One act of the handles; `moved`: the blocks it moves, as Exo hears of them. */
+  const byHandle = (edits: readonly (Edit | ValueEdit)[], moved: readonly Ref[], caret?: Ref, at = 0) => {
+    const isDone = byPerson(toldOf(shown, edits), () => {
+      const sent = did(edits);
+      show();
+      return sent;
+    }, { moved });
+    // What the person chose stands, whatever marker they typed before.
+    if (isDone) for (const edit of edits) if (edit.do === "priority") marked.delete(edit.ref);
+    if (isDone && caret !== undefined) putCaret(caret, at);
+  };
   const menuPage: MenuPage = {
     selectMore: (ref) => { several.start(ref); },
+    select: (one, other) => { several.choose(one, other); },
     words, newRef, notDone, blocks: () => shown, revision: () => copy.revision,
     comment: (ref) => { comments.comment(ref); },
-    act: (edits, caret, at = 0) => {
-      const { refs, moved } = toldOf(shown, edits);
-      const isDone = byPerson(refs, () => {
-        const sent = did(edits);
-        show();
-        return sent;
-      }, { moved });
-      // What the person chose stands, whatever marker they typed before.
-      if (isDone) for (const edit of edits) if (edit.do === "priority") marked.delete(edit.ref);
-      if (isDone && caret !== undefined) putCaret(caret, at);
-    },
+    act: (edits, caret, at) => { byHandle(edits, [], caret, at); },
+    move: (refs, edits, caret) => { byHandle(edits, headsOf(shown, refs), caret); },
   };
   const several = openSeveral({ box, frames: drawing.frames, blocks: () => shown, mayChange: () => mayType, offered: (chosen) => {
     // Nothing is offered for what cannot be seen.
     folds.open(chosen.map(({ ref }) => ref));
     return itemsOfSeveral(chosen, menuPage);
   }, signal: life.signal });
-  const handles = openHandles({ box, scroller, frames: drawing.frames, mayChange: () => mayType, signal: life.signal, ...menuPage });
+  const handles = openHandles({ box, scroller, frames: drawing.frames, chosen: () => several.chosen(), mayChange: () => mayType, signal: life.signal, ...menuPage });
   /** Does what the rules (writing.ts) say of a key, a pick or a paste; false: nothing. */
   const press = (what: Act, selection: Selection): boolean => {
     const blocks = draft === undefined ? shown : [...shown, draftBlock(draft)];
@@ -969,7 +973,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== "z" || event.isComposing || event.defaultPrevented) return;
     if (!(target instanceof Element) || isWritingValue(target)) return;
     // Any other field, as the title or a comment, keeps the browser's own undo; and so does a page that shows another surface.
-    const isOurs = isInLines(target) || (!isField(target) && (target === document.body || box.parentElement?.contains(target) === true));
+    const isOurs = isInLines(target) || (!isField(target) && (target.contains(box) || box.parentElement?.contains(target) === true));
     if (isOurs) goBack(event, event.shiftKey);
   }), { signal: life.signal });
   // From the browser's menu, and the keys that are only some systems'.

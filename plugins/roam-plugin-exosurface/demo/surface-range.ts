@@ -1,7 +1,9 @@
 // The step `range` of demo/surface: Ann, 1100 pixels wide with a mouse, and Bob, 390 wide with a finger, select several blocks of one
-// surface of a real Pi Roam server and delete them by one press in their menu. Every check is what both pages show.
+// surface of a real Pi Roam server and delete them by one press in their menu. Then they move several together: with the mouse, with
+// the keyboard alone, with a finger, and a line with a heading and its section. Every check is what both pages show.
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import type { BlockBody } from "../editor/blocks.ts";
 import { insert, plain } from "../test/every-kind.ts";
 import { KEEP, keepingOn } from "../test/keeping-hands.ts";
 import { handleOn } from "../test/moving-hands.ts";
@@ -12,6 +14,9 @@ const LINES = [["bags", "Pack bags"], ["train", "Book the train"], ["door", "Loc
 const ALL = LINES.map(([, words]) => words);
 const LEFT = ["Pack bags", "Go"];
 const CHOSEN = ["train", "door", "keys"];
+const heading: BlockBody = { type: "text", text: true, value: { as: "heading", level: 2 } };
+const SECTIONS = [["food", "Food", heading], ["bread", "Bread", plain], ["milk", "Milk", plain], ["way", "The way", heading], ["ticket", "Buy a ticket", plain]] as const;
+const BELOW = SECTIONS.map(([, words]) => words);
 
 export async function range(pictures: string): Promise<void> {
   const surface = await openSurface(LINES.map(([ref, words]) => insert(ref, plain, { "": words })), WIDE);
@@ -92,5 +97,76 @@ export async function range(pictures: string): Promise<void> {
   } finally {
     await surface.close();
   }
+  await movingSeveral(pictures, check);
   console.log(`pictures: ${pictures}`);
+}
+
+async function movingSeveral(pictures: string, check: (id: string, what: string) => void): Promise<void> {
+  const surface = await openSurface([...LINES.map(([ref, words]) => insert(ref, plain, { "": words })), ...SECTIONS.map(([ref, words, body]) => insert(ref, body, { "": words }))], WIDE);
+  try {
+    const { browser } = surface;
+    const bob = await surface.another("Bob");
+    await bob.browser.size(NARROW);
+    const [hers, his] = [keepingOn(browser), keepingOn(bob.browser)];
+    const [hand, finger] = [handleOn(browser), handleOn(bob.browser)];
+    const both = async (lines: readonly string[]) => { for (const one of [hers, his]) await one.shows(lines); };
+    const picture = async (name: string, on = browser) => {
+      for (const colors of ["dark", "light"] as const) {
+        await on.colorScheme(colors);
+        await on.screenshot(join(pictures, `range-${name}-${on === browser ? "1100" : "390"}-${colors}.png`));
+      }
+    };
+    const moved = ["Pack bags", "Go", "Book the train", "Lock the door", "Leave the keys", ...BELOW];
+    const { revision } = await surface.exo.read();
+    await hers.hold("train", "shift");
+    await hers.hold("keys", "shift");
+    await hand.lift("door", { below: "go" });
+    assert.deepEqual(await hand.lifted(), CHOSEN);
+    await picture("lifted");
+    await hand.letGo();
+    await both(moved);
+    assert.equal((await surface.exo.read()).revision, revision + 1);
+    await picture("moved");
+    check("acceptance-range-move", "Ann drags three selected lines below the fifth by the handle of one: both see them there in their order, and the document has one act more");
+    await undoingOn(browser).undo();
+    await both([...ALL, ...BELOW]);
+    await undoingOn(browser).redo();
+    await both(moved);
+
+    await surface.press("Escape");
+    await hers.chosen([]);
+    await browser.evaluate(`${hand.handle("train")}.focus()`);
+    for (let more = 0; more < 2; more++) await hers.shiftArrow("ArrowDown");
+    await hers.chosen(CHOSEN);
+    await hand.arrow("ArrowUp");
+    await both([...ALL, ...BELOW]);
+    for (const [name, lines] of [["Move down", moved], ["Move up", [...ALL, ...BELOW]]] as const) {
+      await hers.chosen(CHOSEN);
+      await surface.press("Enter");
+      await hand.byKeys(surface.press, name);
+      await both(lines);
+    }
+    check("acceptance-range-keys", "with the keyboard alone she selects them and moves them back by the arrow, then down and up again by their menu; they stay selected");
+
+    await finger.tap("train", "Select more");
+    await his.hold("keys", "tap");
+    await finger.dragByFinger("train", { below: "go" });
+    await both(moved);
+    await picture("moved", bob.browser);
+    await undoingOn(bob.browser).undo();
+    await both([...ALL, ...BELOW]);
+    check("acceptance-range-move", "Bob drags them with a finger, and takes it back");
+
+    await surface.press("Escape");
+    await surface.putCaret("bags");
+    await hers.hold("go", "shift");
+    await hers.hold("food", "shift");
+    await hand.drag("go", { below: "ticket" });
+    await both(["Pack bags", "Book the train", "Lock the door", "Leave the keys", "The way", "Buy a ticket", "Go", "Food", "Bread", "Milk"]);
+    await picture("heading");
+    check("acceptance-range-heading", "a selected line and heading dragged below another section stand there with both lines under the heading");
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
 }

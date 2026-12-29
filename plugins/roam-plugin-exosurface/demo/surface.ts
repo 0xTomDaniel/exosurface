@@ -39,7 +39,8 @@
 //          and four blocks are kept as one, filled by Exo and copied blank.
 //   menu   demo/surface-menu.ts: two people comment, turn lines into other kinds and duplicate blocks by the handle's menu, tag lines with a priority and sort them.
 //   range  demo/surface-range.ts: Ann and Bob each delete three selected lines by one press and take it back; with a kept line among them nothing
-//          goes. Pictures at both widths, in light and dark.
+//          goes. Then they move three together, by mouse, keys and finger, and a line with a whole section. Pictures at both widths, in
+//          light and dark.
 //   ask    asks Exo at the circle and by @Exo, and shows its answers: demo/surface-ask.ts.
 //   blank  an empty surface has the cursor when a row opens it, shows Exo's first lines at its top, and has the circle at its place
 //          above the bottom, at 1100 by 1300 and at 390 by 844 (surface-blank.ts).

@@ -30,8 +30,8 @@ export interface Did extends Sent {
   readonly made?: readonly Ref[];
   /** Those whose words it writes or takes away: only there can taking it back make letters anew. */
   readonly writes?: readonly Ref[];
-  /** The block the person moved. */
-  readonly moved?: Ref | undefined;
+  /** The blocks the person moved, as one. */
+  readonly moved?: readonly Ref[] | undefined;
   readonly cleared?: boolean | undefined;
   /** Called each time it is taken back, or done again. */
   readonly turned?: () => void;

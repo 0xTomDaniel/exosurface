@@ -44,7 +44,7 @@ type State = NonNullable<ChangedState["now"]>;
 /** A priority or a Keep that is not there is null. */
 type Told = Partial<Omit<State, "priority" | "keep"> & { readonly [K in "priority" | "keep"]: State[K] | null }>;
 interface Change {
-  /** None for blocks removed, or taken back, together: they are `refs`. */
+  /** None for blocks removed, moved, or taken back, together: they are `refs`. */
   readonly ref?: string;
   readonly refs?: readonly string[];
   readonly number?: number;
@@ -114,18 +114,22 @@ function notTaken({ ref, words, exos, now, beside }: NotTaken): Change {
 }
 
 /**
- * The changes among `blocks` that Exo does not know, in their order, then those removed: several of them are one; and last
+ * The changes among `blocks` that Exo does not know, in their order, several that only moved as one where the first of them is; then those removed: several of them are one; and last
  * what was taken `back` of its own, told by an act of the person `teller`, and its values that were `overruled`. `refs` are only those of `blocks`.
  */
 export function changesOf(blocks: readonly ChangedState[], back: readonly TakenBack[] = [], teller = "", overruled: readonly NotTaken[] = []): { readonly refs: readonly string[]; readonly changes: readonly Change[] } {
   const all = blocks.flatMap((block) => {
     const change = changeOf(block);
-    return change === undefined ? [] : [{ ref: block.ref, change, gone: block.now === null }];
+    return change === undefined ? [] : [{ ref: block.ref, change, gone: block.now === null, only: block.now !== null && change.how === movedOf(block.now) }];
   });
+  const moved = all.filter(({ only }) => only);
+  const how = moved.every(({ change }) => change.how === "moved") ? "moved" : "moved, each heading with its section";
+  const asOne: Change = { how, number: moved.length, refs: moved.map(({ ref }) => ref) };
+  const stay = all.flatMap((one) => (one.gone ? [] : moved.length < 2 || !one.only ? [one.change] : one === moved[0] ? [asOne] : []));
   const gone = all.filter(({ gone }) => gone);
   const together: Change[] = gone.length > 1 ? [{ how: "removed", number: gone.length, refs: gone.map(({ ref }) => ref) }] : gone.map(({ change }) => change);
   let left = WHOLE;
-  const changes = [...all.filter(({ gone }) => !gone).map(({ change }) => change), ...together, ...back.flatMap((one) => backOf(one, teller)), ...overruled.map(notTaken)].map((change) => {
+  const changes = [...stay, ...together, ...back.flatMap((one) => backOf(one, teller)), ...overruled.map(notTaken)].map((change) => {
     left -= JSON.stringify(change).length;
     if (left >= 0) return change;
     return Object.fromEntries(Object.entries(change).filter(([part]) => part !== "before" && part !== "now")) as unknown as Change;
