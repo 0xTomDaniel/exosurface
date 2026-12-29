@@ -13,7 +13,7 @@ import { StoreObject } from "../surface-store.ts";
 import { SurfaceThreads } from "../surface-threads-contract.ts";
 import { insert, plain } from "./every-kind.ts";
 import { storedAct, storedRows } from "./stored.ts";
-import { clientOf, exoOf, opened, personAt, startServer } from "./support.ts";
+import { clientOf, exoOf, opened, personAt, startServer, namedAct } from "./support.ts";
 
 let model: ScriptedModel;
 let server: TestServer;
@@ -36,7 +36,7 @@ beforeEach(async () => {
   server = await startServer();
   ann = await personAt(server, "Ann");
   session = await startSession(server, ann, model);
-  const drawn = await (await clientOf(server, exoOf(session), session)).act(
+  const drawn = await (await clientOf(server, exoOf(session), session)).actIn(0,
     insert("costs", heading, { "": "Costs" }), insert("budget", plain, { "": "Budget: 900" }),
     insert("days", heading, { "": "Days" }), insert("itinerary", plain, { "": "Rome, then Bari" }),
     insert("go", { type: "button", text: true, value: { action: "book", sends: [], look: "primary" } }, { "": "Book it" }),
@@ -69,7 +69,7 @@ async function eventually(what: string, done: () => Promise<boolean> | boolean):
 const answers = (count: number) => eventually(`${String(count)} answers`, async () =>
   (await kept()).messages.filter((line) => line.includes(", Exo: ")).length === count && model.requests.at(-1)?.messages.at(-1)?.role === "tool");
 const sectionsIn = (words: string) =>
-  (dataIn(words, "surface-start") as { sections: { ref: string; blocks: { ref: string }[] }[] }).sections.map(({ ref, blocks }) => [ref, ...blocks.map((block) => block.ref)]);
+  (dataIn(words, "surface") as { sections: { ref: string; blocks: { ref: string }[] }[] }).sections.map(({ ref, blocks }) => [ref, ...blocks.map((block) => block.ref)]);
 
 void it("roam-page-turns#acceptance-queued-pages, acceptance-answer-here: takes two comments sent before the first answer to Exo in order, once each, with block, section and thread; each reply is in its own thread", async () => {
   const { comment } = await actsOf(ann);
@@ -86,11 +86,11 @@ void it("roam-page-turns#acceptance-queued-pages, acceptance-answer-here: takes 
   await answers(3);
   const turns = turnsOf(model);
   // Four would be one sent twice, or a correction for the words after a reply.
-  assert.deepEqual(turns.map((words) => dataIn(words, "surface-act")), [
+  assert.deepEqual(turns.map(namedAct), [
     { act: "one", kind: "comment", ref: "budget", thread: "t-budget" }, { act: "two", kind: "comment", ref: "itinerary", thread: "t-days" }, { act: "three", kind: "comment", ref: "budget", thread: "t-budget" },
   ]);
   for (const words of turns) {
-    assert.match((dataIn(words, "surface-start") as { answer: string }).answer, /sees only the surface.*end the turn without any words/);
+    assert.match((dataIn(words, "surface") as { answer: string }).answer, /sees only the surface.*end the turn without any words/);
     assert.doesNotMatch(actIn(words), /sees only the surface/, "never as the person's own words");
   }
   assert.deepEqual(turns.map(sectionsIn), [[["costs", "costs", "budget"]], [["days", "days", "itinerary", "go"]], [["costs", "costs", "budget"]]]);
@@ -106,7 +106,7 @@ void it("roam-page-turns#acceptance-queued-pages, acceptance-answer-here: takes 
 
 void it("roam-page-turns#acceptance-isolation: a question goes to Exo in the session it was asked in, and its answer too, while the person opens another of theirs with the same block", async () => {
   const other = await startSession(server, ann, model);
-  assert.ok((await (await clientOf(server, exoOf(other), other)).act(insert("budget", plain, { "": "Budget: 500" }))).ok);
+  assert.ok((await (await clientOf(server, exoOf(other), other)).actIn(0, insert("budget", plain, { "": "Budget: 500" }))).ok);
   const client = await server.client(ann, context);
   const answer = model.hold();
   assert.deepEqual(await (await actsOf(ann)).comment({ cause: "one", page: "a page", message: "m1", text: "Too much?", on: { block: "budget", thread: "t-budget" } }, context), { ok: true });
@@ -144,7 +144,7 @@ void it("gives Exo the thread so far and one line for each other open topic on t
     others: [{ thread: "t-two", by: "Ann", text: "In euros?" }],
   });
   assert.deepEqual(sectionsIn(last), [], "the block's section went with it");
-  assert.deepEqual((dataIn(last, "surface-start") as { index: { ref: string }[] }).index.map(({ ref }) => ref), ["costs", "days"]);
+  assert.deepEqual((dataIn(last, "surface") as { index: { ref: string }[] }).index.map(({ ref }) => ref), ["costs", "days"]);
   assert.equal((await kept()).messages.at(-1), "t-one on budget, Exo: About t-one");
 });
 
@@ -163,9 +163,9 @@ void it("tells a reply on a joined line with the line its words went to at last,
   assert.deepEqual(await say("three", { thread: "t-days" }), { ok: true });
   await answers(3);
   const [, joined = "", gone = ""] = turnsOf(model);
-  assert.deepEqual(dataIn(joined, "surface-act"), { act: "two", kind: "comment", ref: "budget", thread: "t-days" });
+  assert.deepEqual(namedAct(joined), { act: "two", kind: "comment", ref: "budget", thread: "t-days" });
   assert.deepEqual(sectionsIn(joined), [["costs", "costs", "budget", "go"]]);
-  assert.deepEqual(dataIn(gone, "surface-act"), { act: "three", kind: "comment", ref: null, thread: "t-days" });
+  assert.deepEqual(namedAct(gone), { act: "three", kind: "comment", ref: null, thread: "t-days" });
   assert.deepEqual(sectionsIn(gone), []);
   assert.deepEqual((await kept()).messages.filter((line) => line.includes("Exo")), Array(3).fill("t-days on itinerary, Exo: About t-days"));
   assert.deepEqual(server.errors, []);

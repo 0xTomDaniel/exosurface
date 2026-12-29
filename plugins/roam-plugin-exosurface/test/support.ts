@@ -86,7 +86,7 @@ export async function clientOf(server: Pick<Server, "client">, who: PiRoamPrinci
     letGo: (one: Pick<Parameters<typeof letGo>[0], "ref" | "field" | "value">) => letGo({ ...one, ...from }, context),
     finish: (id: string) => finish({ id, ...from }, context),
     endRound: (round: number) => endRound({ round }, context),
-    /** Takes `edits` in a round of Exo's other than the one it names by itself. */
+    /** Takes `edits` in a round of Exo's other than the one it names by itself; 0 is before any turn of the session's worker, whose rounds are small numbers too. */
     actIn: (round: number, ...edits: Edits) => operate({ id: randomUUID(), seen: live.value.revision, round, edits }, context),
     version: (id: string) => version({ id }, context),
     text: async (ref: string, slot = "") => textOf(await host.get(SurfaceWords, { session, ref, slot, page }, context), context),
@@ -122,4 +122,13 @@ function textOf(held: HeldWords, context: typeof BACKGROUND_CONTEXT = BACKGROUND
       return { batch, send: (sent: ReturnType<typeof batch>) => held.wordsEdit(sent, context), type: (text: string) => held.wordsEdit(batch(text), context) };
     },
   };
+}
+
+/** The act that the words Exo got are for, as its `surface-act` names it, but for when it was said, which every one has; null in words of no act. */
+export function namedAct(words: string): Readonly<Record<string, unknown>> | null {
+  const found = /<surface-act>(.*?)<\/surface-act>/s.exec(words)?.[1];
+  if (found === undefined) return null;
+  const { said, ...act } = JSON.parse(found) as Readonly<Record<string, unknown>>;
+  if (!/^[A-Z][a-z]{2} \d{4}-\d\d-\d\d \d\d:\d\d [+-]\d\d:\d\d$/.test(String(said))) throw new Error(`no day beside ${JSON.stringify(act)}`);
+  return act;
 }

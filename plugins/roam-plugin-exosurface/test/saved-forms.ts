@@ -44,10 +44,10 @@ export async function addForms(): Promise<readonly string[]> {
 const short = (name: string) => name.slice(surfacesPlugin.name.length + 1);
 
 /** In the place of the runtime, the harness and the settings a session's worker has, which the worker facet's objects wait for: nothing here uses them. */
-const worker = defineFacet((host) => { 
+const worker = defineFacet((host) => {
   host.serve(WorkerRuntime, { compose: () => ({}) as never });
   host.serve(SessionHarness, { compose: () => undefined });
-  host.serve(SessionSettings, { compose: () => null });
+  host.serve(SessionSettings, { compose: () => undefined });
 });
 
 /** Runs `work` on Pi Roam's test host with `facet` as this plugin's server facet. */

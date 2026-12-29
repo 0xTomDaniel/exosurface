@@ -188,6 +188,13 @@ runDemo(async () => {
     assert.deepEqual(blocks.flatMap(({ ref, words }) => (ref.startsWith("fare") ? [words[""]] : [])), Array.from({ length: fares }, () => "1.40 euro"));
     say(when, `Exo found the fare in its own history and wrote "1.40 euro" on the surface; the turn took ${tookLast}`);
   };
+  /** Exo finds by its own surface's search what the person said on it, with the date, which Pi Roam's history search does not have (#709). */
+  const saidHere = async (when: string) => {
+    const [, found] = await took(() => ask("NEWWORDS Look once more", { run: `const { said } = await tools.exosurface__surfaces__tools__search({ words: "umbrellas" }); return JSON.stringify(said);` }, { say: "" }));
+    const told = wordsOf(model.requests.at(-1)?.messages.findLast(({ role }) => role === "tool") ?? { role: "" });
+    assert.match(told, /"at":"[A-Z][a-z]{2} \d{4}-\d\d-\d\d \d\d:\d\d [+-]\d\d:\d\d","words":"NEWWORDS third: umbrellas\?"\}\],"next":null/, told);
+    say(when, `Exo found what was said on the surface, with its date, by the surface's own search; the turn took ${found}`);
+  };
   await lookedUp("now");
   for (let n = 0; n < 6; n += 1) await ask(`NEWWORDS more ${String(n)} ${"plan ".repeat(3_800)}`);
   const summed = asides.length;
@@ -195,6 +202,7 @@ runDemo(async () => {
   assert.ok(asides.length > summed, "the chat was not compacted");
   assert.doesNotMatch(JSON.stringify(asides), /OLDWORDS question|LEFTBEHIND|SUMMARYWORDS/);
   await lookedUp("after a compaction");
+  await saidHere("after a compaction");
 
   const now = await shown(ferry);
   await first.stop();
@@ -220,6 +228,7 @@ runDemo(async () => {
   host = await roam.client(roam.owner, context);
   assert.deepEqual(await shown(ferry), now);
   await lookedUp("after Pi Roam's backup and restore on an empty machine");
+  await saidHere("after Pi Roam's backup and restore on an empty machine");
   await see(second, quiet, "restored", WIDE, "Where do we stay", "Book it");
   say("ok", "earlier-chat");
 });
