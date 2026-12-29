@@ -1,6 +1,6 @@
 // What was said in the conversation a surface's Exo works in, and in Exo's comments there, found by words, on the session's worker. The
 // comments come from their own rows, as the conversation has only the scripts that wrote them. Pi Roam's own history search leaves out what a person said on the surface, as its index takes only Pi Roam's own kinds of entries, and gives no date (#709). This
-// keeps no index: each search reads the transcript, 28,000 entries in a third of a second.
+// keeps no index: each search reads the transcript, 28,000 entries in less than half a second.
 import { createHash } from "node:crypto";
 import type { Context, Static } from "@earendil-works/pi-roam/v1";
 import { INPUT_ENTRY, inputAuthor } from "@earendil-works/pi-roam/v1/harness";
