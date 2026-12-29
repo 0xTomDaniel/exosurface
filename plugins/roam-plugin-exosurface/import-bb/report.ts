@@ -43,7 +43,7 @@ export function report({ unread, empty, archived, fileless, unknown }: Pick<Foun
       ...(one.into === "new" ? [] : [one.pages.length === 0 ? "left as it is" : `${pagesOf(one.pages.map(({ at: page }) => page))} came now, after what stands there`]),
       ...(one.taken.length === 0 ? [] : [`${pagesOf(one.taken)} taken away since, not brought again`]),
       ...(one.standIns.length === 0 ? [] : [`${pagesOf(one.standIns)} NOT THERE: only a line that says so`]),
-      ...(one.placed ? [] : [one.into === "Home" ? "Home was talked in already: BB's old Home chat has no place above it" : "IT HAS NO PLACE for BB's chat"]),
+      ...(one.placed ? [] : [one.into === "Home" ? "Exo was used on Home already, so BB's old Home chat cannot be added for Exo to look up" : "BB'S CHAT CANNOT BE ADDED there for Exo to look up"]),
     ];
     const said = there.map((what) => `${what}; `).join("");
     if (one.pages.length === 0) return [`${surface}: ${there.join("; ")}`];
