@@ -14,13 +14,14 @@ import { isAtTop, steady } from "./steady.ts";
 import { openSuggestions, type Suggested, valueIn } from "./suggestion.ts";
 import { type Live, type News, type Shown, SurfaceCopy } from "./surface-copy.ts";
 import { type DrawingOptions, openDrawing, type SurfaceDrawing } from "./surface-drawing.tsx";
-import { type MenuBlock, type MenuPage, openBlockMenu } from "./block-menu.ts";
-import { allButKept, inGroup, isKept, keepSeveral, openKeptLook } from "./keeping.ts";
+import { itemsOfSeveral, type MenuBlock, type MenuPage, openBlockMenu } from "./block-menu.ts";
+import { allButKept, inGroup, isKept, openKeptLook } from "./keeping.ts";
 import { openSeveral } from "./keeping-several.ts";
 import { letterAt, openMarkedLines } from "./marked-lines.ts";
 import { besideMarks, withoutMarks } from "./word-marks.ts";
 import { openHandles } from "./moving-handles.ts";
 import { toldOf } from "./moving-items.ts";
+import { headsOf } from "./moving.ts";
 import { type Marker, markerBehind, markerIn, markerTyped, openPriorityTags, typedPriority } from "./priority.ts";
 import { suggestibleSaid as valueSaid, type SurfaceBlock } from "./surface-page.ts";
 import { editOf, fieldAt, lineAt, type SharedText, typeIn, type Typing, writeField } from "./typed.ts";
@@ -140,6 +141,10 @@ export interface LivePage {
   renewed(): void;
   /** Where the person's cursor is; undefined when it is in no text. */
   cursor(): (CursorPlace & Pick<LeftCursor, "isNew">) | undefined;
+  /** The blocks the person selected, in reading order; empty: none. */
+  chosen(): readonly Ref[];
+  /** Ends that selection. */
+  endChoice(): void;
   /** Puts the cursor before letter `at` of the first line that takes it; false: none does. */
   toFirst(at: number): boolean;
   /** Asks for what the page before left as soon as this one can tell what may be typed in: its letters go in their line, or back to the person, and the cursor where it was if it `stays`. */
@@ -804,28 +809,31 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     getSelection()?.collapse(line.firstChild ?? line, Math.min(at, line.textContent.length));
     line.scrollIntoView({ block: "nearest" });
   };
+  /** One act of the handles; `moved`: the blocks it moves, as Exo hears of them. */
+  const byHandle = (edits: readonly (Edit | ValueEdit)[], moved: readonly Ref[], caret?: Ref, at = 0) => {
+    const isDone = byPerson(toldOf(shown, edits), () => {
+      const sent = did(edits);
+      show();
+      return sent;
+    }, { moved });
+    // What the person chose stands, whatever marker they typed before.
+    if (isDone) for (const edit of edits) if (edit.do === "priority") marked.delete(edit.ref);
+    if (isDone && caret !== undefined) putCaret(caret, at);
+  };
   const menuPage: MenuPage = {
     selectMore: (ref) => { several.start(ref); },
-    words, newRef, blocks: () => shown, revision: () => copy.revision,
+    select: (one, other) => { several.choose(one, other); },
+    words, newRef, notDone, blocks: () => shown, revision: () => copy.revision,
     comment: (ref) => { comments.comment(ref); },
-    act: (edits, caret, at = 0) => {
-      const { refs, moved } = toldOf(shown, edits);
-      const isDone = byPerson(refs, () => {
-        const sent = did(edits);
-        show();
-        return sent;
-      }, { moved });
-      // What the person chose stands, whatever marker they typed before.
-      if (isDone) for (const edit of edits) if (edit.do === "priority") marked.delete(edit.ref);
-      if (isDone && caret !== undefined) putCaret(caret, at);
-    },
+    act: (edits, caret, at) => { byHandle(edits, [], caret, at); },
+    move: (refs, edits, caret) => { byHandle(edits, headsOf(shown, refs), caret); },
   };
   const several = openSeveral({ box, frames: drawing.frames, blocks: () => shown, mayChange: () => mayType, offered: (chosen) => {
     // Nothing is offered for what cannot be seen.
     folds.open(chosen.map(({ ref }) => ref));
-    return keepSeveral(chosen, menuPage);
+    return itemsOfSeveral(chosen, menuPage);
   }, signal: life.signal });
-  const handles = openHandles({ box, scroller, frames: drawing.frames, mayChange: () => mayType, signal: life.signal, ...menuPage });
+  const handles = openHandles({ box, scroller, frames: drawing.frames, chosen: () => several.chosen(), mayChange: () => mayType, signal: life.signal, ...menuPage });
   /** Does what the rules (writing.ts) say of a key, a pick or a paste; false: nothing. */
   const press = (what: Act, selection: Selection): boolean => {
     const blocks = draft === undefined ? shown : [...shown, draftBlock(draft)];
@@ -969,7 +977,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== "z" || event.isComposing || event.defaultPrevented) return;
     if (!(target instanceof Element) || isWritingValue(target)) return;
     // Any other field, as the title or a comment, keeps the browser's own undo; and so does a page that shows another surface.
-    const isOurs = isInLines(target) || (!isField(target) && (target === document.body || box.parentElement?.contains(target) === true));
+    const isOurs = isInLines(target) || (!isField(target) && (target.contains(box) || box.parentElement?.contains(target) === true));
     if (isOurs) goBack(event, event.shiftKey);
   }), { signal: life.signal });
   // From the browser's menu, and the keys that are only some systems'.
@@ -1352,6 +1360,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       const selected = getSelection();
       return on instanceof HTMLElement && on.matches(".txt") && selected?.rangeCount ? { ref, slot: on.dataset["slot"] ?? "", at: startIn(on, selected.getRangeAt(0)), isNew: ref === draft } : undefined;
     },
+    chosen: () => several.chosen(),
+    endChoice: () => { several.end(); },
     toFirst(at) {
       const first = [...shown.map(({ ref }) => ref), ...(draft === undefined ? [] : [draft])].find(takesCursor);
       if (!mayType || first === undefined) return false;

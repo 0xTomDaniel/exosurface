@@ -77,8 +77,8 @@
     "acceptance-finished-change": {
       "status": "built",
       "pr": 600,
-      "record": "20261229T151430Z-bec8fe9c",
-      "commit": "b7aac86d164a87689978acb5893392536ae8a004",
+      "record": "20261229T160434Z-9d51dfdd",
+      "commit": "e9235471a519d7241b0c2d9e73bdf1f900cc2292",
       "tests": [
         "plugins/roam-plugin-exosurface/test/finished-change.test.ts",
         "plugins/roam-plugin-exosurface/test/look.test.ts",
@@ -138,8 +138,8 @@
     "acceptance-answer": {
       "status": "built",
       "pr": 660,
-      "record": "20261229T151432Z-87cb1fbb",
-      "commit": "b7aac86d164a87689978acb5893392536ae8a004",
+      "record": "20261229T160435Z-1dc72c71",
+      "commit": "e9235471a519d7241b0c2d9e73bdf1f900cc2292",
       "tests": [
         "plugins/roam-plugin-exosurface/test/press.test.ts"
       ]
