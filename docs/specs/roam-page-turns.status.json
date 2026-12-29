@@ -83,8 +83,13 @@
       ]
     },
     "acceptance-turn-context": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 755,
+      "record": "20261229T213241Z-4cc40c3e",
+      "commit": "6b2550fb1a881164e0acd7a3f86469208357b171",
+      "tests": [
+        "plugins/roam-plugin-exosurface/test/turn-start.test.ts"
+      ]
     },
     "acceptance-isolation": {
       "status": "built",
