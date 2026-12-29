@@ -1,7 +1,8 @@
 // What is done on a session's live document, on the server: a person's acts for Exo, and Exo's reading and changes. Each is one save
 // of the document's store; the rows beside it are made here, by `rowsOf`.
 import { isDeepStrictEqual } from "node:util";
-import { allow, deny, forbidden, invalid, type SessionId, type Static } from "@earendil-works/pi-roam/v1";
+import { allow, deny, forbidden, invalid, SessionRequests, type SessionId, type Static } from "@earendil-works/pi-roam/v1";
+import { RequestOutcomeOf } from "@earendil-works/pi-roam/v1/server";
 import type { Block, Shown, Surface } from "../roam-page-code/built/live-document.js";
 import { startPart } from "../roam-page-code/built/live-sections.js";
 import { writeEdits } from "../roam-page-code/built/live-write.js";
@@ -14,7 +15,7 @@ import { HoldingMost, wordsSought } from "./holding-most.ts";
 import { changeEdits, insertEdits, markEdits, moveEdits, removeEdits, starting, threadWritten, valueEdits, type Write, writtenBack } from "./exo-form.ts";
 import { cursorsOf } from "./exo-cursor.ts";
 import { changesOf, knownOf, withChanges } from "./finished.ts";
-import { isUnanswered, letIn, mayLive } from "./access.ts";
+import { isUnanswered, isYes, letIn, mayLive } from "./access.ts";
 import { openPagesOf } from "./open-page.ts";
 import { pausesOf } from "./pause.ts";
 import type { ServerHost, ServerTx } from "./server-host.ts";
@@ -442,6 +443,28 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           });
           if (!told.ok) throw invalid("args", told.say);
           return told.value;
+        },
+        whoAnswered: async ({ requests }, ctx) => {
+          if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo asks who answered it");
+          const asked = () => { if (!isYes(mayRead.value)) throw invalid("args", "You have no access to this surface."); };
+          asked();
+          const told = await Promise.all(requests.map(async (request) => {
+            try {
+              // Pi Roam tells a session's worker of that session's own requests alone, and refuses any other.
+              await (await ctx.get(SessionRequests, { session })).read({ request }, ctx);
+              const outcome = (await ctx.get(RequestOutcomeOf, { request })).outcome.value;
+              if (outcome.kind !== "resolved") return null;
+              // A question is over with its first answer.
+              const [answer] = outcome.answers;
+              return { ...(answer?.name !== undefined && { who: answer.name }), at: answer?.at ?? outcome.at };
+            } catch (error) {
+              // Whatever is wrong with one of them, a search goes on without its name; the end of the turn ends it.
+              if (ctx.abortSignal?.aborted) throw error;
+              return null;
+            }
+          }));
+          asked();
+          return told;
         },
         insert: (change, ctx) => draw(change, insertEdits, ctx),
         change: (change, ctx) => draw(change, changeEdits, ctx),

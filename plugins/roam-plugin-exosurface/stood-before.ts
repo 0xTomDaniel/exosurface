@@ -16,8 +16,11 @@ import { whenOf } from "./when.ts";
 export type Stood = Static<typeof StoodForm>;
 type Hit = Stood["found"][number];
 type Doing = Hit["wrote"];
-/** Where the list goes on: after the text `key`, which the version of revision `last` was the last to have. A version made since changes neither. */
-interface Cursor { readonly last: number; readonly key: string }
+/**
+ * Where the list goes on: after the text at `key`, which a version of revision `last` was the last to have. That tells it from every
+ * other: a surface says the same in all versions of one revision. `newest`: the revision of the newest version at the first part.
+ */
+interface Cursor { readonly newest: number; readonly last: number; readonly key: string }
 /** What it reads beside the surface as it stands. */
 interface Reads {
   steps(): Promise<{ readonly steps: readonly Step[]; readonly unreadable: boolean }>;
@@ -28,8 +31,8 @@ interface Reads {
 const nameOf = (words: string): string => createHash("sha256").update(words).digest("base64url").slice(0, 16);
 /** The `next` of a part of what stood with these `words`; undefined for any other. */
 export function stoodAfter(after: string | undefined, words: string): Cursor | undefined {
-  const [, name, last, key] = /^stood (\S+) (\d+) (.+)$/s.exec(after ?? "") ?? [];
-  return name === nameOf(words) && key !== undefined ? { last: Number(last), key } : undefined;
+  const [, name, newest, last, key] = /^stood (\S+) (\d+) (\d+) (.+)$/s.exec(after ?? "") ?? [];
+  return name === nameOf(words) && key !== undefined ? { newest: Number(newest), last: Number(last), key } : undefined;
 }
 
 /** A text by its block and its slot, as an operation names it: a cell of a row as `cell:<field>`, what an input holds as `value`. */
@@ -45,6 +48,8 @@ function valueIn(value: Readonly<Record<string, unknown>>, slot: string): string
   const cell = (fields as Readonly<Record<string, FieldValue>>)[slot.slice("cell:".length)];
   return cell && shown(cell);
 }
+/** The slots a block's value may show. */
+const valuesIn = (value: Readonly<Record<string, unknown>>): readonly string[] => ["value", ...Object.keys(value["fields"] ?? {}).map((field) => `cell:${field}`)];
 type Component = Extract<StoredPart, { component: unknown }>["component"];
 const isItems = (component: Component): boolean => extended(component["@metadata"], "exosurface_items") !== undefined;
 
@@ -63,13 +68,15 @@ function textsOf(component: Component, drawn?: Component): (readonly [string, st
   return [...words, ...values].filter(([, text]) => text !== "");
 }
 
-/** A text while it had the words: `from` the first version to the `last`, by their places; `went`: the first without it, undefined while the newest has it. `said`: each text it was, from which version on, "" while it was away; `text`: the last with the words. */
-interface Span { readonly from: number; last: number; went: number | undefined; text: string; readonly said: { readonly at: number; readonly text: string }[] }
+/** While one place said `text`: `from` the first version to the `last`, by their places; `went`: the first without it, undefined while the newest has it. */
+interface Span { readonly text: string; readonly from: number; /** The version it came in last. */ came: number; last: number; went: number | undefined }
+/** The most earlier texts told of one place; the versions have the others. */
+const EACH = 3;
 
-/** Every text that ever had the words in a version. Others are served while it looks. */
-async function spansOf(steps: readonly Step[], sought: RegExp): Promise<ReadonlyMap<string, Span>> {
-  const spans = new Map<string, Span>();
-  /** What each source, a part or a table with its rows, says now that has the words, and how many say the same text. */
+/** What each place said in the versions, each text once, as far as `isAsked`. Others are served while it looks. */
+async function spansOf(steps: readonly Step[], isAsked: (key: string, text: string) => boolean): Promise<ReadonlyMap<string, readonly Span[]>> {
+  const spans = new Map<string, Span[]>();
+  /** What each source, a part or a table with its rows, says now of what is asked for, and how many say the same text. */
   const said = new Map<unknown, (readonly [string, string])[]>();
   const standing = new Map<string, { many: number; text: string }>();
   const tables = new Map<string, { table?: Component; drawn?: Component }>();
@@ -80,7 +87,7 @@ async function spansOf(steps: readonly Step[], sought: RegExp): Promise<Readonly
       if (one !== undefined && --one.many === 0) standing.delete(key);
       dirty.add(key);
     }
-    const its = texts.filter(([, text]) => sought.test(text));
+    const its = texts.filter(([key, text]) => text !== "" && isAsked(key, text));
     if (its.length === 0) said.delete(source); else said.set(source, its);
     for (const [key, text] of its) {
       standing.set(key, { many: (standing.get(key)?.many ?? 0) + 1, text });
@@ -115,21 +122,19 @@ async function spansOf(steps: readonly Step[], sought: RegExp): Promise<Readonly
       says(id, table === undefined ? [] : textsOf(table, drawn));
     }
     for (const key of dirty) {
-      const [now, span] = [standing.get(key), spans.get(key)];
-      if (now !== undefined) {
-        if (span === undefined) spans.set(key, { from: at, last: at, went: undefined, text: now.text, said: [{ at, text: now.text }] });
-        else {
-          [span.went, span.text] = [undefined, now.text];
-          if (span.said.at(-1)?.text !== now.text) span.said.push({ at, text: now.text });
-        }
-      } else if (span !== undefined && span.went === undefined) {
-        [span.went, span.last] = [at, at - 1];
-        span.said.push({ at, text: "" });
-      }
+      const [now, its] = [standing.get(key)?.text, spans.get(key) ?? []];
+      const was = its.find(({ went }) => went === undefined);
+      if (was?.text === now) continue;
+      if (was !== undefined) [was.went, was.last] = [at, at - 1];
+      if (now === undefined) continue;
+      const again = its.find(({ text }) => text === now);
+      if (again === undefined) its.push({ text: now, from: at, came: at, last: at, went: undefined });
+      else [again.went, again.came] = [undefined, at];
+      spans.set(key, its);
     }
     await letOthers();
   }
-  for (const span of spans.values()) if (span.went === undefined) span.last = steps.length - 1;
+  for (const span of [...spans.values()].flat()) if (span.went === undefined) span.last = steps.length - 1;
   return spans;
 }
 
@@ -137,40 +142,22 @@ type Changed = OperationRow["changed"][number];
 type State = Pick<NonNullable<Changed["was"]>, "changedBy" | "at" | "changedBefore">;
 const whoIs = (author: OperationRow["author"]): string => (author.kind === "exo" ? "Exo" : author.name);
 
-/**
- * One part of the texts that had `words` in a version and stand so no more in `blocks`, the surface now, the last to go first. One
- * that came whole to another place no earlier than it went from its own, alone or among other words, as when a line is joined to
- * another, stands there still. One split in the middle stands whole nowhere, and is found.
- */
-export async function stoodBefore(words: string, { letters, after }: { readonly letters: number; readonly after: Cursor | undefined }, blocks: readonly Shown[], reads: Reads): Promise<Stood> {
+/** What an answer on the surface found, as far as it says which text it is. A value has no `slot`. */
+interface Match { readonly ref: string; readonly slot?: string; readonly excerpt: string }
+
+/** What the versions and the operations have of the texts of `blocks`, the surface now, that have `words`, and of those that had them. */
+export async function pastOf(words: string, blocks: readonly Shown[], reads: Reads) {
   const sought = soughtIn(words);
   const { steps, unreadable } = await reads.steps();
   const now = new Map(blocks.map((block) => [block.ref, block]));
   const textNow = (ref: string, slot: string) => { const block = now.get(ref); return block && (block.words[slot] ?? valueIn(block.value, slot)); };
-  /** Each text that stands now and has the words, by `keyOf`. */
-  const standing = blocks.flatMap(({ ref, words: its, value }) => {
-    const values = ["value", ...Object.keys((value["fields"] as object | undefined) ?? {}).map((field) => `cell:${field}`)].map((slot) => [slot, valueIn(value, slot) ?? ""] as const);
-    return [...Object.entries(its), ...values].filter(([, text]) => sought.test(text)).map(([slot, text]) => [keyOf(ref, slot), text] as const);
-  });
-  const order = (one: Cursor, other: Cursor) => (one.last === other.last ? (one.key < other.key ? -1 : one.key > other.key ? 1 : 0) : other.last - one.last);
-  const spans = await spansOf(steps, sought);
-  /** The first version since which the text at `key` has had `text` in it. One that has it since the newest version is in none. */
-  const cameTo = (key: string, text: string): number => {
-    const said = spans.get(key)?.said ?? [];
-    return said[said.findLastIndex((one) => !one.text.includes(text)) + 1]?.at ?? steps.length;
-  };
-  const hasMoved = ({ text, went = steps.length }: Span) => standing.some(([key, there]) => there.includes(text) && cameTo(key, text) >= went);
-  const letOthers = othersTurn();
-  const gone: (readonly [string, Span])[] = [];
-  for (const one of spans) {
-    const { ref, slot } = placeOf(one[0]);
-    if (!sought.test(textNow(ref, slot) ?? "") && !hasMoved(one[1])) gone.push(one);
-    await letOthers();
-  }
-  const all = gone
-    .map(([key, span]) => ({ key, span, last: steps[span.last]?.revision ?? 0 }))
-    .filter((one) => after === undefined || order(after, one) < 0)
-    .toSorted(order);
+  const order = (one: Omit<Cursor, "newest">, other: Omit<Cursor, "newest">) => (one.last === other.last ? (one.key < other.key ? -1 : one.key > other.key ? 1 : 0) : other.last - one.last);
+  const nowAt = (key: string) => { const { ref, slot } = placeOf(key); return textNow(ref, slot)?.trimEnd() ?? ""; };
+  /** The blocks one of whose own texts has the words now: a time is asked for by the words of its step. */
+  const matching = new Set(blocks.flatMap(({ ref, words: said, value }) => ([...Object.values(said), ...valuesIn(value).map((one) => valueIn(value, one) ?? "")].some((text) => sought.test(text)) ? [ref] : [])));
+  const isAsked = (key: string, text: string) => sought.test(text) || matching.has(placeOf(key).ref);
+  const spans = await spansOf(steps, isAsked);
+  const newestNow = steps.at(-1)?.revision ?? 0;
 
   const known = new Map<string, Promise<readonly OperationRow[]>>();
   const between = (from: number, to: number) => {
@@ -179,18 +166,16 @@ export async function stoodBefore(words: string, { letters, after }: { readonly 
     known.set(name, its);
     return its;
   };
-  const about = async (key: string, { from, last, went, text }: Span): Promise<Hit | undefined> => {
+  /** The acts after `from` up to `to` that changed the block. */
+  const actsOn = async (ref: string, from: number, to: number) => (await between(from, to)).flatMap((act) => act.changed.filter((one) => one.ref === ref).map((change) => ({ act, change })));
+  /** Who gave the place `key` its `text`, or took it away; `all`: the acts there that may say it, `gone`: the block when it went. */
+  const doing = (key: string, text: string, all: Awaited<ReturnType<typeof actsOn>>, gone: RemovedRow | null) => {
     const { ref, slot } = placeOf(key);
-    const [first, final, without] = [steps[from], steps[last], went === undefined ? undefined : steps[went]];
-    if (first === undefined || final === undefined) return undefined;
-    const has = (said: string | undefined) => said !== undefined && sought.test(said);
-    const its = (acts: readonly OperationRow[]) => acts.flatMap((act) => act.changed.filter((one) => one.ref === ref).map((change) => ({ act, change })));
-    const [started, ended] = [[steps[from - 1]?.revision ?? 0, first.revision], [final.revision, without?.revision ?? Number.MAX_SAFE_INTEGER]] as const;
-    const [writing, ending, gone] = [its(await between(...started)), its(await between(...ended)), await reads.gone(ref)];
+    const has = (said: string | undefined) => said?.trimEnd() === text.trimEnd();
     /** Whose typing it was after `low` up to `high`: a change of the block that no operation is. Undefined when it may have been more than one person's. */
     const typedBy = (low: number, high: number): string | undefined => {
-      const states: readonly (State | null | undefined)[] = [now.get(ref), gone?.was, ...[...writing, ...ending].map(({ change }) => change.was)];
-      const acts = new Set([...writing, ...ending].map(({ act }) => act.revision));
+      const states: readonly (State | null | undefined)[] = [now.get(ref), gone?.was, ...all.map(({ change }) => change.was)];
+      const acts = new Set(all.map(({ act }) => act.revision));
       const seen = new Set(states.map((state) => state?.at));
       const people = new Set<string | undefined>();
       for (const state of states) {
@@ -204,16 +189,16 @@ export async function stoodBefore(words: string, { letters, after }: { readonly 
       const [one, ...more] = people;
       return more.length === 0 ? one : undefined;
     };
-    /** Who last made it so that the text has the words, or with `to` false has them no more, in the `acts` after `low` up to `high`. */
-    const doneIn = ([low, high]: readonly [number, number], acts: typeof writing, to: boolean, time: string | null | undefined): Doing & { readonly isRemoval?: true } => {
-      let [is, since, last]: [boolean, number, ReturnType<typeof doneIn> | undefined] = [!to, low, undefined];
+    /** Who last made it so that the place has this text, or with `to` false has it no more, in the `acts` after `low` up to `high`; undefined when nobody did. `had`: whether it had it at `low`. */
+    return ([low, high]: readonly [number, number], acts: typeof all, to: boolean, time: string | null | undefined, had = !to): (Doing & { readonly isRemoval?: true }) | undefined => {
+      let [is, since, last]: [boolean, number, (Doing & { readonly isRemoval?: true }) | undefined] = [had, low, undefined];
       // What no act did between two of them was typed.
-      const found = (had: boolean, at: number, by: string | null | undefined) => {
-        if (had !== is && had === to) {
+      const found = (has: boolean, at: number, by: string | null | undefined) => {
+        if (has !== is && has === to) {
           const who = typedBy(since, at);
           last = { ...(who !== undefined && { who }), ...(by != null && { by: whenOf(Date.parse(by)) }) };
         }
-        [is, since] = [had, at];
+        [is, since] = [has, at];
       };
       for (const [n, { act, change }] of acts.entries()) {
         const { was, place, slots, fields, turned, left } = change;
@@ -227,27 +212,82 @@ export async function stoodBefore(words: string, { letters, after }: { readonly 
         is = leaves;
       }
       found(to, high, time);
-      return last ?? {};
+      return last;
     };
-    const { isRemoval, ...taken } = doneIn(ended, ending, false, without?.time);
-    const [found] = sought.exec(text) ?? [""];
+  };
+  const about = async (key: string, { from, last, went, text }: Span, more: number): Promise<Hit | undefined> => {
+    const { ref, slot } = placeOf(key);
+    const [first, final, without] = [steps[from], steps[last], went === undefined ? undefined : steps[went]];
+    if (first === undefined || final === undefined) return undefined;
+    const gone = await reads.gone(ref);
+    let line = gone;
+    const seen = new Set<string>();
+    while (line?.how === "joined" && line.into !== undefined && !seen.has(line.into)) {
+      seen.add(line.into);
+      if (textNow(line.into, "")?.includes(text) === true) return undefined;
+      line = now.has(line.into) ? null : await reads.gone(line.into);
+    }
+    const [started, ended] = [[steps[from - 1]?.revision ?? 0, first.revision], [final.revision, without?.revision ?? Number.MAX_SAFE_INTEGER]] as const;
+    const [writing, ending] = [await actsOn(ref, ...started), await actsOn(ref, ...ended)];
+    const doneIn = doing(key, text, [...writing, ...ending], gone);
+    const { isRemoval, ...taken } = doneIn(ended, ending, false, without?.time) ?? {};
+    const match = sought.exec(text);
     return {
-      ref, slot, words: excerptOf(text, text.search(sought), found.length), first: first.id, last: final.id,
-      wrote: doneIn(started, writing, true, first.time),
-      gone: { how: isRemoval === true ? "removed" : "changed", ...taken },
+      ref, slot, words: excerptOf(text, match?.index ?? 0, match?.[0].length ?? 0), first: first.id, last: final.id,
+      wrote: doneIn(started, writing, true, first.time) ?? {},
+      gone: { how: isRemoval === true ? "removed" : "changed", ...taken }, ...(more > 0 && { more }),
     };
   };
 
-  const found: Hit[] = [];
-  let [left, last] = [letters, undefined as Cursor | undefined];
-  let isAll = true;
-  for (const one of all) {
-    const hit = await about(one.key, one.span);
-    if (hit === undefined) continue;
-    left -= JSON.stringify(hit).length + 1;
-    if (left < 0 && found.length > 0) { isAll = false; break; }
-    found.push(hit);
-    last = one;
-  }
-  return { found, ...(unreadable && { unreadable }), next: isAll || last === undefined ? null : `stood ${nameOf(words)} ${String(last.last)} ${last.key}` };
+  return {
+    /** Who made the text of `match` what it is, and when; nothing where that is not kept, or it may be one of several. */
+    wrote: async ({ ref, slot, excerpt }: Match): Promise<Doing | undefined> => {
+      const block = now.get(ref);
+      if (block === undefined) return undefined;
+      const isIt = (one: string) => { const text = valueIn(block.value, one) ?? "", found = sought.exec(text); return found !== null && excerptOf(text, found.index, found[0].length) === excerpt; };
+      const [its, ...others] = slot !== undefined ? [slot] : valuesIn(block.value).filter(isIt);
+      if (its === undefined || others.length > 0) return undefined;
+      const key = keyOf(ref, its), text = nowAt(key);
+      const span = spans.get(key)?.find((one) => one.went === undefined && one.text.trimEnd() === text);
+      if (block.at > newestNow) {
+        const since = await actsOn(ref, newestNow, Number.MAX_SAFE_INTEGER);
+        const done = doing(key, text, since, null)([newestNow, Number.MAX_SAFE_INTEGER], since, true, undefined, span !== undefined);
+        if (done !== undefined) return done;
+      }
+      const came = span && steps[span.came];
+      if (span === undefined || came === undefined) return undefined;
+      const range = [steps[span.came - 1]?.revision ?? 0, came.revision] as const, acts = await actsOn(ref, ...range);
+      return doing(key, text, acts, null)(range, acts, true, came.time);
+    },
+    /**
+     * One part of what stood in a version and stands so no more, the last to go first: each text that had the words, and what the
+     * places of a block that has them now said before; of one place the last three, `more` says how many others it had. One
+     * of a line that was joined to another stands there still, as long as that one has it. One split in two is found, and so is one that
+     * another block says too: that is another text.
+     */
+    before: async ({ letters, after }: { readonly letters: number; readonly after: Cursor | undefined }): Promise<Stood> => {
+      const newest = after?.newest ?? newestNow;
+      const all = [...spans]
+        .flatMap(([key, its]) => {
+          const before = its.filter(({ text }) => text.trimEnd() !== nowAt(key)).toSorted((one, other) => other.last - one.last);
+          // What stood when the first part was given may have gone since: the last three of then are still told.
+          const since = after === undefined ? 0 : before.filter(({ last }) => (steps[last]?.revision ?? 0) >= newest).length;
+          return before.slice(0, EACH + since).map((span) => ({ key, span, more: before.length - EACH, last: steps[span.last]?.revision ?? 0 }));
+        })
+        .filter((one) => after === undefined || order(after, one) < 0)
+        .toSorted(order);
+      const found: Hit[] = [];
+      let [left, last] = [letters, undefined as Omit<Cursor, "newest"> | undefined];
+      let isAll = true;
+      for (const one of all) {
+        const hit = await about(one.key, one.span, one.more);
+        if (hit === undefined) continue;
+        left -= JSON.stringify(hit).length + 1;
+        if (left < 0 && found.length > 0) { isAll = false; break; }
+        found.push(hit);
+        last = one;
+      }
+      return { found, ...(unreadable && { unreadable }), next: isAll || last === undefined ? null : `stood ${nameOf(words)} ${String(newest)} ${String(last.last)} ${last.key}` };
+    },
+  };
 }
