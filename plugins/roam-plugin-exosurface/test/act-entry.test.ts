@@ -130,7 +130,7 @@ void describe("A surface's chat", () => {
     for (const [at, { cause }] of [request, line, press, pick, look, broken, again].entries()) {
       const words = got.find((one) => (dataIn(one, "surface-act") as { readonly act: string }).act === cause) ?? "";
       assert.ok(words.includes(`${said[at] ?? ""}\n<surface-`), `Exo got the words of ${said[at] ?? ""}`);
-      assert.notEqual(dataIn(words, "surface-start"), null);
+      assert.notEqual(dataIn(words, "surface"), null);
     }
     assert.deepEqual(chat.errors, []);
   });

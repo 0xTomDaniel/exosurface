@@ -41,7 +41,7 @@ import {
 import { ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { mayLive } from "./access.ts";
-import { withData } from "./act-data.ts";
+import { changedIn, withData } from "./act-data.ts";
 import { type ActData, ActEntry, ExoConversation, type OpenAct, type Over, Repeated } from "./contract.ts";
 import type { CauseId, CauseState } from "./editor/exo-on-surface.ts";
 import { firstWords } from "./naming/first-words.ts";
@@ -296,6 +296,11 @@ export function dispatchesOf(self: RowStore) {
     actOf: async (tx: Tx, session: SessionId, cause: CauseId): Promise<OpenAct | undefined> => {
       const row = await tx.get(rows, { session, cause });
       return row && { kind: row.kind, ref: row.ref, ...(row.thread !== undefined && { thread: row.thread }) };
+    },
+    /** The blocks these acts are about, those they say were changed or taken back too; none for the whole surface. */
+    blocksOf: async (tx: Tx, session: SessionId, causes: readonly CauseId[]): Promise<readonly string[]> => {
+      const acts = await Promise.all(causes.map((cause) => tx.get(rows, { session, cause })));
+      return [...new Set(acts.flatMap((row) => (row === undefined ? [] : [...(row.ref === null ? [] : [row.ref]), ...changedIn(row.text)])))];
     },
     /** The acts Exo changed the surface for, or that `commented` names, the oldest first: of `causes`, else every one of the session. */
     changedFor: async (tx: Tx, session: SessionId, commented: ReadonlySet<string>, causes?: readonly CauseId[]): Promise<Changer[]> => {

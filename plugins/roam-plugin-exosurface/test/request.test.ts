@@ -11,14 +11,14 @@ import { type ScriptedModel, scriptedModel, wordsOf } from "../demo/scripted-mod
 import { SurfaceActs } from "../contract.ts";
 import { insert, plain } from "./every-kind.ts";
 import { storedRows } from "./stored.ts";
-import { clientOf, opened, personAt, startServer } from "./support.ts";
+import { clientOf, opened, personAt, startServer, namedAct } from "./support.ts";
 
 let model: ScriptedModel;
 let server: TestServer;
 let ann: PagePerson;
 let session: SessionId;
 
-const actIn = (words: string) => dataIn(words, "surface-act");
+const actIn = namedAct;
 const tools = "tools.exosurface__surfaces__tools__";
 beforeEach(async () => {
   let made = 0;
@@ -153,7 +153,7 @@ void it("rule: a request whose line cannot stand saves neither the line nor the 
   assert.equal((await answered(page, "lunch", "asked", "answer1")).length, 1);
 });
 
-void it("shared-page#acceptance-ask-on-block: a request about selected blocks stands nowhere on the surface; Exo gets which they are and the sections of all of them, and one without them is as before", async () => {
+void it("shared-page#acceptance-ask-on-block: a request about selected blocks stands nowhere on the surface; Exo gets which they are, and one without them is as before", async () => {
   const page = await clientOf(server, ann, session);
   const heading = (ref: string, words: string) => insert(ref, { type: "text", text: true, value: { as: "heading", level: 1 } }, { "": words });
   assert.ok((await page.act(
@@ -170,13 +170,6 @@ void it("shared-page#acceptance-ask-on-block: a request about selected blocks st
   assert.deepEqual(more, []);
   assert.deepEqual([first, second].map(actIn), [{ act: "one", kind: "request", ref: null, about: ["museum", "sun", "castle"] }, { act: "two", kind: "request", ref: null }]);
   assert.equal(dataIn(first, "surface-line"), null);
-  // What goes to the model for an act, wherever in the request it stands: its view of the surface may be kept nowhere else.
-  const sections = (act: string) => {
-    const asked = model.requests.find(({ messages }) => messages.some((one) => (actIn(wordsOf(one)) as { act?: string } | null)?.act === act));
-    const start = asked?.messages.map((one) => dataIn(wordsOf(one), "surface-start") as { sections: { ref: string | null }[] } | null).findLast((one) => one !== null);
-    return start?.sections.map(({ ref }) => ref);
-  };
-  assert.deepEqual([sections("one"), sections("two")], [["sat", "sun"], []]);
 });
 
 void it("rule: a request about blocks of which one is gone, or that names another place too, keeps nothing and starts no turn", async () => {

@@ -14,6 +14,8 @@ import { cleanEnv } from './gate-fixture.ts';
 
 const repo = resolve(import.meta.dirname, '../../..');
 const stub = fileURLToPath(import.meta.resolve('./gate-parts-stub.ts'));
+/** What Pi Roam's test script is made of: the script itself and what it starts node through. */
+const roamScript = ['plugins/roam-plugin-exosurface/package.json', 'plugins/roam-plugin-exosurface/demo/in-own-root'];
 const builds = ['node build.mjs', 'node build-runtime.mjs'];
 
 /** scripts/check with stand-in tools; `work` is each command it ran and each test file that was run, in order. */
@@ -28,6 +30,8 @@ function stubbedGate(t: TestContext) {
       writeFileSync(join(mirror, path), `import { appendFileSync } from 'node:fs';\nappendFileSync(process.env['GATE_LOG'], ${JSON.stringify(`test ${path}\n`)});\n`);
     }
   }
+  mkdirSync(join(mirror, 'plugins/roam-plugin-exosurface/demo'));
+  for (const file of roamScript) copyFileSync(join(repo, file), join(mirror, file));
   const bin = join(home, 'bin');
   mkdirSync(bin);
   for (const tool of ['just', 'node', 'pnpm']) {
@@ -90,7 +94,8 @@ function treeWithTests(t: TestContext, files: Record<string, string>, allowed: o
   write(`${bb}/scripts/test-times.json`, '{}');
   write(`${bb}/scripts/allowed-skips.json`, JSON.stringify(allowed));
   write(`${bb}/package.json`, '{"type":"module"}');
-  for (const file of [`${bb}/scripts/check`, `${bb}/scripts/test-parts.ts`, `${bb}/test/gate-parts-stub.ts`, 'plugins/roam-plugin-exosurface/package.json']) copyFileSync(join(repo, file), join(tree, file));
+  mkdirSync(join(tree, 'plugins/roam-plugin-exosurface/demo'), { recursive: true });
+  for (const file of [`${bb}/scripts/check`, `${bb}/scripts/test-parts.ts`, `${bb}/test/gate-parts-stub.ts`, ...roamScript]) copyFileSync(join(repo, file), join(tree, file));
   symlinkSync(join(repo, bb, 'node_modules'), join(tree, bb, 'node_modules'), 'dir');
   mkdirSync(join(tree, 'bin'));
   for (const tool of ['just', 'node', 'pnpm']) {

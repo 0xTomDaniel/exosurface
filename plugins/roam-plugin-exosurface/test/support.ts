@@ -123,3 +123,12 @@ function textOf(held: HeldWords, context: typeof BACKGROUND_CONTEXT = BACKGROUND
     },
   };
 }
+
+/** The act that the words Exo got are for, as its `surface-act` names it, but for when it was said, which every one has; null in words of no act. */
+export function namedAct(words: string): Readonly<Record<string, unknown>> | null {
+  const found = /<surface-act>(.*?)<\/surface-act>/s.exec(words)?.[1];
+  if (found === undefined) return null;
+  const { said, ...act } = JSON.parse(found) as Readonly<Record<string, unknown>>;
+  if (!/^[A-Z][a-z]{2} \d{4}-\d\d-\d\d \d\d:\d\d [+-]\d\d:\d\d$/.test(String(said))) throw new Error(`no day beside ${JSON.stringify(act)}`);
+  return act;
+}

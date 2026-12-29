@@ -3,12 +3,15 @@
 import { isDeepStrictEqual } from "node:util";
 import { allow, deny, forbidden, invalid, type SessionId, type Static } from "@earendil-works/pi-roam/v1";
 import type { Block, Shown, Surface } from "../roam-page-code/built/live-document.js";
+import { startPart } from "../roam-page-code/built/live-sections.js";
 import { writeEdits } from "../roam-page-code/built/live-write.js";
-import { withData } from "./act-data.ts";
+import { asData, withData } from "./act-data.ts";
 import { SurfaceActs } from "./contract.ts";
 import { type Asked, type Dispatch, dispatchesOf, pickText, pressText } from "./dispatch.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
-import { changeEdits, insertEdits, markEdits, moveEdits, removeEdits, threadWritten, valueEdits, type Write, writtenBack } from "./exo-form.ts";
+import type { Message } from "./editor/threads.ts";
+import { HoldingMost, wordsSought } from "./holding-most.ts";
+import { changeEdits, insertEdits, markEdits, moveEdits, removeEdits, starting, threadWritten, valueEdits, type Write, writtenBack } from "./exo-form.ts";
 import { cursorsOf } from "./exo-cursor.ts";
 import { changesOf, knownOf, withChanges } from "./finished.ts";
 import { isUnanswered, letIn, mayLive } from "./access.ts";
@@ -21,7 +24,6 @@ import { type CallersSave, Elsewhere, type RowsSelf, type SaveNow } from "./surf
 import { serveSurfaces, type StillOpen, type SurfaceEdit, type Surfaces } from "./surfaces.ts";
 import { serveThreads } from "./surface-threads.ts";
 import { threadsOf } from "./threads-store.ts";
-import { turnStart } from "./turn-start.ts";
 import { turnsOf } from "./turns.ts";
 
 type Words = SaveNow["words"];
@@ -162,16 +164,14 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
         /** What Exo is asked, in the save that keeps the act; throws why it is not. */
         readonly ask: (now: SaveNow, tx: ServerTx, rows: ReturnType<typeof rowsOf>) => Promise<Asked>;
       }
-      /** Keeps an act for Exo, once, with what every turn starts with. Up to revision `seen` nothing that was taken back is left to tell. */
-      const keep = async ({ page, ...act }: Act, { refs, reads, ask }: Asks, seen: number, ctx: SaveCtx): Promise<Answer> => {
-        const start = await turnStart(surfaces, { session, refs }, () => mayRead.value, ctx);
-        if (!start.ok) return start;
+      /** Keeps an act for Exo, once. Up to revision `seen` nothing that was taken back is left to tell. */
+      const keep = async ({ page, ...act }: Act, { reads, ask }: Asks, seen: number, ctx: SaveCtx): Promise<Answer> => {
         const told = await surfaces.save({ session, ...(reads && { reads }) }, () => mayEdit.value, ctx, (tx, rows, now) =>
           rows.dispatches.keep(tx, { session, ...act }, async () => {
             if (!(await stillOpen(tx, rows, { session, person: act.person, page }))) throw new Elsewhere();
-            const { text, ...asked } = await ask(now, tx, rows);
+            const asked = await ask(now, tx, rows);
             await rows.known.toldBack(tx, session, seen);
-            return { ...asked, text: start.told(text) };
+            return asked;
           }));
         return told.ok ? kept(told.value) : refused(told);
       };
@@ -183,8 +183,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
       /** An act that changes the surface too. */
       interface Changes {
         readonly asked: Asked;
-        /** Where its turn's start is read, when that is to have the change. */
-        readonly start?: Parameters<typeof turnStart>[0];
+
         /** Saves `alongside` with the change, or neither. */
         readonly save: (alongside: Alongside) => ReturnType<typeof surfaces.operate>;
       }
@@ -237,15 +236,13 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           // An edit is about the first block it names, or the whole surface when that one is gone.
           const [first = null] = now.blocks.flatMap(({ ref, now }) => (ref === finished[0] && now !== null ? [ref] : []));
           const own = "ask" in asks ? asks : await asks.change();
-          const start = await turnStart(("ask" in own ? undefined : own.start) ?? surfaces, { session, refs: [...new Set([...asks.refs, ...told.refs, ...now.back.flatMap(({ blocks }) => blocks.map(({ ref }) => ref))])] }, () => mayRead.value, ctx);
-          if (!start.ok) return start;
           try {
             const beside = async (tx: ServerTx, rows: ReturnType<typeof rowsOf>, version: string | null, asks: () => ReturnType<Asks["ask"]>) => {
               const isOutrun = !isDeepStrictEqual(await rows.known.since(tx, session, refs), since) || (await rows.known.backAfter(tx, session)) !== backAfter || (isLook && (await rows.pauses.standing(tx, session)));
               if (isOutrun) throw new Outrun();
               await rows.dispatches.keep(tx, act, async () => {
                 const { text, ...asked } = await asks();
-                return { ...asked, ...(isLook && { ref: first }), text: start.told(told.changes.length === 0 ? text : withChanges(text, told.changes, version)) };
+                return { ...asked, ...(isLook && { ref: first }), text: told.changes.length === 0 ? text : withChanges(text, told.changes, version) };
               });
               // What someone changed in a block after it was taken back is not told until it is finished.
               for (const { at, blocks } of now.back) rows.known.know(tx, session, blocks.map(({ ref }) => ref), at);
@@ -306,7 +303,6 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
               const after = { ...now, revision: now.revision + 1, blocks: now.blocks.map((block) => (block.ref === ref ? { ...block, value: { ...block.value, picked } } : block)) };
               return {
                 asked: { ref, text },
-                start: { read: () => Promise.resolve(after) },
                 save: (alongside) => surfaces.operate({ ...operation, finishes: true, edits: [{ do: "value", ref, field: "picked", value: picked }] }, () => mayEdit.value, ctx, async (tx, rows, { revision }) => {
                   if (revision !== after.revision) throw new Outrun();
                   await alongside(tx, rows);
@@ -405,6 +401,25 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           const told = answered(await surfaces.search({ session, ...asked }, () => mayRead.value, ctx));
           reads(told.matches[0]?.ref);
           return told;
+        },
+        view: async ({ causes }, ctx) => {
+          if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo is shown the surface this way");
+          const about = await surfaces.save({ session }, () => mayRead.value, ctx, (tx, { dispatches }) => dispatches.blocksOf(tx, session, causes));
+          if (!about.ok) throw invalid("args", about.say);
+          const now = await surfaces.read(session, () => mayRead.value, ctx);
+          if (!now.ok) throw invalid("args", now.reason);
+          return { view: asData(starting((letters) => startPart(now, about.value, letters))) };
+        },
+        said: async ({ words, held, before = Infinity }, ctx) => {
+          // It saves nothing: a save sees the comments and the surface at one moment, and asks for the right before and after.
+          const told = await surfaces.save({ session }, () => mayRead.value, ctx, async (tx, { threads }, now) => {
+            const { blocks, revision } = await now.surface();
+            const its = new HoldingMost<Pick<Message, "at" | "thread" | "block"> & { readonly entry: 0 }>(wordsSought(words), held);
+            for await (const { at, thread, block, text } of threads.saidByExo(tx, session)) if (at < before) its.look(text, { at, thread, block, entry: 0 });
+            return { revision, held: its.held, found: its.found.map(({ at, thread, block, words }) => ({ at, thread, words, ...(!blocks.has(block) && { blockGone: true as const }) })) };
+          });
+          if (!told.ok) throw invalid("args", told.say);
+          return told.value;
         },
         insert: (change, ctx) => draw(change, insertEdits, ctx),
         change: (change, ctx) => draw(change, changeEdits, ctx),
