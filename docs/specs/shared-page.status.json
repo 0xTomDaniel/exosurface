@@ -1014,6 +1014,18 @@
         "plugins/roam-plugin-exosurface/test/present.test.ts"
       ]
     },
+    "acceptance-view-follows": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-view-last-worked": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-view-changed-by-hand": {
+      "status": "planned",
+      "pr": null
+    },
     "acceptance-section-search": {
       "status": "built",
       "pr": 600,
