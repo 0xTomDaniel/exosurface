@@ -65,7 +65,8 @@ export interface TargetNow {
   readonly is: "there" | "resolved" | keyof typeof GONE;
   /** Why it was not taken when it was sent. */
   readonly refused: string | undefined;
-  readonly send: (words: string) => void;
+  /** Absent: not now, as before the page is connected. */
+  readonly send: ((words: string) => void) | undefined;
   /** Leads to the block or thread. */
   readonly show: () => void;
 }

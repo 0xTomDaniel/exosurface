@@ -449,6 +449,28 @@ void it("shared-page#acceptance-ask-on-page: a request is one line in the part i
   }
 });
 
+void it("shared-page#acceptance-ask-on-page: after Send, by key or by press, the circle has the focus; who types in a line before the request is there keeps the cursor", { skip }, async () => {
+  const { hers, input, close } = await open();
+  try {
+    for (const [words, sends] of [["Plan the evening", () => hers.enter()], ["And the morning", () => hers.click("Send")]] as const) {
+      await hers.click("Ask Exo");
+      await hers.type(words);
+      await input({ pill: null, words, focused: true });
+      await hers.hold();
+      await sends();
+      await input(null);
+      await hers.wait(`document.activeElement.matches(".asking .go")`);
+      await hers.clickLine("tea");
+      await hers.release();
+      await hers.wait(`[...document.querySelectorAll(".sheet .b .txt")].some((one) => one.textContent === ${JSON.stringify(words)})`);
+      await hers.type("!");
+      assert.equal(await hers.browser.evaluate(`document.activeElement === document.querySelector('.b[data-id="tea"] .txt') && document.activeElement.textContent.includes("!")`), true);
+    }
+  } finally {
+    await close();
+  }
+});
+
 void it("rule: a request about the whole surface whose answer is lost stands there once after a reload", { skip }, async () => {
   const { exo, hers, input, turns, close } = await open();
   try {

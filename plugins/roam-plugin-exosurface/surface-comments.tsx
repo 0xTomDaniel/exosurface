@@ -384,6 +384,7 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
   const targetWords = target === null ? undefined : (target.to === "comment" ? wordsOn(lineOf(target.block)) ?? before : before ?? answered(target)) ?? noneOf(target);
   const writtenAbout = useLatest(() => (target?.to === "reply" ? threadIn(places.host, target.thread) : null) ?? about?.line);
   const sendNow = useLatest(send);
+  const canSend = delivery !== undefined;
   const showNow = useLatest(() => {
     if (line === null) return;
     props.leadsTo?.(line);
@@ -393,8 +394,8 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
     });
   });
   useLayoutEffect(() => {
-    onTarget(targetWords === undefined ? undefined : { words: targetWords, is, refused, send: (words) => { sendNow.current(words); }, show: () => { showNow.current(); } });
-  }, [onTarget, targetWords, is, refused, sendNow, showNow]);
+    onTarget(targetWords === undefined ? undefined : { words: targetWords, is, refused, send: canSend ? (words) => { sendNow.current(words); } : undefined, show: () => { showNow.current(); } });
+  }, [onTarget, targetWords, is, refused, canSend, sendNow, showNow]);
   // The field takes room, and so does a phone's keyboard: what the person writes about stays in sight above them, unless they scrolled away from it.
   useEffect(() => {
     const foot = places.blocks()[0]?.marks.closest(".exo-editor")?.querySelector<HTMLElement>(".foot");
