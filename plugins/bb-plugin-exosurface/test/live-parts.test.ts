@@ -247,3 +247,21 @@ void test('rule: parts put together are the whole, once and in order, for any su
   const runs = seeds.map(anyRun);
   assert.ok(byHand !== undefined || (runs.some(({cut}) => cut > 1) && runs.reduce((sum, {typed}) => sum + typed, 0) > 20), 'something was typed and something was cut');
 });
+
+void test('rule: the index of a start names the newest change of others in each section: where a block is now, where it stood, and in the innermost alone', () => {
+  const blocks = [line('top', 'Hello'), heading('a', 'Rome'), line('a-1', 'Tram'), heading('b', 'Food', 2), line('b-1', 'Rice'), heading('c', 'Days'), line('c-1', 'Monday')];
+  const at = (n: number) => `day ${String(n)}`;
+  const changedIn = (others: Parameters<typeof startPart>[3]) => Object.fromEntries(startPart({revision: 9, blocks}, ['a-1'], 18_000, others).index.flatMap(({ref, changed}) => changed ? [[String(ref), `${changed.by} ${changed.at}`]] : []));
+  assert.deepEqual(changedIn([]), {});
+  assert.deepEqual(changedIn([{ref: 'b-1', by: 'Ann', at: at(1)}, {ref: 'b', by: 'Tom', at: at(2)}, {ref: 'top', by: 'Ann', at: at(3)}]), {b: 'Tom day 2', null: 'Ann day 3'});
+  assert.deepEqual(changedIn([{ref: 'c-1', was: {parent: null, before: 'b'}, by: 'Ann', at: at(1)}]), {a: 'Ann day 1', c: 'Ann day 1'}, 'one that went to another section');
+  assert.deepEqual(changedIn([{ref: 'x', was: {parent: null, before: 'y'}, by: 'Ann', at: at(1)}, {ref: 'y', was: {parent: null, before: null}, by: 'Ann', at: at(2)}]), {c: 'Ann day 2'}, 'two at the end, both gone');
+  assert.deepEqual(changedIn([{ref: 'x', was: {parent: 'gone', before: null}, by: 'Ann', at: at(1)}]), {}, 'a place that is gone');
+});
+
+void test('rule: a start with marks keeps to its letters, and its index goes on', () => {
+  const blocks = Array.from({length: 400}, (_, n) => heading(`s${String(n)}`, `Section ${String(n)}`));
+  const start = startPart({revision: 9, blocks}, ['s0'], 18_000, blocks.map(({ref}) => ({ref, by: 'Ann', at: 'Tue 2026-12-29 10:01 -08:00'})));
+  assert.ok(letters(start) <= 18_000);
+  assert.ok(start.next !== null && start.index.length > 0 && start.index.every(({changed}) => changed?.by === 'Ann'));
+});
