@@ -41,6 +41,9 @@ export function sending(unsent: Unsent, from: string, comment: SentComment): Uns
   const { words, sent } = written(unsent, from, "");
   return { words, sent: [...sent, comment] };
 }
+/** `words` that come to where others may stand already go in front of those: neither are lost. */
+export const inFrontOf = (there: string, words: string): string => (there.trim() === "" ? words : words.trim() === "" ? there : `${words}\n${there}`);
+export const brought = (unsent: Unsent, key: string, words: string): Unsent => written(unsent, key, inFrontOf(unsent.words[key] ?? "", words));
 const newOn = (words: Unsent["words"], ref: Ref): string => words[draftKey({ newOn: ref })] ?? "";
 /** The line on which the new comment that shows on `line` was begun: that line, or one joined to it that has words when it has none. Its words stay under that one, so they go back with it. */
 export function begunOn({ words }: Unsent, line: Ref, joined: readonly Joined[]): Ref {
@@ -60,9 +63,7 @@ export function takenBack(unsent: Unsent, comment: SentComment, isThere: (thread
   // By its id: read from the browser again, it is another object.
   if (!unsent.sent.some(({ cause }) => cause === comment.cause)) return unsent;
   const key = draftKey(isThere(comment.thread) ? { replyTo: comment.thread } : { newOn: comment.block });
-  const since = unsent.words[key] ?? "";
-  const back = written(unsent, key, since.trim() === "" ? comment.text : `${comment.text}\n${since}`);
-  return { ...back, sent: unsent.sent.filter(({ cause }) => cause !== comment.cause) };
+  return { ...brought(unsent, key, comment.text), sent: unsent.sent.filter(({ cause }) => cause !== comment.cause) };
 }
 export function arrived(unsent: Unsent, messages: readonly Message[]): Unsent {
   const there = new Set(messages.map(({ id }) => id));

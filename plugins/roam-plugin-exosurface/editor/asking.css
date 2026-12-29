@@ -1,14 +1,28 @@
-/* The input at Exo's circle, asking.tsx, in the colors of page.css. Between and beside its parts it takes no clicks from the surface. */
+/* Exo's field, asking.tsx, in the colors of page.css: the circle, or what it opens up into, in its place in the foot. Between and beside its parts it takes no clicks from the surface. */
 @scope (.exo-editor){
-.asking{position:relative;display:flex;justify-content:center;padding-bottom:20px;pointer-events:none}
+.asking{display:flex;justify-content:center;padding-bottom:calc(20px + var(--under,0px));pointer-events:none}
 .asking .go{padding:0;border:0;border-radius:50%;background:none;pointer-events:auto}
 .asking .circle{display:block}
 /* On the circle itself, whose shadow would cover it. */
 .asking .go:focus-visible{outline:none}
 .asking .go:focus-visible :not(:has(*)){outline:2px solid var(--you);outline-offset:1px}
-.asking .box{position:absolute;bottom:calc(100% + 10px);left:50%;transform:translateX(-50%);pointer-events:auto;width:min(560px,calc(100% - 24px));background:var(--bg);border:1px solid var(--pi);border-radius:14px;box-shadow:0 0 0 4px var(--bg),0 10px 44px 14px var(--sh);padding:9px 10px;display:grid;grid-template-columns:minmax(0,1fr);gap:7px;font-size:14px}
-.asking .box .top{display:flex;gap:6px;align-items:center;min-width:0}
-.asking .box .what{flex:1;min-width:0;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
-.asking .box .in{display:flex;gap:6px;align-items:flex-end}
-.asking .box textarea{flex:1;min-width:0;resize:none;field-sizing:content;max-height:160px;font:inherit;font-size:15px;line-height:1.4;color:inherit;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:6px 9px}
+.asking .box{pointer-events:auto;width:min(600px,calc(100% - 24px));background:var(--bg);border:1.5px solid var(--pi);border-radius:22px;box-shadow:0 4px 20px var(--sh);padding:12px;box-sizing:border-box;max-height:calc((100dvh - var(--under,0px))/2);overflow-y:auto;display:flex;flex-direction:column;align-items:flex-start;gap:8px;font-size:14px;transform-origin:50% 100%;animation:exo-field .16s ease-out}
+/* Of what is left over a phone's keyboard it takes half: the words give way, and scroll. */
+.asking .box>*{flex:none}
+.asking .box>textarea{flex:0 1 auto}
+/* What the words are about is cut, never what they are. */
+.asking .what{display:flex;max-width:100%}
+.asking .what:has(.off) .pill{border-right:0;border-radius:14px 0 0 14px}
+.asking .off{flex:none;width:34px;padding:0;border-left:0;border-radius:0 14px 14px 0;border-color:color-mix(in srgb,var(--pi) 45%,var(--line));background:var(--pass);color:var(--pi);font-size:18px;line-height:20px}
+.asking .pill{min-width:0;border-radius:14px;border-color:color-mix(in srgb,var(--pi) 45%,var(--line));background:var(--pass);color:var(--pi);font-weight:600;line-height:20px;padding:3px 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.asking textarea{display:block;width:100%;resize:none;field-sizing:content;min-height:24px;max-height:min(38vh,260px);font:inherit;font-size:16px;line-height:1.5;color:inherit;background:none;border:0;padding:0 4px;outline:none}
+.asking textarea::placeholder{color:var(--dim);opacity:1}
+.asking .end{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;width:100%}
+.asking .note{flex:1 1 230px;min-width:0;margin:0;padding:0 4px;color:var(--no);font-size:13px;line-height:1.4;overflow-wrap:anywhere}
+.asking .end button{flex:none;min-height:32px;padding:3px 14px;border-radius:16px;font-size:14px}
+.asking .close{border-color:transparent;background:none;color:var(--dim)}
+.asking .main:disabled{opacity:.45;cursor:default}
+@media (max-width:480px){.asking:has(.box:not([hidden])){padding-bottom:calc(10px + var(--under,0px))}.asking .note{flex-basis:100%}}
+@media (prefers-reduced-motion:reduce){.asking .box{animation:none}}
 }
+@keyframes exo-field{from{transform:scale(.3,.4)}}

@@ -57,7 +57,7 @@ async function commented(estimate: Estimate): Promise<void> {
   const watched = await watchPage(browser);
   await limited("a comment on an amount, and its reply", async () => {
     await hands.click(`document.querySelector('.sheet button[aria-label="Comment on Rooms"]')`);
-    await browser.wait(`document.activeElement?.matches(".thread textarea")`);
+    await browser.wait(`document.activeElement?.matches(".asking textarea")`);
     await hands.typeEach(QUESTION);
     await hands.press("Enter");
     await browser.wait(`[...document.querySelectorAll(".thread .msg")].some((one) => one.textContent.includes(${JSON.stringify(REPLY)}))`);

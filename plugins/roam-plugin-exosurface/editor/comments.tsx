@@ -1,7 +1,7 @@
-// The comments under a block: its threads, one of them open for reply or none, and the box to write in. It draws what it
-// is given and says what the person did; which thread is open, what is new and what gets saved are decided outside.
-import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+// The comments under a block, to read: its threads, one of them whole or none, and that the person answers. The words are written
+// in Exo's field (asking.tsx). It draws what it is given and says what the person did; which thread is open, what is new and
+// what gets saved are decided outside.
+import type { ReactNode } from "react";
 import type { Receipt } from "./receipt.ts";
 import { isBy, type Message, type PersonId, type Thread, type ThreadId, type Time } from "./threads.ts";
 
@@ -26,21 +26,17 @@ export interface CommentsProps {
   readonly threads: readonly ThreadView[];
   /** What Exo did for the block itself, as after an edit of it; it is no thread's. */
   readonly did?: ReactNode;
-  /** The thread open for reply; null: the box writes a new comment. */
+  /** The thread shown whole; null: none was opened. */
   readonly open: ThreadId | null;
+  /** The thread the person writes a reply to: whole too, and outlined. */
+  readonly writing: ThreadId | null;
   /** null while it is not known who is looking: then every person's words are theirs. */
   readonly person: PersonId | null;
   /** What the agent is called here. */
   readonly agent: string;
-  /** Whose words the box holds: another place puts `draft` in it. */
-  readonly place: string;
-  /** The unsent words of `place` when it was opened. After that the box holds them; read them from `box`. */
-  readonly draft: string;
-  /** One element for as long as the comments are drawn: it moves between the threads and is never made again. */
-  readonly box: RefObject<HTMLTextAreaElement | null>;
   readonly onOpen: (thread: ThreadId) => void;
   readonly onNew: () => void;
-  readonly onSend: () => void;
+  readonly onReply: (thread: ThreadId) => void;
   readonly onResolve: (thread: ThreadId) => void;
   readonly onReopen: (thread: ThreadId) => void;
   /** The person's newest message in this thread is to go to the agent again: `failed` is the act that failed there. */
@@ -51,31 +47,19 @@ export interface CommentsProps {
 }
 
 export function Comments(props: CommentsProps): ReactNode {
-  const { about, threads, person, agent, place, draft, box } = props;
-  const { onOpen, onNew, onResolve, onReopen, onAgain, onClose, onTouched } = props;
-  const open = threads.find(({ thread }) => thread.id === props.open)?.thread;
-  const section = useRef<HTMLElement>(null);
-  // React would make the box again under another thread. It moves only when the person opens another thread, starts a new
-  // comment or sends one; whatever others do goes in around it.
-  const [row] = useState(() => {
-    const made = document.createElement("div");
-    made.className = "in";
-    return made;
-  });
-  useLayoutEffect(() => {
-    const to = section.current?.querySelector(".th.on") ?? section.current;
-    if (!to || row.parentElement === to) return;
-    const typing = document.activeElement === box.current;
-    // For one case: the person sends a new comment and is composing the next before it is saved and has its thread.
-    if (row.isConnected && to.isConnected && "moveBefore" in to) to.moveBefore(row, null);
-    else to.append(row);
-    if (typing && document.activeElement !== box.current) box.current?.focus({ preventScroll: true });
-  });
-  useLayoutEffect(() => {
-    if (box.current) box.current.value = draft;
-  }, [box, place, draft]);
+  const { about, threads, person, agent, writing } = props;
+  const { onOpen, onNew, onReply, onResolve, onReopen, onAgain, onClose, onTouched } = props;
+  const isWhole = ({ id }: Thread): boolean => id === props.open || id === writing;
   return (
-    <section ref={section} className="thread" aria-label={`Comments on ${about || "this block"}`} onClickCapture={onTouched} onKeyDownCapture={onTouched}>
+    <section
+      className="thread"
+      aria-label={`Comments on ${about || "this block"}`}
+      onClickCapture={onTouched}
+      onKeyDownCapture={onTouched}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") onClose();
+      }}
+    >
       <div className="top">
         <p className="dim">About: {about || "this block"}</p>
         <button type="button" className="shut" aria-label="Close comments" onClick={onClose}>
@@ -83,67 +67,25 @@ export function Comments(props: CommentsProps): ReactNode {
         </button>
       </div>
       {Boolean(props.did) && <div className="th">{props.did}</div>}
-      <div className={open ? "list some" : "list"}>
+      <div className={threads.some(({ thread }) => isWhole(thread)) ? "list some" : "list"}>
         {threads.map((view) => (
-          <div key={view.thread.id} data-t={view.thread.id} className={view.thread === open ? "th on" : "th"}>
+          <div key={view.thread.id} data-t={view.thread.id} className={`th${isWhole(view.thread) ? " on" : ""}${view.thread.id === writing ? " to" : ""}`}>
             <div className="talks">
-              {view.thread === open ? (
-                <OpenThread view={view} person={person} agent={agent} onReopen={onReopen} onAgain={onAgain} />
+              {isWhole(view.thread) ? (
+                <OpenThread view={view} person={person} agent={agent} onReply={onReply} onResolve={onResolve} onReopen={onReopen} onAgain={onAgain} />
               ) : view.thread.resolved ? (
                 <ResolvedLine thread={view.thread} onOpen={onOpen} />
               ) : (
-                <FoldedThread view={view} person={person} agent={agent} onOpen={onOpen} onResolve={onResolve} />
+                <FoldedThread view={view} person={person} agent={agent} onOpen={onOpen} onReply={onReply} onResolve={onResolve} />
               )}
             </div>
           </div>
         ))}
       </div>
-      <button type="button" className="more" hidden={!open} onClick={onNew}>
+      <button type="button" className="more" onClick={onNew}>
         New comment
       </button>
-      {createPortal(<ReplyBox {...props} thread={open} />, row)}
     </section>
-  );
-}
-
-function ReplyBox({
-  thread,
-  box,
-  onSend,
-  onResolve,
-  onClose,
-}: CommentsProps & { readonly thread: Thread | undefined }): ReactNode {
-  const hint = !thread ? "New comment" : thread.resolved ? "Reply and reopen" : "Reply";
-  return (
-    <>
-      <textarea
-        ref={box}
-        rows={1}
-        maxLength={4000}
-        placeholder={hint}
-        aria-label={hint}
-        onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing) return;
-          if (event.key === "Enter" && !event.shiftKey) {
-            event.preventDefault();
-            onSend();
-          } else if (event.key === "Escape") onClose();
-        }}
-      />
-      <button type="button" aria-label="Send comment" onClick={onSend}>
-        {thread?.resolved ? "Reply and reopen" : "Send"}
-      </button>
-      <button
-        type="button"
-        aria-label="Resolve this thread"
-        hidden={!thread || thread.resolved}
-        onClick={() => {
-          if (thread) onResolve(thread.id);
-        }}
-      >
-        Resolve
-      </button>
-    </>
   );
 }
 
@@ -151,10 +93,14 @@ function OpenThread({
   view: { thread, newAfter, receipt, inWords, refused, did },
   person,
   agent,
+  onReply,
+  onResolve,
   onReopen,
   onAgain,
 }: {
   readonly view: ThreadView;
+  readonly onReply: (thread: ThreadId) => void;
+  readonly onResolve: (thread: ThreadId) => void;
   readonly onReopen: (thread: ThreadId) => void;
   readonly onAgain: (thread: ThreadId, failed: string) => void;
 } & Reader): ReactNode {
@@ -188,9 +134,18 @@ function OpenThread({
         message === newest && !thread.resolved && inWords,
         message === newest && !thread.resolved && refused,
       ])}
-      {thread.resolved && (
-        <div className="side">
-          <span className="dim">Resolved</span>
+      <div className="side">
+        {thread.resolved && <span className="dim">Resolved</span>}
+        <button
+          type="button"
+          className="answer"
+          onClick={() => {
+            onReply(thread.id);
+          }}
+        >
+          Reply
+        </button>
+        {thread.resolved ? (
           <button
             type="button"
             aria-label="Reopen this thread"
@@ -200,8 +155,18 @@ function OpenThread({
           >
             Reopen
           </button>
-        </div>
-      )}
+        ) : (
+          <button
+            type="button"
+            aria-label="Resolve this thread"
+            onClick={() => {
+              onResolve(thread.id);
+            }}
+          >
+            Resolve
+          </button>
+        )}
+      </div>
     </>
   );
 }
@@ -238,10 +203,12 @@ function FoldedThread({
   person,
   agent,
   onOpen,
+  onReply,
   onResolve,
 }: {
   readonly view: ThreadView;
   readonly onOpen: (thread: ThreadId) => void;
+  readonly onReply: (thread: ThreadId) => void;
   readonly onResolve: (thread: ThreadId) => void;
 } & Reader): ReactNode {
   const first = thread.messages[0];
@@ -274,7 +241,13 @@ function FoldedThread({
               ? `Open thread, ${counted(replies)}: ${short(first.text)}`
               : `Reply: ${short(first.text)}`
           }
-          onClick={open}
+          onClick={
+            replies > 0
+              ? open
+              : () => {
+                  onReply(thread.id);
+                }
+          }
         >
           {replies > 0 ? (
             <>
