@@ -2,12 +2,14 @@
 // the chat is drawn and where Exo looks for what was said (said.ts).
 import { type drawnInput, saidParts } from "@earendil-works/pi-roam/v1/harness";
 
-/** The block with what a turn starts with (turn-start.ts). */
-export const START = "surface-start";
+/** The block in which older builds kept the surface as it stood with the act. */
+const START = "surface-start";
 
+/** `data` as JSON without any "<", so no value in it looks like a tag. */
+export const asData = (data: object): string => JSON.stringify(data).replaceAll("<", "\\u003c");
 /** The person's words, then what goes with them as data. Data holds no "<", so no value in it looks like a tag. */
 export const withData = (text: string, tag: string, data: object): string =>
-  `${text}\n<${tag}>${JSON.stringify(data).replaceAll("<", "\\u003c")}</${tag}>`;
+  `${text}\n<${tag}>${asData(data)}</${tag}>`;
 
 type Data = Readonly<Record<string, unknown>>;
 interface Block {
@@ -59,6 +61,27 @@ export function wordsIn(text: string): string {
   // Only a request about the whole surface has its words there as a line.
   else if (kind === "request" && ref === null) take("surface-line", (data) => typeof data["ref"] === "string" && Object.keys(data).length === 1);
   return left;
+}
+
+/**
+ * What the model gets of an act that is kept, the same in each request: without the view an older build kept with it, and with when
+ * it was `said` in its `surface-act`. A text without that block, as nobody's act, stays as it is.
+ */
+export function steadyAct(text: string, said: string): string {
+  const act = lastBlock(text, "surface-act");
+  if (act === undefined) return text;
+  const kept = lastBlock(act.before, "surface-over")?.before ?? act.before;
+  const words = lastBlock(kept, START)?.before ?? kept;
+  return withData(words + act.before.slice(kept.length), "surface-act", { ...act.data, said });
+}
+
+/** The blocks that the changes which go with an act are about; none for a text without any. */
+export function changedIn(text: string): readonly string[] {
+  const last = [...text.matchAll(/\n<surface-changes>(.*?)<\/surface-changes>/gs)].at(-1)?.[1];
+  if (last === undefined) return [];
+  // Cast: finished.ts writes them so.
+  const { changes } = JSON.parse(last) as { readonly changes: readonly { readonly ref?: string; readonly refs?: readonly string[] }[] };
+  return changes.flatMap(({ ref, refs = [] }) => [...(ref === undefined ? [] : [ref]), ...refs]);
 }
 
 type Placed = Parameters<typeof drawnInput>[0];

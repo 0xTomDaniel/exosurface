@@ -11,14 +11,14 @@ import { type ScriptedModel, scriptedModel, wordsOf } from "../demo/scripted-mod
 import { SurfaceActs } from "../contract.ts";
 import { insert, plain } from "./every-kind.ts";
 import { storedRows } from "./stored.ts";
-import { clientOf, opened, personAt, startServer } from "./support.ts";
+import { clientOf, opened, personAt, startServer, namedAct } from "./support.ts";
 
 let model: ScriptedModel;
 let server: TestServer;
 let ann: PagePerson;
 let session: SessionId;
 
-const actIn = (words: string) => dataIn(words, "surface-act");
+const actIn = namedAct;
 const tools = "tools.exosurface__surfaces__tools__";
 beforeEach(async () => {
   let made = 0;

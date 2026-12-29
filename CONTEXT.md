@@ -16,6 +16,18 @@ _Avoid_: Text message, agent run (neither defines a turn).
 **Interaction context**: The shared meaning relevant at a point in the exchange, including prior contributions, the current surface, referenced objects, and relevant source information.
 _Avoid_: Chat history alone.
 
+**Standing**: What holds for a whole conversation, such as Exo's guide. One of the three lifetimes of what Exo reads, with Said and Now ([ADR 0011](docs/adr/0011-what-exo-sees-now-is-never-kept.md)).
+_Avoid_: A place for the date or the state of the surface (they are Now).
+
+**Said**: What was said and done, and when: the person's words, their acts and what these changed, Exo's answers. The thread keeps it, and once written it never changes.
+_Avoid_: Snapshot in the thread (a state of the moment is Now).
+
+**Now**: What is true only at one request to the model: Exo's view, the day and the time. It is made new for each request, read last and never kept.
+_Avoid_: Turn start (it is new at every step of a turn, not only the first).
+
+**View**: What Exo sees of the surface Now: the section worked on now or most recently, in full, and the index of all sections.
+_Avoid_: Whole surface, snapshot (a version's complete content).
+
 **Surface**: The interactive visual expression of the exchange, which materializes around its intent and context and can evolve across turns and agent activities. The person and Exo work together there, visually ([ADR 0009](docs/adr/0009-the-surface-is-the-conversation-the-chat-is-a-record.md)).
 _Avoid_: Chat attachment, agent run.
 

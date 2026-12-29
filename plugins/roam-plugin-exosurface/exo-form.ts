@@ -133,17 +133,17 @@ export function writtenBack(parts: Static<typeof Write>["parts"]): { readonly ok
   return { ok: true, seen: Math.min(...parts.map(({ revision }) => revision)), sections: [...sections].map(([ref, { blocks }]) => ({ ref, blocks })), parts: marked };
 }
 
-/** Where an answer goes and how a turn ends: told at the start of every turn an act on the surface began, and in the guide. */
+/** Where an answer goes and how a turn ends: told with the surface in every request (view-now.ts), and in the guide. */
 const ANSWER =
   "The person sees only the surface, never the Chat. Answer on the surface, a comment with reply; once it stands there, end the turn without any words.";
 /** Whom to ask for what is long ago: told where `ANSWER` is, as Pi Roam's own words name only its history search, which lacks what a person said on a surface (#709). */
 const FINDS = "search({words}): what stands or was ever said here, with dates.";
-/** The letters `today` takes in a turn's start, which is put there only as the model is asked (today.ts). */
-const TODAY = '"today":"Wed 2026-07-08 18:40 -06:00",'.length;
-/** What a turn starts with, as Exo reads it: `start` in the letters that are left for it of one answer. */
+/** The letters beside what the server gives: what present.ts says first, `now` and the tags. */
+const AROUND = 500;
+/** The view as Exo reads it (view-now.ts gives it anew for each request): `start` in the letters that are left for it of one answer. */
 export const starting = (start: (letters: number) => Start) => {
   const told = { answer: ANSWER, find: FINDS };
-  return { ...told, ...start(LETTERS - TODAY - JSON.stringify(told).length) };
+  return { ...told, ...start(LETTERS - AROUND - JSON.stringify(told).length) };
 };
 
 const byName = ({ author, text }: Message) => ({ by: author.kind === "exo" ? "Exo" : author.name, text });
@@ -155,7 +155,7 @@ export const threadWritten = (before: readonly Message[], others: readonly Messa
 
 const PARTS =
   "An answer holds one part of what is long: while `next` is not null there is more, so ask the same again with `after` set to it. `changed`: the surface changed since the first part, so what you read of it may be old; `revision` stays the first part's.";
-const REVISION = "`revision` is that of the answer that gave you the blocks you name here, your turn's start, a read or your own change, not of your latest answer and never of a search; the lowest when they are several, 0 on an empty surface.";
+const REVISION = "`revision` is that of the answer that gave you the blocks you name here, the `<surface>` at the end of the request, a read or your own change, not of your latest answer and never of a search; the lowest when they are several, 0 on an empty surface.";
 const ANSWERS = "`answers`: with several acts in your turn, the `act` in the `surface-act` of the one this is for; the first that is not over when left out.";
 const WHY = "`why`: a few words for the person, at most 100 letters, when the reason is not plain from the change itself.";
 const REFUSED = "One that is kept, gone or changed by someone since is refused, and then nothing is changed: read it anew, with read({from: ref}), for its words and a new `revision`.";
@@ -164,8 +164,8 @@ export const SAYS = {
   read:
     "Reads one section as it is saved now: a heading and everything under it. `ref` is the heading's or any block's in it; `from` instead starts at that block, as for a match far down. With neither: `index`, every section's ref, heading path and level, then what stands before the first heading. " +
     "It answers the surface's revision, the blocks in reading order, each with its ref, type, value, parent, words and `priority` where it has one, and in `keep` what is kept among them or around them. " +
-    `${PARTS} The same goes for each section your turn started with, by its own \`next\` and \`ref\`, no \`ref\` where it is null, and for its index, by the \`next\` beside it and no \`ref\`. One with \`from\` starts at that block, which your act is about: a read without \`after\` gives it from its beginning. \`sectionsLeft\` is how many more there was no room for. ` +
-    "Only a block too long for one answer, or the one your act is about where it is too long for its place in your turn's start, is cut inside: `cut` says how far of `of` this piece goes, and the next piece follows; `valueText` is a piece of its value as JSON. " +
+    `${PARTS} The same goes for each section in the \`<surface>\` at the end of the request, by its own \`next\` and \`ref\`, no \`ref\` where it is null, and for its index, by the \`next\` beside it and no \`ref\`. One with \`from\` starts at that block, which your act is about: a read without \`after\` gives it from its beginning. \`sectionsLeft\` is how many more there was no room for. ` +
+    "Only a block too long for one answer, or the one your act is about where it is too long for its place in the `<surface>` at the end of the request, is cut inside: `cut` says how far of `of` this piece goes, and the next piece follows; `valueText` is a piece of its value as JSON. " +
     "In a path \"…\" stands for what was left out; a heading's whole words are in its block. " +
     "`version` reads the surface as it once was instead: a `surface-changes` names the one its changes were recorded in. Alone it gives every block of it in reading order, with `ref` or `from` that section of it; it never changes, `keep` and `priority` are not in it, and it is no ground for a change, by its `revision` or by `write`: read what is there now first.",
   search:
