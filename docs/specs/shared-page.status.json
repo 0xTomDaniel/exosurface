@@ -1014,15 +1014,6 @@
         "plugins/roam-plugin-exosurface/test/present.test.ts"
       ]
     },
-    "acceptance-view-thinking": {
-      "status": "built",
-      "pr": 758,
-      "record": "20261229T225628Z-034ff608",
-      "commit": "7e4748e4fffc20e03e36d3159d9d12bc3ca4281a",
-      "tests": [
-        "plugins/roam-plugin-exosurface/test/present.test.ts"
-      ]
-    },
     "acceptance-old-words": {
       "status": "built",
       "pr": 753,
@@ -1254,6 +1245,15 @@
       "commit": "7e4748e4fffc20e03e36d3159d9d12bc3ca4281a",
       "tests": [
         "plugins/roam-plugin-exosurface/test/turn-view.test.ts"
+      ]
+    },
+    "acceptance-view-thinking": {
+      "status": "built",
+      "pr": 758,
+      "record": "20261229T225628Z-034ff608",
+      "commit": "7e4748e4fffc20e03e36d3159d9d12bc3ca4281a",
+      "tests": [
+        "plugins/roam-plugin-exosurface/test/present.test.ts"
       ]
     }
   }
