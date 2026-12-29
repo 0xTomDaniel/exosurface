@@ -316,7 +316,7 @@ async function causesIn(api: Pick<HookApi, "entries">, first: EntryId, last: Ent
 }
 
 /** The round under way: its name, the acts it answers, and whether Exo was sent back in it already. */
-export async function roundOf(api: HookApi, context: Context): Promise<{ round?: number; causes: CauseId[]; told: boolean }> {
+export async function roundOf(api: HookApi, context: Context): Promise<{ round?: EntryId; causes: CauseId[]; told: boolean }> {
   const round = (await api.snapshot(LiveDoc, api.conversationId, context))?.run?.first;
   const causes: CauseId[] = [];
   let told = false;

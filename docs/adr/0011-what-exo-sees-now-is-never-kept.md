@@ -10,7 +10,7 @@ Mixed up, they cost money, memory or truth. We kept the view with each act: up t
 
 The owner's words, 2026-12-29 ([#740](https://github.com/0xTomDaniel/exosurface/issues/740)):
 
-> that's so fucked! ensure the fix becomes canonical outside of code too
+> ensure the fix becomes canonical outside of code too
 
 On what stands at the end of each request:
 
@@ -28,6 +28,12 @@ On where it belongs:
 
 [Conversation memory](../specs/conversation-memory.spec.html#turn-context) had the rule for BB first: "One complete snapshot per request, replaced as the page changes, never appended as a series of automatic copies". It was not carried over to Pi Roam, and no test asked for it.
 
+On which section ([#744](https://github.com/0xTomDaniel/exosurface/issues/744)), he said yes to this: the section in the view follows Exo's work, not a person's clicks.
+
+- In a turn it is the section the turn is about, until Exo changes another one: then it is that one, from the next request on. A read moves nothing: its answer stays in the thread, the view does not.
+- Asked about the whole surface, it is the section of Exo's last change, or of the last request or comment it answered, whichever is later. With neither there is the index alone.
+- What other people changed since Exo's previous turn ended is marked in the index, with who and when. The view does not go there.
+
 ## One module
 
 `plugins/roam-plugin-exosurface/present.ts` holds all of Now and knows nothing of surfaces. It is given named renders and makes one last message of their texts, new at every step of a turn. When a render fails or is slow, its place says so, never with an earlier text, and the turn goes on. Something new that is true only now is one more render, nothing else. When Pi has this itself, only that file goes.
@@ -40,8 +46,8 @@ One rule for all models: read last, with the cache reaching the end of what is S
 | --- | --- | --- | --- |
 | `openai-responses` | developer message, last | to the end, 8 of 8 | GPT-6.3 Astra, GPT-6.2 Sol |
 | `anthropic-messages` | user message, last; the cache mark on the block before it | to the end, 4 of 4; earlier thinking dropped | Claude Opus 5.6 |
-| `openai-completions` (Gemini here) | plain user message, last | all but about 1,000 to 1,500 tokens | Gemini 4 Neon |
-| `google-generative-ai` | plain user message, last | not measured: the owner's proxy does not offer it | none |
+| `openai-completions` (Gemini here) | plain user message, last | all but some 1,500 to 3,000 tokens, the new view among them | Gemini 4 Neon |
+| `google-generative-ai` | plain user message, last | built, not measured: the owner's proxy does not offer it | none |
 | any other | plain user message, last | not measured | none |
 
 With a plain last user message, Astra found only part of the talk in three of four requests, and nothing in the fourth. That is why this API gets a developer message, for all its models, with no branch by model version.
