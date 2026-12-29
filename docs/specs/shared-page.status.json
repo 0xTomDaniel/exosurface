@@ -123,6 +123,14 @@
       "status": "planned",
       "pr": null
     },
+    "acceptance-answer-renewed": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-answer-timeline": {
+      "status": "planned",
+      "pr": null
+    },
     "acceptance-outside-told": {
       "status": "planned",
       "pr": null
