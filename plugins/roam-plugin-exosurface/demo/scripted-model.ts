@@ -2,6 +2,7 @@
 // worker reaches it through its own request code, and it keeps every request body exactly as it arrived.
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { isView } from "./view.ts";
 
 export interface ModelMessage {
   readonly role: string;
@@ -50,7 +51,7 @@ export async function scriptedModel(answer: Script, aside: Script = () => ({ say
       const arrived = JSON.parse(Buffer.concat(chunks).toString("utf8")) as ModelRequest;
       const last = arrived.messages.at(-1);
       const view = last?.role === "user" ? wordsOf(last) : "";
-      const request = view.endsWith("</surface>") ? { ...arrived, messages: arrived.messages.slice(0, -1), view } : arrived;
+      const request = isView(view) ? { ...arrived, messages: arrived.messages.slice(0, -1), view } : arrived;
       const turn = (request.tools?.length ?? 0) > 0;
       if (turn) requests.push(request);
       void free.then(() => {
