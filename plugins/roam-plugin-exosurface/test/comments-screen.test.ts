@@ -315,6 +315,81 @@ void it("shared-page#acceptance-draft: a press elsewhere, Escape and Close make 
   }
 });
 
+void it("shared-page#acceptance-circle-draft: Escape from every control in the field closes it as Close does, the words kept and the cursor back; while a word is being composed it does not", { skip }, async () => {
+  const { exo, hers, close } = await open();
+  /** Opens the field, goes to the control and presses Escape there; what has the cursor then is `back`. */
+  const leaves = async (opens: string, pill: string | null, words: string, control: string, back: string) => {
+    await hers.click(opens);
+    await hers.wait(`document.activeElement?.matches(".asking textarea")`);
+    assert.deepEqual(await hers.box(), { pill, words, focused: true });
+    await hers.browser.evaluate(`document.querySelector(".asking ${control}").focus()`);
+    assert.equal(await hers.browser.evaluate(`document.activeElement.matches(".asking ${control}")`), true, control);
+    await hers.escape();
+    await hers.boxIs(null);
+    await hers.wait(`(document.activeElement.getAttribute("aria-label") ?? "") === ${JSON.stringify(back)}`);
+  };
+  const [draft, comment] = ["Unsent comment on Lunch at one", "Comment on “Lunch at one”"];
+  try {
+    await hers.click("Comment on Lunch at one");
+    await hers.type("One question");
+    await hers.browser.call("Input.imeSetComposition", { text: " mo", selectionStart: 3, selectionEnd: 3 });
+    await hers.escape();
+    await hers.boxIs(comment);
+    await hers.browser.call("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 });
+    await hers.click("Close");
+    await hers.wait(`document.activeElement.getAttribute("aria-label") === "${draft}"`);
+    for (const control of [".pill", ".close", ".main"]) await leaves(draft, comment, "One question", control, draft);
+    await hers.click("Ask Exo");
+    await hers.type("Plan the evening");
+    await hers.click("Close");
+    for (const control of [".close", ".main"]) await leaves("Ask Exo", null, "Plan the evening", control, "Ask Exo");
+    await hers.click(draft);
+    assert.ok((await exo.act({ do: "remove", ref: "lunch" })).ok);
+    await hers.wait(`document.querySelector(".asking .off") !== null`);
+    await hers.browser.evaluate(`document.querySelector(".asking .off").focus()`);
+    await hers.escape();
+    await hers.boxIs(null);
+    await hers.wait(`document.activeElement.matches(".asking .go")`);
+  } finally {
+    await close();
+  }
+});
+
+void it("shared-page#acceptance-draft, -comment-send: before the page is connected a comment cannot be sent and stays in the field; once it is, the same words go", { skip }, async () => {
+  const { session, hers, close } = await open();
+  // The page's claim of its place stays on its way, all else goes.
+  const his = await screenOf(server, bob, session, undefined, async (browser) => {
+    await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: `{
+      const { send } = WebSocket.prototype, kept = [];
+      let isOut = false;
+      WebSocket.prototype.send = function (data) {
+        if (!isOut && new TextDecoder().decode(data).includes("surface-place")) kept.push([this, data]);
+        else send.call(this, data);
+      };
+      window.connect = () => { isOut = true; for (const [socket, data] of kept) send.call(socket, data); };
+    }` });
+  });
+  const sendIsOff = (is: boolean) => his.wait(`document.querySelector(".asking .main").disabled === ${String(is)}`);
+  const written = { pill: "Comment on “Lunch at one”", words: "One question", focused: true };
+  try {
+    await his.click("Comment on Lunch at one");
+    await his.type("One question");
+    await sendIsOff(true);
+    await his.enter();
+    assert.deepEqual(await his.box(), written);
+    await his.browser.evaluate("window.connect()");
+    await sendIsOff(false);
+    assert.deepEqual([await his.box(), await hers.marks("lunch")], [written, ""]);
+    await his.enter();
+    await his.boxIs(null);
+    await hers.marked("lunch", "1 new 1");
+    assert.deepEqual(his.errors(), []);
+  } finally {
+    await his.close();
+    await close();
+  }
+});
+
 void it("rule: Tab, scrolling and the window losing the focus leave the field open for what it is for, and a press on its pill leads back there", { skip }, async () => {
   const { exo, hers, close } = await open();
   const { browser } = hers;

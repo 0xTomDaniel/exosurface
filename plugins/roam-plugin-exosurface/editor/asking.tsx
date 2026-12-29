@@ -79,6 +79,8 @@ export function Asking({ agent, at, onAt, pill, note, hint, words, onWords, send
   const send = () => {
     const said = words.trim();
     if (said === "" || onSend === undefined) return;
+    // Where a comment or a reply leaves the cursor, the comments decide.
+    if (at.target.to === "exo") back.current = () => go.current;
     onAt(shutField);
     onSend(said);
   };
@@ -144,7 +146,15 @@ export function Asking({ agent, at, onAt, pill, note, hint, words, onWords, send
 
   return (
     <div className="asking" ref={root}>
-      <div className="box" hidden={!open}>
+      <div
+        className="box"
+        hidden={!open}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          shut();
+        }}
+      >
         {pill && (
           // The cursor stays where the person writes.
           <div className="what" onMouseDown={(event) => { event.preventDefault(); }}>
@@ -166,9 +176,6 @@ export function Asking({ agent, at, onAt, pill, note, hint, words, onWords, send
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
               send();
-            } else if (event.key === "Escape") {
-              event.preventDefault();
-              shut();
             }
           }}
         />

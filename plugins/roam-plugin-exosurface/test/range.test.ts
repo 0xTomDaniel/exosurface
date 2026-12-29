@@ -196,7 +196,7 @@ void it("acceptance-range-menu: a selection of unlike blocks offers only what al
   }
 });
 
-void it("rule: three selected lines stay selected while the focus goes into Exo's field, by mouse, by Ctrl+J and by finger; Escape there closes the field alone, and a press into a line ends the selection", { skip }, async () => {
+void it("rule: three selected lines stay selected while the focus goes into Exo's field, by mouse, by Ctrl+J and by finger; Escape there, from the words or from Send, closes the field alone, and a press into a line ends the selection", { skip }, async () => {
   const surface = await openSurface(FIVE);
   try {
     const bob = await surface.another("Bob");
@@ -219,15 +219,17 @@ void it("rule: three selected lines stay selected while the focus goes into Exo'
     ] as const) {
       await selects();
       await page.chosen(["train", "door", "keys"]);
-      await opens();
-      await person.wait(`document.activeElement === ${FIELD} && !document.querySelector("[role=menu]")`);
-      // With nothing written it sends nothing, and the field stays.
-      await press(SEND);
-      await page.chosen(["train", "door", "keys"]);
-      await person.browser.evaluate(`${FIELD}.focus()`);
-      await person.press("Escape");
-      await person.wait(`!${FIELD}.checkVisibility()`);
-      await page.chosen(["train", "door", "keys"]);
+      for (const from of [FIELD, SEND]) {
+        await opens();
+        await person.wait(`document.activeElement === ${FIELD} && !document.querySelector("[role=menu]")`);
+        // With nothing written it sends nothing, and the field stays.
+        await press(SEND);
+        await page.chosen(["train", "door", "keys"]);
+        await person.browser.evaluate(`${from}.focus()`);
+        await person.press("Escape");
+        await person.wait(`!${FIELD}.checkVisibility()`);
+        await page.chosen(["train", "door", "keys"]);
+      }
       await press(person.part("go", ".txt"));
       await page.chosen([]);
     }
