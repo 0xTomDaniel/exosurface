@@ -479,7 +479,7 @@ button call default Guest name | Call`));
     const outcomes = await importSurfaces(roam, [bbHome]);
     assert.ok(outcomes[0]?.kind === "there" && !outcomes[0].placed && outcomes[0].pages.length === 4);
     const { lines, allThere } = report({ unread: [], empty: 0, archived: [], fileless: 0, unknown: 0 }, outcomes, { say: "numbers" });
-    assert.ok(allThere && lines[0]?.includes("Home was talked in already: BB's old Home chat has no place above it"));
+    assert.ok(allThere && lines[0]?.includes("Exo was used on Home already, so BB's old Home chat cannot be added for Exo to look up"));
     assert.equal((await whoseHome(roam)).name, "Ida");
     // The Pi's owner is told of the others, never of their own place, whether it was there before or not.
     const asOwner = await server.client(await owner(server, context), context);

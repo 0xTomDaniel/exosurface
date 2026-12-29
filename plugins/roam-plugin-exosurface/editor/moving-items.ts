@@ -1,25 +1,40 @@
 // What the handle's menu offers of a block's place on the surface, each one act of the live document. Pure.
-import type { MenuPart } from "./block-menu.ts";
+import type { MenuItem, MenuPage, MenuPart, SeveralPart } from "./block-menu.ts";
 import type { Ref } from "./blocks.ts";
-import { step } from "./moving.ts";
+import { step, type Way } from "./moving.ts";
 import type { SurfaceBlock } from "./surface-page.ts";
 import type { ValueEdit } from "./values.ts";
 import type { Edit } from "./writing.ts";
 
-export const moveItems: MenuPart = ({ ref, type }, { blocks, act }) =>
-  ([["Move up", "up"], ["Move down", "down"]] as const).flatMap(([name, way]) =>
-    step(blocks(), ref, way) === null ? [] : [{
-      name,
-      run: () => {
-        const edit = step(blocks(), ref, way);
-        // Columns and drawings have no line for the cursor.
-        if (edit) act([edit], type === "text" || type === "input" ? ref : undefined);
-      },
-    }]);
+const WAYS = [["Move up", "up"], ["Move down", "down"]] as const satisfies readonly (readonly [string, Way])[];
+/** One step of these blocks, each way there is a place, which `go` does. */
+const steps = (refs: readonly Ref[], blocks: MenuPage["blocks"], go: (edits: readonly Edit[]) => void): readonly MenuItem[] =>
+  WAYS.flatMap(([name, way]) => (step(blocks(), refs, way).length === 0 ? [] : [{ name, run: () => {
+    const edits = step(blocks(), refs, way);
+    if (edits.length > 0) go(edits);
+  } }]));
+
+// Columns and drawings have no line for the cursor.
+export const moveItems: MenuPart = ({ ref, type }, { blocks, move }) => steps([ref], blocks, (edits) => { move([ref], edits, type === "text" || type === "input" ? ref : undefined); });
+
+/** They are selected again after it, so that a second step follows. */
+export const moveSeveral: SeveralPart = (chosen, { blocks, move, select }) => {
+  const refs = chosen.map(({ ref }) => ref);
+  return steps(refs, blocks, (edits) => {
+    move(refs, edits);
+    select(refs[0] ?? "", refs.at(-1) ?? "");
+  });
+};
 
 /** A kept block stays, and so does what holds one: the document refuses its removal. */
 export const deleteItems: MenuPart = ({ ref }, { blocks, act }) =>
   wholeOf(blocks(), ref).some(({ keep }) => keep != null) ? [] : [{ name: "Delete", run: () => { act([{ do: "remove", ref }]); } }];
+
+/** All of them go or none: with a kept block among them, or in one of them, the person is told why. */
+export const deleteSeveral: SeveralPart = (chosen, { blocks, act, notDone }) => [{ name: "Delete", run: () => {
+  if (chosen.some(({ ref }) => wholeOf(blocks(), ref).some(({ keep }) => keep != null))) notDone("keptStays");
+  else act(chosen.map(({ ref }) => ({ do: "remove", ref })));
+} }];
 
 /** The block and all it holds. */
 function wholeOf<Block extends SurfaceBlock>(blocks: readonly Block[], ref: Ref): readonly Block[] {
@@ -31,11 +46,6 @@ function wholeOf<Block extends SurfaceBlock>(blocks: readonly Block[], ref: Ref)
   });
 }
 
-/** What an act of the handles is to those who follow the person's changes: the blocks it touches, and the one they moved. Of a section that is its heading alone, and beside another line not that line. */
-export function toldOf(blocks: readonly SurfaceBlock[], edits: readonly (Edit | ValueEdit)[]): { readonly refs: readonly Ref[]; readonly moved: Ref | undefined } {
-  return {
-    refs: edits.flatMap((edit) => (edit.do === "move" || edit.do === "undo" ? [] : edit.do === "insert" ? [edit.block.ref] : edit.do === "remove" ? wholeOf(blocks, edit.ref).map(({ ref }) => ref) : [edit.ref])),
-    // Several moves and nothing else are a sort, which alone asks no look of Exo's (shared-page T5); it moves two lines at least.
-    moved: edits.length > 1 && edits.every((edit) => edit.do === "move") ? undefined : edits.findLast((edit) => edit.do === "move")?.ref,
-  };
-}
+/** The blocks an act of the handles changes, for those who follow the person's changes. Not those it moves: `MenuPage.move` tells them. */
+export const toldOf = (blocks: readonly SurfaceBlock[], edits: readonly (Edit | ValueEdit)[]): readonly Ref[] =>
+  edits.flatMap((edit) => (edit.do === "move" || edit.do === "undo" ? [] : edit.do === "insert" ? [edit.block.ref] : edit.do === "remove" ? wholeOf(blocks, edit.ref).map(({ ref }) => ref) : [edit.ref]));

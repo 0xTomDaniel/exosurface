@@ -1,8 +1,10 @@
 // The handles beside the blocks of a surface on the page, one above a set of columns too: a press opens the block's menu, a drag
-// moves it, and Ctrl or Cmd with Shift and an arrow is a step up or down from the line someone is in.
+// moves it, and Ctrl or Cmd with Shift and an arrow is a step up or down from the line someone is in. While several blocks are
+// selected, a drag of one of them and the keys move them all.
 import { menuOf, type MenuPage, openBlockMenu } from "./block-menu.ts";
 import type { Ref } from "./blocks.ts";
 import { step } from "./moving.ts";
+import { whileSeen } from "./seen.ts";
 import { isColumns, movable } from "./moving-ahead.ts";
 import { openDragger } from "./moving-drag.ts";
 import type { Beside } from "./surface-drawing.tsx";
@@ -14,6 +16,8 @@ export interface HandlesOptions extends MenuPage {
   readonly scroller: HTMLElement | null;
   /** The blocks' drawn frames, those of columns too. */
   readonly frames: ReadonlyMap<Ref, HTMLElement>;
+  /** The selected blocks, in reading order. */
+  readonly chosen: () => readonly Ref[];
   /** Whether this person may change the surface now: else there are no handles. */
   readonly mayChange: () => boolean;
   /** Ends with the page. */
@@ -27,8 +31,8 @@ export interface Handles {
 }
 
 let named = 0;
-export function openHandles({ box, scroller, frames, mayChange, signal, ...page }: HandlesOptions): Handles {
-  const { blocks, act } = page;
+export function openHandles({ box, scroller, frames, chosen, mayChange, signal, ...page }: HandlesOptions): Handles {
+  const { blocks, move } = page;
   const menu = openBlockMenu(box, signal);
   const dragger = openDragger({ box, scroller, frames, ...page });
   signal.addEventListener("abort", () => { dragger.cancel(); });
@@ -56,22 +60,31 @@ export function openHandles({ box, scroller, frames, mayChange, signal, ...page 
     handle.addEventListener("pointerdown", (event) => {
       // The cursor stays in the line it is in.
       event.preventDefault();
-      if (mayChange()) dragger.grab(event, ref, () => { openMenu(ref, handle); });
+      if (!mayChange()) return;
+      const all = chosen();
+      // Their own menu opens with a click that is no pointer's (keeping-several.ts).
+      if (all.length > 0) dragger.grab(event, all, () => { handle.click(); });
+      else dragger.grab(event, [ref], () => { openMenu(ref, handle); });
     });
     // By a key: a pointer's press is told by its end.
     handle.addEventListener("click", ({ detail }) => { if (detail === 0) openMenu(ref, handle); });
     return handle;
   };
-  box.addEventListener("keydown", (event) => {
+  const stepBy = (event: KeyboardEvent) => {
     if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.isComposing || !["ArrowUp", "ArrowDown"].includes(event.key) || !mayChange()) return;
     const ref = event.target instanceof Element ? event.target.closest<HTMLElement>(".b, .thread")?.dataset["id"] : undefined;
-    if (ref === undefined || !having().has(ref)) return;
+    const refs = chosen().length > 0 ? chosen() : ref !== undefined && having().has(ref) ? [ref] : [];
+    if (refs.length === 0) return;
     event.preventDefault();
-    const edit = step(blocks(), ref, event.key === "ArrowUp" ? "up" : "down");
-    if (!edit) return;
-    act([edit]);
-    frames.get(ref)?.scrollIntoView({ block: "nearest" });
-  }, { signal });
+    const way = event.key === "ArrowUp" ? "up" : "down";
+    const edits = step(blocks(), refs, way);
+    if (edits.length === 0) return;
+    move(refs, edits);
+    frames.get(refs.at(way === "up" ? 0 : -1) ?? "")?.scrollIntoView({ block: "nearest" });
+  };
+  box.addEventListener("keydown", stepBy, { signal });
+  // Selected with the mouse, with the cursor in no line: the focus is on what Pi Roam has around the surface.
+  document.addEventListener("keydown", whileSeen(() => box, (event: KeyboardEvent) => { if (event.target !== box && event.target instanceof Element && event.target.contains(box)) stepBy(event); }), { signal });
   /** The blocks that have a handle now. A line that is in no document yet has nothing to move or change. */
   const having = () => movable(mayChange() ? blocks() : []);
   /** The same at the last draw, for the frames that it makes. */

@@ -188,7 +188,7 @@ void it("names a moved line, its undo and its redo, and of a section only the he
   assert.ok(title && anna);
   const moved = [...rest, title, anna];
   for (const page of [moved, PAGE, moved]) {
-    person.act(page, { moved: "title" });
+    person.act(page, { moved: ["title"] });
     person.wait(60_000);
   }
   assert.deepEqual(person.named, [["title"], ["title"], ["title"]]);
@@ -197,7 +197,7 @@ void it("names a moved line, its undo and its redo, and of a section only the he
 void it("names nothing for a blank line, added or moved", () => {
   const person = new Person();
   person.act([...person.page, line("new", "")]);
-  person.act([line("blank", ""), ...without(person.page, "blank")], { moved: "blank" });
+  person.act([line("blank", ""), ...without(person.page, "blank")], { moved: ["blank"] });
   person.wait(60_000);
   assert.deepEqual(person.looks, []);
 });

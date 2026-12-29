@@ -35,19 +35,20 @@ function lineOf({ exo, sending, waiting, t }: Shown): string {
   return last.length > 0 && last.every(({ kind, state }) => kind === "edit" && state === "nothingToAdd") ? t("exoNothing") : t("exoIdle");
 }
 
-/** `onPause` is absent for a person who may not edit. `said` and else `note` stand in place of what Exo does; the first has two lines. `children` are other buttons of the bar, each a `BarButton`. */
-export function ExoBar({ onPause, said, note, children, ...shown }: Shown & { readonly said?: string | undefined; readonly note?: string | undefined; readonly onPause?: ((paused: boolean) => void) | undefined; readonly children?: ReactNode }) {
+/** `onPause` is absent for a person who may not edit. `said` and else `note` stand in place of what Exo does; the first has two lines. `asks`, what Exo asks the person, stands there before `said`, after `note`; it is given the words that else stand there, for as long as it has none of its own. `children` are other buttons of the bar, each a `BarButton`. */
+export function ExoBar({ onPause, said, note, asks, children, ...shown }: Shown & { readonly asks?: ((words: ReactNode) => ReactNode) | undefined; readonly said?: string | undefined; readonly note?: string | undefined; readonly onPause?: ((paused: boolean) => void) | undefined; readonly children?: ReactNode }) {
   const { exo: { paused }, t } = shown;
   const [bar, setBar] = useState<HTMLElement | null>(null);
   const press = t(paused ? "exoResume" : "exoPause");
+  const words = <Words words={said ?? note ?? lineOf(shown)} isLong={said !== undefined} t={t} />;
   return (
     <div ref={setBar} className="exo-bar">
       <span className={paused ? "dot" : isLooking(shown) ? "dot busy" : "dot on"} />
-      <Words words={said ?? note ?? lineOf(shown)} isLong={said !== undefined} t={t} />
+      {note === undefined && asks ? asks(words) : words}
       <BarButtons bar={bar}>
         {children}
         {/* By what it does: a press on Pause is none on Resume. */}
-        {onPause && <BarButton key={press} id={paused ? "resume" : "pause"} name={press}><button type="button" aria-label={press} onClick={() => { onPause(!paused); }}>{paused ? <>Resume<span className="whom"> Exo</span></> : press}</button></BarButton>}
+        {onPause && <BarButton key={press} id={paused ? "resume" : "pause"} name={press}><button type="button" aria-label={press} onClick={() => { onPause(!paused); }}><span>{paused ? "Resume" : "Pause"}<span className="whom"> Exo</span></span></button></BarButton>}
       </BarButtons>
     </div>
   );

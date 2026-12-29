@@ -1,6 +1,6 @@
 // Several blocks chosen by their handles, for a menu that is about all of them: Shift and a press on a second handle, Shift and an
 // arrow on a handle with the focus, or taps after "Select more". They always stand next to each other in one place. A press
-// elsewhere or Escape ends it.
+// elsewhere or Escape ends it, but not at Exo's circle and its field, where what is asked may be about them.
 import { type MenuBlock, type MenuItem, openBlockMenu } from "./block-menu.ts";
 import type { Ref } from "./blocks.ts";
 import { whileSeen } from "./seen.ts";
@@ -21,6 +21,12 @@ export interface SeveralOptions {
 export interface Several {
   /** Chooses `ref`; from now on a tap on another handle chooses all up to it. */
   start(ref: Ref): void;
+  /** Chooses the blocks from one to the other, as they were before an item of their menu ended it. */
+  choose(one: Ref, other: Ref): void;
+  /** The chosen blocks, in reading order; empty: none is chosen. */
+  chosen(): readonly Ref[];
+  /** Chooses none. */
+  end(): void;
   /** The blocks were just drawn. */
   drawn(): void;
 }
@@ -57,7 +63,10 @@ export function openSeveral({ box, frames, blocks, mayChange, offered, signal }:
   let chosen: readonly MenuBlock[] = [];
 
   const draw = () => {
+    const were = chosen;
     chosen = from !== undefined && to !== undefined && mayChange() ? between(blocks(), from, to) : [];
+    // It is about those that were chosen when it opened.
+    if (were.length !== chosen.length || were.some(({ ref }, n) => ref !== chosen[n]?.ref)) menu.close();
     if (chosen.length === 0) {
       to = undefined;
       isTapping = false;
@@ -78,16 +87,23 @@ export function openSeveral({ box, frames, blocks, mayChange, offered, signal }:
     menu.close();
     draw();
   };
+  /** The item, which ends the choice when it does something, as do those of the menu that it opens. */
+  const ending = (item: MenuItem): MenuItem => ("run" in item ? { ...item, run: () => { end(); item.run(); } } : { ...item, menu: () => {
+    const its = item.menu();
+    return { ...its, items: its.items.map(ending) };
+  } });
   const handleAt = (target: EventTarget | null) => (target instanceof Element ? target.closest<HTMLElement>(".hd") : null);
   /** The handle of a set of columns stands in an element of its own above them, that of a table's row in its first cell. */
   const refOf = (handle: HTMLElement): Ref | undefined => {
     const holder = handle.closest<HTMLElement>(".b, .over");
     return holder?.dataset["id"] ?? (holder?.nextElementSibling as HTMLElement | null)?.dataset["id"];
   };
+  /** In a menu, or at Exo's circle and its field (asking.tsx): what the person does there leaves the choice as it is. */
+  const isBeside = (target: EventTarget | null) => target instanceof Element && target.closest(".menu, .asking") !== null;
   const isChosen = (ref: Ref) => chosen.some((block) => block.ref === ref);
   const isOurs = (ref: Ref, { shiftKey }: MouseEvent) => shiftKey || isTapping || (to !== undefined && isChosen(ref));
 
-  // Before the handle hears it, which would drag the block or open its own menu.
+  // Before the handle hears it, which would drag the block or open its own menu. One that is chosen it drags with the others.
   box.addEventListener("pointerdown", (event) => {
     const handle = handleAt(event.target);
     const ref = handle && refOf(handle);
@@ -97,6 +113,7 @@ export function openSeveral({ box, frames, blocks, mayChange, offered, signal }:
       from = ref;
       return;
     }
+    if (!event.shiftKey && isChosen(ref)) return;
     // The cursor stays in the line it is in.
     event.preventDefault();
     event.stopPropagation();
@@ -106,7 +123,9 @@ export function openSeveral({ box, frames, blocks, mayChange, offered, signal }:
     const ref = handle && refOf(handle);
     if (!ref || !mayChange() || !isOurs(ref, event)) return;
     event.stopPropagation();
-    if (!event.shiftKey && isChosen(ref)) menu.open(handle, { title: `${String(chosen.length)} selected`, items: offered(chosen).map((item) => ("run" in item ? { ...item, run: () => { end(); item.run(); } } : item)) });
+    // A pointer's press on a chosen one is told by its end, as on any other: after a finger's drag the browser makes no click of the next.
+    if (!event.shiftKey && event.detail > 0 && isChosen(ref)) return;
+    if (!event.shiftKey && isChosen(ref)) menu.open(handle, { title: `${String(chosen.length)} selected`, items: offered(chosen).map(ending) });
     else choose(from ?? ref, ref);
   }, { capture: true, signal });
   box.addEventListener("keydown", (event) => {
@@ -133,10 +152,12 @@ export function openSeveral({ box, frames, blocks, mayChange, offered, signal }:
     from = undefined;
   }, { signal });
   document.addEventListener("pointerdown", ({ target }) => {
-    if (!handleAt(target) && !(target instanceof Element && target.closest(".menu"))) end();
+    if (!handleAt(target) && !isBeside(target)) end();
   }, { capture: true, signal });
+  // Its keys do not reach the menu from Exo's field, where Ctrl or Cmd with J leads from it.
+  document.addEventListener("focusin", ({ target }) => { if (target instanceof Element && target.closest(".asking")) menu.close(); }, { signal });
   document.addEventListener("keydown", whileSeen(() => box, (event: KeyboardEvent) => {
-    if (event.key !== "Escape" || to === undefined || (event.target instanceof Element && event.target.closest(".menu"))) return;
+    if (event.key !== "Escape" || to === undefined || isBeside(event.target)) return;
     event.preventDefault();
     end();
   }), { signal });
@@ -146,6 +167,9 @@ export function openSeveral({ box, frames, blocks, mayChange, offered, signal }:
       isTapping = true;
       choose(ref, ref);
     },
+    choose,
+    chosen: () => chosen.map(({ ref }) => ref),
+    end,
     drawn: draw,
   };
 }

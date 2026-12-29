@@ -67,7 +67,7 @@ function outcome(one: Brought): string {
     case "empty": return "nothing in it to bring";
   }
 }
-const returned = (one: Back) => (one.kind === "back" ? `shows its former chat again; ${String(one.said)} entries said since are not in it` : one.kind === "busy" ? "LEFT, Exo is at work there or something waits: run it again" : "has no chat from BB, left as it is");
+const returned = (one: Back) => (one.kind === "back" ? `Exo works with its former record again; ${String(one.said)} entries said since are not in it` : one.kind === "busy" ? "LEFT, Exo is at work there or something waits: run it again" : "has no chat from BB, left as it is");
 
 const kinds = (all: Readonly<Record<string, number>>) => Object.entries(all).map(([kind, many]) => `${kind} ${String(many)}`).join(", ");
 const numbers = (count: ChatCount) => `${String(count.bytes)} bytes; rows: ${kinds(count.rows)}; left out: ${kinds(count.left) || "nothing"}; ${String(count.branches)} branches; ${String(count.pictures)} pictures, a line for each`;

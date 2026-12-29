@@ -60,7 +60,7 @@ void it("brings all chats or one surface's, takes them back, and says by its end
     const [end, line] = await run(chats, "--pi", "default", "--only", other, "--anew");
     assert.deepEqual([end, line.includes("): brought, read back: ")], [0, true], line);
     assert.deepEqual([wrong, usage.startsWith("usage: ")], [1, true]);
-    assert.deepEqual(await run("--back", "--pi", "default", "--only", session), [0, `${surface}shows its former chat again; 0 entries said since are not in it`]);
+    assert.deepEqual(await run("--back", "--pi", "default", "--only", session), [0, `${surface}Exo works with its former record again; 0 entries said since are not in it`]);
     assert.equal((await chat.shown({}, context)).former, null);
   } finally {
     await machine.stop();
