@@ -1,17 +1,21 @@
 // The live line above Exo's circle and above its open field, on the open surface of two people, on a real Pi Roam server with only
 // the model scripted: what it says from the moment something waits for Exo until Exo is idle.
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
-import { within } from "@earendil-works/pi-roam/v1/testing";
+import { thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { type Activity, ExoActivity, SURFACE_TOOLS, SurfaceReport } from "../contract.ts";
 import { TOOLS } from "../demo/estimate.ts";
 import { asleep } from "../demo/saved-surface.ts";
-import { afterLong, asks, COMMAND, headed, lineIs, MADE_UP, presence, PURPOSE, SHORTENS, type Steps } from "./exo-presence.ts";
+import { afterLong, asks, COMMAND, cursorIs, headed, lineIs, MADE_UP, presence, PURPOSE, SHORTENS, type Steps } from "./exo-presence.ts";
 import { killWorker } from "./kill-worker.ts";
 import { skip } from "./one-server.ts";
 import { ownPlacesOf } from "./stored.ts";
+import { personAt } from "./support.ts";
 
 type Trip = Awaited<ReturnType<typeof presence>>;
 type Screen = Trip["ann"];
@@ -164,13 +168,15 @@ const IN_OTHER_SCRIPTS = [
 ];
 
 /** What a page that holds the state of Exo's work is sent of it, from now on. */
-async function sent(trip: Trip) {
-  const { now } = await (await trip.server.client(trip.who, context)).get(ExoActivity, { session: trip.session }, context);
-  assert.ok(now !== undefined, "Ann may read it");
+async function sent(trip: Trip, who = trip.who) {
+  const { now } = await (await trip.server.client(who, context)).get(ExoActivity, { session: trip.session }, context);
+  assert.ok(now !== undefined, "may read it");
   const all: (Activity | null)[] = [];
   const watch = await now.watch(context);
-  watch.start((call) => { if (call.kind === "value") all.push(call.value); return Promise.resolve(); });
-  return { all, is: (what: string, holds: (one: Activity | null) => boolean) => until(now, holds, within(what, context)) };
+  const over = Promise.withResolvers<undefined>();
+  watch.start((call) => { if (call.kind === "value") all.push(call.value); else over.resolve(undefined); return Promise.resolve(); });
+  void watch.closed.then(() => { over.resolve(undefined); });
+  return { all, /** It is sent nothing more. */ ended: over.promise, is: (what: string, holds: (one: Activity | null) => boolean) => until(now, holds, within(what, context)) };
 }
 /** A turn that thinks under each of these headlines, one after the other. Each step is named by its place, and keys that are numbers keep that order. */
 const thinksOf = (headlines: readonly string[]): Steps => ({ ...Object.fromEntries(headlines.map((words, at) => [String(at), headed(words)])), ends: { say: "" } });
@@ -306,6 +312,57 @@ void it("rule: while Exo's conversation is made shorter in a turn the line says 
   }
 });
 
+void it("rule: of two calls at once the line says the one that still runs, also when the other began later, and the one that is done does not come back", { skip }, async () => {
+  const script = (go: string) => `return await Promise.all([tools.bash({ command: ${JSON.stringify(`while [ ! -e "${go}" ]; do sleep 0.05; done`)} }), tools.${TOOLS}__read({ ref: "sunday" })]);`;
+  const folder = await mkdtemp(join(tmpdir(), "exo-two-calls-"));
+  const go = join(folder, "go");
+  const trip = await presence({ two: { run: script(go) }, ends: { say: "" } });
+  try {
+    await asks(trip.ann);
+    const { all, is } = await sent(trip);
+    trip.goOn("two");
+    // The server has answered the later one by the time its cursor is there.
+    await cursorIs(trip.ann, "sunday: Exo is reading", true);
+    await both(trip, RUNS, WORKS);
+    const before = all.length;
+    await writeFile(go, "");
+    await trip.request(2);
+    trip.goOn("ends");
+    await is("the end", (now) => now === null);
+    assert.deepEqual(all.slice(before).filter((now) => now?.kind === "reads"), []);
+    await both(trip, null, RESTS);
+    assert.deepEqual(trip.errors(), []);
+  } finally {
+    await writeFile(go, "");
+    await trip.close();
+    await rm(folder, { recursive: true });
+  }
+});
+
+void it("rule: a person who may no longer see the surface is sent nothing more of what Exo does", { skip }, async () => {
+  const trip = await presence({ says: headed(PURPOSE), reads: own("read", { ref: "sunday" }), ends: { say: "" } });
+  try {
+    const { server, session, goOn } = trip;
+    const things = await thingsStore(server.host, context);
+    const eve = await personAt(server, "Eve");
+    await asks(trip.ann);
+    goOn("says");
+    const [hers, eves] = [await sent(trip), await sent(trip, eve)];
+    await eves.is("the headline", (now) => now?.says === PURPOSE);
+    await things.unsetRole({ workspace: things.pi, party: { kind: "person", person: eve.person } }, context);
+    await eves.ended;
+    const before = eves.all.length;
+    goOn("reads");
+    await hers.is("the read", (now) => now?.kind === "reads");
+    assert.equal(eves.all.length, before);
+    await assert.rejects(async () => { await (await server.client(eve, context)).get(ExoActivity, { session }, within("an answer", context)); });
+    goOn("ends");
+    await both(trip, null, RESTS);
+  } finally {
+    await trip.close();
+  }
+});
+
 void it("rule: when Exo's worker dies in the middle of a step nothing of that step stays in the line: the next worker says what it does", { skip }, async () => {
   const trip = await presence({ says: headed(PURPOSE), late: { say: "" }, reads: own("read", { ref: "sunday" }), ends: { say: "" } });
   try {
@@ -367,7 +424,7 @@ void it("rule: Exo has no tool for the line, is asked and told the same with it 
       trip.goOn("ends");
       const { exo } = await (await trip.server.client(trip.who, context)).get(SurfaceReport, { session: trip.session }, context);
       await until(exo, ({ working, causes }) => !working && causes.some(({ ended }) => ended !== undefined), within("the turn to be over", context));
-      const plain = (what: unknown) => JSON.stringify(what).replaceAll(/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}|\d[\d:.T-]{3,}Z?/gu, "#");
+      const plain = (what: unknown) => JSON.stringify(what).replaceAll(/(?<=Wall time )[\d.]+|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}|\d[\d:.T-]{3,}Z?/gu, "#");
       return { asked: trip.asked().map(({ messages, tools }) => plain({ messages: messages.filter(({ role }) => role !== "system"), tools })), places: ownPlacesOf(trip.server.dataDir, trip.session) };
     } finally {
       await trip.close();

@@ -50,6 +50,7 @@ export function serveActivity(host: ServerHost): void {
 function readingActivity(): (view: ConversationView) => Activity | null {
   let step: Activity | undefined;
   let turn: number | undefined;
+  let nested: Nested["taskId"] | undefined;
   let told: Activity | null = null;
   const read = ({ docs, entries }: ConversationView): Activity | null => {
     // Cast: Pi Roam keeps its live state under this kind.
@@ -58,7 +59,8 @@ function readingActivity(): (view: ConversationView) => Activity | null {
     // The next turn may begin in the very save that ends one.
     if (live?.run === undefined || (first !== undefined && turn !== undefined && first !== turn)) step = undefined;
     turn = live?.run === undefined ? undefined : first ?? turn;
-    if (live?.run !== undefined) step = stepIn(live, entries) ?? step ?? answered(first, entries);
+    if (live?.run !== undefined) step = stepIn(live, entries, nested) ?? step ?? answered(first, entries);
+    nested = live?.nestedTools?.at(-1)?.taskId ?? nested;
     if ((live?.compactions?.length ?? 0) > 0) return { kind: "shortens" };
     if (live?.run === undefined) return null;
     return live.generation?.retry === undefined ? step ?? { kind: "works" } : { kind: "retries" };
@@ -73,13 +75,18 @@ function readingActivity(): (view: ConversationView) => Activity | null {
 
 /** As much of an answer of the model's as is read here. */
 interface Message { readonly content: readonly ({ readonly type: "text"; readonly text: string } | { readonly type: "thinking"; readonly thinking: string } | { readonly type: "toolCall" })[] }
-/** The step the turn is at in this state of it; undefined: it says of none. */
-function stepIn({ generation, tools = [], nestedTools = [] }: Readonly<LiveState>, entries: ConversationView["entries"]): Activity | undefined {
-  // What a script calls comes before the script itself, which is no step.
-  const nested = nestedTools.findLast(({ name }) => name !== CODEMODE_TOOL_NAME);
+type Nested = NonNullable<LiveState["nestedTools"]>[number];
+const runs = ({ name, status }: Pick<Nested, "name" | "status">): boolean => name !== CODEMODE_TOOL_NAME && status !== "done" && status !== "pending";
+/** The step the turn is at in this state of it; undefined: it says of none. `told`: the newest nested call of the state before. */
+function stepIn({ generation, tools = [], nestedTools = [] }: Readonly<LiveState>, entries: ConversationView["entries"], told: Nested["taskId"] | undefined): Activity | undefined {
+  // What a script calls comes before the script's own round; the script itself is no step.
+  const nested = nestedTools.findLast(runs);
   if (nested !== undefined) return callOf(nested.name, nested.arguments);
-  const call = tools.findLast(({ name, status }) => name !== CODEMODE_TOOL_NAME && status !== "done" && status !== "pending");
+  const call = tools.findLast(runs);
   if (call !== undefined) return callOf(call.name, givenTo(call.callId, entries));
+  // One that began and ended between two states is said too, but none that was there before: it would come back once another ends.
+  const over = nestedTools.findLast(({ name, status }) => name !== CODEMODE_TOOL_NAME && status === "done");
+  if (over !== undefined && (told === undefined || over.taskId > told)) return callOf(over.name, over.arguments);
   // While tools run their answer is over.
   return tools.length === 0 && generation?.message !== undefined ? writtenIn(generation.message) : undefined;
 }
