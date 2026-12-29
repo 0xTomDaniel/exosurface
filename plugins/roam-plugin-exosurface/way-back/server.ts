@@ -218,7 +218,7 @@ export function serveWayBack(host: ServerHost): void {
 }
 
 /** What Pi Roam says of a request made while it reads a changed models.json, and of one its closing server cut: it has no code for either here. */
-const PASSING = ["kept-pending", "the link closed"];
+const PASSING = ["kept-pending", "the link closed", "the host is closed"];
 const isSame = (one: ModelChoice | null, other: ModelChoice) => one?.provider === other.provider && one.model === other.model;
 
 /** Takes the lines of a session deleted for good away. It may run more than once. */

@@ -34,9 +34,9 @@ export const foot = ({ wait }: Awaited<ReturnType<typeof screenOf>>, ...said: re
 
 /**
  * `folder`: other plugins than this package's own. `aside`: what a model answers to a request without tools. `dataDir`: that of such a
- * server, which may have been killed, to go on with; or an empty one, for one that will be.
+ * server, which may have been killed, to go on with; or an empty one, for one that will be. `isChosen`: whether an Admin chose the start model.
  */
-export async function twoModels({ folder, aside, dataDir }: { readonly folder?: string; readonly aside?: Script; readonly dataDir?: string } = {}) {
+export async function twoModels({ folder, aside, dataDir, isChosen = true }: { readonly folder?: string; readonly aside?: Script; readonly dataDir?: string; readonly isChosen?: boolean } = {}) {
   /** What each model answers to its next requests; with none left it ends the turn. */
   const answers: Record<string, (Answer | Promise<Answer> | (() => Promise<Answer>))[]> = {};
   const model = await scriptedModel(({ model: id = "" }) => {
@@ -60,7 +60,7 @@ export async function twoModels({ folder, aside, dataDir }: { readonly folder?: 
     if (!isKept) await offers("other", "start");
     tom = await owner(server, context);
     provider = await providerOf(server, "start");
-    await modelsSetting(server, tom, async (held) => { await withTicks(held, "edit")?.setStart({ choice: choice("start") }, context); });
+    if (isChosen) await modelsSetting(server, tom, async (held) => { await withTicks(held, "edit")?.setStart({ choice: choice("start") }, context); });
   } catch (error) { await close(); throw error; }
   /** Tom's surface `session`, as a caller sees it. */
   const surfaceAt = (session: SessionId) => {
