@@ -970,16 +970,31 @@
       ]
     },
     "acceptance-view-last": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 735,
+      "record": "20261229T185852Z-550b815c",
+      "commit": "2710715bdff15297b16e5dd2ac1fe6b25f8fe8c1",
+      "tests": [
+        "plugins/roam-plugin-exosurface/test/turn-view.test.ts"
+      ]
     },
     "acceptance-view-not-kept": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 735,
+      "record": "20261229T185852Z-c1a390fd",
+      "commit": "2710715bdff15297b16e5dd2ac1fe6b25f8fe8c1",
+      "tests": [
+        "plugins/roam-plugin-exosurface/test/turn-view.test.ts"
+      ]
     },
     "acceptance-view-old-copies": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 735,
+      "record": "20261229T185853Z-3a7c96b2",
+      "commit": "2710715bdff15297b16e5dd2ac1fe6b25f8fe8c1",
+      "tests": [
+        "plugins/roam-plugin-exosurface/test/turn-view.test.ts"
+      ]
     },
     "acceptance-view-unread": {
       "status": "built",
