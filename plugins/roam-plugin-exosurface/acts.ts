@@ -1,7 +1,7 @@
 // What is done on a session's live document, on the server: a person's acts for Exo, and Exo's reading and changes. Each is one save
 // of the document's store; the rows beside it are made here, by `rowsOf`.
 import { isDeepStrictEqual } from "node:util";
-import { allow, deny, forbidden, invalid, isChordError, SessionRequests, type SessionId, type Static } from "@earendil-works/pi-roam/v1";
+import { allow, deny, forbidden, invalid, SessionRequests, type SessionId, type Static } from "@earendil-works/pi-roam/v1";
 import { RequestOutcomeOf } from "@earendil-works/pi-roam/v1/server";
 import type { Block, Shown, Surface } from "../roam-page-code/built/live-document.js";
 import { startPart } from "../roam-page-code/built/live-sections.js";
@@ -419,17 +419,24 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
         },
         whoAnswered: async ({ requests }, ctx) => {
           if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo asks who answered it");
-          const own = await ctx.get(SessionRequests, { session });
+          const asked = () => { if (!isYes(mayRead.value)) throw invalid("args", "You have no access to this surface."); };
+          asked();
           const told = await Promise.all(requests.map(async (request) => {
-            // Pi Roam tells a session's worker of that session's own requests alone, and refuses any other.
-            try { await own.read({ request }, ctx); } catch (error) { if (isChordError(error, "forbidden")) return null; throw error; }
-            const outcome = (await ctx.get(RequestOutcomeOf, { request })).outcome.value;
-            if (outcome.kind !== "resolved") return null;
-            // A question is over with its first answer.
-            const [answer] = outcome.answers;
-            return { ...(answer?.name !== undefined && { who: answer.name }), at: answer?.at ?? outcome.at };
+            try {
+              // Pi Roam tells a session's worker of that session's own requests alone, and refuses any other.
+              await (await ctx.get(SessionRequests, { session })).read({ request }, ctx);
+              const outcome = (await ctx.get(RequestOutcomeOf, { request })).outcome.value;
+              if (outcome.kind !== "resolved") return null;
+              // A question is over with its first answer.
+              const [answer] = outcome.answers;
+              return { ...(answer?.name !== undefined && { who: answer.name }), at: answer?.at ?? outcome.at };
+            } catch (error) {
+              // Whatever is wrong with one of them, a search goes on without its name; the end of the turn ends it.
+              if (ctx.abortSignal?.aborted) throw error;
+              return null;
+            }
           }));
-          if (!isYes(mayRead.value)) throw invalid("args", "You have no access to this surface.");
+          asked();
           return told;
         },
         insert: (change, ctx) => draw(change, insertEdits, ctx),

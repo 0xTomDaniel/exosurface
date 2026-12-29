@@ -1,4 +1,4 @@
-// shared-page#acceptance-old-words: what a person answered in the sheet of a question of Exo's, as Exo's own search finds it, on Pi Roam's own server with
+// shared-page#acceptance-answers-found: what a person answered in the sheet of a question of Exo's, as Exo's own search finds it, on Pi Roam's own server with
 // its questions, in real turns. Only the model is scripted.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -16,7 +16,7 @@ import { startRoam } from "./support/roam-window.ts";
 
 interface Answered { readonly found: readonly { readonly entry?: number; readonly who?: string; readonly at?: string; readonly by?: string; readonly words: string; readonly question?: string }[] }
 
-void it("shared-page#acceptance-old-words: what a person answered in the sheet of Exo's question is found by its words and by the question's, both together, with who and when; also after a compaction and a restart, and by nobody on another surface", async () => {
+void it("shared-page#acceptance-answers-found: what a person answered in the sheet of Exo's question is found by its words and by the question's, both together, with who and when; also after a compaction and a restart, and by nobody on another surface", async () => {
   let run: string | undefined;
   let gave = "";
   const model = await scriptedModel(({ messages }) => {
@@ -82,6 +82,8 @@ void it("shared-page#acceptance-old-words: what a person answered in the sheet o
     const [own] = await whoAnswered(session);
     assert.equal(own?.who, me.name);
     assert.deepEqual(await whoAnswered(other), [null], "a request of another session");
+    const its = await (await server.client(exoOf(session), context)).get(SurfaceActs, { session }, context);
+    assert.deepEqual(await its.whoAnswered({ requests: ["01a2c37a-0000-7000-8000-000000000000" as typeof asked.request, asked.request] }, context), [null, own], "one that is gone beside one that is there");
     await assert.rejects((await client.get(SurfaceActs, { session }, context)).whoAnswered({ requests: [asked.request] }, context), /only the session's Exo/);
     await client.root(async (ctx) => {
       const main = await mainOf(session, ctx);

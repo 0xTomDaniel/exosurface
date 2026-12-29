@@ -348,6 +348,45 @@ void it("shared-page#acceptance-old-words: a list that goes on after a new versi
   assert.deepEqual(found.toSorted(), lines.map(({ block: { ref } }) => ref).toSorted());
 });
 
+void it("shared-page#acceptance-old-words: of lines that each said four things, a list that goes on after they were changed and a version made gives no text twice and leaves out none of the last three", async () => {
+  const pad = "and so on ".repeat(12), refs = Array.from({ length: 24 }, (_, n) => `w${String(n)}`);
+  const { session, page } = await surfaceOf(...refs.map((ref) => line(ref, `Walnut ${ref} 0 ${pad}`)));
+  const says = async (n: number) => { done(await page.act(...refs.map((ref) => text(ref, `${ref} ${String(n - 1)}`, `${ref} ${String(n)}`)))); named(await page.finish(`v${String(n)}`)); };
+  named(await page.finish("v0"));
+  for (const n of [1, 2, 3]) await says(n);
+  const found: string[] = [];
+  let parts = 0;
+  for (let after: string | null = null, on = true; on; on = after !== null) {
+    const { before: stood }: Searched = await exo<Searched>(session, `return ${call("search", { words: "Walnut", ...(after !== null && { after }) })};`);
+    found.push(...stood.found.map(({ words }) => words.slice("Walnut ".length).split(" and")[0] ?? ""));
+    after = stood.next;
+    if (parts++ === 0) await says(4);
+    assert.ok(parts < 60, "it does not end");
+  }
+  assert.ok(parts > 2, String(parts));
+  assert.equal(new Set(found).size, found.length, "none twice");
+  assert.deepEqual(refs.flatMap((ref) => [0, 1, 2].map((n) => `${ref} ${String(n)}`)).filter((one) => !found.includes(one)), [], "none left out");
+});
+
+void it("shared-page#acceptance-old-words: when did we change the time of the train? What a block's other places said before comes too: the time of a step by its words, a cell by its row's first one, a field's number by its label, a toggle's title by its summary; not what is inside it", async () => {
+  const { session, page } = await surfaceOf(
+    drawing("day", "timeline", [{ id: "t", holds: "time" }], "Way"), rowOf("day", "step", "Train to Porto", { t: { time: "08:12" } }),
+    drawing("t", "table", [{ id: "cost", holds: "number" }, { id: "how", holds: "words" }], "Costs"), rowOf("t", "row", "Ferry", { cost: { number: 17, unit: "mm" } }, { "cell:how": "by card" }),
+    insert("seats", { type: "input", text: true, value: { holds: "number", value: 2, unit: "" } }, { "": "Seats" }),
+    insert("fold", { type: "group", text: true, value: { as: "toggle", open: false, summarized: true } }, { "": "Packing", summary: "Seven things" }), insert("inside", plain, { "": "Rope" }, "fold"),
+  );
+  named(await page.finish("one"));
+  done(await page.act({ do: "value", ref: "step", field: "cell:t", value: { time: "09:40" } }, { do: "value", ref: "row", field: "cell:cost", value: { number: 18, unit: "mm" } }, { ...text("row", "card", "cash"), slot: "cell:how" },
+    { do: "value", ref: "seats", field: "value", value: 3 }, { ...text("fold", "Seven", "Eight"), slot: "summary" }, text("inside", "Rope", "Tent")));
+  named(await page.finish("two"));
+  const all = await searches(session, "train", "Ferry", "Seats", "Packing");
+  const before = (words: string) => all[words]?.before.found.map(({ ref, slot, words: said, gone }) => [ref, slot, said, gone.who]).toSorted();
+  assert.deepEqual(before("train"), [["step", "cell:t", "08:12", "Ann"]]);
+  assert.deepEqual(before("Ferry"), [["row", "cell:cost", "17 mm", "Ann"], ["row", "cell:how", "by card", "Ann"]]);
+  assert.deepEqual(before("Seats"), [["seats", "value", "2", "Ann"]]);
+  assert.deepEqual(before("Packing"), [["fold", "summary", "Seven things", "Ann"]]);
+});
+
 void it("shared-page#acceptance-old-words: a line that went is found also when another one says the same, or has its words in it, before or since; one joined to another line is not, while its words stand there; one split in the middle is, as it stands whole nowhere", async () => {
   const { session, page } = await surfaceOf(line("a", "Team standup"), line("b", "Team standup"), line("b2", "Notes of the Team standup"), line("c", ""), line("d", "Packing list"), line("e", "Plans: "), line("f", "Harbour walk"), line("g", ""));
   // Typed, as a split is at a letter someone marked.
