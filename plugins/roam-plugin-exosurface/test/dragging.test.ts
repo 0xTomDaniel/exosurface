@@ -7,6 +7,7 @@ import { changesIn } from "../demo/itinerary.ts";
 import { holdBack, letGo, NARROW } from "../demo/surface-page.ts";
 import type { BlockBody } from "../editor/blocks.ts";
 import { insert, type Insert, plain } from "./every-kind.ts";
+import { keepingOn } from "./keeping-hands.ts";
 import { handleOn } from "./moving-hands.ts";
 import { oneServer, skip } from "./one-server.ts";
 import { storedTurns } from "./stored.ts";
@@ -55,6 +56,48 @@ void it("acceptance-drag: a line dragged between two others shows there for both
   await hers.letGo();
   assert.deepEqual(await order(), ["two", "one", "three"]);
   assert.equal(await ann.caret(), hersIs, "her cursor too");
+  noErrors();
+});
+
+/** From now on what this page puts off for no time stays put off, as on a busy machine, until `timersGo`. */
+const holdTimers = ({ browser }: Awaited<ReturnType<typeof openSurface>>) =>
+  browser.evaluate(`(() => {
+    const { setTimeout: set, clearTimeout: clear } = window, late = new Map();
+    window.setTimeout = (does, ms, ...given) => {
+      if (ms > 0) return set(does, ms, ...given);
+      const id = set(() => undefined);
+      late.set(id, () => { does(...given); });
+      return id;
+    };
+    window.clearTimeout = (id) => { late.delete(id); clear(id); };
+    window.timersGo = () => { Object.assign(window, { setTimeout: set, clearTimeout: clear }); for (const go of late.values()) go(); };
+  })()`);
+for (const [what, select, left] of [
+  ["a line", [], ["Lock the door", "Pack bags", "Go"]],
+  ["two selected lines", ["two", "three"], ["Pack bags", "Go"]],
+] as const)
+  void it(`Delete chosen right after a drop of ${what} takes, however late the page's timers are`, { skip }, async (t) => {
+    const { ann, hers, his, noErrors } = await two(t, [line("one", "Pack bags"), line("two", "Book the train"), line("three", "Lock the door"), line("four", "Go")]);
+    for (const ref of select) await keepingOn(ann.browser).hold(ref, "shift");
+    await holdTimers(ann);
+    await hers.drag(select.length > 0 ? "two" : "three", select.length > 0 ? { below: "four" } : { above: "one" });
+    await hers.press("two");
+    await hers.choose("Delete");
+    assert.equal(await ann.browser.evaluate(`document.querySelector("[role=menu]")?.innerText ?? "closed"`), "closed", "the menu");
+    await ann.browser.evaluate("window.timersGo()");
+    for (const one of [hers, his]) await one.shows(left);
+    noErrors();
+  });
+
+void it("the click that the browser makes of a drop below the last line starts no new line there, and the cursor stays", { skip }, async (t) => {
+  // It makes one only where the pressed handle stays in the page: here the one line below moves up past the longer section.
+  const { ann, hers, noErrors } = await two(t, [heading("food", "Food"), line("a", "Bread"), line("b", "Milk"), heading("way", "The way")]);
+  await ann.putCaret("a", 2);
+  await hers.lift("food", { below: "way" });
+  const { x, y } = await hers.middle(`document.querySelector('[data-id="way"]')`);
+  for (const type of ["mouseMoved", "mouseReleased"] as const) await hers.mouse(type, { x, y: y + 60 });
+  assert.equal(await ann.caret(), "a: Br|ead");
+  await hers.shows(["The way", "Food", "Bread", "Milk"]);
   noErrors();
 });
 

@@ -105,7 +105,9 @@ export function openDragger({ box, scroller, frames, blocks, newRef, move }: Dra
         addEventListener("click", (click) => { click.stopPropagation(); }, { capture: true, signal: over.signal });
         const isOver = () => { setTimeout(() => { over.abort(); }); };
         if (!isDown) isOver();
-        else for (const name of ["pointerup", "pointercancel", "pointerdown"]) addEventListener(name, isOver, { capture: true, signal: over.signal });
+        else for (const name of ["pointerup", "pointercancel"]) addEventListener(name, isOver, { capture: true, signal: over.signal });
+        // That click comes before the next press, whose own click is the person's. The timer may come later than that.
+        addEventListener("pointerdown", () => { over.abort(); }, { capture: true, signal: over.signal });
       };
       drag = { end, look: false };
       addEventListener("pointermove", (moved) => {
