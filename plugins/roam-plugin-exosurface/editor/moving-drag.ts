@@ -1,4 +1,4 @@
-// A block dragged by its handle on the page, with the mouse, a pen or a finger: what is lifted, the words at the pointer, the mark
+// A block, or all that are selected, dragged by a handle on the page, with the mouse, a pen or a finger: what is lifted, the words at the pointer, the mark
 // where it would go, and the page scrolling at its edges. Where it may go is moving.ts. The cursor stays where someone types.
 import type { MenuPage } from "./block-menu.ts";
 import type { Ref } from "./blocks.ts";
@@ -6,7 +6,7 @@ import { type Drop, dragging, dropAt } from "./moving.ts";
 import { isColumns } from "./moving-ahead.ts";
 import { withoutMarks } from "./word-marks.ts";
 
-export interface DragOptions extends Pick<MenuPage, "blocks" | "newRef" | "act"> {
+export interface DragOptions extends Pick<MenuPage, "blocks" | "newRef" | "move"> {
   /** Holds the drawn blocks. */
   readonly box: HTMLElement;
   /** What scrolls around it; null: the window. */
@@ -14,8 +14,8 @@ export interface DragOptions extends Pick<MenuPage, "blocks" | "newRef" | "act">
   readonly frames: ReadonlyMap<Ref, HTMLElement>;
 }
 export interface Dragger {
-  /** A press on the handle of `ref`: a drag once it goes further than a slip of the hand, else `pressed`. */
-  grab(event: PointerEvent, ref: Ref, pressed: () => void): void;
+  /** A press on the handle of one of `refs`: a drag of them all once it goes further than a slip of the hand, else `pressed`. */
+  grab(event: PointerEvent, refs: readonly Ref[], pressed: () => void): void;
   /** The blocks are drawn anew: what is dragged may be gone, and the place under the pointer another. */
   redrawn(): void;
   /** Lets go without a drop. */
@@ -24,7 +24,7 @@ export interface Dragger {
 /** How far a press may slip. */
 const SLIP = 5;
 
-export function openDragger({ box, scroller, frames, blocks, newRef, act }: DragOptions): Dragger {
+export function openDragger({ box, scroller, frames, blocks, newRef, move }: DragOptions): Dragger {
   /** One that is folded away stands nowhere. */
   const rectOf = (ref: Ref) => {
     const frame = frames.get(ref);
@@ -41,7 +41,7 @@ export function openDragger({ box, scroller, frames, blocks, newRef, act }: Drag
   let drag: { readonly end: () => void; look: boolean } | undefined;
 
   return {
-    grab(event, ref, pressed) {
+    grab(event, refs, pressed) {
       if (event.button !== 0 || drag) return;
       const { pointerId, clientX, clientY } = event;
       let at = { x: clientX, y: clientY };
@@ -56,7 +56,7 @@ export function openDragger({ box, scroller, frames, blocks, newRef, act }: Drag
         ghost.style.left = `${String(at.x + 12)}px`;
         ghost.style.top = `${String(at.y + 8)}px`;
         // Unseen, the lines have no place to drop it at.
-        drop = !box.checkVisibility() ? undefined : dropAt({ blocks: blocks(), ref }, { rectOf, page: box.getBoundingClientRect(), wide: innerWidth > 640 }, at);
+        drop = !box.checkVisibility() ? undefined : dropAt({ blocks: blocks(), refs }, { rectOf, page: box.getBoundingClientRect(), wide: innerWidth > 640 }, at);
         if (drop === undefined) {
           end();
           return;
@@ -65,7 +65,7 @@ export function openDragger({ box, scroller, frames, blocks, newRef, act }: Drag
       };
       const lift = () => {
         for (const one of lifted) one.classList.remove("lift");
-        lifted = dragging({ blocks: blocks(), ref }).flatMap((one) => frames.get(one.ref) ?? []);
+        lifted = dragging({ blocks: blocks(), refs }).flatMap((one) => frames.get(one.ref) ?? []);
         for (const one of lifted) one.classList.add("lift");
       };
       const tick = () => {
@@ -83,7 +83,8 @@ export function openDragger({ box, scroller, frames, blocks, newRef, act }: Drag
         // The handle may be moved by what others do meanwhile, and would lose the pointer.
         box.setPointerCapture(pointerId);
         box.classList.add("dragging");
-        ghost.textContent = blocks().some((one) => one.ref === ref && isColumns(one)) ? "Columns" : saidBy(frames.get(ref)) || "Block";
+        const [ref = ""] = refs;
+        ghost.textContent = refs.length > 1 ? `${String(refs.length)} blocks` : blocks().some((one) => one.ref === ref && isColumns(one)) ? "Columns" : saidBy(frames.get(ref)) || "Block";
         box.after(mark, ghost);
         mark.showPopover();
         ghost.showPopover();
@@ -107,9 +108,9 @@ export function openDragger({ box, scroller, frames, blocks, newRef, act }: Drag
         else for (const name of ["pointerup", "pointercancel", "pointerdown"]) addEventListener(name, isOver, { capture: true, signal: over.signal });
       };
       drag = { end, look: false };
-      addEventListener("pointermove", (move) => {
-        if (move.pointerId !== pointerId) return;
-        at = { x: move.clientX, y: move.clientY };
+      addEventListener("pointermove", (moved) => {
+        if (moved.pointerId !== pointerId) return;
+        at = { x: moved.clientX, y: moved.clientY };
         if (!isOn && Math.hypot(at.x - clientX, at.y - clientY) < SLIP) return;
         if (!isOn) start();
         look();
@@ -121,7 +122,7 @@ export function openDragger({ box, scroller, frames, blocks, newRef, act }: Drag
         if (isOn) look();
         const edits = isOn ? drop?.edits(newRef) ?? [] : [];
         end();
-        if (edits.length > 0) act(edits);
+        if (edits.length > 0) move(refs, edits);
         else if (!isOn) pressed();
       }, { signal });
       document.addEventListener("scroll", () => { if (drag) drag.look = true; }, { capture: true, signal });

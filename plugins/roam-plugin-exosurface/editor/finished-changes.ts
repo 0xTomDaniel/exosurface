@@ -31,8 +31,8 @@ export interface Change {
   readonly after: Pick<Lines, "said">;
   /** The person is still typing. */
   readonly typing?: boolean;
-  /** The block the person moved. Of a section, its heading. */
-  readonly moved?: Ref | undefined;
+  /** The blocks the person moved, as one. Of a section, its heading. */
+  readonly moved?: readonly Ref[] | undefined;
   /** Many lines cleared at once, or put back: none of them is one the person is still writing. */
   readonly cleared?: boolean | undefined;
 }
@@ -85,7 +85,7 @@ export class FinishedChanges {
     return this.#before.size > 0 || this.#moved.size > 0;
   }
 
-  changed({ at, refs, before, after, typing = false, moved, cleared = false }: Change): void {
+  changed({ at, refs, before, after, typing = false, moved = [], cleared = false }: Change): void {
     if (this.#paused) return;
     const changed = refs.filter((ref) => !sameSaid(before.said(ref), after.said(ref)));
     if (changed.some((ref) => !this.#before.has(ref))) this.#order = this.#withGone(before.order());
@@ -93,7 +93,7 @@ export class FinishedChanges {
       if (!this.#before.has(ref)) this.#before.set(ref, before.said(ref));
       if (cleared) this.#cleared.add(ref);
     }
-    if (moved !== undefined) this.#moved.add(moved);
+    for (const ref of moved) this.#moved.add(ref);
     this.#wait(at, typing);
   }
 
