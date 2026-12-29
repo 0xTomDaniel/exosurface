@@ -38,7 +38,8 @@ export function useQuestions(session: SessionId): Questions {
   /** Reads them all, unless `isOver` meanwhile, as when a later read has begun; whether that went well. */
   const read = useEffectEvent(async ({ plain }: NonNullable<typeof held>, isOver: () => boolean) => {
     const reply = await action.overlap(async (ctx) => {
-      const isHere = ({ conversation }: RequestView) => conversation?.session === session;
+      // Pi Roam leaves the conversation out when it cannot tell in time that this person may read it.
+      const isHere = ({ conversation, workspace }: RequestView) => (conversation?.session ?? workspace) === session;
       const open: RequestId[] = [];
       for (let after: RequestId | undefined; !isOver();) {
         const { rows, next } = await plain.actionablePage({ limit: PAGE, ...(after !== undefined && { after }) }, ctx);

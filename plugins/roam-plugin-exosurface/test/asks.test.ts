@@ -600,3 +600,37 @@ void it("rule: a no to what another act asked, or a turn that began by itself, s
   await toldAlone("Done in under a minute");
   assert.deepEqual([browser.errors, roam.server.errors], [[], []]);
 });
+
+void it("rule: a question that comes without the session that asked it stands on the surface it is about, and on no other", { skip }, async () => {
+  assert.ok(roam);
+  const { session, window, browser, says, open, press, closed, rests, reload, goes } = await surface();
+  // Pi Roam leaves the session out when it cannot tell within a second who may read its chat: no test waits for that, so the page's answers are made up so.
+  await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: `{
+    const { parse } = JSON;
+    const cut = (one) => {
+      if (typeof one !== "object" || one === null) return;
+      if ("raisedAt" in one && "conversation" in one) { delete one.conversation; one.asker = "Agent"; window.wasCut = true; }
+      Object.values(one).forEach(cut);
+    };
+    JSON.parse = (...of) => { const value = parse(...of); cut(value); return value; };
+  }` });
+  await reload();
+  await rests();
+  roam.plays(session, runs("touch table.txt"));
+  await window.press("Find a table");
+  await browser.wait("window.wasCut === true");
+  await says("Exo asks you: Run: touch table.txt");
+  const second = await made();
+  await goes(second);
+  roam.plays(second, runs("touch booking.txt"));
+  await window.press("Find a table");
+  // The older question would come first.
+  await says("Exo asks you: Run: touch booking.txt");
+  await goes(session);
+  await says("Exo asks you: Run: touch table.txt");
+  await open();
+  await press("No");
+  await closed();
+  await says("You answered No: Run: touch table.txt");
+  assert.deepEqual([browser.errors, roam.server.errors], [[], []]);
+});
