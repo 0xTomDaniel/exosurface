@@ -2,14 +2,16 @@
 // what Exo does. The question, its form and its answers are Pi Roam's own, in Pi Roam's own sheet over the surface.
 import { Text } from "@earendil-works/elanor-react";
 import { type RequestId, RequestInbox, type RequestView, type SessionId } from "@earendil-works/pi-roam/v1";
-import { RequestSheet, type RequestSettlement, SheetFrame, useAction, useHeld, useMessages, useMessageText, useRequest, useSheet } from "@earendil-works/pi-roam/v1/web";
-import { useEffect, useEffectEvent, useState } from "react";
+import { PageConnection, RequestSheet, type RequestSettlement, SheetFrame, useAction, useHeld, useMessages, useMessageText, useRegistry, useRequest, useSheet } from "@earendil-works/pi-roam/v1/web";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { messages } from "../messages.ts";
 import type { ExoOnSurface } from "./exo-on-surface.ts";
 import { DOUBLE_MS } from "./exo-more.tsx";
 
 /** As many as Pi Roam gives at once. */
 const PAGE = 100;
+/** So long after a read that failed the next one begins. */
+const AGAIN_MS = 5_000;
 
 interface Questions {
   /** Those this person may answer, the oldest first. */
@@ -24,29 +26,43 @@ export function useQuestions(session: SessionId): Questions {
   const inbox = useHeld(RequestInbox, {}, ["revision"]);
   const held = inbox.kind === "ready" ? inbox.held : undefined;
   const revision = held?.data.revision;
+  const connection = useRegistry(PageConnection);
+  const isConnected = connection === undefined || connection === "connected";
   const action = useAction(held);
-  const read = useEffectEvent((task: Parameters<typeof action.overlap>[0]) => { void action.overlap(task); });
   const [questions, setQuestions] = useState(NONE);
-  useEffect(() => {
-    if (held === undefined) return;
-    let isNewest = true;
-    queueMicrotask(() => {
-      read(async (ctx) => {
-        const isHere = ({ conversation }: RequestView) => conversation?.session === session;
-        const open: RequestId[] = [];
-        for (let after: RequestId | undefined; ;) {
-          const { rows, next } = await held.plain.actionablePage({ limit: PAGE, ...(after !== undefined && { after }) }, ctx);
-          open.push(...rows.filter(isHere).map(({ request }) => request));
-          if (next === undefined) break;
-          after = next;
-        }
-        const closed = (await held.plain.page({ closed: true, limit: PAGE }, ctx)).rows.filter(isHere);
-        const last = closed.sort((one, other) => endOf(other) - endOf(one))[0];
-        if (isNewest) setQuestions({ open: open.reverse(), last });
-      });
+  /** Reads them all, unless `isOver` meanwhile, as when a later read has begun; whether that went well. */
+  const read = useEffectEvent(async ({ plain }: NonNullable<typeof held>, isOver: () => boolean) => {
+    const reply = await action.overlap(async (ctx) => {
+      const isHere = ({ conversation }: RequestView) => conversation?.session === session;
+      const open: RequestId[] = [];
+      for (let after: RequestId | undefined; !isOver();) {
+        const { rows, next } = await plain.actionablePage({ limit: PAGE, ...(after !== undefined && { after }) }, ctx);
+        open.push(...rows.filter(isHere).map(({ request }) => request));
+        if (next === undefined) break;
+        after = next;
+      }
+      if (isOver()) return;
+      const closed = (await plain.page({ closed: true, limit: PAGE }, ctx)).rows.filter(isHere);
+      const last = closed.sort((one, other) => endOf(other) - endOf(one))[0];
+      // A question that is over stays as it is.
+      if (!isOver()) setQuestions((before) => (before.last?.request === last?.request && before.open.join() === open.toReversed().join() ? before : { open: open.toReversed(), last }));
     });
-    return () => { isNewest = false; };
-  }, [held, revision, session]);
+    return reply.kind === "done";
+  });
+  useEffect(() => {
+    if (held === undefined || !isConnected) return;
+    const life = new AbortController(), isOver = () => life.signal.aborted;
+    let again: ReturnType<typeof setTimeout> | undefined;
+    const go = async () => {
+      if (!isOver() && !await read(held, isOver) && !isOver()) again = setTimeout(() => { void go(); }, AGAIN_MS);
+    };
+    // Of changes that come at once only the last is read.
+    queueMicrotask(() => { void go(); });
+    return () => {
+      life.abort();
+      clearTimeout(again);
+    };
+  }, [held, revision, isConnected, session]);
   return questions;
 }
 const endOf = ({ outcome }: RequestView): number => outcome?.at ?? 0;
@@ -65,15 +81,15 @@ function isNo(result: unknown): boolean {
   return values.length === 1 && values[0] === false;
 }
 
-/** What the bar has to say of Exo's questions; undefined: nothing. `me`: the person who reads it. */
-export function askedOf({ open, last }: Questions, { working, paused, causes }: ExoOnSurface, me: string | undefined) {
+/** What the bar has to say of Exo's questions, in place of its `words`; undefined: nothing. `me`: the person who reads it. */
+export function askedOf({ open, last }: Questions, { working, paused, causes }: ExoOnSurface, me: string | undefined): ((words: ReactNode) => ReactNode) | undefined {
   const [request] = open;
-  if (request !== undefined) return <Asked request={request} of={open.length} me={me} behind={working ? causes.filter(({ state }) => state === "saved").length : 0} />;
-  return !paused && last && isNews(last, causes) ? <Asked request={last.request} of={0} me={me} behind={0} /> : undefined;
+  if (request !== undefined) return (words) => <Asked words={words} request={request} of={open.length} me={me} behind={working ? causes.filter(({ state }) => state === "saved").length : 0} />;
+  return !paused && last && isNews(last, causes) ? (words) => <Asked words={words} request={last.request} of={0} me={me} behind={0} /> : undefined;
 }
 
-/** `of`: how many questions are open, this the first of them; 0: it is over. `behind`: how many acts wait until Exo goes on. The words are the button: a press opens the question, and answers nothing. */
-function Asked({ request, of, me, behind }: { readonly request: RequestId; readonly of: number; readonly me: string | undefined; readonly behind: number }) {
+/** `of`: how many questions are open, this the first of them; 0: it is over. `behind`: how many acts wait until Exo goes on. The words are the button: a press opens the question, and answers nothing. `words` stand there until the question can be shown, and where it cannot be. */
+function Asked({ words, request, of, me, behind }: { readonly words: ReactNode; readonly request: RequestId; readonly of: number; readonly me: string | undefined; readonly behind: number }) {
   const { t } = useMessages(messages);
   const text = useMessageText();
   const state = useRequest(request);
@@ -86,14 +102,14 @@ function Asked({ request, of, me, behind }: { readonly request: RequestId; reado
   const lead = of > 0 ? t("exoAsks", of) : settled && saidOf(settled, me, t);
   const waits = behind > 0 ? t("exoBehind", behind) : undefined;
   return (
-    <span className="words" role="status">
-      {shown && lead !== undefined && (
-        <button type="button" className={of > 0 ? "asks" : "asks over"} aria-haspopup="dialog" onClick={() => { sheets.open(sheet); }}>
+    <>
+      {shown && lead !== undefined ? (
+        <span className="words" role="status"><button type="button" className={of > 0 ? "asks" : "asks over"} aria-haspopup="dialog" onClick={() => { sheets.open(sheet); }}>
           <b>{lead}</b> <span className="what">{state.renderDescription(shown)}{waits !== undefined && ` · ${waits}`}</span><span className="opens" />
-        </button>
-      )}
+        </button></span>
+      ) : words}
       {sheets.isOpen(sheet) && <Question state={state} title={title === undefined ? t("exoQuestion") : typeof title === "string" ? title : text(title)} waits={waits} close={() => { sheets.close(); }} />}
-    </span>
+    </>
   );
 }
 

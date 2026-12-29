@@ -12,7 +12,7 @@ import { Browser, targetPath, within } from "@earendil-works/pi-roam/v1/testing"
 import { MyHome } from "../home/contract.ts";
 import { insert, plain } from "../test/every-kind.ts";
 import { clientOf } from "../test/support.ts";
-import { askedOn, askingPlugin, asksSignIn, hotels, runs, writes } from "./asking.ts";
+import { askedOn, askingPlugin, asksSignIn, hotels, runs, writes } from "./made-up-questions.ts";
 import { requireChromium } from "./chromium.ts";
 import { closing, limited, runDemo } from "./limits.ts";
 import { machineAt } from "./own-roam.ts";

@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser } from "@earendil-works/pi-roam/v1/testing";
+import { z } from "zod";
 import { TOOLS } from "./estimate.ts";
 import type { Answer } from "./scripted-model.ts";
 
@@ -21,6 +22,20 @@ export async function askingPlugin() {
 }
 
 const TOKEN = "made-up-token";
+/** What Pi Roam's MCP client registers itself with; a body of another form is refused with the field's name. */
+const Registration = z.strictObject({
+  client_name: z.string(), redirect_uris: z.array(z.string()), grant_types: z.array(z.string()), response_types: z.array(z.string()),
+  token_endpoint_auth_method: z.string(), application_type: z.string(),
+});
+const call = { jsonrpc: z.literal("2.0"), id: z.number() };
+/** What Pi Roam's MCP client asks of this server; what a capability holds is the protocol's own. */
+const Call = z.discriminatedUnion("method", [
+  z.strictObject({ ...call, method: z.literal("initialize"), params: z.strictObject({ protocolVersion: z.string(), capabilities: z.record(z.string(), z.unknown()), clientInfo: z.strictObject({ name: z.string(), title: z.string(), version: z.string() }) }) }),
+  z.strictObject({ jsonrpc: call.jsonrpc, method: z.literal("notifications/initialized") }),
+  z.strictObject({ ...call, method: z.literal("tools/list") }),
+  // Whether it speaks the newer protocol without sessions: it does not.
+  z.strictObject({ ...call, method: z.literal("server/discover"), params: z.strictObject({ _meta: z.record(z.string(), z.unknown()) }) }),
+]);
 async function bodyOf(request: IncomingMessage): Promise<string> {
   const parts: Buffer[] = [];
   for await (const part of request) parts.push(part as Buffer);
@@ -37,7 +52,7 @@ export async function hotels() {
       issuer: origin, authorization_endpoint: `${origin}/authorize`, token_endpoint: `${origin}/token`, registration_endpoint: `${origin}/register`,
       response_types_supported: ["code"], grant_types_supported: ["authorization_code", "refresh_token"], code_challenge_methods_supported: ["S256"], token_endpoint_auth_methods_supported: ["none"],
     }];
-    if (url.pathname === "/register") return [201, { ...(JSON.parse(body) as object), client_id: "made-up-client" }];
+    if (url.pathname === "/register") return [201, { ...Registration.parse(JSON.parse(body)), client_id: "made-up-client" }];
     if (url.pathname === "/authorize") {
       begun += 1;
       const back = new URL(url.searchParams.get("redirect_uri") ?? "");
@@ -49,17 +64,21 @@ export async function hotels() {
     if (url.pathname !== "/mcp") return [404, {}];
     if (headers.authorization !== `Bearer ${TOKEN}`) return [401, {}, { "www-authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"` }];
     if (method !== "POST") return [405, {}];
-    const call = JSON.parse(body) as { readonly id?: number; readonly method: string; readonly params?: { readonly protocolVersion?: string } };
-    if (call.id === undefined) return [202];
-    const result = call.method === "initialize" ? { protocolVersion: call.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "hotels", version: "1.0.0" } }
-      : call.method === "tools/list" ? { tools: [{ name: "find", description: "Finds a made-up hotel", inputSchema: { type: "object", properties: {} } }] } : {};
-    return [200, { jsonrpc: "2.0", id: call.id, result }];
+    const asked = Call.parse(JSON.parse(body));
+    if (asked.method === "notifications/initialized") return [202];
+    const result = asked.method === "initialize" ? { protocolVersion: asked.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "hotels", version: "1.0.0" } }
+      : asked.method === "tools/list" ? { tools: [{ name: "find", description: "Finds a made-up hotel", inputSchema: { type: "object", properties: {} } }] } : {};
+    return [200, { jsonrpc: "2.0", id: asked.id, result }];
   };
   const server = createServer((request, response) => {
     void bodyOf(request).then((body) => {
       const [status, value, headers = {}] = answer(new URL(request.url ?? "/", origin), request, body);
       response.writeHead(status, { "content-type": "application/json", ...headers });
       response.end(value === undefined ? undefined : JSON.stringify(value));
+    }).catch((error: unknown) => {
+      response.writeHead(400).end(String(error));
+      // Not only to Pi Roam, which may keep it to itself: the test or the demo stops with it.
+      throw error;
     });
   });
   await new Promise<void>((done) => { server.listen(0, "127.0.0.1", done); });
@@ -71,6 +90,8 @@ export async function hotels() {
 export const runs = (command: string): Answer => ({ run: `return await tools.bash({ command: ${JSON.stringify(command)} });` });
 /** Exo asks for a sign-in, and ends its turn as it is told to. */
 export const asksSignIn = (server: string): Answer => ({ run: `return await tools.pi__mcp__server__ask_sign_in({ server: ${JSON.stringify(server)}, why: "To look for you" });` });
+/** Exo takes back what it asked. */
+export const takesBack = (request: string): Answer => ({ run: `return await tools.pi__things__workspace__withdraw({ request: ${JSON.stringify(request)} });` });
 /** Exo writes `now` in the block `ref`. */
 export const writes = (ref: string, now: string): Answer => ({ run: `const { revision, section } = await tools.${TOOLS}__read({ ref: "${ref}" });
 const old = section.blocks.find((one) => one.ref === "${ref}").words[""];

@@ -1,4 +1,4 @@
-import { contribute, defineFacet } from "@earendil-works/pi-roam/v1";
+import { checkValue, contribute, defineFacet, type Static } from "@earendil-works/pi-roam/v1";
 import { defineExtension, hook, raiseAsAgents, RequestSettled, ToolTask, withRequestInvocation } from "@earendil-works/pi-roam/v1/worker";
 import { HarnessPlugins } from "@earendil-works/pi-roam/v1/worker/harness";
 import { asksPlugin, RunCommand } from "./contract.ts";
@@ -13,7 +13,11 @@ const gate = hook(ToolTask, {
     const settled = await api.readSignal(RequestSettled, request, context);
     if (settled?.kind !== "value") return { sleep: { signals: [RequestSettled.key(request)] } };
     const { status, result } = settled.value;
-    return status === "resolved" && JSON.stringify(result) === '{"allow":true}' ? undefined : { block: "A person did not allow this command." };
+    if (status !== "resolved") return { block: "A person did not allow this command." };
+    const wrong = checkValue(RunCommand.answer, result);
+    if (wrong !== undefined) throw new Error(`made-up.asks: an answer of another form: ${wrong}`);
+    // Checked just before: `checkValue` does not narrow.
+    return (result as Static<typeof RunCommand.answer>).allow ? undefined : { block: "A person did not allow this command." };
   },
 });
 

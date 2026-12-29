@@ -2,20 +2,20 @@
 // Pi Roam's own server with everything of its own loaded, as its command tool and its questions are. Only the model is scripted.
 import assert from "node:assert/strict";
 import { after, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, PI_WORKSPACE, RequestInbox, type SessionId, withTicks, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, PI_WORKSPACE, Request, RequestInbox, type SessionId, withTicks, Workspace } from "@earendil-works/pi-roam/v1";
 import { McpServerKind } from "@earendil-works/pi-roam/v1/mcp";
 import { DESKTOP, owner, type PagePerson, person, PHONE, thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import { askedOn, askingPlugin, asksSignIn, hotels, runs, writes } from "../demo/asking.ts";
+import { askedOn, askingPlugin, asksSignIn, hotels, runs, takesBack, writes } from "../demo/made-up-questions.ts";
 import { PLUGIN_FOLDER } from "../demo/plugin-folder.ts";
 import { type Answer, scriptedModel } from "../demo/scripted-model.ts";
 import { insert, plain } from "./every-kind.ts";
 import { wholeServer } from "./lean-server.ts";
 import { skip } from "./one-server.ts";
-import { makeSession, placeAndSession, put, RoamWindow, setModel, setStartApp, share } from "./support/roam-window.ts";
+import { makeSession, placeAndSession, put, RoamWindow, setModel, setStartApp } from "./support/roam-window.ts";
 
 async function start() {
   const { plugin, remove } = await askingPlugin();
-  const next: Answer[] = [];
+  const next: (Answer | Promise<Answer>)[] = [];
   const model = await scriptedModel(() => next.shift() ?? { say: "" });
   const mcp = await hotels();
   let server = await wholeServer({ plugins: [PLUGIN_FOLDER, plugin] });
@@ -34,7 +34,7 @@ async function start() {
     get server() { return server; },
     restart: async () => { server = await server.restart(context); },
     /** What the scripted Exo does next, one after the other; then it ends its turns without words. */
-    plays: (...answers: readonly Answer[]) => { next.splice(0, next.length, ...answers); },
+    plays: (...answers: readonly (Answer | Promise<Answer>)[]) => { void next.splice(0, next.length, ...answers); },
     close: async () => {
       await RoamWindow.closeAll();
       await server.close(context);
@@ -47,20 +47,24 @@ after(() => roam?.close());
 
 const button = (ref: string, label: string) => insert(ref, { type: "button", text: true, value: { action: ref, sends: [], look: "primary" } }, { "": label });
 /** The surface of `session` as `who` sees it. */
-async function seenBy(who: PagePerson, session: SessionId) {
+async function seenBy(who: PagePerson, session: SessionId, mayType = true) {
   assert.ok(roam);
   const window = await RoamWindow.signedIn(roam.server, who);
   const { browser } = window;
   /** The page has the surface: a press before that is not sent. */
-  const ready = async () => {
-    await window.inView(session);
-    await browser.wait(`document.querySelector('.b[data-id="hotel"] .txt')?.contentEditable === "plaintext-only"`);
+  const ready = async (at = session) => {
+    await window.inView(at);
+    await browser.wait(`document.querySelector('.b[data-id="hotel"] .txt') !== null`);
+    if (mayType) await browser.wait(`document.querySelector('.b[data-id="hotel"] .txt').contentEditable === "plaintext-only"`);
   };
-  await window.open(`/at/w/${session}`);
-  await ready();
+  const goes = async (to: SessionId) => {
+    await window.open(`/at/w/${to}`);
+    await ready(to);
+  };
+  await goes(session);
   const client = await roam.server.client(who, context);
   return {
-    window, browser, ...askedOn(browser),
+    window, browser, client, goes, ...askedOn(browser),
     /** Waits until Exo is at rest: what it is asked then is a turn of its own. */
     rests: () => browser.wait(`document.querySelector(".exo-circle [role=img]").ariaLabel === "Exo is at rest"`),
     reload: async () => {
@@ -72,12 +76,25 @@ async function seenBy(who: PagePerson, session: SessionId) {
   };
 }
 /** A new surface of Tom's with two buttons. */
-async function surface() {
+async function made() {
   assert.ok(roam);
   const session = await makeSession(await thingsStore(roam.server.host, context), roam.place, "Trip", roam.tom);
   await put(roam.server, session, button("one", "Book it"), button("two", "Find a table"), insert("hotel", plain, { "": "Hotel: none yet" }));
+  return session;
+}
+/** The same, open in a window of Tom's. */
+async function surface() {
+  assert.ok(roam);
+  const session = await made();
   return { session, ...(await seenBy(roam.tom, session)) };
 }
+/** What Exo does only once it is let. */
+function held(answer: Answer) {
+  const { promise, resolve } = Promise.withResolvers<Answer>();
+  return { waits: promise, go: () => { resolve(answer); } };
+}
+/** Every line of the bar from the next load on, as it is drawn: a line of no words is one too. */
+const LINES_OF_BAR = `(() => { const said = window.barSaid = []; const look = () => { const bar = document.querySelector(".exo-bar"); if (!bar) return; const now = bar.querySelector("[role=status]")?.textContent ?? ""; if (said.at(-1) !== now) said.push(now); }; new MutationObserver(look).observe(document, { subtree: true, childList: true, characterData: true }); })()`;
 
 for (const [what, asks, answers] of [
   ["a command", () => runs("touch booking.txt"), ["Decline", "No", "Yes"]],
@@ -162,66 +179,121 @@ void it("rule: the bar says what a command that waits asks, to a screen reader t
   assert.deepEqual(browser.errors, []);
 });
 
-void it("rule: after a no the bar says so, also after a reload, until the next act; after a yes until that act is over; and it names another person who answered", { skip }, async () => {
+void it("rule: after a no the bar says so, also after a reload and with no empty bar before it, until the next act; it names another person who answered, who has only the question they may answer, not one of two; when a question goes, no other comes under the finger", { skip }, async () => {
   assert.ok(roam);
-  const { window, says, open, press, closed, rests, session, browser, reload } = await surface();
-  const IDLE = "Exo can edit here. A purple edge marks its changes.";
-  const ask = async (...then: readonly Answer[]) => {
+  const { window, says, open, press, closed, rests, session, browser, reload, client, unanswered } = await surface();
+  const [COMMAND, SIGN_IN, IDLE] = ["Run: touch booking.txt", "Sign in to hotels", "Exo can edit here. A purple edge marks its changes."];
+  const ask = async () => {
     await rests();
-    roam.plays(runs("touch booking.txt"), ...then);
+    roam.plays(runs("touch booking.txt"));
     await window.press("Book it");
-    await says("Exo asks you: Run: touch booking.txt");
   };
   await ask();
+  await says(`Exo asks you: ${COMMAND}`);
   await open();
   await press("No");
   await closed();
-  await says("You answered No: Run: touch booking.txt");
+  await says(`You answered No: ${COMMAND}`);
+  await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: LINES_OF_BAR });
   await reload();
-  await says("You answered No: Run: touch booking.txt");
+  await says(`You answered No: ${COMMAND}`);
+  const drawn = await browser.evaluate<string[]>("barSaid");
+  assert.ok(drawn.length > 0 && !drawn.includes(""), `never empty: ${JSON.stringify(drawn)}`);
   await ask();
+  await says(`Exo asks you: ${COMMAND}`);
   await open();
   await press("Decline");
   await closed();
-  await says("You declined: Run: touch booking.txt");
-  await ask(writes("hotel", "Hotel: booked"));
-  await open();
-  await press("Yes");
-  await closed();
-  await says("Exo looked and changed the surface.");
+  await says(`You declined: ${COMMAND}`);
+  // Who takes part answers a command; a sign-in asks for an editor.
   const bobs = await person(roam.server, { name: "Bob" }, context);
-  await share(await thingsStore(roam.server.host, context), session as string as WorkspaceId, { kind: "person", person: bobs.person }, roam.tom);
-  const bob = await seenBy(bobs, session);
+  const by = { kind: "person", person: roam.tom.person } as const;
+  await (await thingsStore(roam.server.host, context)).setRole({ workspace: session, party: { kind: "person", person: bobs.person }, role: "participant", source: by, by }, context);
+  const bob = await seenBy(bobs, session, false);
+  await rests();
+  roam.plays(asksSignIn(roam.mcpServer), { say: "" });
+  await window.press("Find a table");
+  await says(`Exo asks you: ${SIGN_IN}`);
   await ask();
-  await bob.says("Exo asks you: Run: touch booking.txt");
+  await says(`Exo asks you (1 of 2): ${SIGN_IN}`);
+  await bob.says(`Exo asks you: ${COMMAND}`);
+  // Tom has the sign-in open here and declines it elsewhere.
+  await open();
+  const [, signIn] = (await client.get(RequestInbox, {}, context).then((inbox) => inbox.actionablePage({ limit: 2 }, context))).rows;
+  assert.ok(signIn);
+  const elsewhere = withTicks(await client.get(Request, { request: signIn.request }, context), "respond");
+  assert.ok(elsewhere);
+  const before = await unanswered();
+  await elsewhere.decline({}, context);
+  await closed();
+  await says(`Exo asks you: ${COMMAND}`);
+  assert.equal(await unanswered(), before - 1, "the command waits on");
   await bob.open();
   await bob.press("No");
-  await says("Bob answered No: Run: touch booking.txt");
+  await says(`Bob answered No: ${COMMAND}`);
   await window.press("Find a table");
   await says(IDLE);
   assert.deepEqual([browser.errors, bob.browser.errors, roam.server.errors], [[], [], []]);
 });
 
-void it("rule: a sign-in that Exo asks for stands in the bar while Exo rests, beside a command as one of two, and after a restart; signed in from there, Exo goes on", { skip }, async () => {
+void it("rule: the bar has no question of another surface; after a yes it says so until that act is over, and of a question taken back that it is no longer asked; Enter held down answers nothing", { skip }, async () => {
   assert.ok(roam);
-  const { window, says, rests, session } = await surface();
-  roam.plays(asksSignIn(roam.mcpServer), { say: "" }, runs("touch booking.txt"));
+  const { window, says, open, press, closed, rests, browser, goes, client, unanswered } = await surface();
+  roam.plays(asksSignIn(roam.mcpServer), { say: "" });
   await window.press("Book it");
   await says("Exo asks you: Sign in to hotels");
   await rests();
+  const before = await unanswered();
+  await browser.evaluate(`document.querySelector(".exo-bar .asks").focus()`);
+  const key = (type: "keyDown" | "keyUp", autoRepeat = false) => browser.call("Input.dispatchKeyEvent", { type, autoRepeat, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" && { text: "\r" }) });
+  await key("keyDown");
+  // Until the sheet has come and has taken presses for a while, or is closed again.
+  await browser.evaluate(`void (window.taken = 0, window.addEventListener("keydown", () => { if (document.querySelector("[data-sheet-frame]")?.querySelector("[inert]") === null) taken += 1; }, true))`);
+  while (!await browser.evaluate(`taken > 5 || (taken > 0 && document.querySelector("[data-sheet-frame]") === null)`)) await key("keyDown", true);
+  await key("keyUp");
+  assert.deepEqual([await unanswered(), roam.mcp.begun()], [before, 0], "answered by a key held down");
+
+  await goes(await made());
+  const booked = held(writes("hotel", "Hotel: booked"));
+  roam.plays(runs("touch booking.txt"), booked.waits);
+  await window.press("Book it");
+  await says("Exo asks you: Run: touch booking.txt");
+  await open();
+  await press("Yes");
+  await closed();
+  await says("You answered Yes: Run: touch booking.txt");
+  booked.go();
+  await says("Exo looked and changed the surface.");
+  await rests();
+  const goesOn = held({ say: "" });
+  roam.plays(asksSignIn(roam.mcpServer), { say: "" });
   await window.press("Find a table");
-  await says("Exo asks you (1 of 2): Sign in to hotels");
+  await says("Exo asks you: Sign in to hotels");
+  await rests();
+  const [row] = (await client.get(RequestInbox, {}, context).then((inbox) => inbox.actionablePage({ limit: 1 }, context))).rows;
+  assert.ok(row);
+  roam.plays(takesBack(row.request), goesOn.waits);
+  await window.press("Book it");
+  await says("No longer asked: Sign in to hotels");
+  goesOn.go();
+  assert.deepEqual([browser.errors, roam.server.errors], [[], []]);
+});
+
+void it("rule: a sign-in that Exo asks for stands in the bar while Exo rests, also after a restart; signed in from there, Exo goes on", { skip }, async () => {
+  assert.ok(roam);
+  const { window, says, rests, session } = await surface();
+  roam.plays(asksSignIn(roam.mcpServer), { say: "" });
+  await window.press("Book it");
+  await says("Exo asks you: Sign in to hotels");
+  await rests();
   await window.close();
   await roam.restart();
   const later = await seenBy(roam.tom, session);
-  await later.says("Exo asks you (1 of 2): Sign in to hotels");
+  await later.says("Exo asks you: Sign in to hotels");
+  roam.plays(writes("hotel", "Hotel: booked"));
   await later.open();
   await later.press("Sign in");
   await later.closed();
-  await later.says("Exo asks you: Run: touch booking.txt");
-  roam.plays(writes("hotel", "Hotel: booked"));
-  await later.open();
-  await later.press("Yes");
   await later.window.says("Book it", "Find a table", "Hotel: booked");
   assert.deepEqual(later.browser.errors, []);
 });
