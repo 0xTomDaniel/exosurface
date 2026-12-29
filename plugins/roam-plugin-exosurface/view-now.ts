@@ -23,13 +23,8 @@ export function viewNow(session: () => SessionId, main: () => ConversationId | u
     if (api.conversationId !== main()) return undefined;
     const { causes } = await roundOf(api, context);
     isSurface ||= causes.length > 0;
-    if (!isSurface) {
-      try {
-        isSurface = await chord(async (ctx) => (await ctx.get(KeptFromExo, { session: session() })).isKept({}, ctx), withAbortSignal(AbortSignal.timeout(ASK_MS), context));
-      } catch (error) {
-        if (context.abortSignal?.aborted === true) throw error;
-      }
-    }
+    // Without an answer it throws, and Exo reads that the view could not be read (present.ts), not nothing.
+    isSurface ||= await chord(async (ctx) => (await ctx.get(KeptFromExo, { session: session() })).isKept({}, ctx), withAbortSignal(AbortSignal.timeout(ASK_MS), context));
     return isSurface ? causes : undefined;
   };
   return {

@@ -44,7 +44,10 @@ const OWN: Readonly<Record<string, string>> = { press: "surface-press", choice: 
  * `surface-changes` or `surface-line` lose it here when the act had none itself; and of a `surface-start` or `surface-over`, in a request
  * kept by a build of before turns had a start (#467). The act's row tells them apart (`said`, dispatch.ts); the entry cannot.
  */
-export function wordsIn(text: string): string {
+export const wordsIn = (text: string): string => apart(text).words;
+
+/** `text` as those words and the changes that go with them. */
+function apart(text: string): { readonly words: string; readonly changes: readonly unknown[] } {
   let left = text;
   const take = (tag: string, isOurs: (data: Data) => boolean = () => true): Data | undefined => {
     const block = lastBlock(left, tag);
@@ -55,12 +58,12 @@ export function wordsIn(text: string): string {
   const { kind = "press", ref } = take("surface-act") ?? {};
   take("surface-over");
   take(START);
-  take("surface-changes", ({ changes }) => Array.isArray(changes) && changes.length > 0);
+  const told = take("surface-changes", ({ changes }) => Array.isArray(changes) && changes.length > 0)?.["changes"];
   const own = OWN[String(kind)];
   if (own !== undefined) take(own);
   // Only a request about the whole surface has its words there as a line.
   else if (kind === "request" && ref === null) take("surface-line", (data) => typeof data["ref"] === "string" && Object.keys(data).length === 1);
-  return left;
+  return { words: left, changes: Array.isArray(told) ? told : [] };
 }
 
 /**
@@ -76,13 +79,12 @@ export function steadyAct(text: string, said: string): string {
 }
 
 /** The blocks that the changes which go with an act are about; none for a text without any. */
-export function changedIn(text: string): readonly string[] {
-  const last = [...text.matchAll(/\n<surface-changes>(.*?)<\/surface-changes>/gs)].at(-1)?.[1];
-  if (last === undefined) return [];
-  // Cast: finished.ts writes them so.
-  const { changes } = JSON.parse(last) as { readonly changes: readonly { readonly ref?: string; readonly refs?: readonly string[] }[] };
-  return changes.flatMap(({ ref, refs = [] }) => [...(ref === undefined ? [] : [ref]), ...refs]);
-}
+export const changedIn = (text: string): readonly string[] =>
+  apart(text).changes.flatMap((change) => {
+    if (typeof change !== "object" || change === null) return [];
+    const { ref, refs } = change as Data; // Cast: what it holds is unknown still.
+    return [ref, ...(Array.isArray(refs) ? (refs as readonly unknown[]) : [])].filter((one) => typeof one === "string");
+  });
 
 type Placed = Parameters<typeof drawnInput>[0];
 /** What was sent with `entry`, without who sent it, which Pi Roam puts first. */

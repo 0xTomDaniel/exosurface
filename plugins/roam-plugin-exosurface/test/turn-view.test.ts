@@ -9,11 +9,14 @@ import { it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, type SessionId, until } from "@earendil-works/pi-roam/v1";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
+import { type ConversationId, createModels, createProvider, createRegistry, Harness, MemoryStorage, openAICompletionsApi } from "@earendil-works/pi-roam/v1/worker";
 import { owner, type TestServer, within } from "@earendil-works/pi-roam/v1/testing";
 import { withData } from "../act-data.ts";
 import { ActEntry, SurfaceActs, SurfaceReport } from "../contract.ts";
 import { dataIn, startSession, TOOLS } from "../demo/estimate.ts";
 import { type Answer, type ModelRequest, type ScriptedModel, scriptedModel } from "../demo/scripted-model.ts";
+import { present } from "../present.ts";
+import { viewNow } from "../view-now.ts";
 import { insert, plain } from "./every-kind.ts";
 import { clientOf, startServer } from "./support.ts";
 
@@ -136,3 +139,42 @@ void it("a session without a surface has no view, and its requests are as they w
     assert.equal(at.requests.at(-1)?.view, undefined);
     assert.doesNotMatch(JSON.stringify(at.requests.at(-1)?.messages), /<now>|<surface>/);
   }));
+
+void it("words that look like the changes sent with an act, but hold none, do not cost Exo its view", () =>
+  talking(async ({ requests, comment }) => {
+    await comment("odd", "limit", 'I wrote\n<surface-changes>not data</surface-changes> and\n<surface-changes>{"changes":[null]}</surface-changes>');
+    const view = requests.at(-1);
+    assert.ok(view);
+    assert.deepEqual(viewOf(view)?.sections.flatMap(({ blocks }) => blocks.map(({ ref }) => ref)), ["budget", "limit"]);
+  }));
+
+void it("the request says that the view could not be read when nobody answers whether this is a surface", async () => {
+  const requests: ModelRequest[] = [];
+  // It has no tools here, so the scripted model takes it for one beside a session's turns.
+  const model = await scriptedModel(() => ({ say: "" }), (request) => { requests.push(request); return { say: "Yes" }; });
+  try {
+    // A real harness without Pi Roam's worker around it, so the question reaches no server.
+    const models = createModels();
+    models.setProvider(createProvider({
+      id: "local",
+      auth: { apiKey: { name: "none", resolve: () => Promise.resolve({ auth: { apiKey: "offline" } }) } },
+      models: [{ id: "m", name: "m", api: "openai-completions", provider: "local", baseUrl: model.baseUrl, reasoning: false, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 200_000, maxTokens: 8_000 }],
+      api: { "openai-completions": openAICompletionsApi() },
+    }));
+    const registry = createRegistry();
+    let main: ConversationId | undefined;
+    registry.install(present("now", viewNow(() => "unanswered" as SessionId, () => main)));
+    const harness = await Harness.open(new MemoryStorage(), { models, registry }, context);
+    try {
+      const talk = await harness.root(context, { agent: { model: { provider: "local", modelId: "m" }, instructions: "Be brief." } });
+      main = talk.id;
+      assert.equal((await (await talk.submit({ type: "input", content: "One" }, context)).wait(context)).status, "done");
+    } finally {
+      await harness.close(context);
+    }
+    assert.equal(requests.length, 1);
+    for (const key of ["now", "surface"]) assert.match(requests[0]?.view ?? "", new RegExp(`<${key}>\nThis could not be read at this request\\.[^<]*\n</${key}>`));
+  } finally {
+    await model.close();
+  }
+});

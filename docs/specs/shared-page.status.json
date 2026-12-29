@@ -969,6 +969,26 @@
         "plugins/bb-plugin-exosurface/test/live-parts.test.ts"
       ]
     },
+    "acceptance-view-last": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-view-not-kept": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-view-old-copies": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-view-unread": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-view-models": {
+      "status": "planned",
+      "pr": null
+    },
     "acceptance-section-search": {
       "status": "built",
       "pr": 600,
