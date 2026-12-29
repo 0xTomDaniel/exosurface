@@ -44,7 +44,9 @@ export function serveExoSettings(host: ServerHost): void {
     if (left.length > 0) await awaitWithContext(runtime.config.reconcile(ctx), ctx);
     for (const row of left) {
       const stands = await orNothing(settingsOf(row.session, runtime, ctx).then((settings) => settings.stands(row.what)));
-      if (stands !== undefined) await back.changed({ ...row, stands }, ctx);
+      // That a thing is gone does not say who removed it: Exo does not put back what a person may have taken out.
+      const isGone = row.what.what === "modelRemoved" || row.what.what === "serverRemoved";
+      if (stands !== undefined) await back.changed({ ...row, what: isGone ? { ...row.what, back: null } : row.what, stands }, ctx);
     }
   };
   contribute(host, surfacesPlugin.id("exo-settings-left"), (self) => {
@@ -73,9 +75,12 @@ export function serveExoSettings(host: ServerHost): void {
             await back.changes(row, ctx);
             try {
               await made.write();
-            } finally {
-              await back.changed({ ...row, stands: await settings.stands(row.what) }, ctx);
+            } catch (error) {
+              // Refused, nothing of Exo's stands, whatever is there now. After anything else it is looked at; what fails there hides no first error.
+              await (error instanceof Refused ? back.changed({ ...row, stands: false }, ctx) : settle(runtime.value, ctx)).catch((second: unknown) => { reportError("exosurface: a change of Exo's to the settings was not settled", second); });
+              throw error;
             }
+            await back.changed({ ...row, stands: true }, ctx);
           }
           return { ok: true, done: made.done, now: await settings.now(asked.do === "look") };
         } catch (error) {

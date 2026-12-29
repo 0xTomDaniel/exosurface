@@ -2,7 +2,7 @@
 // mode in the session's real worker, on Pi Roam's offline test server. The provider, what it offers and the MCP server are made up.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, it } from "node:test";
@@ -14,8 +14,9 @@ import type { Answer } from "../demo/scripted-model.ts";
 import { screenOf } from "./comments/screen.ts";
 import { skip } from "./one-server.ts";
 import { eventually } from "./rounds.ts";
-import { storedAct, storedActs } from "./stored.ts";
+import { storedAct, storedActs, storedRows } from "./stored.ts";
 import { saidTo } from "./support/exo-tries.ts";
+import { providerOf } from "./support/compaction.ts";
 import { send } from "./support/naming.ts";
 import { foot, twoModels } from "./support/two-models.ts";
 import { personAt } from "./support.ts";
@@ -248,6 +249,27 @@ void it("a file that somebody saves meanwhile, or that is read-only or broken, s
     await rm(mcpFile, { force: true });
     await chmod(modelsFile(), 0o600);
     await writeFile(modelsFile(), good);
+  }
+});
+
+void it("what a person removes while Exo is about to remove it is theirs: no line, and nothing to take back", async () => {
+  const { session, set } = await roam.surfaceOn("start");
+  const good = await readFile(modelsFile(), "utf8");
+  const without = good.replace(/\{"id":"other"[^}]*\},/, "");
+  assert.notEqual(without, good);
+  try {
+    // Exo lets a file rest that was just saved: that is when they save it once more.
+    await utimes(modelsFile(), new Date(), new Date(Date.now() + 60_000));
+    const removing = sets(session, { do: "remove_model", model: "other" });
+    await eventually("Exo about to remove it", () => [...storedRows(roam.server.dataDir, session).keys()].some((key) => key.startsWith("lines set")));
+    await writeFile(modelsFile(), without);
+    assert.match((await removing).why ?? "", /somebody else saved this Pi's models\.json at the same moment/);
+    assert.deepEqual(await set(), []);
+    assert.match((await sets(session, { do: "undo" })).why ?? "", /no change left/);
+    assert.equal(await readFile(modelsFile(), "utf8"), without);
+  } finally {
+    await writeFile(modelsFile(), good);
+    await providerOf(roam.server, "other");
   }
 });
 
