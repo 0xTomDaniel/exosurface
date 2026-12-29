@@ -26,6 +26,8 @@ const path = arr(str());
  * back past 40,000 letters (10,000 tokens, four letters each), and one script may give back a read and a search.
  */
 export const LETTERS = 18_000;
+/** The letters of a search's answer that are left for what was said (`Said`); what stands on the surface has the rest. */
+export const SAID_LETTERS = 6_000;
 /** Where an answer goes on: the `next` of the part before. */
 const after = opt(str());
 /** What each part says of the whole: where it goes on, null at its end, and whether the surface changed since the first part, whose `revision` each part has. */
@@ -46,7 +48,12 @@ export const Reading = obj({
   ...on,
 });
 export const Search = obj({ words: str(), after });
-export const Found = obj({ revision, ...on, matches: arr(obj({ ref: str(), slot: opt(str()), section: nullable(str()), path, excerpt: str() })) });
+const found = { revision, ...on, matches: arr(obj({ ref: str(), slot: opt(str()), section: nullable(str()), path, excerpt: str() })) };
+export const Found = obj(found);
+/** What was said here with the words sought, the newest first: `entry` is its number in Pi Roam's history. `some`: no turn has all the words, and these have the most of them. */
+export const Said = obj({ found: arr(obj({ entry: int(), who: str(), at: str(), words: str() })), some: opt(lit(true)), next: nullable(str()) });
+/** All that a search gives Exo: what the surface's live document found, and what its worker did. */
+export const FoundAndSaid = obj({ ...found, said: Said });
 /** Which act of the round a change is for, by the id Exo got it with. */
 const answers = opt(str());
 /** What a change comes with beside itself. */
@@ -129,8 +136,13 @@ export function writtenBack(parts: Static<typeof Write>["parts"]): { readonly ok
 /** Where an answer goes and how a turn ends: told at the start of every turn an act on the surface began, and in the guide. */
 const ANSWER =
   "The person sees only the surface, never the Chat. Answer on the surface, a comment with reply; once it stands there, end the turn without any words.";
+/** Whom to ask for what is long ago: told where `ANSWER` is, as Pi Roam's own words name only its history search, which lacks what a person said on a surface (#709). */
+const FINDS = "search({words}): what stands or was ever said here, with dates.";
 /** What a turn starts with, as Exo reads it: `start` in the letters that are left for it of one answer. */
-export const starting = (start: (letters: number) => Start) => ({ answer: ANSWER, ...start(LETTERS - JSON.stringify({ answer: ANSWER }).length) });
+export const starting = (start: (letters: number) => Start) => {
+  const told = { answer: ANSWER, find: FINDS };
+  return { ...told, ...start(LETTERS - JSON.stringify(told).length) };
+};
 
 const byName = ({ author, text }: Message) => ({ by: author.kind === "exo" ? "Exo" : author.name, text });
 /** What Exo reads with a comment: the messages of its thread before it, and how each other open thread on the block began. */
@@ -155,7 +167,8 @@ export const SAYS = {
     "In a path \"…\" stands for what was left out; a heading's whole words are in its block. " +
     "`version` reads the surface as it once was instead: a `surface-changes` names the one its changes were recorded in. Alone it gives every block of it in reading order, with `ref` or `from` that section of it; it never changes, `keep` and `priority` are not in it, and it is no ground for a change, by its `revision` or by `write`: read what is there now first.",
   search:
-    "Finds words anywhere on the surface as it is saved now, in headings and content, folded ones too, upper and lower case alike. Each match has the block's `ref`, the `section` it is in, its heading path and an excerpt; read({from: ref}) gives what stands there, and the `revision` to change it with: a search's is for no change. " + PARTS,
+    "Finds words on the surface and in what was said here. `matches`: where they stand on the surface as it is saved now, one after the other as you wrote them, in headings and content, folded ones too, upper and lower case alike. Each match has the block's `ref`, the `section` it is in, its heading path and an excerpt; read({from: ref}) gives what stands there, and the `revision` to change it with: a search's is for no change. " +
+    "`said`: what people said here, on the surface and before it in BB, and what you answered there in words, but not your comments and replies on the surface; also long ago, the newest first, each with who, when in UTC, and an excerpt. A turn has all the words, anywhere and also inside longer ones; `some`: none has them all, these have the most. Only words as they were said are found: try others, also in the person's other language. tools.pi__context__tools__read({mode: \"items\", entries: [entry], around: 2}) gives what was said around it. `said` has its own `next`. " + PARTS,
   insert:
     `Puts new blocks on the surface, all or none, each in the last place under \`parent\` (none: the surface itself) or before its child \`before\`. ${REVISION} ${ANSWERS} ${WHY} ` +
     "A block has a new ref (1 to 80 letters, digits, - or _), a type, a value, and in `words` each text it has by slot, \"\" for its main words; an empty text is \"\". " +
@@ -184,5 +197,5 @@ export const SAYS = {
  * shows and only names the call that gives them.
  */
 export const GUIDE =
-  `${ANSWER} Make the smallest change that helps. When a finished change needs nothing, change nothing. Show, do not tell: a table, a timeline. ` +
-  "Keep the person's words unless asked. read({ref}): a section, read({}): the index, search({words}). Refused? Read.";
+  `${ANSWER} ${FINDS} Make the smallest change that helps, or none. Show, do not tell: a table, a timeline. ` +
+  "Keep the person's words unless asked. read({ref}): a section, read({}): the index. Refused? Read.";

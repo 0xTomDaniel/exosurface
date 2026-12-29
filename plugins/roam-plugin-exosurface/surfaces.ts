@@ -20,7 +20,7 @@ import { SurfaceDocument, SurfaceWords } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { nameOf as wordsOf } from "./editor/version-blocks.ts";
 import type { Told } from "./editor/versions-said.ts";
-import { LETTERS } from "./exo-form.ts";
+import { LETTERS, SAID_LETTERS } from "./exo-form.ts";
 import { ActEnded } from "./joint-act.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { type Access, isUnanswered, isYes, letIn, mayLive } from "./access.ts";
@@ -354,7 +354,7 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
       const now = await surfaces.read(session, may, ctx);
       if (!now.ok) return now;
       if (words.trim() === "") return { ok: false, reason: "Say which words to look for." };
-      return searchPart(now, words, { letters: LETTERS, after });
+      return searchPart(now, words, { letters: LETTERS - SAID_LETTERS, after });
     },
     version: async ({ session, version, after, ...of }, may, ctx) => {
       const kept = await reading(may, ctx, async () => {

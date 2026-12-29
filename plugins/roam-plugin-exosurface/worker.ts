@@ -7,10 +7,11 @@ import { SURFACE_TOOLS, SurfaceActs, SurfaceToolsKind } from "./contract.ts";
 import { serveEarlierChatOnWorker } from "./earlier-chat/worker.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
 import { endingExtension, keepSeal, roundIn, sealTask } from "./ending.ts";
-import { Change, Comment, Found, GUIDE, Insert, Look, Mark, Move, Reading, Remove, Replied, Reply, Revised, SAYS, Search, Value, Write } from "./exo-form.ts";
+import { Change, Comment, FoundAndSaid, GUIDE, Insert, Look, Mark, Move, Reading, Remove, Replied, Reply, Revised, SAID_LETTERS, SAYS, Search, Value, Write } from "./exo-form.ts";
 import { keptFromExo } from "./home/stays/exo.ts";
 import { seeingModels, serveAsking } from "./naming/worker.ts";
 import { surfacesPlugin } from "./plugin.ts";
+import { cursorIn, saidWith } from "./said.ts";
 
 type ActsCtx = Parameters<Parameters<typeof chord>[0]>[0];
 const actsOf = (session: SessionId, ctx: ActsCtx) => ctx.get(SurfaceActs, { session });
@@ -63,10 +64,16 @@ export default defineFacet((host) => {
         name: agentTool(SurfaceToolsKind.name, "search"),
         description: SAYS.search,
         parameters: Search,
-        structuredOutputSchema: Found,
+        structuredOutputSchema: FoundAndSaid,
         replay: "safe",
-        execute: async (asked: Static<typeof Search>, _api, context) =>
-          answered(await chord(async (ctx) => (await actsOf(runtime.value.session, ctx)).search(asked, ctx), context)),
+        execute: async ({ words, after }: Static<typeof Search>, api, context) => {
+          const cursor = cursorIn(after);
+          // Asked each time: it says whether Exo may read here at all.
+          const found = await chord(async (ctx) => (await actsOf(runtime.value.session, ctx)).search({ words, ...(cursor === undefined && after !== undefined && { after }) }, ctx), context);
+          // Each part goes on with one of the two.
+          if (cursor !== undefined) return answered({ ...found, matches: [], next: null, said: await saidWith(words, SAID_LETTERS, api, context, cursor) });
+          return answered({ ...found, said: after === undefined ? await saidWith(words, SAID_LETTERS, api, context) : { found: [], next: null } });
+        },
       }),
       changing("insert", Insert, Revised, (acts, change, ctx) => acts.insert(change, ctx)),
       changing("change", Change, Revised, (acts, change, ctx) => acts.change(change, ctx)),
@@ -79,7 +86,7 @@ export default defineFacet((host) => {
       changing("comment", Comment, Replied, (acts, change, ctx) => acts.commentByExo(change, ctx)),
     ]);
     switchesTools(self, SurfaceToolsKind, {
-      description: "The surface this session shares with the person: read its sections, search it, put blocks on it, change, move and remove them, write whole sections back, keep them, set their priority, begin comments and reply to them.",
+      description: "The surface this session shares with the person: read its sections, search it and what was said here, put blocks on it, change, move and remove them, write whole sections back, keep them, set their priority, begin comments and reply to them.",
       instructions: GUIDE,
       names: SURFACE_TOOLS,
       seed: "Exosurface",
