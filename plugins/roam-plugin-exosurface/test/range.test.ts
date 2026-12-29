@@ -2,7 +2,9 @@
 // -range-undo, -range-kept and -range-menu. One server for all; each test has people, browsers and a surface of its own.
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { NARROW } from "../demo/surface-page.ts";
 import type { BlockBody } from "../editor/blocks.ts";
+import { ctrlJ, EXO, FIELD, SEND } from "./asking-hands.ts";
 import { insert, type Insert, plain } from "./every-kind.ts";
 import { KEEP_ALL, keepingOn } from "./keeping-hands.ts";
 import { handleOn } from "./moving-hands.ts";
@@ -187,6 +189,47 @@ void it("acceptance-range-menu: a selection of unlike blocks offers only what al
       await surface.press("Escape");
       await surface.press("Escape");
       await surface.putCaret("nights");
+    }
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("rule: three selected lines stay selected while the focus goes into Exo's field, by mouse, by Ctrl+J and by finger; Escape there closes the field alone, and a press into a line ends the selection", { skip }, async () => {
+  const surface = await openSurface(FIVE);
+  try {
+    const bob = await surface.another("Bob");
+    await bob.browser.size(NARROW);
+    const [hers, his] = [keepingOn(surface.browser), keepingOn(bob.browser)];
+    const annSelects = async () => {
+      await hers.hold("train", "shift");
+      await hers.hold("keys", "shift");
+    };
+    for (const [person, page, selects, opens, press] of [
+      [surface, hers, annSelects, () => surface.click(EXO), surface.click],
+      [surface, hers, async () => {
+        await annSelects();
+        await handleOn(surface.browser).press("door");
+      }, () => ctrlJ(surface.browser), surface.click],
+      [bob, his, async () => {
+        await handleOn(bob.browser).tap("train", "Select more");
+        await his.hold("keys", "tap");
+      }, () => bob.tap(EXO), bob.tap],
+    ] as const) {
+      await selects();
+      await page.chosen(["train", "door", "keys"]);
+      await opens();
+      await person.wait(`document.activeElement === ${FIELD} && !document.querySelector("[role=menu]")`);
+      // With nothing written it sends nothing, and the field stays.
+      await press(SEND);
+      await page.chosen(["train", "door", "keys"]);
+      await person.browser.evaluate(`${FIELD}.focus()`);
+      await person.press("Escape");
+      await person.wait(`!${FIELD}.checkVisibility()`);
+      await page.chosen(["train", "door", "keys"]);
+      await press(person.part("go", ".txt"));
+      await page.chosen([]);
     }
     assert.deepEqual(surface.errors(), []);
   } finally {

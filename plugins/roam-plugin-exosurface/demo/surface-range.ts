@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import type { BlockBody } from "../editor/blocks.ts";
+import { EXO, FIELD } from "../test/asking-hands.ts";
 import { insert, plain } from "../test/every-kind.ts";
 import { KEEP, keepingOn } from "../test/keeping-hands.ts";
 import { handleOn } from "../test/moving-hands.ts";
@@ -135,6 +136,27 @@ export async function range(pictures: string): Promise<void> {
     await undoingOn(bob.browser).undo();
     await both(ALL);
     check("acceptance-range-delete", "Bob does the same with a finger, and takes it back");
+
+    // Where the circle stands, with no scrolling: the pictures show the lines too.
+    const annPresses = async () => {
+      const at = await hand.middle(EXO);
+      for (const type of ["mousePressed", "mouseReleased"] as const) await hand.mouse(type, at);
+    };
+    for (const [person, page, selects, opens, press] of [[surface, hers, annSelects, annPresses, surface.click], [bob, his, bobSelects, () => finger.touch(EXO), bob.tap]] as const) {
+      await selects();
+      // The first closes their menu.
+      await person.press("Escape");
+      await opens();
+      await person.wait(`document.activeElement === ${FIELD}`);
+      await page.chosen(CHOSEN);
+      await picture("asking", person);
+      await person.press("Escape");
+      await person.wait(`!${FIELD}.checkVisibility()`);
+      await page.chosen(CHOSEN);
+      await press(person.part("go", ".txt"));
+      await page.chosen([]);
+    }
+    check("block-range-pick", "with three lines selected Ann, and Bob with a finger, opens Exo's field: the three stay selected, Escape closes the field alone, and a press into a line ends the selection");
 
     await hand.press("door");
     await hand.choose(KEEP);

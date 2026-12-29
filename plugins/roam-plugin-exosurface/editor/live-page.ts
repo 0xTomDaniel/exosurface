@@ -141,6 +141,10 @@ export interface LivePage {
   renewed(): void;
   /** Where the person's cursor is; undefined when it is in no text. */
   cursor(): (CursorPlace & Pick<LeftCursor, "isNew">) | undefined;
+  /** The blocks the person selected, in reading order; empty: none. */
+  chosen(): readonly Ref[];
+  /** Ends that selection. */
+  endChoice(): void;
   /** Puts the cursor before letter `at` of the first line that takes it; false: none does. */
   toFirst(at: number): boolean;
   /** Asks for what the page before left as soon as this one can tell what may be typed in: its letters go in their line, or back to the person, and the cursor where it was if it `stays`. */
@@ -1356,6 +1360,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       const selected = getSelection();
       return on instanceof HTMLElement && on.matches(".txt") && selected?.rangeCount ? { ref, slot: on.dataset["slot"] ?? "", at: startIn(on, selected.getRangeAt(0)), isNew: ref === draft } : undefined;
     },
+    chosen: () => several.chosen(),
+    endChoice: () => { several.end(); },
     toFirst(at) {
       const first = [...shown.map(({ ref }) => ref), ...(draft === undefined ? [] : [draft])].find(takesCursor);
       if (!mayType || first === undefined) return false;

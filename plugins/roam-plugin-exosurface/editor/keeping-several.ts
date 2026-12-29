@@ -1,6 +1,6 @@
 // Several blocks chosen by their handles, for a menu that is about all of them: Shift and a press on a second handle, Shift and an
 // arrow on a handle with the focus, or taps after "Select more". They always stand next to each other in one place. A press
-// elsewhere or Escape ends it.
+// elsewhere or Escape ends it, but not at Exo's circle and its field, where what is asked may be about them.
 import { type MenuBlock, type MenuItem, openBlockMenu } from "./block-menu.ts";
 import type { Ref } from "./blocks.ts";
 import { whileSeen } from "./seen.ts";
@@ -23,8 +23,10 @@ export interface Several {
   start(ref: Ref): void;
   /** Chooses the blocks from one to the other, as they were before an item of their menu ended it. */
   choose(one: Ref, other: Ref): void;
-  /** The chosen blocks, in reading order. */
+  /** The chosen blocks, in reading order; empty: none is chosen. */
   chosen(): readonly Ref[];
+  /** Chooses none. */
+  end(): void;
   /** The blocks were just drawn. */
   drawn(): void;
 }
@@ -96,6 +98,8 @@ export function openSeveral({ box, frames, blocks, mayChange, offered, signal }:
     const holder = handle.closest<HTMLElement>(".b, .over");
     return holder?.dataset["id"] ?? (holder?.nextElementSibling as HTMLElement | null)?.dataset["id"];
   };
+  /** In a menu, or at Exo's circle and its field (asking.tsx): what the person does there leaves the choice as it is. */
+  const isBeside = (target: EventTarget | null) => target instanceof Element && target.closest(".menu, .asking") !== null;
   const isChosen = (ref: Ref) => chosen.some((block) => block.ref === ref);
   const isOurs = (ref: Ref, { shiftKey }: MouseEvent) => shiftKey || isTapping || (to !== undefined && isChosen(ref));
 
@@ -148,10 +152,12 @@ export function openSeveral({ box, frames, blocks, mayChange, offered, signal }:
     from = undefined;
   }, { signal });
   document.addEventListener("pointerdown", ({ target }) => {
-    if (!handleAt(target) && !(target instanceof Element && target.closest(".menu"))) end();
+    if (!handleAt(target) && !isBeside(target)) end();
   }, { capture: true, signal });
+  // Its keys do not reach the menu from Exo's field, where Ctrl or Cmd with J leads from it.
+  document.addEventListener("focusin", ({ target }) => { if (target instanceof Element && target.closest(".asking")) menu.close(); }, { signal });
   document.addEventListener("keydown", whileSeen(() => box, (event: KeyboardEvent) => {
-    if (event.key !== "Escape" || to === undefined || (event.target instanceof Element && event.target.closest(".menu"))) return;
+    if (event.key !== "Escape" || to === undefined || isBeside(event.target)) return;
     event.preventDefault();
     end();
   }), { signal });
@@ -163,6 +169,7 @@ export function openSeveral({ box, frames, blocks, mayChange, offered, signal }:
     },
     choose,
     chosen: () => chosen.map(({ ref }) => ref),
+    end,
     drawn: draw,
   };
 }
