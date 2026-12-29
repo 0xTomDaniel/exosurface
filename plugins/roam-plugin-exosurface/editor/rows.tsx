@@ -150,7 +150,6 @@ export function fillRow({ texts, values, states, bar }: RowParts, { value, label
   }
   bar.style.width = `${String(share ?? 0)}%`;
   if (bar.parentElement?.matches(".exo-meter") === true) bar.parentElement.hidden = share === undefined;
-  bar.classList.toggle("pi", value.tone === "accent");
   const row = texts.get("")?.closest("tr");
   for (const [n, cell] of [...(row?.cells ?? [])].entries()) cell.classList.toggle("exo-hl", n === highlight);
 }

@@ -23,7 +23,9 @@ const HOST_COLOURS = `.exo-canvas{
 --muted:var(--semantic-color-background-fill-ghost-neutral-hover)}
 .exo-words{display:grid;gap:4px;color:var(--foreground)}
 .exo-words textarea:disabled{opacity:1;-webkit-text-fill-color:currentcolor}
-.exo-words textarea{display:block;width:100%;resize:none;field-sizing:content;font:inherit;color:inherit;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--background)}`;
+.exo-words textarea{display:block;width:100%;resize:none;field-sizing:content;font:inherit;color:inherit;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--background)}
+/* One for a long text. Its height goes by its content, which takes no heed of its rows. */
+.exo-words textarea[rows="3"]{min-height:calc(3lh + 18px)}`;
 
 export function SurfaceScreen({ session, name }: { readonly session: SessionId; readonly name: string }): ReactNode {
   useTheme();

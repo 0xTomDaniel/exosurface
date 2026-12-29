@@ -28,10 +28,10 @@ export function Bars({ points, unit = "", max }: ChartProps) {
   return (
     <div>
       {points.map(({ label, value, note, tone }, at) => (
-        <div className="bar1" key={at}>
+        <div className={tone === "accent" ? "bar1 exo-tone-accent" : "bar1"} key={at}>
           <span><Look words={label} /></span>
           <div>
-            <i className={tone === "accent" ? "pi" : ""} style={{ width: `${String((100 * value) / most)}%` }} />
+            <i style={{ width: `${String((100 * value) / most)}%` }} />
           </div>
           <span>{note ?? withUnit(value, unit)}</span>
         </div>
