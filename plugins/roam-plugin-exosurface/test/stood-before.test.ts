@@ -23,7 +23,8 @@ interface Hit {
   readonly more?: number;
 }
 interface Stood { readonly found: readonly Hit[]; readonly next: string | null; readonly unreadable?: true }
-interface Searched { readonly matches: readonly { readonly ref: string }[]; readonly next: string | null; readonly said: { readonly found: readonly object[]; readonly next: string | null }; readonly before: Stood }
+interface Match { readonly ref: string; readonly slot?: string; readonly excerpt: string; readonly wrote?: Hit["wrote"] }
+interface Searched { readonly matches: readonly Match[]; readonly next: string | null; readonly said: { readonly found: readonly object[]; readonly next: string | null }; readonly before: Stood }
 interface Line { readonly version: string; readonly who?: string; readonly at?: string; readonly did?: { readonly did: string; readonly many: number; readonly words: string | null } | null; readonly for?: object | null; readonly unreadable?: true }
 
 let model: ScriptedModel;
@@ -412,4 +413,37 @@ void it("shared-page#acceptance-old-words: a line that went is found also when a
   assert.deepEqual(await found(), [["a"], [], [], ["g"]], "a line that says them since is another one");
   done(await page.act(text("b2", "Packing list", "Bags")));
   assert.deepEqual(await found(), [["a"], ["c", "d"], [], ["g"]], "changed where they went");
+});
+
+void it("shared-page#acceptance-standing-who: who wrote this, and when? Each match says who made the text as it stands, Exo or a person, also a cell, a number and what no version has yet; of what was typed since the last version the day is not said, and where two typed nobody is named", async () => {
+  const { session, page } = await surfaceOf(line("hers", "Walnut cake for Sunday"), line("both", "Walnut bread"), drawing("t", "table", [{ id: "n", holds: "number" }, { id: "how", holds: "words" }], "Costs"), rowOf("t", "t1", "Ferry", { n: { number: 17, unit: "mm" } }, { "cell:how": "Walnut crate" }), line("typed", ""), line("two", ""));
+  await exo(session, `const { revision } = ${call("read", {})}; await tools.${TOOLS}__insert({ revision, blocks: [["x1", "Walnut oil"], ["x2", "Walnut ice"]].map(([ref, words]) => ({ ref, type: "text", value: { as: "plain" }, words: { "": words } })) });`);
+  named(await page.finish("one"));
+  const his = await versionsPage(server, await personAt(server, "Bob"), session, "his page");
+  done(await his.act(text("both", "bread", "rolls"), text("x2", "ice", "jam"), { do: "value", ref: "t1", field: "cell:n", value: { number: 18, unit: "mm" } }));
+  named(await his.finish("two"));
+  const who = async (words: string) => (await searches(session, words))[words]?.matches.map(({ ref, slot, wrote }) => [ref, slot, wrote?.who, DAY.test(wrote?.at ?? ""), wrote?.by]);
+  const all = [["hers", "", "Ann", true, undefined], ["both", "", "Bob", true, undefined], ["t1", "cell:how", "Ann", true, undefined], ["x1", "", "Exo", true, undefined], ["x2", "", "Bob", true, undefined]];
+  assert.deepEqual((await who("Walnut"))?.toSorted(), all.toSorted());
+  assert.deepEqual(await who("18 mm"), [["t1", undefined, "Bob", true, undefined]]);
+
+  // Since the last version: an act, one that went and came back, and typing by one and by two.
+  done(await his.act(text("hers", "Sunday", "Monday")));
+  done(await page.act(text("x1", "oil", "salt")));
+  done(await his.act(text("x1", "salt", "oil")));
+  const typing = async (by: typeof page, ref: string, words: string) => { const typist = await (await by.text(ref)).typist(); assert.deepEqual(await typist.send(typist.batch(words)), { kind: "applied" }); };
+  await typing(page, "typed", "Hazelnut");
+  await typing(page, "two", "Hazel");
+  await typing(his, "two", "Hazelnut ");
+  assert.deepEqual((await who("Walnut"))?.filter(([ref]) => ref === "hers" || ref === "x1").toSorted(), [["hers", "", "Bob", true, undefined], ["x1", "", "Bob", true, undefined]]);
+  assert.deepEqual((await who("Hazel"))?.map(([ref, , name, isDay, by]) => [ref, name, isDay, by]).toSorted(), [["two", undefined, false, undefined], ["typed", "Ann", false, undefined]]);
+});
+
+void it("shared-page#acceptance-standing-who: with who and when an answer on a long surface keeps to its letters, and its parts give each match once", async () => {
+  const { session, page } = await surfaceOf(...Array.from({ length: 90 }, (_, n) => line(`m${String(n)}`, `Almond ${String(n)}`)));
+  named(await page.finish("one"));
+  const parts = await exo<{ size: number; refs: string[]; whos: (string | undefined)[] }[]>(session, `const out = []; for (let after = null, on = true; on; on = after !== null) { const part = await tools.${TOOLS}__search({ words: "Almond", ...(after !== null && { after }) }); out.push({ size: JSON.stringify(part.matches).length, refs: part.matches.map(({ ref }) => ref), whos: part.matches.map(({ wrote }) => wrote?.who) }); after = part.next; } return out;`);
+  assert.deepEqual(parts.flatMap(({ refs }) => refs), Array.from({ length: 90 }, (_, n) => `m${String(n)}`));
+  assert.ok(parts.length > 1 && parts.every(({ size }) => size <= 8_000), JSON.stringify(parts.map(({ size }) => size)));
+  assert.ok(parts.every(({ whos }) => whos.every((who) => who === "Ann")));
 });
