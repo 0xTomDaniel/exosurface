@@ -92,7 +92,7 @@ void it("Exo reads Itinerary by its ref and finds a date folded away in it, and 
   assert.deepEqual([start.revision, refs(start), start.index?.map(({ ref }) => ref)], [1, ["hello"], [null, "budget", "days"]]);
   assert.deepEqual([days.revision, days.section.ref, days.section.path, refs(days), days.index], [1, "days", ["Itinerary"], ["days", "more", "steps", "belem"], undefined]);
   assert.deepEqual(days.section.blocks[3], { ref: "belem", type: "item", value: { fields: { when: { time: "14 May" } } }, parent: "steps", words: { "": "Belem by tram" } });
-  assert.deepEqual(found, { revision: 1, next: null, matches: [{ ref: "belem", section: "days", path: ["Itinerary"], excerpt: "14 May" }], said: { found: [], next: null } });
+  assert.deepEqual(found, { revision: 1, next: null, matches: [{ ref: "belem", section: "days", path: ["Itinerary"], excerpt: "14 May" }], said: { found: [], next: null }, before: { found: [], next: null } });
   assert.match(gone, /The block nowhere is not on this surface\./);
   assert.match(blank, /Say which words to look for\./);
 });
