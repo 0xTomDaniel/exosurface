@@ -46,6 +46,11 @@ export const ExoConversation = surfacesPlugin.remote("exo-conversation", {
     askedAgain: method(obj({ cause: str<CauseId>(), acts: arr(Repeated) }), obj({})),
     /** Tells the server once more how the last turn ended, if it was stopped or broke. Not `kept`: to be asked again. `broke`: it broke, and nobody stopped it. */
     tellBroken: method(obj({}), obj({ kept: bool(), broke: bool() })),
+    /**
+     * Has Exo go on with what waits behind a turn that is over; `next`: the first act that does, asked for once. `busy`: a turn is
+     * under way, and `nothing`: none waits, so nothing is said to Exo.
+     */
+    goOn: method(obj({ next: str<CauseId>() }), obj({ did: oneOf("asked", "busy", "nothing") })),
     /** The acts that the turn under way answers: none without one, or when someone's own words are in it too. It only reads. */
     underWay: method(obj({}), obj({ causes: arr(str<CauseId>()) })),
   },

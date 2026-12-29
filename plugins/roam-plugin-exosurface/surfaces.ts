@@ -20,12 +20,13 @@ import { SurfaceDocument, SurfaceWords } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { nameOf as wordsOf } from "./editor/version-blocks.ts";
 import type { Told } from "./editor/versions-said.ts";
-import { LETTERS, SAID_LETTERS } from "./exo-form.ts";
+import { LETTERS, SAID_LETTERS, STOOD_LETTERS } from "./exo-form.ts";
 import { ActEnded } from "./joint-act.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { type Access, isUnanswered, isYes, letIn, mayLive } from "./access.ts";
 import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
 import { type Alongside, type AlongsideFinish, Answered, type CallersSave, Elsewhere, followed, type Forgetting, type Holding, LIVE, type Live, NEWEST, NoAccess, type NotTaken, type RowsSelf, type OwnStore, type PageOf, type Response, serveStore, type Since, type StillOpen, StoreObject, storeObject, type TakenBack, type ToldComment, Unreadable } from "./surface-store.ts";
+import { type Stood, stoodAfter, stoodBefore } from "./stood-before.ts";
 import { type Blocks, whatChanged } from "./version-changes.ts";
 import type { UnreadableLine, VersionLine } from "./versions-store.ts";
 import { logLoaded, nameOf, refusedAs, serveTexts, StepMissed, textFor, type TextPlace, type TextWrite, together, untilTaken } from "./surface-text.ts";
@@ -91,8 +92,8 @@ export interface Surfaces<Rows> {
   section(asked: { readonly session: SessionId; readonly after?: string | undefined } & ({ readonly ref: string | null } | { readonly from: string }), may: MayNow, ctx: ServerCtx): Promise<Marked<ReturnType<typeof sectionPart>>>;
   /** One part of the index of all sections and, after its last row, of the opening content, read as `read` is. `after` as in `section`. */
   index(asked: { readonly session: SessionId; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<Marked<ReturnType<typeof indexPart>>>;
-  /** One part of where `words` stand now, read as `read` is: in reading order, one match for each text and value that has them, upper and lower case alike. `after` as in `section`. */
-  search(asked: { readonly session: SessionId; readonly words: string; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<ReturnType<typeof searchPart>>;
+  /** One part of where `words` stand now, read as `read` is: in reading order, one match for each text and value that has them, upper and lower case alike, and of what stood `before` and does no more (stood-before.ts). `after`: the `next` of one of the two, which alone goes on. */
+  search(asked: { readonly session: SessionId; readonly words: string; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<(Extract<ReturnType<typeof searchPart>, { ok: true }> & { before: Stood }) | Unread>;
   /**
    * One part of the version `version` of this surface, for someone who `may` read the surface now: all its blocks in reading
    * order, or with `ref` or `from` that section as it was then. `after` as in `section`, for this version alone.
@@ -354,7 +355,19 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
       const now = await surfaces.read(session, may, ctx);
       if (!now.ok) return now;
       if (words.trim() === "") return { ok: false, reason: "Say which words to look for." };
-      return searchPart(now, words, { letters: LETTERS - SAID_LETTERS, after });
+      const cursor = stoodAfter(after, words);
+      const matches = cursor === undefined ? searchPart(now, words, { letters: LETTERS - SAID_LETTERS - STOOD_LETTERS, after }) : { ok: true as const, revision: now.revision, matches: [], next: null };
+      if (!matches.ok) return matches;
+      if (after !== undefined && cursor === undefined) return { ...matches, before: { found: [], next: null } };
+      // It asks once more whether they may read, after the last of its reads.
+      return reading(may, ctx, async () => ({
+        ...matches,
+        before: await stoodBefore(words, { letters: STOOD_LETTERS, after: cursor }, now.blocks, {
+          steps: () => store.steps(session, ctx),
+          operationsIn: (from, to) => store.operationsIn(session, from, to, ctx),
+          gone: (ref) => store.gone(session, ref, ctx),
+        }),
+      }));
     },
     version: async ({ session, version, after, ...of }, may, ctx) => {
       const kept = await reading(may, ctx, async () => {

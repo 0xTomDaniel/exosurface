@@ -13,6 +13,7 @@ import {
   type Ctx,
   eq,
   gt,
+  lte,
   lt,
   int,
   invalid,
@@ -77,7 +78,7 @@ import type { ServerCtx, ServerHost, ServerTx } from "./server-host.ts";
 import { isTextOf, LogSchema, nameOf, type Ran, runStep, StepMissed, type TextPlace, type TextsInHand, type TextStep, type TextStore, type TextWords, type TextWrite, wordsAfter, WordsSchema } from "./surface-text.ts";
 import { type MadeComment, type threadsOf, THREADS } from "./threads-store.ts";
 import { UNDELIVERED } from "./turns.ts";
-import { type UnreadableLine, type VersionLine, versionsOf, type Whole } from "./versions-store.ts";
+import { type UnreadableLine, type Step, type VersionLine, versionsOf, type Whole } from "./versions-store.ts";
 
 /**
  * Writes that are saved with an accepted operation or finish or not at all, through `rows`: the caller's own helpers, on
@@ -336,6 +337,12 @@ export interface SurfaceStore<Rows> extends TextStore {
    * last when there is one. `acts`: those of people that Exo made one for, by their cause. Throws `Unreadable`.
    */
   versions(session: SessionId, asked: { readonly after?: string | undefined; readonly most: number }, ctx: ServerCtx): Promise<{ readonly versions: (VersionLine | UnreadableLine)[]; readonly wholes: readonly Whole[]; readonly acts: ReadonlyMap<string, Changer>; readonly more: boolean }>;
+  /** Every version, the oldest first, by what changed from one to the next: read a little at a time, so that others are served in between. */
+  steps(session: SessionId, ctx: ServerCtx): Promise<{ readonly steps: readonly Step[]; readonly unreadable: boolean }>;
+  /** Every operation after revision `after` up to `to`. */
+  operationsIn(session: SessionId, after: number, to: number, ctx: ServerCtx): Promise<readonly OperationRow[]>;
+  /** The block `ref` as it was when it went; null for one that is there, or never was. */
+  gone(session: SessionId, ref: string, ctx: ServerCtx): Promise<RemovedRow | null>;
   /** The operation of that author and id, once it was taken; null before. */
   operation(session: SessionId, author: Author, id: string, ctx: ServerCtx): Promise<OperationRow | null>;
 }
@@ -976,6 +983,14 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
           const acts = causes.size === 0 ? [] : ((await callersRows.dispatches?.changedFor(tx, session, causes, [...causes])) ?? []);
           return { ...listed, acts: new Map(acts.map((act) => [act.cause, act])) };
         }, ctx),
+      steps: (session, ctx) => versions.steps(session, (use) => self.tx(use, ctx)),
+      operationsIn: (session, after, to, ctx) => self.tx(async (tx) => {
+        const its: OperationRow[] = [];
+        // By by_revision.
+        for await (const { body } of tx.rows(operations, query(Operations).where((row) => and(eq(row.session, session), gt(row.revision, after), lte(row.revision, to))).orderBy((row) => row.revision))) its.push(parsed(body) as OperationRow);
+        return its;
+      }, ctx),
+      gone: (session, ref, ctx) => self.tx(async (tx) => (await removedRow(tx, session, ref)) ?? null, ctx),
       operation: (session, author, id, ctx) => self.tx((tx) => operationIn(tx, session, author, id), ctx),
     };
     const forget = async (session: SessionId, ctx: ServerCtx) => {
@@ -1045,6 +1060,9 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
     endRound: async (...args) => running().endRound(...args),
     version: async (...args) => running().version(...args),
     versions: async (...args) => running().versions(...args),
+    steps: async (...args) => running().steps(...args),
+    operationsIn: async (...args) => running().operationsIn(...args),
+    gone: async (...args) => running().gone(...args),
     operation: async (...args) => running().operation(...args),
   };
 }
