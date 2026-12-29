@@ -1042,6 +1042,14 @@
         "plugins/bb-plugin-exosurface/test/live-parts.test.ts"
       ]
     },
+    "acceptance-answers-found": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-standing-who": {
+      "status": "planned",
+      "pr": null
+    },
     "acceptance-section-denied": {
       "status": "built",
       "pr": 600,
