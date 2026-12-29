@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# demo/big-chats NUMBERS SEEN [CHAT|all|own] [PART]   what very big chats from BB do to the command that brings them, to Pi Roam's store and its page.
+#
+# NUMBERS and SEEN are what two counts of the same chats printed (demo/shaped-chat.ts): made-up chats of that shape are brought into a Pi Roam of its own, and
+# every step's time, memory and size is printed. CHAT: its number there, 1 by itself, or `all`; `own`
+# brings nothing, and has the first one's mix said in Pi Roam itself, to compare the page. PART: how much of it, 1 by itself;
+# begin with a tenth. Not a test: it takes minutes, and several times the chats' size under TMPDIR, which must be a disk. KEEP_BACKUPS: a
+# folder that gets a copy of Pi Roam's backup, after the bring and after one more turn; all else goes away. Loopback only.
+set -euo pipefail
+(($# > 1)) || { echo "usage: big-chats NUMBERS SEEN [CHAT|all|own] [PART]" >&2; exit 2; }
+numbers=$(realpath "$1") seen=$(realpath "$2")
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+PATH="$(just pinned-path)" # the Node mise.toml pins (justfile)
+node ../roam-page-code/build.ts
+exec demo/in-own-root demo/with-roots-etc timeout --kill-after=40 5400 node --disable-warning=ExperimentalWarning --import ./demo/chromium.ts \
+  --import @earendil-works/pi-roam/v1/testing/register demo/big-chats.ts "$numbers" "$seen" "${@:3}"

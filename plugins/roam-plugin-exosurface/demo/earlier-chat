@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# The chats that surfaces had in BB become the first turns of their own chats (#680): made-up chats, brought by the command a person runs
+# into a Pi Roam run by its own command on homes of its own, scrolled in a real headless Chromium from the newest turn to the very first,
+# found by Exo in its own history with a scripted model, then a compaction, a restart, the way back, and Pi Roam's own backup and restore:
+# demo/earlier-chat.ts. Pictures go to $QC_SCREENSHOTS, else to a temporary folder it names. Needs `just setup-dependencies`. Writes under
+# TMPDIR alone, loopback only; reads nobody's chats.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+PATH="$(just pinned-path)" # the Node mise.toml pins (justfile)
+echo "earlier-chat: node $(node --version)" >&2 # stdout is the demo's result
+node ../roam-page-code/build.ts
+exec demo/in-own-root demo/with-roots-etc timeout --kill-after=40 600 node --disable-warning=ExperimentalWarning --import ./demo/chromium.ts \
+  --import @earendil-works/pi-roam/v1/testing/register demo/earlier-chat.ts
