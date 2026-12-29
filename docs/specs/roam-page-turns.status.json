@@ -13,8 +13,13 @@
       ]
     },
     "acceptance-work-alongside": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 600,
+      "record": "20261229T235538Z-595a53b8",
+      "commit": "b6fc25ea69974a3597556d7feb4abcab023ad9f7",
+      "tests": [
+        "plugins/roam-plugin-exosurface/test/together.test.ts"
+      ]
     },
     "acceptance-return-together": {
       "status": "built",
