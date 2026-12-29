@@ -1,27 +1,25 @@
 // Exo on a made-up surface with a real model, for what only a real model shows: which form it chooses, what it does with what is
-// there. Pi Roam's own test server, thrown away after each case, without any tool that reads or changes this machine; the plugin;
-// a browser for the pictures. The model is asked through a door that counts (replay-model.ts).
+// there. Pi Roam's own test server, thrown away after each case, without its plugins whose tools read or change this machine; the
+// plugin; a browser for the pictures. The model is asked through a door that counts, and ends the run when anything beside a short list
+// of tools is offered to the model or called by it: replay-model.ts, with that list and what it cannot see.
 //
 //   demo/replay NAME --model PROVIDER/MODEL --count FILE --keep FOLDER --ticket KEY
 //     NAME            the cases of that name, or one of them (replay-cases.ts)
 //     --thinking      low unless said
 //     --times N       each case so often, 1 unless said
-//     --instructions FILE   this text at Pi's place for Instructions, as a person sets it there
 //     --plugins FOLDER      the plugin of another checkout: its plugins/, with the page code built
 //     --models FILE         ~/.pi/agent/models.json unless said
 //     --most-asks, --most-requests, --most-of-all   the limits over all runs in FILE: 18, 90 and 250 unless said
 //
 // Exit 0: every check holds. 1: one misses, or it broke, or nothing more goes to the model: a limit is reached, or the server said no.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { THINKING_LEVELS } from "@earendil-works/pi-roam/v1/harness";
-import { InstructionsKind } from "@earendil-works/pi-roam/v1/prompt";
-import { makeThing, Things } from "@earendil-works/pi-roam/v1/server";
-import { owner, testServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { owner, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs, SurfaceReport } from "../contract.ts";
 import { LEFT_OUT } from "../test/lean-server.ts";
 import { opened } from "../test/support.ts";
@@ -31,11 +29,14 @@ import { closing, limited, runDemo } from "./limits.ts";
 import { wholePicture } from "./picture.ts";
 import { PLUGIN_FOLDER } from "./plugin-folder.ts";
 import { type Case, CASES, type Check } from "./replay-cases.ts";
-import { type Door, doorTo } from "./replay-model.ts";
+import { type Door, doorTo, EXOS } from "./replay-model.ts";
 import { NARROW, openSurface, WIDE } from "./surface-page.ts";
 
-/** What this Pi Roam is without: beside what the tests leave out, what gives Exo a way to this machine. It has Instructions. */
-const WITHOUT = [...LEFT_OUT.filter((one) => one !== "prompt"), "control", "ports"];
+/**
+ * What this Pi Roam is without: beside what the tests leave out, among it the tools for files, programs and `prompt`, what else reaches
+ * this machine: `control`, `ports`, and `mcp`, whose servers are programs. What is left to offer is `EXOS` in replay-model.ts.
+ */
+const WITHOUT = [...LEFT_OUT, "control", "mcp", "ports"];
 /** The longest Exo may take with one act. */
 const ACT_MS = 600_000;
 const SHEET = `document.querySelector(".sheet").parentElement`;
@@ -44,7 +45,7 @@ const { positionals: [name = ""], values: line } = parseArgs({
   allowPositionals: true,
   options: {
     model: { type: "string" }, count: { type: "string" }, keep: { type: "string" }, ticket: { type: "string" },
-    thinking: { type: "string", default: "low" }, times: { type: "string", default: "1" }, instructions: { type: "string" }, plugins: { type: "string", default: PLUGIN_FOLDER },
+    thinking: { type: "string", default: "low" }, times: { type: "string", default: "1" }, plugins: { type: "string", default: PLUGIN_FOLDER },
     models: { type: "string", default: join(homedir(), ".pi", "agent", "models.json") },
     "most-asks": { type: "string", default: "18" }, "most-requests": { type: "string", default: "90" }, "most-of-all": { type: "string", default: "250" },
   },
@@ -75,11 +76,6 @@ async function played(called: string, { surface, acts, checks }: Case, door: Doo
     const tom = await owner(server, context);
     writeFileSync(join(server.dataDir, "models.json"), JSON.stringify({ providers: { replay: { api: "openai-responses", baseUrl: door.baseUrl, apiKey: "the door has it", models: [door.model] } } }));
     await chooseModel(server, tom, String(door.model["id"]), level);
-    const { instructions } = line;
-    if (instructions !== undefined) {
-      const { pi } = await thingsStore(server.host, context);
-      await server.host.root(async (ctx) => makeThing(await ctx.get(Things, {}), InstructionsKind, { workspace: pi, name: "How to show things", input: { text: readFileSync(instructions, "utf8") }, by: { kind: "person", person: tom.person } }, ctx), context);
-    }
     const page = await openSurface(surface, WIDE, server);
     const closePage = closing("the page", () => page.close());
     try {
@@ -128,7 +124,7 @@ async function played(called: string, { surface, acts, checks }: Case, door: Doo
 }
 requireChromium();
 runDemo(async () => {
-  const door = await doorTo(model, line.models, { ticket, file: resolve(count), asks: Number(line["most-asks"]), requests: Number(line["most-requests"]), all: Number(line["most-of-all"]) });
+  const door = await doorTo(model, line.models, { ticket, file: resolve(count), asks: Number(line["most-asks"]), requests: Number(line["most-requests"]), all: Number(line["most-of-all"]) }, EXOS);
   closing("the door to the model", () => door.close());
   let misses = 0;
   try {
