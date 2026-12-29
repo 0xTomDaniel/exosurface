@@ -1,0 +1,5 @@
+/* A person's words in the chat: their line breaks stay. The font and the wrapping are the message's. */
+.words {
+  margin: 0;
+  white-space: pre-wrap;
+}

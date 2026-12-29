@@ -1,9 +1,10 @@
-// The plugin on the page: Exo's app (home/), and the view of a session's surface.
+// The plugin on the page: Exo's app (home/), the view of a session's surface, and a person's acts in its chat.
 import { defineFacet, sessionOf, Translations } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { thingPage, useWorkspace, type WorkspaceViewProps, workspaceView } from "@earendil-works/pi-roam/v1/web";
 import { entryRenderer } from "@earendil-works/pi-roam/v1/web/transcript";
-import { SurfaceView } from "./contract.ts";
+import { ActWords } from "./act-entry.tsx";
+import { ActEntry, SurfaceView } from "./contract.ts";
 import { SurfaceTextsKind } from "./document-contract.ts";
 import { CutEntry, NoteEntry } from "./earlier-chat/contract.ts";
 import { Note } from "./earlier-chat/note.tsx";
@@ -23,6 +24,7 @@ export default defineFacet((_host, self) => {
     component: SurfaceScreenOf,
     kinds: [SessionWorkspace],
   });
+  entryRenderer(self, ActEntry, ActWords);
   // Its name alone, for a list that ever shows it: nobody opens or makes one.
   thingPage(self, SurfaceTextsKind, { title: messages.message("surfaceTexts"), icon: () => null, views: [], configuration: true, face: { share: false, manage: [] } });
   // The note where BB's chat ends is the model's alone; without this, Pi Roam draws it as somebody's message.

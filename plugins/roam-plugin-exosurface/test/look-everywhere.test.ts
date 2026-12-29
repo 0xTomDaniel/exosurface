@@ -131,7 +131,8 @@ for (const viewport of [WIDE, NARROW])
     try {
       const { browser } = surface;
       const looks = looksOn(surface, viewport);
-      await browser.evaluate(`window.went = []; addEventListener("click", (event) => { const link = event.target.closest?.("a"); if (link) went.push([link.href, link.title, link.target, event.defaultPrevented]); })`);
+      // Not handed over yet: Chrome asks the person whether to open the other program, and until they answer the page gets no key and no press.
+      await browser.evaluate(`window.went = []; addEventListener("click", (event) => { const link = event.target.closest?.("a"); if (link) { went.push([link.href, link.title, link.target, event.defaultPrevented]); if (!window.handsOver) event.preventDefault(); } })`);
       const went = () => browser.evaluate("went.splice(0)");
       const tabs = async () => ((await browser.call("Target.getTargets")) as { readonly targetInfos: readonly { readonly type: string }[] }).targetInfos.filter(({ type }) => type === "page").length;
       const before = await tabs();
@@ -148,10 +149,11 @@ for (const viewport of [WIDE, NARROW])
         await surface.press("Enter");
         assert.deepEqual([await went(), await looks.reads(ref)], [link, words]);
       }
-      assert.equal(await tabs(), before);
       await surface.putCaret("top");
       await surface.typeEach("!");
       await surface.saved((blocks) => { assert.equal(blocks.get("top")?.words[""], "Home!"); });
+      await browser.call("Runtime.evaluate", { expression: `window.handsOver = true; for (const link of document.querySelectorAll("a.look")) link.click()`, userGesture: true });
+      assert.deepEqual([((await went()) as unknown[]).length, await tabs()], [2, before]);
       assert.deepEqual(surface.errors(), []);
     } finally {
       await surface.close();

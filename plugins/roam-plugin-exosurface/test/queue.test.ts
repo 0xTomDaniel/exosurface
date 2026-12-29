@@ -2,9 +2,9 @@
 // it. The delivery half of roam-page-turns#acceptance-queued-pages (its row stays planned: no screen has comments yet), and
 // the order and the single turn behind #acceptance-retry. No browser: nobody has the surface open.
 import assert from "node:assert/strict";
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, afterEach, before, beforeEach, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -18,12 +18,22 @@ import { wholeServer } from "./lean-server.ts";
 
 const PACKAGE = fileURLToPath(new URL("../", import.meta.url));
 
+/** That file of the package and all it imports from there: a list by hand would miss the next file that dispatch.ts takes something from. */
+async function filesOf(name: string, all = new Set<string>()): Promise<ReadonlySet<string>> {
+  if (all.has(name)) return all;
+  all.add(name);
+  const code = await readFile(PACKAGE + name, "utf8");
+  // Types are gone before the bundler looks.
+  for (const [, from = ""] of code.matchAll(/^(?:import|export) (?!type )[^;]*?"(\.[^"]+)";/gm)) await filesOf(join(dirname(name), from), all);
+  return all;
+}
 /** A plugin of its own around the queue's module: Pi Roam bundles nothing from outside a plugin's folder. */
 async function keeperPlugin(): Promise<string> {
   const folder = await mkdtemp(join(tmpdir(), "exosurface-queue-"));
-  for (const name of ["access.ts", "contract.ts", "dispatch.ts", "exo-form.ts", "messages.ts", "plugin.ts"]) await copyFile(PACKAGE + name, join(folder, name));
-  await mkdir(join(folder, "naming"));
-  for (const name of ["first-words.ts", "store.ts"]) await copyFile(`${PACKAGE}naming/${name}`, join(folder, "naming", name));
+  for (const name of await filesOf("dispatch.ts")) {
+    await mkdir(dirname(join(folder, name)), { recursive: true });
+    await copyFile(PACKAGE + name, join(folder, name));
+  }
   await mkdir(join(folder, "src"));
   await copyFile(`${PACKAGE}test/keeper.ts`, join(folder, "src", "keeper.ts"));
   await copyFile(`${PACKAGE}test/keeper-server.ts`, join(folder, "src", "server.ts"));
