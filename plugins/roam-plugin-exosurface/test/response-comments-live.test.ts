@@ -47,29 +47,74 @@ void it("acceptance: Exo answers an edit by a comment alone; the edited line's c
   assert.deepEqual([hers.errors(), turns.server.errors], [[], []]);
 });
 
-void it("shared-page#acceptance-field-gone: a thread of Exo's that is taken back while someone replies in it leaves the words in the field, which says so; its pill can be taken off, and nothing is posted", { skip }, async () => {
+const THREAD_GONE = "This thread is gone. Your words are still here. Take the thread off to ask Exo instead.";
+/** Ann's screen with a thread of Exo's on the tram, made for her comment on the museum. */
+async function answeredBeside() {
   const trip = await turns.surface("Ann", line("museum", "Museum at nine"), line("tram", "Tram"));
   const acts = await trip.acts();
   await trip.during("far", () => acts.comment({ cause: "far", page: "a page", message: "m far", text: "Is it far?", on: { block: "museum", thread: "far" } }, context),
     [`return await tools.${TOOLS}__comment({ ref: "tram", text: "Ten minutes." });`]);
   const anns = await screenOf(turns.server, trip.person, trip.session);
+  return {
+    trip, anns,
+    /** Another page of hers takes that response back, and the thread with it. */
+    takeBack: async () => {
+      const told = await (await (await turns.server.client(trip.person, context)).get(SurfaceDocument, { session: trip.session }, context)).responses({ ref: "museum" }, context);
+      assert.ok(told.ok);
+      const [response] = told.responses;
+      assert.ok(response);
+      assert.ok((await trip.page.act({ do: "undo", rounds: response.rounds, refs: [], cause: response.cause, comments: response.comments.map(({ id }) => id) })).ok);
+    },
+  };
+}
+
+void it("shared-page#acceptance-field-gone: a thread of Exo's that is taken back while someone replies in it leaves the words in the field, which says so; its pill can be taken off, and nothing is posted", { skip }, async () => {
+  const { trip, anns, takeBack } = await answeredBeside();
   try {
     await anns.click("Comments on Tram");
     await anns.click("Reply");
     await anns.type("By foot?");
     assert.equal(await anns.has("Take the thread off"), false, "not while the thread is there");
-    const told = await (await (await turns.server.client(trip.person, context)).get(SurfaceDocument, { session: trip.session }, context)).responses({ ref: "museum" }, context);
-    assert.ok(told.ok);
-    const [response] = told.responses;
-    assert.ok(response);
-    assert.ok((await trip.page.act({ do: "undo", rounds: response.rounds, refs: [], cause: response.cause, comments: response.comments.map(({ id }) => id) })).ok);
-    await anns.noted("This thread is gone. Your words are still here. Take the thread off to ask Exo instead.");
+    await takeBack();
+    await anns.noted(THREAD_GONE);
     await anns.enter();
     assert.deepEqual(await anns.box(), { pill: "Reply to “Ten minutes.”", words: "By foot?", focused: true }, "Enter sends nothing");
     await anns.click("Take the thread off");
     await anns.noted(null);
     assert.deepEqual(await anns.box(), { pill: null, words: "By foot?", focused: true });
     assert.deepEqual([(await trip.comments()).map(({ text }) => text), (await trip.page.read()).blocks.length], [["Is it far?"], 2]);
+    assert.deepEqual([anns.errors(), turns.server.errors], [[], []]);
+  } finally {
+    await anns.close();
+  }
+});
+
+void it("shared-page#acceptance-field-gone, -draft: a thread taken back while the field is closed leaves the unsent reply as a draft on its line, also after a reload; pressed, the field says that the thread is gone; with the line gone too it is with the removed line", { skip }, async () => {
+  const { trip, anns, takeBack } = await answeredBeside();
+  const reply = { pill: "Reply to “a removed thread”", words: "By foot?", focused: true };
+  try {
+    await anns.click("Comments on Tram");
+    await anns.click("Reply");
+    await anns.type("By foot?");
+    await anns.escape();
+    await anns.marked("tram", "Draft, 1");
+    await takeBack();
+    await anns.marked("tram", "Draft");
+    await anns.reload();
+    await anns.click("Unsent comment on Tram");
+    await anns.noted(THREAD_GONE);
+    assert.deepEqual([await anns.box(), await anns.has("Take the thread off")], [reply, true]);
+    await anns.escape();
+    assert.ok((await trip.page.operate("gone", { do: "remove", ref: "tram" })).ok);
+    await anns.click("Removed 1");
+    await anns.click("Show Tram");
+    await anns.wait(`document.querySelector(".gone")?.textContent.includes("By foot?")`);
+    await anns.escape();
+    assert.ok((await trip.page.act({ do: "undo", operation: "gone" })).ok);
+    await anns.click("Unsent comment on Tram");
+    await anns.click("Take the thread off");
+    await anns.noted(null);
+    assert.deepEqual([await anns.box(), await anns.marks("tram")], [{ ...reply, pill: null }, ""]);
     assert.deepEqual([anns.errors(), turns.server.errors], [[], []]);
   } finally {
     await anns.close();

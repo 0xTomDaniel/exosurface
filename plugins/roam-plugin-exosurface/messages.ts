@@ -82,6 +82,7 @@ export const messages = surfacesPlugin.messages({
     fieldResolved: "This thread is resolved.",
     fieldEmptyLine: "an empty line",
     fieldNoLine: "a removed line",
+    fieldNoThread: "a removed thread",
     exoAnswer: "Exo’s answer",
     showAnswer: "Show answer",
     hideAnswer: "Hide answer",

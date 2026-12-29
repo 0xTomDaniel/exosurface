@@ -30,7 +30,7 @@ import { withoutMarks } from "./editor/word-marks.ts";
 import { messages as texts } from "./messages.ts";
 import type { OwnPlace } from "./own-page.tsx";
 import { SurfaceThreads } from "./surface-threads-contract.ts";
-import { arrived, begunOn, keyOf, type SentComment, sending, shownWords, takenBack, UnsentSlot, withSent } from "./unsent-comments.ts";
+import { arrived, begunOn, keyOf, placed, repliesOn, type SentComment, sending, shownWords, takenBack, UnsentSlot, withSent } from "./unsent-comments.ts";
 
 /** A new thread on a block, its id made by the page, or a reply. */
 type Comment = Readonly<{ cause: string; message: string; text: string; on: Readonly<{ block: string; thread: string }> | Readonly<{ thread: string }>; finished?: readonly Ref[]; at?: number }>;
@@ -149,6 +149,8 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
     return withSent(threadsFrom({ messages, resolved, joined, mine }, person), sent, { person, name });
   }, [messages, resolved, joined, mine, unsent.sent, lineOf, person, name]);
   const words = useMemo(() => shownWords(unsent, joined), [unsent, joined]);
+  const replies = useMemo(() => repliesOn(unsent, joined), [unsent, joined]);
+  useEffect(() => { setUnsent((was) => placed(was, [...messages, ...was.sent])); }, [messages, unsent, setUnsent]);
   const blocks = useSyncExternalStore(places.subscribe, places.blocks);
   const [wanted, setOpen] = useState<Open | null>(null);
   /** The tries the person asked for on this page: the failure before one is not shown any more. */
@@ -194,10 +196,11 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
     const its = threadsOn(threads, lineOf(block)).find(({ id }) => id === thread)?.messages;
     return (its?.findLast((one) => !isBy(one, person)) ?? its?.[0])?.text.replace(/\s+/g, " ").trim();
   };
+  const noneOf = (to: CommentTarget) => t(to.to === "reply" ? "fieldNoThread" : "fieldNoLine");
   /** Opens the field for a new comment or a reply. */
   const write = (to: CommentTarget) => {
     const block = lineOf(to.block);
-    setNamed({ key: keyOf(to), words: (to.to === "reply" ? answered(to) : wordsOn(block)) ?? t("fieldNoLine") });
+    setNamed({ key: keyOf(to), words: (to.to === "reply" ? answered(to) : wordsOn(block)) ?? noneOf(to) });
     // What is open already keeps what is New in it, and the place of the button that led there.
     const thread = to.to === "reply" ? to.thread : null;
     if (open?.block !== block || open.thread !== thread) show(block, thread);
@@ -261,16 +264,15 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
     });
     return told.kind === "failed" ? told.error : told.value;
   };
-  const isThere = useLatest((thread: string) => messages.some((one) => one.thread === thread));
   /** The comment did not get there: its words go back to be sent again. */
-  const takeBack = (comment: SentComment) => { setUnsent((was) => takenBack(was, comment, isThere.current)); };
+  const takeBack = (comment: SentComment) => { setUnsent((was) => takenBack(was, comment)); };
   const follow = async (comment: SentComment, end: Promise<Settled>) => {
     const say = await refusal(end);
     if (say === undefined) return;
     takeBack(comment);
     setWhy({ block: comment.block, say });
-    const { block, thread } = comment;
-    onField(offerField(isThere.current(thread) ? { to: "reply", block, thread } : { to: "comment", block }, () => markOf.current(lineOf(block))));
+    const { block, thread, first } = comment;
+    onField(offerField(first ? { to: "comment", block } : { to: "reply", block, thread }, () => markOf.current(lineOf(block))));
   };
   useEffect(() => { setUnsent((was) => arrived(was, messages)); }, [messages, setUnsent]);
   // What the pages before this one sent, once: its answer is still to come, or it never got on its way.
@@ -379,7 +381,7 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
   const is = isGone ? (isShown ? "thread gone" : "line gone") : isResolved ? "resolved" : "there";
   const refused = why !== undefined && refusedOn === line ? why.say : undefined;
   const before = key !== null && named?.key === key ? named.words : undefined;
-  const targetWords = target === null ? undefined : (target.to === "comment" ? wordsOn(lineOf(target.block)) ?? before : before ?? answered(target)) ?? t("fieldNoLine");
+  const targetWords = target === null ? undefined : (target.to === "comment" ? wordsOn(lineOf(target.block)) ?? before : before ?? answered(target)) ?? noneOf(target);
   const writtenAbout = useLatest(() => (target?.to === "reply" ? threadIn(places.host, target.thread) : null) ?? about?.line);
   const sendNow = useLatest(send);
   const showNow = useLatest(() => {
@@ -456,7 +458,7 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
   const pressed = useLatest((ref: Ref, does: MarkPress) => {
     const isIt = open?.block === ref;
     const byItself = arriving.touched();
-    const draft = does === "draft" ? draftOn(threads, words, ref) : null;
+    const draft = does === "draft" ? draftOn(threads, words, ref, replies) : null;
     if (does !== "count") {
       write(draft !== null && "replyTo" in draft ? { to: "reply", block: ref, thread: draft.replyTo } : newOn(ref));
       return;
@@ -490,7 +492,7 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
             count={those.reduce((sum, one) => sum + one.messages.length, 0)}
             unread={unreadOn(ref)}
             resolved={all.length - those.length}
-            draft={(target === null || open?.block !== ref) && words.size > 0 && draftOn(threads, words, ref) !== null}
+            draft={(target === null || open?.block !== ref) && words.size > 0 && draftOn(threads, words, ref, replies) !== null}
             open={open?.block === ref}
             pressed={pressed}
           />,
