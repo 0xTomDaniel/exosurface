@@ -216,6 +216,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   let asking = false;
   /** Exo's values beside a person's, as the server told them last with the revision the page holds. */
   let suggested: Live["suggestions"] = [];
+  /** What the person cleared comes back: its lines, then the row over them, until she types or presses among them. The cursor is there by the page's doing, not hers: at the top of the page what comes pushes the lines down, and nothing scrolls. */
+  let comingBack: "lines" | "row" | undefined;
   /** The times and amounts the person writes in, each with its block as it was at the first letter and the revision that was of, until what they wrote is decided. */
   const writing = new Map<string, { readonly ref: Ref; readonly field: string; readonly block: SurfaceBlock; readonly since: number }>();
   /** The questions that failed since the last answer, and the wait before the next one. */
@@ -744,6 +746,10 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       const [before, order] = [new Map(refs.map((ref) => [ref, lines.said(ref)])), lines.order()];
       const sent = did([{ do: "undo", operation: id }], undefined, refs);
       const start = performance.now();
+      if (sent && cleared === true) {
+        comingBack = "lines";
+        void sent.saved.then((revision) => { if (typeof revision !== "number") comingBack = undefined; });
+      }
       return sent && {
         id: sent.id,
         inTime: sent.saved.then(() => performance.now() - start <= ASKED_MS),
@@ -759,6 +765,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
             typeEarly(first);
             putCaret(first, Infinity);
           }
+          if (comingBack === "lines") comingBack = "row";
           return revision;
         }),
       };
@@ -1160,6 +1167,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     tellReaders();
   };
   comments.drawnBy(() => { show(); });
+  for (const what of ["pointerdown", "keydown", "beforeinput"] as const) box.addEventListener(what, () => { comingBack = undefined; }, { capture: true, signal: life.signal });
   /** From when a button or finger goes down until its click is over; "waits": Exo's rows are to be drawn then. */
   let button: "none" | "down" | "waits" = "none";
   // A tap's mouse events come after its pointer is up.
@@ -1183,7 +1191,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     }
     const last = draft === undefined ? undefined : drawing.frames.get(draft);
     const empty = last?.p?.t.textContent === "" ? last : undefined;
-    if (isAtTop(scroller, empty)) show();
+    if (isAtTop(scroller, comingBack === undefined ? empty : box)) show();
     else steady(box, scroller, show, empty);
   };
   marks.drawnBy((leadsTo) => {
@@ -1235,10 +1243,12 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
         known = true;
         if (copy.missing(asked) === undefined) suggested = asked.suggestions;
         const empty = draft === undefined ? undefined : drawing.frames.get(draft);
-        steady(box, scroller, () => {
+        const draw = () => {
           show();
           if (!isFirst) arrive(was);
-        }, empty?.p?.t.textContent === "" ? empty : undefined);
+        };
+        if (comingBack === "lines" && isAtTop(scroller, box)) draw();
+        else steady(box, scroller, draw, empty?.p?.t.textContent === "" ? empty : undefined);
       }
     } finally {
       asking = false;
