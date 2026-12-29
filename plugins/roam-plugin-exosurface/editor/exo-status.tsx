@@ -84,7 +84,7 @@ export function Words({ lead, words, isLong, t }: { readonly lead?: ReactNode; r
   );
 }
 
-/** At work while Exo works, or has yet to pick up what a person asked it. */
+/** At work while Exo works, also on what it remembers, or has yet to pick up what a person asked it. */
 export function ExoCircle({ exo: { working, paused, causes }, shortens, t }: Pick<Shown, "exo" | "t"> & { readonly shortens: boolean }) {
   const busy = working || shortens || causes.some(({ kind, state }) => kind !== "edit" && state === "saved");
   return (

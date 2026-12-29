@@ -4,7 +4,6 @@ import { allow, deny } from "@earendil-works/pi-roam/v1";
 import { letIn } from "./access.ts";
 import { type Ended, type Report, SurfaceReport } from "./contract.ts";
 import type { ExoPlace } from "./exo-cursor.ts";
-import type { ExoDoing } from "./exo-doing.ts";
 import { type Failed, isFailed, type Reported } from "./dispatch.ts";
 import type { ServerHost } from "./server-host.ts";
 import { StoreObject } from "./surface-store.ts";
@@ -26,16 +25,12 @@ function stateOf({ begun, end }: Reported): Report["causes"][number]["state"] {
 }
 
 /** The report from the listed acts and the words that are not on the surface. */
-function reportOf(acts: readonly Reported[], left: readonly Ended[], paused: boolean, place: ExoPlace | undefined, doing: ExoDoing | undefined): Report {
-  // What is kept of a turn that is over, however it ended, is nobody's doing now.
-  const turn = acts.some(({ cause, begun, end }) => cause === doing?.turn?.cause && begun && end === undefined) ? doing?.turn : undefined;
+function reportOf(acts: readonly Reported[], left: readonly Ended[], paused: boolean, place: ExoPlace | undefined): Report {
   const texts = new Map(left.flatMap(({ causes, text }) => causes.map((cause) => [cause, text] as const)));
   return {
     working: acts.some(({ begun, end }) => begun && end === undefined),
     paused,
     at: place === undefined ? null : { ref: place.ref, doing: place.doing, since: at(place.at) },
-    ...(turn !== undefined && { doing: { step: turn.step, ...(turn.words !== undefined && { words: turn.words }), ...(turn.saidAt !== undefined && { said: at(turn.saidAt) }) } }),
-    ...(doing?.shortens !== undefined && { shortens: at(doing.shortens) }),
     causes: acts.map((act) => {
       const { cause, kind, person, name, ref, thread, savedAt, endedAt } = act;
       return {
@@ -57,13 +52,12 @@ export function serveReport(host: ServerHost): void {
   host.serve(
     SurfaceReport,
     ({ session }, _caller, _admitted, self) => {
-      const { acts, exoCursors, exoDoing, pauses, undelivered } = self.get(StoreObject, {});
+      const { acts, exoCursors, pauses, undelivered } = self.get(StoreObject, {});
       const listed = self.liveQuery(acts.listed, { session }, { first: MANY });
       const left = self.liveQuery(undelivered.ofSession, { session }, { first: MANY });
       const paused = self.liveQuery(pauses.of, { session }, { first: 1 });
       const place = self.liveQuery(exoCursors.of, { session }, { first: 1 });
-      const doing = self.liveQuery(exoDoing.of, { session }, { first: 1 });
-      return { exo: self.derive([listed, left, paused, place, doing], ([{ rows }, words, pause, cursor, now]) => reportOf(rows, words.rows, pause.rows[0]?.paused === true, cursor.rows[0], now.rows[0])) };
+      return { exo: self.derive([listed, left, paused, place], ([{ rows }, words, pause, cursor]) => reportOf(rows, words.rows, pause.rows[0]?.paused === true, cursor.rows[0])) };
     },
     {
       admit: ({ session }, caller, self) =>

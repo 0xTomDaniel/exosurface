@@ -16,7 +16,7 @@ What came from the working prototype of the shared page, as it was at `487f5512b
 | Exo's status line, Pause and Resume, New replies (drawn in `surface-comments.tsx`), the circle, and the page that does not jump | `editor/exo-status.tsx`, `editor/exo-status.css`, `editor/steady.ts` | `test/exo-bar.test.ts`, `test/live-looks.test.ts`, `test/live-report.test.ts`, `test/finished-change.test.ts` |
 | Exo's words that appear as if typed | `editor/playing.ts` | `test/words-play.test.ts`, `test/words-pace.test.ts`, `demo/surface words` |
 | Exo's cursor and Find Exo | `editor/exo-cursor.ts`, `editor/exo-cursor-live.tsx`, `editor/exo-cursor.css`; where it is: `exo-cursor.ts` | `test/exo-cursor.test.ts`, `demo/surface presence` |
-| the live line above the circle: what Exo is doing | `editor/doing-line.tsx`, `editor/doing-line.css`; what is kept of it: `exo-doing.ts`, told by `doing-worker.ts` | `test/exo-doing.test.ts`, `demo/surface presence` |
+| the live line above the circle: what Exo is doing | `editor/doing-line.tsx`, `editor/doing-line.css`; what Exo is at: `exo-activity.ts`, `plain-words.ts` | `test/exo-doing.test.ts`, `demo/surface presence` |
 
 New here, with no original: `threads-store.ts`, `surface-threads.ts` and `editor/live-threads.ts` save the comments beside a live surface and tell them live. Proved by `test/comments.test.ts` and `demo/comments`.
 

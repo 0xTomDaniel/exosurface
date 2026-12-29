@@ -12,7 +12,6 @@ import { SurfaceTextsKind } from "../document-contract.ts";
 import { dispatchesOf } from "../dispatch.ts";
 import { openPagesOf } from "../open-page.ts";
 import { cursorsOf } from "../exo-cursor.ts";
-import { doingsOf } from "../exo-doing.ts";
 import { pausesOf } from "../pause.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import { servePlace } from "../surface-place.ts";
@@ -32,7 +31,7 @@ const plugin = defineFacet((host) => {
   servePlace(host, serveSurfaces(host, (self) => {
     const pages = openPagesOf(self);
     const turns = turnsOf(self);
-    return { pages, live: { ...pages.live, ...cursorsOf(self).live, ...doingsOf(self).live, ...pausesOf(self).live, ...dispatchesOf(self).live, undelivered: turns.undelivered, ...threadsOf(self).live }, forget: () => undefined };
+    return { pages, live: { ...pages.live, ...cursorsOf(self).live, ...pausesOf(self).live, ...dispatchesOf(self).live, undelivered: turns.undelivered, ...threadsOf(self).live }, forget: () => undefined };
   }, (tx, { pages }, page) => pages.stillOpen(tx, page)));
 });
 

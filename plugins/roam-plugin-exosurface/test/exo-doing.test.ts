@@ -5,25 +5,20 @@ import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { within } from "@earendil-works/pi-roam/v1/testing";
-import { SurfaceReport } from "../contract.ts";
+import { type Activity, ExoActivity, SURFACE_TOOLS, SurfaceReport } from "../contract.ts";
 import { TOOLS } from "../demo/estimate.ts";
-import { type Answer, wordsOf } from "../demo/scripted-model.ts";
-import { COMMAND, lineIs, MADE_UP, presence, PURPOSE, says } from "./exo-presence.ts";
+import { asleep } from "../demo/saved-surface.ts";
+import { afterLong, asks, COMMAND, headed, lineIs, MADE_UP, presence, PURPOSE, SHORTENS, type Steps } from "./exo-presence.ts";
+import { killWorker } from "./kill-worker.ts";
 import { skip } from "./one-server.ts";
-import { pageClock } from "./page-clock.ts";
+import { ownPlacesOf } from "./stored.ts";
 
 type Trip = Awaited<ReturnType<typeof presence>>;
 type Screen = Trip["ann"];
 const [WORKS, RESTS] = ["Exo is working", "Exo is at rest"];
-const READS = "Reading the surface", RUNS = "Running a command", WRITES = "Writing on the surface";
-const SHORTENS = "Shortening what it remembers of the work here";
+const WORKING = "Working", READS = "Reading “Sunday”", RUNS = "Running a command", WRITES = "Writing on the surface";
 
 const both = async ({ ann, bob }: Trip, words: string | null, heard: string) => { for (const one of [ann, bob]) await lineIs(one, words, heard); };
-const asks = async (one: Screen) => {
-  await one.click("Comment on Stop 2");
-  await one.type("Exo, when does the castle open?");
-  await one.enter();
-};
 /** Keeps from now on every word that the page shows in the line, or tells a screen reader of it. */
 const listens = (one: Screen) => one.browser.evaluate(`{
   const doing = document.querySelector(".asking .doing"), of = (what) => doing.querySelector(what)?.textContent ?? "";
@@ -62,7 +57,7 @@ const isClear = async (one: Screen) => {
 };
 const bar = (one: Screen) => one.browser.evaluate<string>(`document.querySelector(".exo-bar [role=status]").textContent`);
 
-void it("shared-page#acceptance-live-line: from a comment on until Exo is idle the line says on both pages what Exo does, in its own words once it said them, also after a reload; a screen reader hears the start and the end alone, Exo's bar says none of it, and Pause leaves it until the turn is over", { skip }, async () => {
+void it("shared-page#acceptance-live-line: from a comment on until Exo is idle the line says on both pages what Exo does, under the headline of its thought once it has one, also after a reload; a screen reader hears the start and the end alone, Exo's bar says none of it, and Pause leaves it until the turn is over", { skip }, async () => {
   const trip = await presence();
   try {
     const { ann, bob, goOn } = trip;
@@ -70,7 +65,7 @@ void it("shared-page#acceptance-live-line: from a comment on until Exo is idle t
     for (const one of [ann, bob]) await listens(one);
     const usual = await bar(ann);
     await asks(ann);
-    await both(trip, "Working on it", WORKS);
+    await both(trip, WORKING, WORKS);
     goOn("reads");
     await both(trip, READS, WORKS);
     goOn("runs");
@@ -88,7 +83,7 @@ void it("shared-page#acceptance-live-line: from a comment on until Exo is idle t
     await both(trip, PURPOSE, WORKS);
     goOn("writes");
     await ann.wait(`document.querySelector('.b[data-id="note"]')`);
-    await both(trip, PURPOSE, WORKS);
+    await both(trip, WRITES, WORKS);
     goOn("ends");
     await both(trip, null, RESTS);
     assert.deepEqual([await heard(ann), await heard(bob)], [["", WORKS, RESTS], [WORKS, RESTS]]);
@@ -128,7 +123,7 @@ void it("shared-page#acceptance-live-line-typing: above the open field, outside 
     };
     // Bob asks from another browser: the two fields stay open.
     await trip.asks("When does the castle open?");
-    await both(trip, "Working on it", WORKS);
+    await both(trip, WORKING, WORKS);
     await stay(true);
     goOn("reads");
     await both(trip, READS, WORKS);
@@ -150,98 +145,160 @@ void it("shared-page#acceptance-live-line-typing: above the open field, outside 
   }
 });
 
-/** Words that Exo may not have there, each with one thing that is a path, a key, a command, an address or not one short line; and some it may. */
+/** Words that no line may show, each with one thing that is a path, a key, a command, an address or not one short line; and some it may. */
 const REFUSED = [
   `Reading ${MADE_UP.path}`, "Reading C:\\trips\\plan", "Looking in ~ for the plan", "Running `ls`", "Setting HOME=here", "Reading $HOME", "Sorting with sort -r", "Sorting with --reverse",
-  "Asking ann@example.org", "Reading example.org", "Asking 10.0.0.12", "Reading trip.env", "Reading .env", "Reading trip_key", `Using ${MADE_UP.key}`, "Using AKIAMADEUPMADEUPMADEUP", "Using aGVsbG8gbWFkZXVwCg",
+  "Asking ann@example.org", "Reading example.org", "Asking 10.0.0.12", "Reading trip.env", "Reading .env", "Reading trip_key", `Using ${MADE_UP.key}`, "Using AKIAMADEUPMADEUPMADEUP", "Using aGVsbG8gbWFkZXVwCg", "Using 3-made-4f9a1c77", "Using sk-3-madeupkey",
   "Reading \uFF0Fsrv\uFF0Fmade", "Comparing trams\nand trains", "", "Comparing ".repeat(9),
+  "Asking 2001:db8::1", "Asking fe80::1", "Asking ::1", "Asking 2001:db8:0:0:0:0:0:1", "Asking localhost:3000", "Asking localhost\uFF1A3000", "Comparing a\u202Eb", "Comparing a\u200Fb", "Comparing \u2066trams\u2069",
+  // In a sentence of another script, and taken apart by signs that nobody sees.
+  `\u6B63\u5728\u7528${MADE_UP.key}\u6BD4\u8F83`, "\u6B63\u5728\u770Btrip.env", "Using sk-4f\u200C9a1c\u200D77e2b0", "Reading trip.\u200Benv", "\u200B",
 ];
-const SHOWN = ["Checking issue #713", "Comparing three hotels near the station", "Vergleiche die Straßenbahnen, 10:30 bis 14:00 Uhr"];
+const SHOWN = ["Checking issue #713", "Comparing three hotels near the station", "Vergleiche die Straßenbahnen, 10:30 bis 14:00 Uhr", "Vergleiche 3-Sterne-Hotels", "Comparing two 15-kilometre walks"];
+/** Plain words in languages that put no space between words, or that need signs nobody sees. */
+const IN_OTHER_SCRIPTS = [
+  "駅近くの3つのホテルを比較しています", "3～5件を比較中", "比較中 －東京のホテル",
+  "正在比较车站附近的3家酒店", "正在比较：3家酒店", "正在比较:3家酒店", "正在比较方案A：3家酒店", "正在比较酒店；然后查看3班电车", "1.正在比较酒店.然后查看电车",
+  "กำลังเปรียบเทียบโรงแรม3แห่งใกล้สถานี", "역근처호텔3곳을비교하고있습니다",
+  "در حال بررسی سه\u200Cشنبه", "កំពុង\u200Bប្រៀបធៀប\u200Bសណ្ឋាគារ", "\u{1F468}\u200D\u{1F469}\u200D\u{1F467} Planning",
+];
 
-void it("shared-page#acceptance-live-line-private: neither a command with a path and a key that Exo runs, nor its own words that hold one, ever show in the line; Exo goes on, and plain words show", { skip }, async () => {
-  const trip = await presence({
-    runs: { run: `return await tools.bash({ command: ${JSON.stringify(COMMAND)} });` },
-    slips: { run: `const told = []; for (const words of ${JSON.stringify(REFUSED)}) { ${says(PURPOSE)} told.push(await tools.${TOOLS}__doing({ words })); } return told;` },
-    ...Object.fromEntries(SHOWN.map((words, at) => [`shows ${String(at)}`, { run: `return ${says(words)}` }])),
-    ends: { say: "" },
-  });
+/** What a page that holds the state of Exo's work is sent of it, from now on. */
+async function sent(trip: Trip) {
+  const { now } = await (await trip.server.client(trip.who, context)).get(ExoActivity, { session: trip.session }, context);
+  assert.ok(now !== undefined, "Ann may read it");
+  const all: (Activity | null)[] = [];
+  const watch = await now.watch(context);
+  watch.start((call) => { if (call.kind === "value") all.push(call.value); return Promise.resolve(); });
+  return { all, is: (what: string, holds: (one: Activity | null) => boolean) => until(now, holds, within(what, context)) };
+}
+/** A turn that thinks under each of these headlines, one after the other. Each step is named by its place, and keys that are numbers keep that order. */
+const thinksOf = (headlines: readonly string[]): Steps => ({ ...Object.fromEntries(headlines.map((words, at) => [String(at), headed(words)])), ends: { say: "" } });
+
+void it("shared-page#acceptance-live-line: a headline shows whatever language it is in", { skip }, async () => {
+  const all = [...SHOWN, ...IN_OTHER_SCRIPTS];
+  const trip = await presence(thinksOf(all));
   try {
-    const { ann, bob, goOn } = trip;
-    for (const one of [ann, bob]) await listens(one);
-    await asks(ann);
-    await both(trip, "Working on it", WORKS);
-    goOn("runs");
-    await both(trip, RUNS, WORKS);
-    goOn("slips");
-    // What a script gave back is in the request after it: here the third, after the command's and this one's.
-    const told = wordsOf((await trip.request(3)).messages.at(-1) ?? { role: "none" });
-    // Each is answered as one that is shown is: with nothing.
-    assert.ok(told.includes(JSON.stringify(REFUSED.map(() => ({})))), told);
-    await both(trip, RUNS, WORKS);
-    for (const [at, words] of SHOWN.entries()) {
-      goOn(`shows ${String(at)}`);
-      await both(trip, words, WORKS);
+    await asks(trip.ann);
+    await both(trip, WORKING, WORKS);
+    const { is } = await sent(trip);
+    for (const [at, words] of all.entries()) {
+      trip.goOn(String(at));
+      await is(words, (now) => now?.kind === "thinks" && now.says === words);
     }
-    goOn("ends");
+    await both(trip, all.at(-1) ?? "", WORKS);
+    trip.goOn("ends");
     await both(trip, null, RESTS);
-    const allowed = new Set(["", "Exo has your request", "Exo has Ann’s request", "Working on it", RUNS, PURPOSE, ...SHOWN]);
-    for (const one of [ann, bob]) assert.deepEqual((await lines(one)).filter((line) => !allowed.has(line)), []);
     assert.deepEqual(trip.errors(), []);
   } finally {
     await trip.close();
   }
 });
 
-/** Exo's page after two long turns, so that there is something to make shorter; how each try of that ends is `sums`' to say. */
-async function afterLong() {
-  const sums = [Promise.withResolvers<Answer>(), Promise.withResolvers<Answer>()] as const;
-  let summed = 0;
-  // Longer than what a compaction leaves as it is, so there is something to sum up.
-  const long = "plan ".repeat(20_000);
-  const trip = await presence({ reads: { run: `return ${JSON.stringify(long)}.length;` }, ends: { say: "" }, again: { run: `return ${JSON.stringify(long)}.length;` }, over: { say: "" } }, ({ messages }) => {
-    // A surface is named by such a request too, from its first words.
-    const isSum = messages.some((message) => wordsOf(message).includes(long.slice(0, 5_000)));
-    return (isSum ? sums[summed++]?.promise : undefined) ?? { say: "Estimate" };
-  });
-  const close = async () => {
-    for (const { resolve } of sums) resolve({ say: "Estimate" });
-    await trip.close();
-  };
-  try {
-    await asks(trip.ann);
-    trip.goOn("ends");
-    await trip.ann.wait(`document.querySelector(".asking .doing [role=status]").textContent === "Exo is at rest"`);
-    await trip.asks("And when does it close?");
-    trip.goOn("over");
-    while (trip.asked().length < 4) await new Promise((done) => setTimeout(done, 20));
-    await both(trip, null, RESTS);
-  } catch (error) {
-    await close();
-    throw error;
-  }
-  return { trip, sums, close };
-}
+const own = (tool: string, given: object) => ({ run: `return await tools.${TOOLS}__${tool}(${JSON.stringify(given)});` });
+const FOLDER = "/srv/made-up-folder";
+/** Each kind of step, what Exo does and the words for it. A call that fails is a step too, and changes nothing here. */
+const KINDS: readonly (readonly [string, Steps[string], string])[] = [
+  ["reads a section", own("read", { ref: "l3" }), "Reading “Saturday”"],
+  ["reads the index", own("read", {}), "Reading the surface"],
+  ["searches", own("search", { words: "tram times" }), "Searching for “tram times”"],
+  ["searches a key", own("search", { words: MADE_UP.key }), "Searching the surface"],
+  ["changes", own("change", { revision: 0, edits: [{ ref: "castle", old: "No such words", new: "None" }] }), "Changing “Castle”"],
+  ["moves", own("move", { revision: 0, moves: [{ ref: "l7", before: "l7" }] }), "Moving “Stop 7”"],
+  ["removes", { run: `const { revision } = await tools.${TOOLS}__read({}); return await tools.${TOOLS}__remove({ revision, refs: ["l9"] });` }, "Removing “Stop 9”"],
+  ["inserts", own("insert", { revision: 0, blocks: [{ ref: "new", type: "none", value: {}, words: {}, before: "castle" }] }), "Writing in “Sunday”"],
+  ["comments", own("comment", { ref: "castle", text: "A question", answers: "none" }), "Writing a comment in “Sunday”"],
+  ["replies", own("reply", { thread: "none", text: "An answer" }), "Answering a comment"],
+  ["reads a file", { run: `return await tools.read({ path: "${FOLDER}/budget 2027.csv" });` }, "Reading budget 2027.csv"],
+  ["reads a hidden file", { run: `return await tools.read({ path: "${FOLDER}/.env" });` }, "Reading a file"],
+  ["reads a file named by a key", { run: `return await tools.read({ path: "${FOLDER}/a.txt" }).catch(() => tools.read({ path: "${FOLDER}/${MADE_UP.key}.txt" }));` }, "Reading a file"],
+  ["edits a file", { run: `return await tools.edit({ path: "${FOLDER}/plan.md", edits: [{ oldText: "a", newText: "b" }] });` }, "Writing plan.md"],
+  ["reads a file with an address", { run: `return await tools.read({ path: "${FOLDER}/ann@example.org.txt" });` }, "Reading a file"],
+  ["runs", { run: `return await tools.bash({ command: ${JSON.stringify(COMMAND)} });` }, RUNS],
+  ["looks at an issue", { run: `return await tools.bash({ command: "gh issue view 713 --no-such-option" });` }, "Checking issue #713"],
+  ["looks at a pull request", { run: `return await tools.bash({ command: "gh pr view 42 --no-such-option" });` }, "Checking pull request #42"],
+  ["thinks", { thinks: "Let me see what there is.\n" }, "Thinking"],
+  ["thinks on", headed("Weighing the last tram"), "Weighing the last tram"],
+  ["thinks of a path", headed(`Reading ${MADE_UP.path}`), "Thinking"],
+  ["writes", { writes: "All of it" }, "Writing an answer"],
+];
 
-void it("rule: while Exo's conversation is made shorter the line says so on both pages, also when nothing waits for Exo, in words that name no chat and no token, and it is gone when that fails or ends", { skip }, async () => {
-  const { trip, sums: [fails, ends], close } = await afterLong();
+void it("shared-page#acceptance-live-line, acceptance-live-line-private: the line has the words of each kind of step, with the words of the block, section, search or file it is about; nothing the page is sent holds a command, a path or a key of it, and a page opened in the middle has the line", { skip }, async () => {
+  const trip = await presence({ ...Object.fromEntries(KINDS.map(([name, does]) => [name, does])), ends: { say: "" } });
   try {
     const { ann, bob } = trip;
-    for (const one of [ann, bob]) await listens(one);
+    // All that this page gets from here on, as it comes over the line.
+    await ann.browser.call("Page.addScriptToEvaluateOnNewDocument", { source: `{
+      window.came = [];
+      const Its = window.WebSocket;
+      window.WebSocket = class extends Its { constructor(...of) { super(...of); this.addEventListener("message", ({ data }) => { window.came.push(typeof data === "string" ? data : new TextDecoder().decode(data)); }); } };
+    }` });
+    await ann.reload();
+    await asks(ann);
+    await both(trip, WORKING, WORKS);
+    for (const [name, , words] of KINDS) {
+      trip.goOn(name);
+      await both(trip, words, WORKS).catch((error: unknown) => { throw new Error(name, { cause: error }); });
+      if (name === "changes") {
+        await bob.reload();
+        await lineIs(bob, words, WORKS);
+      }
+    }
+    trip.goOn("ends");
+    await both(trip, null, RESTS);
+    const came = await ann.browser.evaluate<string>("window.came.join()");
+    assert.ok(came.includes("Weighing the last tram"), "what came is seen here");
+    for (const secret of [MADE_UP.key, MADE_UP.path, FOLDER, "echo ", ".env", "example.org", "--no-such-option"]) assert.equal(came.includes(secret), false, secret);
+    assert.deepEqual(trip.errors(), []);
+  } finally {
+    await trip.close();
+  }
+});
 
+void it("shared-page#acceptance-live-line-private: no headline that holds a path, a command, an address or a key is sent to the page; plain ones after it are", { skip }, async () => {
+  const trip = await presence(thinksOf(REFUSED.flatMap((words) => [words, PURPOSE])));
+  try {
+    await asks(trip.ann);
+    await both(trip, WORKING, WORKS);
+    const { all, is } = await sent(trip);
+    for (const [at, words] of REFUSED.entries()) {
+      trip.goOn(String(2 * at));
+      // What is not one line in bold is no headline: the one before stands.
+      const isHeadline = words !== "" && !/[\n*]/u.test(words);
+      await is(`none for ${JSON.stringify(words)}`, (now) => now?.kind === "thinks" && now.says === (isHeadline || at === 0 ? undefined : PURPOSE));
+      trip.goOn(String(2 * at + 1));
+      await is("the plain one", (now) => now?.says === PURPOSE);
+    }
+    trip.goOn("ends");
+    await is("the end", (now) => now === null);
+    assert.deepEqual([...new Set(all.map((now) => now?.says))].filter((words) => words !== undefined && words !== PURPOSE), []);
+    await both(trip, null, RESTS);
+    assert.deepEqual(trip.errors(), []);
+  } finally {
+    await trip.close();
+  }
+});
+
+void it("rule: while Exo's conversation is made shorter in a turn the line says so on both pages, in words that name no chat and no token; then the step stands again, and it stays past the turn's end until that is over too", { skip }, async () => {
+  const { trip, sums: [fails, ends], close } = await afterLong();
+  try {
+    const { bob } = trip;
     const failed = trip.compacts();
     await both(trip, SHORTENS, WORKS);
     await bob.reload();
     await lineIs(bob, SHORTENS, WORKS);
     fails.resolve({ refuse: "the model is out of order" });
     assert.notEqual(await failed, undefined, "it failed");
-    await both(trip, null, RESTS);
+    await both(trip, PURPOSE, WORKS);
 
     const done = trip.compacts();
+    await both(trip, SHORTENS, WORKS);
+    trip.goOn("over");
+    await bob.wait(`document.querySelector(".thread .rec, .rec") !== null`).catch(() => undefined);
     await both(trip, SHORTENS, WORKS);
     ends.resolve({ say: "Summary: a trip is being planned." });
     assert.equal(await done, undefined);
     await both(trip, null, RESTS);
-    assert.deepEqual(await lines(ann), ["", SHORTENS, "", SHORTENS, ""]);
     assert.doesNotMatch(SHORTENS, /chat|conversation|token|context|compact/iu);
     assert.deepEqual(trip.errors(), []);
   } finally {
@@ -249,79 +306,94 @@ void it("rule: while Exo's conversation is made shorter the line says so on both
   }
 });
 
-void it("rule: while it goes on it is told anew; when Exo's worker falls silent in the middle of it, the line goes by itself a minute later, and a page opened after that has none", { skip }, async () => {
-  const { trip, close } = await afterLong();
-  let stopped: number | undefined;
+void it("rule: when Exo's worker dies in the middle of a step nothing of that step stays in the line: the next worker says what it does", { skip }, async () => {
+  const trip = await presence({ says: headed(PURPOSE), late: { say: "" }, reads: own("read", { ref: "sunday" }), ends: { say: "" } });
   try {
-    const { ann, server, session } = trip;
-    const { pass } = await pageClock(ann.browser);
-    const report = await (await server.client(trip.who, context)).get(SurfaceReport, { session }, context);
-    void trip.compacts();
-    const first = (await until(report.exo, ({ shortens }) => shortens !== undefined, within("the begin", context))).shortens;
-    await until(report.exo, ({ shortens }) => shortens !== undefined && shortens !== first, within("its being told anew", context));
-    report.release();
-    await lineIs(ann, SHORTENS, WORKS);
-    // Not killed: Pi Roam would start another, which goes on with it.
-    const worker = (await server.workers(context))[session];
-    assert.ok(worker?.status === "running");
-    stopped = worker.pid;
-    process.kill(stopped, "SIGSTOP");
-    await pass(40_000);
-    await lineIs(ann, SHORTENS, WORKS);
-    await pass(21_000);
-    await lineIs(ann, null, RESTS);
-    assert.equal(await ann.browser.evaluate(`document.querySelector(".exo-circle [role=img]").ariaLabel`), "Exo is at rest");
-    await lineIs(await trip.anHourLater(), null, "");
-  } finally {
-    if (stopped !== undefined) process.kill(stopped, "SIGCONT");
-    await close();
-  }
-});
-
-void it("rule: in a turn without a word of Exo's own the line says the kind of each step, from its begin to its end", { skip }, async () => {
-  const trip = await presence({
-    reads: { run: `return await tools.${TOOLS}__read({});` },
-    runs: { run: "return await tools.bash({ command: \"true\" });" },
-    writes: { run: `const { revision } = await tools.${TOOLS}__read({}); return await tools.${TOOLS}__change({ revision, edits: [{ ref: "castle", old: "Castle", new: "The castle" }] });` },
-    ends: { say: "" },
-  });
-  try {
-    const { ann, goOn } = trip;
-    await asks(ann);
-    await both(trip, "Working on it", WORKS);
-    for (const [step, words] of [["reads", READS], ["runs", RUNS], ["writes", WRITES]] as const) {
-      goOn(step);
-      await both(trip, words, WORKS);
-    }
-    goOn("ends");
+    await asks(trip.ann);
+    trip.goOn("says");
+    await both(trip, PURPOSE, WORKS);
+    await killWorker();
+    // The answer that broke off is asked for again.
+    await trip.request(2);
+    trip.goOn("reads");
+    await both(trip, READS, WORKS);
+    trip.goOn("ends");
     await both(trip, null, RESTS);
-    assert.deepEqual(trip.errors(), []);
   } finally {
     await trip.close();
   }
 });
 
-void it("rule: a turn in which Exo says what it does asks the model as often as one without, and neither what it is sent as a turn starts nor what is saved of the act holds the line", { skip }, async () => {
-  const read = `return await tools.${TOOLS}__read({ ref: "sunday" });`;
-  const trip = await presence({ says: { run: `${says(PURPOSE)} ${read}` }, ends: { say: "" }, reads: { run: read }, over: { say: "" } });
+void it("rule: while its model does not answer the line says that Exo tries again", { skip }, async () => {
+  const trip = await presence({ away: { away: "overloaded" }, ends: { say: "" } });
   try {
-    const { ann, goOn, asked } = trip;
+    await asks(trip.ann);
+    trip.goOn("away");
+    await both(trip, "Its model did not answer. Trying again", WORKS);
+    trip.goOn("ends");
+    await both(trip, null, RESTS);
+  } finally {
+    await trip.close();
+  }
+});
+
+void it("rule: a line stands for a second at least, and of the steps that came meanwhile only the last is said", { skip }, async () => {
+  const trip = await presence({ runs: { run: `await tools.bash({ command: "true" }); await tools.${TOOLS}__read({}); return await tools.${TOOLS}__read({ ref: "sunday" });` }, ends: { say: "" } });
+  try {
+    const { ann, goOn } = trip;
     await asks(ann);
-    goOn("says");
+    await both(trip, WORKING, WORKS);
+    await ann.browser.evaluate(`{ const line = document.querySelector(".asking .doing"), at = []; window.stood = at; const note = () => { const now = line.querySelector("p")?.textContent ?? ""; if (at.at(-1)?.now !== now) at.push({ now, since: performance.now() }); }; note(); new MutationObserver(note).observe(line, { subtree: true, childList: true, characterData: true }); }`);
+    goOn("runs");
+    await both(trip, READS, WORKS);
+    const stood = await ann.browser.evaluate<readonly { readonly now: string; readonly since: number }[]>("window.stood");
+    // The first began before it was noted.
+    for (const [at, { now, since }] of stood.entries()) if (at > 0 && at < stood.length - 1) assert.ok((stood[at + 1]?.since ?? 0) - since >= 990, now);
+    assert.ok(stood.length <= 4, JSON.stringify(stood));
+  } finally {
+    await trip.close();
+  }
+});
+
+void it("rule: Exo has no tool for the line, is asked and told the same with it and without, and nothing of it is saved", { skip }, async () => {
+  assert.equal((SURFACE_TOOLS as readonly string[]).includes("doing"), false);
+  const turn = async (isOpen: boolean) => {
+    const trip = await presence({ says: headed(PURPOSE), reads: own("read", { ref: "sunday" }), ends: { say: "" } });
+    try {
+      if (!isOpen) for (const one of [trip.ann, trip.bob]) await one.browser.open("about:blank");
+      await trip.asks("When does the castle open?");
+      trip.goOn("reads");
+      if (isOpen) await both(trip, READS, WORKS);
+      trip.goOn("ends");
+      const { exo } = await (await trip.server.client(trip.who, context)).get(SurfaceReport, { session: trip.session }, context);
+      await until(exo, ({ working, causes }) => !working && causes.some(({ ended }) => ended !== undefined), within("the turn to be over", context));
+      const plain = (what: unknown) => JSON.stringify(what).replaceAll(/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}|\d[\d:.T-]{3,}Z?/gu, "#");
+      return { asked: trip.asked().map(({ messages, tools }) => plain({ messages: messages.filter(({ role }) => role !== "system"), tools })), places: ownPlacesOf(trip.server.dataDir, trip.session) };
+    } finally {
+      await trip.close();
+    }
+  };
+  const [open, closed] = [await turn(true), await turn(false)];
+  assert.deepEqual(open.asked, closed.asked);
+  assert.deepEqual(open.places.filter((place) => !closed.places.includes(place)), []);
+  assert.equal(open.asked.join().includes("Reading “"), false);
+});
+
+void it("rule: a page that is only open starts no worker, and one that showed a turn lets the worker sleep once that is over", { skip }, async () => {
+  const trip = await presence({ says: headed(PURPOSE), ends: { say: "" } });
+  try {
+    await asleep(trip.server, trip.session);
+    await trip.ann.reload();
+    await new Promise((done) => setTimeout(done, 2_000));
+    assert.equal(Object.hasOwn(await trip.server.workers(context), trip.session), false);
+    await asks(trip.ann);
+    trip.goOn("says");
     await both(trip, PURPOSE, WORKS);
-    goOn("ends");
+    trip.goOn("ends");
     await both(trip, null, RESTS);
-    const withWords = asked().length;
-    await trip.asks("And when does it close?");
-    await both(trip, "Working on it", WORKS);
-    // The act that starts a turn, as it is saved and sent.
-    const starts = asked().at(-1)?.messages.filter(({ role }) => role === "user").map(wordsOf) ?? [];
-    assert.ok(starts.some((words) => words.includes("And when does it close?")));
-    for (const line of [PURPOSE, "Working on it", READS, "Exo has "]) assert.equal(starts.some((words) => words.includes(line)), false, line);
-    goOn("over");
-    await both(trip, null, RESTS);
-    assert.deepEqual([withWords, asked().length - withWords], [2, 2]);
-    assert.deepEqual(trip.errors(), []);
+    // Pi Roam's page lets go of what no component holds any more after 30 s.
+    await new Promise((done) => setTimeout(done, 15_000));
+    await asleep(trip.server, trip.session);
   } finally {
     await trip.close();
   }
@@ -329,12 +401,12 @@ void it("rule: a turn in which Exo says what it does asks the model as often as 
 
 for (const [how, ends] of [["breaks", "Exo stopped before it finished"], ["is stopped", null]] as const)
   void it(`rule: a round that ${how} leaves no line behind, and the next one does not begin with its words`, { skip }, async () => {
-    const trip = await presence({ says: { run: `return ${says(PURPOSE)}` }, breaks: { refuse: "the model is out of order" }, again: { run: `return await tools.${TOOLS}__read({});` }, ends: { say: "" } });
+    const trip = await presence({ first: own("read", { ref: "sunday" }), breaks: { refuse: "the model is out of order" }, again: { run: "return await tools.bash({ command: \"true\" });" }, ends: { say: "" } });
     try {
       const { ann, bob, goOn, server, session } = trip;
       await asks(ann);
-      goOn("says");
-      await both(trip, PURPOSE, WORKS);
+      goOn("first");
+      await both(trip, READS, WORKS);
       // Exo is at its next step by now, which is the one that ends here.
       await trip.request(2);
       if (how === "breaks") goOn("breaks");
@@ -344,39 +416,19 @@ for (const [how, ends] of [["breaks", "Exo stopped before it finished"], ["is st
       goOn("breaks");
       for (const one of [ann, bob]) await listens(one);
       await trip.asks("And when does it close?");
-      await both(trip, "Working on it", WORKS);
+      await both(trip, WORKING, WORKS);
       goOn("again");
-      await both(trip, READS, WORKS);
+      await both(trip, RUNS, WORKS);
       goOn("ends");
       await both(trip, null, RESTS);
-      for (const one of [ann, bob]) assert.equal((await lines(one)).includes(PURPOSE), false);
+      for (const one of [ann, bob]) assert.equal((await lines(one)).includes(READS), false);
     } finally {
       await trip.close();
     }
   });
 
-void it("rule: Exo's own words that are older than three minutes give way to the kind of its step, until it says new ones", { skip }, async () => {
-  const later = "Looking for the last tram";
-  const trip = await presence({ says: { run: `return ${says(PURPOSE)}` }, writes: { run: `const { revision } = await tools.${TOOLS}__read({}); return await tools.${TOOLS}__change({ revision, edits: [{ ref: "castle", old: "Castle", new: "The castle" }] });` }, later: { run: `return ${says(later)}` }, ends: { say: "" } });
-  try {
-    const { ann, goOn } = trip;
-    const { pass } = await pageClock(ann.browser);
-    await asks(ann);
-    goOn("writes");
-    await ann.wait(`document.querySelector('.b[data-id="castle"] .txt').textContent === "The castle"`);
-    await pass(170_000);
-    await lineIs(ann, PURPOSE, WORKS);
-    await pass(11_000);
-    await lineIs(ann, WRITES, WORKS);
-    goOn("later");
-    await lineIs(ann, later, WORKS);
-  } finally {
-    await trip.close();
-  }
-});
-
-void it("rule: a finished change that Exo looks at is in the line, for the other person with the name of whose it is", { skip }, async () => {
-  const trip = await presence({ reads: { run: `return await tools.${TOOLS}__read({});` }, ends: { say: "" } });
+void it("rule: a finished change that Exo looks at is in the line, for the other person with the name of whose it is; a step of that look stands in its place", { skip }, async () => {
+  const trip = await presence({ thinks: { thinks: "Let me see.\n" }, reads: own("read", { ref: "sunday" }), ends: { say: "" } });
   try {
     const { ann, bob, goOn } = trip;
     await ann.clickLine("castle");
@@ -388,11 +440,12 @@ void it("rule: a finished change that Exo looks at is in the line, for the other
       await lineIs(bob, "Looking at Ann’s change", WORKS);
     };
     await looks();
-    goOn("reads");
-    const report = await (await trip.server.client(trip.who, context)).get(SurfaceReport, { session: trip.session }, context);
-    await until(report.exo, ({ doing }) => doing?.step === "reads", within("Exo to read", context));
-    report.release();
+    const { is } = await sent(trip);
+    goOn("thinks");
+    await is("a thought", (now) => now?.kind === "thinks");
     await looks();
+    goOn("reads");
+    await both(trip, READS, WORKS);
     goOn("ends");
     await both(trip, null, RESTS);
     assert.equal(await bar(ann), "Exo looked and had nothing to add.");

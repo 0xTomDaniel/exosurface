@@ -13,7 +13,7 @@ import { AskExo, type SentAsk, type TargetNow } from "./editor/asking-live.tsx";
 import type { Ref } from "./editor/blocks.ts";
 import { CommentPlaces } from "./editor/comment-places.ts";
 import { SurfaceRemoved, useExoMarks, useRound } from "./editor/exo-marks-live.tsx";
-import { DoingLine, useShortens } from "./editor/doing-line.tsx";
+import { DoingLine, useActivity } from "./editor/doing-line.tsx";
 import { useExoCursor } from "./editor/exo-cursor-live.tsx";
 import { BarButton } from "./editor/exo-more.tsx";
 import { askedOf, useQuestions } from "./editor/exo-asks.tsx";
@@ -379,7 +379,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   const isRead = useLate(versions.said, READ_MS);
   const mayAsk = versions.said === undefined || (questions.open.length > 0 && (versions.undo !== null || isRead));
   const looks = waiting.filter(({ kind }) => kind === "look");
-  const shortens = useShortens(exo);
+  const activity = useActivity(session, exo);
   const status = { exo, sending: looks.some(({ state }) => state !== "again") };
   // While the page has no delivery, as when it takes the surface back, a look would go nowhere; of a person who may not edit it would be refused.
   const isLookOpen = delivery === undefined || live.mayEdit !== true || looks.length > 0 || isLooking(status);
@@ -446,9 +446,9 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
           <AskExo session={session} at={field} onAt={setField} now={target} send={sendAsk} newId={uuidv7} takeAlong={() => looking.current?.takeAlong() ?? []}
             box={box} isNew={page !== undefined && mayType && live.revision === 0} asked={(ref) => { looking.current?.asked(ref); }} wordsOf={(ref) => page?.lines.said(ref)?.words ?? ""}
             posted={(block, thread) => { openThread(block, thread); }}
-            line={<DoingLine {...status} shortens={shortens} person={me?.kind === "person" ? me.person : undefined} />}
+            line={<DoingLine {...status} activity={activity} on={page} person={me?.kind === "person" ? me.person : undefined} />}
             ended={(end) => { void pressing.overlap(() => { setSaid(whyNot(end)); return Promise.resolve(); }); }}>
-            <ExoCircle exo={exo} shortens={shortens} t={t} />
+            <ExoCircle exo={exo} shortens={activity?.kind === "shortens"} t={t} />
           </AskExo>
           <StatusLine waits={waiting.some(({ kind }) => kind !== "look")} claiming={place.open === null || opening > 0} problem={live.problem} behind={behind} wrong={wrong}>{clearing.offer}</StatusLine>
         </div>

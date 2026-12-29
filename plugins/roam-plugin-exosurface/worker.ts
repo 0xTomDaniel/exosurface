@@ -5,10 +5,10 @@ import { chord, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import { answered, defineTool, HarnessPlugins, SessionSettings, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";
 import { serveConversation } from "./asked-again.ts";
 import { SURFACE_TOOLS, SurfaceActs, SurfaceToolsKind } from "./contract.ts";
-import { doingTool, serveDoing } from "./doing-worker.ts";
 import { serveEarlierChatOnWorker } from "./earlier-chat/worker.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
 import { endingExtension, keepSeal, roundIn, sealTask } from "./ending.ts";
+import { serveActivity } from "./exo-activity.ts";
 import { Change, Comment, FoundAndSaid, GUIDE, Insert, Look, Mark, Move, Reading, Remove, Replied, Reply, Revised, SAID_LETTERS, SAYS, Search, Value, Write } from "./exo-form.ts";
 import { keptFromExo } from "./home/stays/exo.ts";
 import { seeingModels, serveAsking } from "./naming/worker.ts";
@@ -25,7 +25,7 @@ export default defineFacet((host) => {
   serveConversation(host);
   serveEarlierChatOnWorker(host);
   serveAsking(host);
-  serveDoing(host);
+  serveActivity(host);
   // A registry is read from an object, so the tools come from one of their own.
   contribute(host, surfacesPlugin.id("tools"), (self) => {
     const runtime = self.registry(WorkerRuntime);
@@ -92,7 +92,6 @@ export default defineFacet((host) => {
       changing("mark", Mark, Revised, (acts, change, ctx) => acts.mark(change, ctx)),
       changing("reply", Reply, Replied, (acts, change, ctx) => acts.reply(change, ctx)),
       changing("comment", Comment, Replied, (acts, change, ctx) => acts.commentByExo(change, ctx)),
-      doingTool(() => runtime.value.session),
     ]);
     switchesTools(self, SurfaceToolsKind, {
       description: "The surface this session shares with the person: read its sections, search it and what was said here, put blocks on it, change, move and remove them, write whole sections back, keep them, set their priority, begin comments and reply to them.",

@@ -30,9 +30,6 @@
   "surface-store: exo-cursors": {
     "1": "a3b99ba3cd5d914a"
   },
-  "surface-store: exo-doing": {
-    "1": "bc67f3e0d915384d"
-  },
   "surface-store: heads": {
     "1": "c4d12f0caa39b96d"
   },
@@ -104,8 +101,7 @@
   "switches: switches": {
     "1": "f4250e9ac2dc7103",
     "2": "894fd9e333c112fe",
-    "3": "6921441b115ff43c",
-    "4": "b202f5d221ba5a6d"
+    "3": "6921441b115ff43c"
   },
   "task: ending": {
     "1": "8e23cd948a9ad183"

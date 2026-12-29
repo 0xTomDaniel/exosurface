@@ -17,7 +17,6 @@ import {
   union,
 } from "@earendil-works/pi-roam/v1";
 import { switchSchemas, toolSwitches } from "@earendil-works/pi-roam/v1/harness";
-import { StepNow, Told } from "./doing-form.ts";
 import type { CauseId, CauseState, Undelivered } from "./editor/exo-on-surface.ts";
 import { Change, Comment, Found, Insert, Look, Mark, Move, Reading, Remove, Replied, Reply, Revised, Search, Value, Write } from "./exo-form.ts";
 import { surfacesPlugin } from "./plugin.ts";
@@ -86,13 +85,29 @@ export const SurfacePlace = surfacesPlugin.remote("surface-place", {
 
 const by = union([obj({ kind: lit("person"), person: str(), name: str() }), obj({ kind: lit("exo"), session: SessionId })]);
 const Failure = obj({ failed: oneOf("notStarted", "broke", "undelivered"), say: str() });
+/** The kinds of what Exo is at that the live line has words for (editor/doing-line.tsx). `works`: any other. */
+const ACTIVITIES = ["shortens", "retries", "thinks", "answers", "reads", "searches", "changes", "moves", "removes", "inserts", "comments", "replies", "readsFile", "writesFile", "runs", "issue", "pull", "helper", "works"] as const;
+/** `says`: plain words that go with it, checked where they were read: Exo's own headline, the words sought, a file's name, a number. `ref`: the block it is about, whose words the page has. */
+export const Activity = obj({ kind: oneOf(...ACTIVITIES), says: opt(str()), ref: opt(str()) });
+export type Activity = Static<typeof Activity>;
+/**
+ * What Exo is at now, read on the session's worker from Pi Roam's own state of the turn (exo-activity.ts), and saved nowhere. null:
+ * neither a turn nor a compaction goes on. To hold it starts a worker that sleeps: only while Exo works or has something waiting.
+ */
+export const ExoActivity = surfacesPlugin.remote("exo-activity", {
+  version: 1,
+  params: { session: SessionId },
+  hostAddress: ({ session }) => Session({ session }),
+  admission: obj({}),
+  state: { now: nullable(Activity) },
+  ticks: { read: { gives: ["now"] } },
+});
+
 /** What Exo is doing on a surface: `ExoOnSurface` of editor/exo-on-surface.ts, which says what each part means. */
 const Report = obj({
   working: bool(),
   paused: bool(),
   at: nullable(obj({ ref: str(), doing: oneOf("reading", "writing"), since: str() })),
-  doing: opt(obj({ step: StepNow, words: opt(str()), said: opt(str()) })),
-  shortens: opt(str()),
   causes: arr(obj({
     cause: str<CauseState["cause"]>(),
     kind: oneOf("edit", "comment", "request", "choice", "press"),
@@ -222,12 +237,6 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
     reply: method(obj({ ...byExo, asked: Reply }), Replied),
     /** Begins a thread of Exo's on a block, named by the change's id. It answers an act that is no comment. */
     commentByExo: method(obj({ ...byExo, asked: Comment }), Replied),
-    /** The kind of step Exo takes now, in the turn that `cause` is the first act of. Kept for the live line until the next. */
-    step: method(obj({ cause: str<CauseId>(), step: StepNow }), obj({})),
-    /** Exo's own words for what it does in that turn, kept for the live line only when they are plain. */
-    doing: method(obj({ cause: str<CauseId>(), words: str() }), Told),
-    /** Whether Exo's conversation is being compacted now. While it is, told again and again: one that is not told any more is over (`useShortens`, editor/doing-line.tsx). */
-    shortens: method(obj({ now: bool() }), obj({})),
     /** Keeps the words a round ended with, until Exo answers on the surface. Not `kept`: it could not be saved now, and is to be sent again. `open`: the acts of the round that have no answer yet; null when it has answered and the words are nothing to keep. */
     ended: method(Ended, obj({ kept: bool(), open: nullable(arr(OpenAct)) })),
     /** Exo began a round that answers these acts. Told again it changes nothing. `kept` as above. */
@@ -238,10 +247,9 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
 });
 
 /** Exo's surface tools, each switchable in a place's settings. */
-export const SURFACE_TOOLS = ["read", "search", "insert", "change", "remove", "move", "value", "write", "mark", "reply", "comment", "doing"] as const;
+export const SURFACE_TOOLS = ["read", "search", "insert", "change", "remove", "move", "value", "write", "mark", "reply", "comment"] as const;
 const V2 = switchSchemas(["read", "search", "insert", "change", "remove", "move", "value", "write", "reply"]);
-const V3 = switchSchemas(["read", "search", "insert", "change", "remove", "move", "value", "write", "mark", "reply", "comment"]);
-const V4 = switchSchemas(SURFACE_TOOLS);
+const V3 = switchSchemas(SURFACE_TOOLS);
 const SurfaceToolsV1 = surfacesPlugin.thing("tools", toolSwitches(["read", "search", "insert", "change", "remove", "move", "value", "reply"], "Exosurface"));
 /** Version 2 has the switch of `write`. */
 const SurfaceToolsV2 = SurfaceToolsV1.evolve(
@@ -249,12 +257,7 @@ const SurfaceToolsV2 = SurfaceToolsV1.evolve(
   { input: obj({ disabled: V2.Disabled }) },
 );
 /** Version 3 has those of `mark` and `comment`. */
-const SurfaceToolsV3 = SurfaceToolsV2.evolve(
+export const SurfaceToolsKind = SurfaceToolsV2.evolve(
   (kind) => kind.state("disabled", V3.Disabled).method("switchTool", obj({ tool: V3.Tool, on: bool() }), V3.Disabled),
   { input: obj({ disabled: V3.Disabled }) },
-);
-/** Version 4 has that of `doing`. */
-export const SurfaceToolsKind = SurfaceToolsV3.evolve(
-  (kind) => kind.state("disabled", V4.Disabled).method("switchTool", obj({ tool: V4.Tool, on: bool() }), V4.Disabled),
-  { input: obj({ disabled: V4.Disabled }) },
 );

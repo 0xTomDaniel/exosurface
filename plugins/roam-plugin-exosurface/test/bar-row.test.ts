@@ -303,7 +303,7 @@ void it("a panel that a wider page put away stays away when the page is narrow a
 
 void it("while the foot offers to put back what was cleared, a phone's bar has Put back first, before Resume, and the foot its words alone; a wide page has the button at the foot", { skip }, async (t) => {
   const { ann, browser, press } = await open(t, PHONE);
-  const foot = () => browser.evaluate<string>(`[...document.querySelectorAll(".foot [role=status]")].map((one) => one.innerText.trim()).join()`);
+  const foot = () => browser.evaluate<string>(`[...document.querySelectorAll(".foot [role=status]")].map((one) => one.innerText.trim()).filter(Boolean).join()`);
   await press("More");
   await press("Pause Exo");
   await press("More");
