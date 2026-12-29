@@ -188,7 +188,7 @@ export const SAYS = {
   mark:
     "Keeps blocks and sets how much they matter, all or none; nothing moves. `keep`: \"words\" keeps a block's words and place, \"value\" its value too, null stops keeping it. Keep only what the person clearly relies on. " +
     `What a person kept is not yours to stop keeping: that is refused. \`priority\`: "high", "medium" or "low", null takes it away. What you leave out stays. ${REVISION} ${ANSWERS} ${WHY}`,
-  comment: `Begins a new comment on the block \`ref\`, also a kept one: for what the person should know or decide there, not for a change you can make. It answers a finished change or a request, never a person's comment: use reply in its thread for that. ${ANSWERS}`,
+  comment: `Begins a new comment on the block \`ref\`, also a kept one: for what the person should know or decide there, not for a change you can make. It answers a finished change or a request, never a person's comment: use reply in its thread for that. A request about the whole surface names no block: begin it on the block nearest to what was asked, or insert the answer as a block. ${ANSWERS}`,
   reply: "Puts your answer in a comment thread, where the person asked. `thread` is the one named in the comment's `surface-act`: with several comments, reply in each one's own.",
 } as const;
 
