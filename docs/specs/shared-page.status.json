@@ -103,6 +103,30 @@
         "plugins/roam-plugin-exosurface/test/live-report.test.ts"
       ]
     },
+    "acceptance-steer": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-listen": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-contribute": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-answer-blocks": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-answer-revised": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-outside-told": {
+      "status": "planned",
+      "pr": null
+    },
     "acceptance-pause": {
       "status": "built",
       "pr": 600,

@@ -60,6 +60,10 @@
         "plugins/roam-plugin-exosurface/test/comment.test.ts"
       ]
     },
+    "acceptance-at-work": {
+      "status": "planned",
+      "pr": null
+    },
     "acceptance-answer-here": {
       "status": "built",
       "pr": 660,
