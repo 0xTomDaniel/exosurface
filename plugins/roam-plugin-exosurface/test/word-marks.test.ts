@@ -66,13 +66,14 @@ void it("rule: a phone number and one mail address are links; one with codes, pa
 void it("rule: a phone or mail link shows whom it leads to: words that show a number or an address are a link to that very one only; a web link has only its own rule", () => {
   const [phone, mail, web] = ["tel:+15550100", "mailto:ann@example.org", "https://a.example/in"];
   for (const [said, address] of [
-    ["+1 555 0100", phone], ["+1 (555) 01-00", phone], ["+1\u00a0555\u20110100", phone], ["Ring **+1 555** 0100 now", phone], ["1.555.0100", phone], ["555-0100", phone], ["0555 0100", phone], ["030 1234", "tel:+49301234"], ["06 1234", "tel:+39061234"], ["Desk 24", phone], ["\u260e", phone],
+    ["+1 555 0100", phone], ["+1 (555) 01-00", phone], ["Tel 01\u221223\u221245\u221267", "tel:+331234567"], ["Tel 5,5,5:0_1'0\u31640", phone], ["+1\u00a0555\u20110100", phone], ["Ring **+1 555** 0100 now", phone], ["1.555.0100", phone], ["555 0100 (Ann + Bob)", phone], ["Tel + (1) 555 0100", phone], ["555-0100", phone], ["0555 0100", phone], ["030 1234", "tel:+49301234"], ["06 1234", "tel:+39061234"], ["\u260e", phone],
     ["ann@example.org", mail], ["Write to Ann@Example.ORG.", mail], ["Ann, room 312", mail], ["ann1234567@example.org", "mailto:ann1234567@example.org"], ["Order 12345678", mail],
     ["1 000 000", web], ["Order 12345678", web], ["12345678", web], ["192.168.100.200", web], ["Plans of 2026", web], ["+1 555 0100", web], ["Write to ann@example.org", web], ["2026-12-28 10:30", web], ["28.12.2026", web], ["2019-2024", web], ["Room 312", web], ["react@19.3.0", web], ["https://a.example/5550100", web], ["www.a.example/ann@b.example", web], ["@ann@a.example", web],
   ] as const) assert.ok(isLink(said, address), `${said} to ${address}`);
   for (const [said, address] of [
-    ["+1 555 0101", phone], ["+2 555 0100", phone], ["Ring 555 0101", phone], ["555 0100 or 555 0101", phone], ["0100", phone], ["112", "tel:+19005550100"], ["Call 112", phone], ["12", phone], ["+15550100", "tel:15550100"], ["+15550100", "tel:5550100"], ["5550100", "tel:+12345550100"], ["005550100", phone],
-    ["55\u00b751\u00b700", phone], ["\uff15\uff15\uff15 0101", phone], ["5\u200b5\u200b5 0101", phone],
+    ["+1 555 0101", phone], ["+2 555 0100", phone], ["Ring 555 0101", phone], ["555 0100 or 555 0101", phone], ["0100", phone], ["112", "tel:+19005550100"], ["Call 112", phone], ["12", phone], ["+15550100", "tel:15550100"], ["Tel + (1) 555 0100", "tel:15550100"], ["+555 0100", phone], ["+15550100", "tel:5550100"], ["5550100", "tel:+12345550100"], ["005550100", phone],
+    ...["\u2212", ",", ":", "_", "'", "\u2027", "\u2219", "\u22c5", "\u3164", " a "].map((between) => [`Tel ${["01", "23", "45", "67"].join(between)}`, "tel:+19005550100"] as const),
+    ["Desk 24", phone], ["Room 312", phone], ["24/7 line", phone], ["555 0100, desk 2", phone], ["55\u00b751\u00b700", phone], ["\uff15\uff15\uff15 0101", phone], ["5\u200b5\u200b5 0101", phone],
     ["bob@example.org", mail], ["ann@example.org, bob@example.org", mail], ["ann@example.org.evil.example", mail], ["ann\uff20bank.example", mail], ["+1 555 0100", mail], ["112", mail], ["ann@example.org", phone],
     ["https://a.example", phone], ["see www.a.example", phone], ["https://a.example", mail], ["see https://example.org now", mail],
   ] as const) assert.equal(isLink(said, address), false, `${said} to ${address}`);
