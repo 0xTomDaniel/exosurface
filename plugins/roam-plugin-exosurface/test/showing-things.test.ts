@@ -53,7 +53,7 @@ const surface = async () => {
 /** How often a request tells how to show things. */
 const told = (request: ModelRequest) => instructed(request).split("<showing-things>").length - 1;
 
-void it("acceptance-answer-timeline: every request of a surface's Exo tells once how to choose a form; a helper's and those of a session without a surface do not", async () => {
+void it("shared-page#acceptance-answer-timeline: every request of a surface's Exo tells once how to choose a form; a helper's and those of a session without a surface do not", async () => {
   const session = await surface();
   next.push(`return await tools.pi__subagents__tools__spawn({ name: "helper", task: ${JSON.stringify(HELP)}, once: true });`);
   const requests = await requestsOf(3, () => ask(session));
@@ -157,7 +157,7 @@ const fixed = (schema: unknown): unknown[] =>
   typeof schema !== "object" || schema === null ? [] : Object.entries(schema as Record<string, unknown>).flatMap(([key, held]) => (key === "const" ? [held] : key === "enum" ? (held as unknown[]) : fixed(held)));
 const valuesIn = (held: unknown): unknown[] => (typeof held === "object" && held !== null ? Object.values(held as Record<string, unknown>).flatMap(valuesIn) : [held]);
 
-void it("acceptance-answer-renewed: `insert` names every form with every value and slot, whole, and takes each of them", async () => {
+void it("shared-page#acceptance-answer-renewed: `insert` names every form with every value and slot, whole, and takes each of them", async () => {
   const session = await surface();
   const blocks = everyValue();
   next.push(`return await api("insert")`, `const { revision } = await tools.${TOOLS}__read({}); return await tools.${TOOLS}__insert({ revision, blocks: ${JSON.stringify(blocks)} });`);
