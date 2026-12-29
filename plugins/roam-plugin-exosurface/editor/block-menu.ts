@@ -3,14 +3,14 @@
 import type { Ref } from "./blocks.ts";
 import { commentItems } from "./comment-places.ts";
 import { saidOfAdded } from "./exo-reason.ts";
-import { keepItems, selectItems } from "./keeping.ts";
+import { keepItems, keepSeveral, selectItems } from "./keeping.ts";
 import { keepAt } from "./list-place.ts";
-import { deleteItems, moveItems } from "./moving-items.ts";
+import { deleteItems, deleteSeveral, moveItems } from "./moving-items.ts";
 import { priorityItems } from "./priority.ts";
 import type { Shown } from "./surface-copy.ts";
 import type { SurfaceBlock, Words } from "./surface-page.ts";
 import { duplicateItems, turnItems } from "./turning.ts";
-import type { ValueEdit } from "./values.ts";
+import type { NotDone, ValueEdit } from "./values.ts";
 import type { Edit } from "./writing.ts";
 
 /** One thing the menu offers: what it does once the menu is closed, or the menu that opens in its place. */
@@ -33,6 +33,8 @@ export interface MenuPage {
   readonly newRef: () => Ref;
   /** Does `edits` as one act of the person's: shown at once, and taken back with the reason when it is refused. The cursor is then before letter `at` of `caret`, the first without it. */
   readonly act: (edits: readonly (Edit | ValueEdit)[], caret?: Ref, at?: number) => void;
+  /** Tells the person why nothing was done. */
+  readonly notDone: (why: NotDone) => void;
   /** Opens a new comment on the block. */
   readonly comment: (ref: Ref) => void;
   /** Chooses the block; the handles tapped then choose more. */
@@ -44,6 +46,12 @@ export type MenuPart = (block: MenuBlock, page: MenuPage) => readonly MenuItem[]
 /** What the menu holds, from the top. A new part is a line here. */
 const PARTS: readonly MenuPart[] = [commentItems, keepItems, priorityItems, turnItems, duplicateItems, selectItems, moveItems, deleteItems];
 export const menuOf = (block: MenuBlock, page: MenuPage): Menu => ({ ...saidOfAdded(block), items: PARTS.flatMap((part) => part(block, page)) });
+
+/** What one part offers for the chosen blocks, which stand beside each other, in reading order: one act for all of them. */
+type SeveralPart = (chosen: readonly MenuBlock[], page: MenuPage) => readonly MenuItem[];
+/** The same for several chosen blocks. A new part is a line here. */
+const SEVERAL_PARTS: readonly SeveralPart[] = [keepSeveral, deleteSeveral];
+export const itemsOfSeveral: SeveralPart = (chosen, page) => SEVERAL_PARTS.flatMap((part) => part(chosen, page));
 
 export interface BlockMenu {
   /** Opens under `from`, which has an id, and the focus again once the menu closes. */

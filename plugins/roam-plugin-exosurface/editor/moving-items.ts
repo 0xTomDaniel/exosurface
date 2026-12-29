@@ -1,5 +1,5 @@
 // What the handle's menu offers of a block's place on the surface, each one act of the live document. Pure.
-import type { MenuPart } from "./block-menu.ts";
+import type { MenuBlock, MenuItem, MenuPage, MenuPart } from "./block-menu.ts";
 import type { Ref } from "./blocks.ts";
 import { step } from "./moving.ts";
 import type { SurfaceBlock } from "./surface-page.ts";
@@ -20,6 +20,12 @@ export const moveItems: MenuPart = ({ ref, type }, { blocks, act }) =>
 /** A kept block stays, and so does what holds one: the document refuses its removal. */
 export const deleteItems: MenuPart = ({ ref }, { blocks, act }) =>
   wholeOf(blocks(), ref).some(({ keep }) => keep != null) ? [] : [{ name: "Delete", run: () => { act([{ do: "remove", ref }]); } }];
+
+/** All of them go or none: with a kept block among them, or in one of them, the person is told why. */
+export const deleteSeveral = (chosen: readonly MenuBlock[], { blocks, act, notDone }: MenuPage): readonly MenuItem[] => [{ name: "Delete", run: () => {
+  if (chosen.some(({ ref }) => wholeOf(blocks(), ref).some(({ keep }) => keep != null))) notDone("keptStays");
+  else act(chosen.map(({ ref }) => ({ do: "remove", ref })));
+} }];
 
 /** The block and all it holds. */
 function wholeOf<Block extends SurfaceBlock>(blocks: readonly Block[], ref: Ref): readonly Block[] {

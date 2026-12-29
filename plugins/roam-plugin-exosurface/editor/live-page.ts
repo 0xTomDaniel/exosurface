@@ -14,8 +14,8 @@ import { isAtTop, steady } from "./steady.ts";
 import { openSuggestions, type Suggested, valueIn } from "./suggestion.ts";
 import { type Live, type News, type Shown, SurfaceCopy } from "./surface-copy.ts";
 import { type DrawingOptions, openDrawing, type SurfaceDrawing } from "./surface-drawing.tsx";
-import { type MenuBlock, type MenuPage, openBlockMenu } from "./block-menu.ts";
-import { allButKept, inGroup, isKept, keepSeveral, openKeptLook } from "./keeping.ts";
+import { itemsOfSeveral, type MenuBlock, type MenuPage, openBlockMenu } from "./block-menu.ts";
+import { allButKept, inGroup, isKept, openKeptLook } from "./keeping.ts";
 import { openSeveral } from "./keeping-several.ts";
 import { letterAt, openMarkedLines } from "./marked-lines.ts";
 import { besideMarks, withoutMarks } from "./word-marks.ts";
@@ -806,7 +806,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   };
   const menuPage: MenuPage = {
     selectMore: (ref) => { several.start(ref); },
-    words, newRef, blocks: () => shown, revision: () => copy.revision,
+    words, newRef, notDone, blocks: () => shown, revision: () => copy.revision,
     comment: (ref) => { comments.comment(ref); },
     act: (edits, caret, at = 0) => {
       const { refs, moved } = toldOf(shown, edits);
@@ -823,7 +823,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   const several = openSeveral({ box, frames: drawing.frames, blocks: () => shown, mayChange: () => mayType, offered: (chosen) => {
     // Nothing is offered for what cannot be seen.
     folds.open(chosen.map(({ ref }) => ref));
-    return keepSeveral(chosen, menuPage);
+    return itemsOfSeveral(chosen, menuPage);
   }, signal: life.signal });
   const handles = openHandles({ box, scroller, frames: drawing.frames, mayChange: () => mayType, signal: life.signal, ...menuPage });
   /** Does what the rules (writing.ts) say of a key, a pick or a paste; false: nothing. */
