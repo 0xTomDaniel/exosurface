@@ -1,12 +1,13 @@
 // The step `range` of demo/surface: Ann, 1100 pixels wide with a mouse, and Bob, 390 wide with a finger, select several blocks of one
-// surface of a real Pi Roam server and delete them by one press in their menu. Then they move several together: with the mouse, with
-// the keyboard alone, with a finger, and a line with a heading and its section. Every check is what both pages show.
+// surface of a real Pi Roam server and tag, turn, duplicate and delete them by their menu, each as one act. Then they move several
+// together: with the mouse, with the keyboard alone, with a finger, and a line with a heading and its section. Every check is what both pages show.
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import type { BlockBody } from "../editor/blocks.ts";
 import { insert, plain } from "../test/every-kind.ts";
 import { KEEP, keepingOn } from "../test/keeping-hands.ts";
 import { handleOn } from "../test/moving-hands.ts";
+import { priorityOn } from "../test/priority-hands.ts";
 import { undoingOn } from "../test/undoing-hands.ts";
 import { NARROW, openSurface, WIDE } from "./surface-page.ts";
 
@@ -17,6 +18,7 @@ const CHOSEN = ["train", "door", "keys"];
 const heading: BlockBody = { type: "text", text: true, value: { as: "heading", level: 2 } };
 const SECTIONS = [["food", "Food", heading], ["bread", "Bread", plain], ["milk", "Milk", plain], ["way", "The way", heading], ["ticket", "Buy a ticket", plain]] as const;
 const BELOW = SECTIONS.map(([, words]) => words);
+const ITEM = (name: string) => `[...document.querySelectorAll("[role=menuitem]")].find((item) => item.textContent === ${JSON.stringify(name)})`;
 
 export async function range(pictures: string): Promise<void> {
   const surface = await openSurface(LINES.map(([ref, words]) => insert(ref, plain, { "": words })), WIDE);
@@ -51,6 +53,62 @@ export async function range(pictures: string): Promise<void> {
       await his.chosen(CHOSEN);
       await finger.tap("door");
     };
+
+    const tags = async (said: string) => { for (const { browser } of people) for (const ref of CHOSEN) await priorityOn(browser).says(ref, said); };
+    /** Waits until these lines alone have a box, not ticked. */
+    const boxes = async (refs: readonly string[]) => {
+      for (const { browser } of people) await browser.wait(`JSON.stringify([...document.querySelectorAll(".sheet .b")].filter((one) => one.querySelector(".ck")?.hidden === false && !one.querySelector(".ck").checked).map((one) => one.dataset.id)) === ${JSON.stringify(JSON.stringify(refs))}`);
+    };
+    /** One act more, whatever it did to how many. */
+    const inOneAct = async (does: () => Promise<void>) => {
+      const was = await revision();
+      await does();
+      assert.equal(await revision(), was + 1);
+    };
+    const CHOSEN_WORDS = ALL.slice(1, 4);
+    const TWICE = ["Pack bags", ...CHOSEN_WORDS, ...CHOSEN_WORDS, "Go"];
+    await inOneAct(async () => {
+      await annSelects();
+      await hand.choose("Priority…");
+      await hand.choose("High");
+      await tags("High");
+      await surface.saved((blocks) => { assert.deepEqual([...blocks.values()].map(({ priority }) => priority), [null, "high", "high", "high", null]); });
+    });
+    await inOneAct(async () => {
+      await annSelects();
+      await hand.choose("Turn into…");
+      await hand.choose("To-do");
+      await boxes(CHOSEN);
+      await surface.saved((blocks) => { assert.deepEqual([...blocks.values()].map(({ type }) => type), ["text", "input", "input", "input", "text"]); });
+    });
+    await inOneAct(async () => {
+      await annSelects();
+      await hand.choose("Duplicate");
+      await both(TWICE);
+      await surface.saved((blocks) => { assert.equal(blocks.size, 8); });
+    });
+    for (const one of people) await picture("duplicated", one);
+    await keys.undo();
+    await both(ALL);
+    await keys.undo();
+    await boxes([]);
+    await tags("High");
+    await keys.undo();
+    await tags("");
+    check("acceptance-range-menu", "Ann gives the three a priority, makes them to-dos and duplicates them, each one act for both to see; three Undos take them back one by one");
+
+    await bobSelects();
+    await finger.touch(ITEM("Priority…"));
+    await finger.touch(ITEM("Low"));
+    await tags("Low");
+    await undoingOn(bob.browser).undo();
+    await tags("");
+    await bobSelects();
+    await finger.touch(ITEM("Duplicate"));
+    await both(TWICE);
+    await undoingOn(bob.browser).undo();
+    await both(ALL);
+    check("acceptance-range-menu", "Bob gives them a priority and duplicates them with a finger, and takes each back");
 
     const before = await revision();
     await annSelects();

@@ -1,6 +1,6 @@
 // The priority of a line on the page: what the handle's menu offers of it, the tag at the line's end and its menu, the marker a
 // person types for it, and a list sorted by it. A tag that changes moves nothing.
-import type { BlockMenu, MenuBlock, MenuItem, MenuPage, MenuPart } from "./block-menu.ts";
+import type { BlockMenu, MenuBlock, MenuItem, MenuPage, MenuPart, SeveralPart } from "./block-menu.ts";
 import type { Ref } from "./blocks.ts";
 import { isColumns, sectionEndAt } from "./moving-ahead.ts";
 import { isSameKind } from "./turning.ts";
@@ -13,8 +13,8 @@ const PRIORITIES = ["high", "medium", "low"] as const;
 const rankOf = ({ priority }: MenuBlock) => (priority ? { high: 0, medium: 1, low: 3 }[priority] : 2);
 
 /** `seen`: the revision on which the menu opened. What Exo changed under it is not seen. */
-const choices = (ref: Ref, act: MenuPage["act"], seen: number): readonly MenuItem[] =>
-  [...PRIORITIES, null].map((priority) => ({ name: priority ? NAMES[priority] : "No priority", run: () => { act([{ do: "priority", ref, priority, seen }]); } }));
+const choices = (refs: readonly Ref[], act: MenuPage["act"], seen: number): readonly MenuItem[] =>
+  [...PRIORITIES, null].map((priority) => ({ name: priority ? NAMES[priority] : "No priority", run: () => { act(refs.map((ref) => ({ do: "priority", ref, priority, seen }))); } }));
 
 export const priorityItems: MenuPart = (block, { blocks, act, revision }) => {
   // Columns have no line for a tag.
@@ -23,12 +23,19 @@ export const priorityItems: MenuPart = (block, { blocks, act, revision }) => {
   const seen = revision();
   const { lines } = runOf(blocks(), ref);
   return [
-    { name: "Priority…", menu: () => ({ title: "Or type !high, !medium or !low", items: choices(ref, act, seen) }) },
+    { name: "Priority…", menu: () => ({ title: "Or type !high, !medium or !low", items: choices([ref], act, seen) }) },
     ...(lines.length > 1 && lines.some(({ priority }) => priority) ? [{ name: "Sort list by priority", run: () => {
       const edits = sorted(blocks(), ref);
       if (edits.length > 0) act(edits);
     } }] : []),
   ];
+};
+
+/** Of several blocks, one priority for all: not with columns among them. */
+export const prioritySeveral: SeveralPart = (chosen, { act, revision }) => {
+  if (chosen.some(isColumns)) return [];
+  const seen = revision();
+  return [{ name: "Priority…", menu: () => ({ title: "Priority", items: choices(chosen.map(({ ref }) => ref), act, seen) }) }];
 };
 
 /** The lines beside each other of the same kind as `ref`, it among them, and what stands behind them and the section of the last. One of a kept group is in none: it moves with its group alone. */
@@ -155,7 +162,7 @@ export function openPriorityTags({ menu, blocks, act, revision, mayChange }: Pri
       tag.id = `exo-priority-${String(++named)}`;
       tag.setAttribute("aria-haspopup", "menu");
       tag.setAttribute("aria-expanded", "false");
-      tag.addEventListener("click", () => { menu.open(tag, { title: "Priority", items: choices(ref, act, revision()) }); });
+      tag.addEventListener("click", () => { menu.open(tag, { title: "Priority", items: choices([ref], act, revision()) }); });
       tail.append(tag);
       tags.set(frame, { ref, tail, tag });
       draw(frame, blocks().find((block) => block.ref === ref)?.priority);

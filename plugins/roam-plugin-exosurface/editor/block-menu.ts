@@ -6,10 +6,10 @@ import { saidOfAdded } from "./exo-reason.ts";
 import { keepItems, keepSeveral, selectItems } from "./keeping.ts";
 import { keepAt } from "./list-place.ts";
 import { deleteItems, deleteSeveral, moveItems, moveSeveral } from "./moving-items.ts";
-import { priorityItems } from "./priority.ts";
+import { priorityItems, prioritySeveral } from "./priority.ts";
 import type { Shown } from "./surface-copy.ts";
 import type { SurfaceBlock, Words } from "./surface-page.ts";
-import { duplicateItems, turnItems } from "./turning.ts";
+import { duplicateItems, duplicateSeveral, turnItems, turnSeveral } from "./turning.ts";
 import type { NotDone, ValueEdit } from "./values.ts";
 import type { Edit } from "./writing.ts";
 
@@ -52,9 +52,9 @@ const PARTS: readonly MenuPart[] = [commentItems, keepItems, priorityItems, turn
 export const menuOf = (block: MenuBlock, page: MenuPage): Menu => ({ ...saidOfAdded(block), items: PARTS.flatMap((part) => part(block, page)) });
 
 /** What one part offers for the chosen blocks, which stand beside each other, in reading order: one act for all of them. */
-type SeveralPart = (chosen: readonly MenuBlock[], page: MenuPage) => readonly MenuItem[];
+export type SeveralPart = (chosen: readonly MenuBlock[], page: MenuPage) => readonly MenuItem[];
 /** The same for several chosen blocks. A new part is a line here. */
-const SEVERAL_PARTS: readonly SeveralPart[] = [keepSeveral, moveSeveral, deleteSeveral];
+const SEVERAL_PARTS: readonly SeveralPart[] = [keepSeveral, prioritySeveral, turnSeveral, duplicateSeveral, moveSeveral, deleteSeveral];
 export const itemsOfSeveral: SeveralPart = (chosen, page) => SEVERAL_PARTS.flatMap((part) => part(chosen, page));
 
 export interface BlockMenu {

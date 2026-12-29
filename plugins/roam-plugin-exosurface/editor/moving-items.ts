@@ -1,5 +1,5 @@
 // What the handle's menu offers of a block's place on the surface, each one act of the live document. Pure.
-import type { MenuBlock, MenuItem, MenuPage, MenuPart } from "./block-menu.ts";
+import type { MenuItem, MenuPage, MenuPart, SeveralPart } from "./block-menu.ts";
 import type { Ref } from "./blocks.ts";
 import { step, type Way } from "./moving.ts";
 import type { SurfaceBlock } from "./surface-page.ts";
@@ -18,7 +18,7 @@ const steps = (refs: readonly Ref[], blocks: MenuPage["blocks"], go: (edits: rea
 export const moveItems: MenuPart = ({ ref, type }, { blocks, move }) => steps([ref], blocks, (edits) => { move([ref], edits, type === "text" || type === "input" ? ref : undefined); });
 
 /** They are selected again after it, so that a second step follows. */
-export const moveSeveral = (chosen: readonly MenuBlock[], { blocks, move, select }: MenuPage): readonly MenuItem[] => {
+export const moveSeveral: SeveralPart = (chosen, { blocks, move, select }) => {
   const refs = chosen.map(({ ref }) => ref);
   return steps(refs, blocks, (edits) => {
     move(refs, edits);
@@ -31,7 +31,7 @@ export const deleteItems: MenuPart = ({ ref }, { blocks, act }) =>
   wholeOf(blocks(), ref).some(({ keep }) => keep != null) ? [] : [{ name: "Delete", run: () => { act([{ do: "remove", ref }]); } }];
 
 /** All of them go or none: with a kept block among them, or in one of them, the person is told why. */
-export const deleteSeveral = (chosen: readonly MenuBlock[], { blocks, act, notDone }: MenuPage): readonly MenuItem[] => [{ name: "Delete", run: () => {
+export const deleteSeveral: SeveralPart = (chosen, { blocks, act, notDone }) => [{ name: "Delete", run: () => {
   if (chosen.some(({ ref }) => wholeOf(blocks(), ref).some(({ keep }) => keep != null))) notDone("keptStays");
   else act(chosen.map(({ ref }) => ({ do: "remove", ref })));
 } }];
