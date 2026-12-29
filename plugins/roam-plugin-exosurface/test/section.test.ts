@@ -34,7 +34,7 @@ void it("rule: words just typed, in no operation, are in the context, the sectio
     assert.deepEqual([now.revision, days.revision, found.revision], [3, 3, 3]);
     return [now.section?.blocks.map(({ words }) => words[""]), now.index.map(({ path }) => path), days.section.path, found.matches];
   };
-  const all = [["Budget", "about 2,000"], [["Budget"], ["Our Itinerary"]], ["Our Itinerary"], [{ ref: "cost", slot: "", section: "budget", path: ["Budget"], excerpt: "about 2,000" }]];
+  const all = [["Budget", "about 2,000"], [["Budget"], ["Our Itinerary"]], ["Our Itinerary"], [{ ref: "cost", slot: "", section: "budget", path: ["Budget"], excerpt: "about 2,000", wrote: { who: "Ann" } }]];
   assert.deepEqual(await said(await looksOf(server, exoOf(surface), surface)), all);
   assert.ok((await mine.act({ do: "remove", ref: "tram" })).ok);
   server = await server.restart(context);

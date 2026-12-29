@@ -21,7 +21,9 @@ interface KeepRule {ref: Ref; keep: 'words' | 'value'; by: 'person' | 'exo'; gro
 /** `path` is the headings' words, the outermost first, its own last. `keep`: what is kept in it, and around it. */
 export interface Section {ref: Ref | null; path: string[]; blocks: Shown[]; keep: KeepRule[]}
 /** `level` is the heading's, 0 for the opening content, which has a row when there is any. */
-export interface IndexRow {ref: Ref | null; path: string[]; level: number}
+export interface IndexRow {ref: Ref | null; path: string[]; level: number; /** The newest change that `startPart` was given of someone in it, not in a section inside it. */ changed?: {by: string; at: string}}
+/** A change by someone else on the block `ref`, `at` as it is to be read. `was`: where it stood, for one that is gone or went elsewhere. */
+export interface OthersChange {ref: Ref; was?: {parent: Ref | null; before: Ref | null}; by: string; at: string}
 /** A text with the words in it. No `slot`: they are in what the block's value shows. */
 export interface Match {ref: Ref; slot?: string; section: Ref | null; path: string[]; excerpt: string}
 
@@ -58,6 +60,13 @@ class Sections {
   #whole(block: Shown): Shown[] { return [block, ...this.#children(block.ref).flatMap(child => this.#whole(child))]; }
   /** Undefined for a block that is not there. */
   homeOf(ref: Ref): Ref | null | undefined { return this.#home.get(ref); }
+  /** The section of the place under `parent` just before its child `before`, null for its end; undefined when either is gone. */
+  homeAt({parent, before}: {parent: Ref | null; before: Ref | null}): Ref | null | undefined {
+    const siblings = this.#children(parent), at = before === null ? siblings.length : siblings.findIndex(({ref}) => ref === before);
+    if (at === -1 || (parent !== null && !this.#blocks.has(parent))) return undefined;
+    const last = siblings[at - 1];
+    return last !== undefined ? this.homeOf(last.ref) : parent === null ? null : this.homeOf(parent);
+  }
   path(section: Ref | null): string[] {
     const path: string[] = [];
     for (let at = section; at !== null; at = this.#outer.get(at) ?? null) path.unshift(this.#blocks.get(at)?.words[''] ?? '');
@@ -348,7 +357,7 @@ const INDEX = 'index';
 const pathRoom = (letters: number) => Math.floor(letters / 8);
 const indexRun = (blocks: readonly Shown[], letters: number): Run<IndexRow & RowOf> =>
   ({name: INDEX, order: blocks, rows: new Sections(blocks).index().map(({ref, path, level}) => ({ref, path: pathWithin(path, pathRoom(letters)), level, more: 0})), sizeOf: () => 0});
-const rowOf = ({ref, path, level}: IndexRow): IndexRow => ({ref, path, level});
+const rowOf = ({ref, path, level, changed}: IndexRow): IndexRow => ({ref, path, level, ...changed && {changed}});
 
 /** A part of `section` in `room` letters, from the block `from` on when it is one of its blocks: that one is cut when it has no room whole, for the part is given for its sake. `name`: the read's. */
 function partOf(saved: Saved, {ref, path, blocks}: Omit<Section, 'keep'>, place: Place, {room = place.letters, from, name = sectionName(ref)}: {room?: number; from?: Ref | undefined; name?: string} = {}): {filling: Filling; section: SectionPart; reason: string | null} {
@@ -435,6 +444,41 @@ export function searchPart(saved: Saved, words: string, place: Place): Part<{mat
   return reason === null ? {ok: true, revision: filling.revision, matches, next: filling.next, ...filling.changed} : {ok: false, reason};
 }
 
+/** The newest of `others`, the oldest first, in each section: where the block is now, and where one that went stood. */
+function marksOf(sections: Sections, others: readonly OthersChange[]): ReadonlyMap<Ref | null, {by: string; at: string}> {
+  const marks = new Map<Ref | null, {by: string; at: string}>(), went = new Map(others.flatMap(({ref, was}) => was === undefined ? [] : [[ref, was]]));
+  for (const {ref, was, by, at} of others) {
+    const homes = [sections.homeOf(ref)];
+    if (was !== undefined) {
+      // What came after it may have gone too, by now or with it.
+      let place = was;
+      const seen = new Set<Ref>([ref]);
+      while (place.before !== null && sections.homeAt(place) === undefined && !seen.has(place.before)) {
+        seen.add(place.before);
+        const next = went.get(place.before);
+        if (next === undefined) break;
+        place = next;
+      }
+      homes.push(sections.homeAt(place));
+    }
+    for (const home of homes) if (home !== undefined) marks.set(home, {by, at});
+  }
+  return marks;
+}
+
+/**
+ * The blocks whose sections a turn about the blocks `about` is given once it has changed `changed`, those of its last change: the
+ * last of them, as it works there. But a turn about several sections stays about all of them until it changes something outside.
+ */
+export function workedIn(blocks: readonly Shown[], about: readonly Ref[], changed: readonly Ref[]): readonly Ref[] {
+  const sections = new Sections(blocks), isThere = (ref: Ref) => sections.homeOf(ref) !== undefined;
+  const last = changed.filter(isThere).slice(-1), homes = new Set(about.filter(isThere).map(ref => sections.homeOf(ref) ?? null));
+  if (last.length === 0) return about;
+  if (homes.size < 2) return last;
+  const within = new Set([...homes].flatMap(home => sections.section(home).blocks.map(({ref}) => ref)));
+  const outside = changed.filter(ref => isThere(ref) && !within.has(ref)).slice(-1);
+  return outside.length > 0 ? outside : [...last, ...about];
+}
 /** The part of a section a turn starts with. `from`: it starts at this block, as the section's first part would not reach it. */
 type StartSection = SectionPart & {from?: Ref; next: string | null};
 /** What a turn starts with. Each section has its own `next`; the one beside `index` goes on with the index. `sectionsLeft`: how many more there was no room for. */
@@ -443,14 +487,15 @@ export interface Start {revision: number; sections: StartSection[]; sectionsLeft
  * The start of a turn about the blocks `refs`, in `letters`: the section of each that is there, each block once, in reading
  * order, and the index of all sections; whole when they fit together. Else the index has a quarter at least, and the
  * sections share the rest, a small one whole before a large one. Of each section the first of `refs` in it is there, and when
- * not all sections have room, those of the first `refs` are.
+ * not all sections have room, those of the first `refs` are. `others`: what others changed, the oldest first, for the index to say.
  */
-export function startPart(saved: Saved, refs: readonly Ref[], letters: number): Start {
+export function startPart(saved: Saved, refs: readonly Ref[], letters: number, others: readonly OthersChange[] = []): Start {
   const {blocks, revision} = saved, sections = new Sections(blocks), homes = new Set(refs.map(ref => sections.homeOf(ref)));
   const all = sections.index().flatMap(({ref}) => homes.has(ref) ? [sections.section(ref)] : []);
   // A section inside another one of them is there already.
   const about = all.filter(({ref}) => !all.some(other => other.ref !== ref && other.blocks.some(block => block.ref === ref)));
-  const run = indexRun(blocks, letters);
+  const marks = marksOf(sections, others), plain = indexRun(blocks, letters);
+  const run = {...plain, rows: plain.rows.map(row => { const changed = marks.get(row.ref); return changed === undefined ? row : {...row, changed}; })};
   const indexIn = (room: number) => {
     const filling = new Filling(saved, {letters}, room), index: IndexRow[] = [];
     filling.take(run, row => { index.push(rowOf(row)); });

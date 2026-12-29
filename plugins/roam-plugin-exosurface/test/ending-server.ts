@@ -26,8 +26,17 @@ export const OVER = "exosurface-test-over-arrives";
 export interface OverArrival {
   /** Answers that the end is not kept. */
   readonly notKept: () => void;
+  /** Keeps it, then answers. */
+  readonly goOn: () => void;
 }
-type Factory = (params: unknown, ...rest: unknown[]) => { ended(ended: Ended, ctx: unknown): Promise<unknown>; over(over: Over, ctx: unknown): Promise<unknown> };
+/** Said when Exo began a turn, with a `BeganArrival`, while a test listens; else the server keeps it as ever. */
+export const BEGAN = "exosurface-test-began-arrives";
+export interface BeganArrival {
+  readonly causes: readonly string[];
+  /** Keeps it, then answers. */
+  readonly goOn: () => void;
+}
+type Factory = (params: unknown, ...rest: unknown[]) => { began(began: { readonly causes: readonly string[] }, ctx: unknown): Promise<unknown>; ended(ended: Ended, ctx: unknown): Promise<unknown>; over(over: Over, ctx: unknown): Promise<unknown> };
 
 export default defineFacet((host) => {
   const server = Symbol("server");
@@ -44,11 +53,14 @@ export default defineFacet((host) => {
         return acts.ended(ended, ctx);
       },
       over: async (over, ctx) => {
+        const { promise, resolve } = Promise.withResolvers<boolean>();
+        const isHeard = (process as EventEmitter).emit(OVER, { notKept: () => { resolve(false); }, goOn: () => { resolve(true); } } satisfies OverArrival);
+        return !isHeard || (await promise) ? acts.over(over, ctx) : { kept: false };
+      },
+      began: async (began, ctx) => {
         const { promise, resolve } = Promise.withResolvers<undefined>();
-        const isHeard = (process as EventEmitter).emit(OVER, { notKept: () => { resolve(undefined); } } satisfies OverArrival);
-        if (!isHeard) return acts.over(over, ctx);
-        await promise;
-        return { kept: false };
+        if ((process as EventEmitter).emit(BEGAN, { causes: began.causes, goOn: () => { resolve(undefined); } } satisfies BeganArrival)) await promise;
+        return acts.began(began, ctx);
       },
     };
   };

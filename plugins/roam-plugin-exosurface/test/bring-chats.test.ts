@@ -16,6 +16,7 @@ import { z } from "zod";
 import { SurfaceActs, SurfaceReport } from "../contract.ts";
 import { startSession, TOOLS } from "../demo/estimate.ts";
 import { type Answer, type ModelRequest, type Script, type ScriptedModel, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
+import { viewIn } from "../demo/view.ts";
 import { EarlierChat, PART } from "../earlier-chat/contract.ts";
 import { MyHome, MySurfaces } from "../home/contract.ts";
 import { backAgain, bringChats, surfacesOf } from "../import-bb/bring.ts";
@@ -387,6 +388,20 @@ void describe("A chat brought from BB", () => {
     await ask(quiet, "NEWWORDS first here");
     assert.equal(model.requests.length, asked + 1);
     assert.doesNotMatch(JSON.stringify([asides, model.requests.at(-1)]), OLD);
+  });
+
+  void it("is no turn of Exo's here: the first request marks nothing of what the import wrote, the next what a person changed since", async () => {
+    const session = await placed("marks");
+    // The import writes as the owner (import-bb/import.ts), after all that was said in BB.
+    const mine = await clientOf(server, await owner(server, context), session);
+    assert.ok((await mine.act(insert("trip", { type: "text", text: true, value: { as: "heading", level: 1 } }, { "": "Trip" }), insert("hotel", plain, { "": "Quirinale" }))).ok);
+    assert.deepEqual(kinds(await bring(roam, session, { marks: everyKind() })), ["brought"]);
+    const marked = () => (viewIn(model.requests.at(-1)?.view ?? "")?.index as { readonly ref: string; readonly changed?: object }[]).map(({ ref, changed }) => [ref, changed !== undefined]);
+    await ask(session, "NEWWORDS What stands here?");
+    assert.deepEqual(marked(), [["trip", false]]);
+    assert.ok((await mine.act({ do: "text", ref: "hotel", old: "Quirinale", new: "Another" })).ok);
+    await ask(session, "NEWWORDS And now?");
+    assert.deepEqual(marked(), [["trip", true]]);
   });
 
   void it("holds with a chat that was compacted or asked again before, and with a compaction after", async () => {

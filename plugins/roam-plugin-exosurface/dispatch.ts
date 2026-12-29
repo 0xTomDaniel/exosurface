@@ -297,6 +297,11 @@ export function dispatchesOf(self: RowStore) {
       const row = await tx.get(rows, { session, cause });
       return row && { kind: row.kind, ref: row.ref, ...(row.thread !== undefined && { thread: row.thread }) };
     },
+    /** The blocks an act asks about by itself, without what goes with it; none for the whole surface. */
+    askedOf: async (tx: Tx, session: SessionId, cause: CauseId): Promise<readonly string[]> => {
+      const row = await tx.get(rows, { session, cause });
+      return row?.about ?? (row === undefined || row.ref === null ? [] : [row.ref]);
+    },
     /** The blocks these acts are about, those the person selected and those they say were changed or taken back too; none for the whole surface. */
     blocksOf: async (tx: Tx, session: SessionId, causes: readonly CauseId[]): Promise<readonly string[]> => {
       const acts = await Promise.all(causes.map((cause) => tx.get(rows, { session, cause })));
@@ -503,8 +508,6 @@ const LOOK_EVERY = 250;
 const ASK_EVERY = 1_000;
 /** How long a held worker may be gone in one go before the session is let go: Pi Roam lets one that died often rest up to 10 min, and never starts one again whose start threw. */
 const LONGEST_GONE = 90_000;
-/** Pi Roam starts the acts behind a turn that was stopped or broke only with another input. */
-const GO_ON = "The turn before this one broke and is over. Answer only what is new here.";
 
 /**
  * Counts the deaths of the session's worker until `ctx` ends, by a hold: Pi Roam starts a held worker again, and each death
@@ -599,21 +602,21 @@ function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: Session
     let diedAt: CauseId | undefined;
     let atRest: EpochMs | undefined;
     let wentOn: CauseId | undefined;
-    /** Has Exo go on with the acts it has not begun, once for each that is first; answers whether it asked. */
-    const goOn = async (to: Awaited<ReturnType<typeof hold>>): Promise<boolean> => {
+    /** Has Exo go on with the acts it has not begun, once for each that is first; answers whether it is at something then. */
+    const goOn = async (): Promise<boolean> => {
       const next = await acts.next();
       if (next === undefined || next === wentOn) return false; // Asked twice for one, Pi Roam starts nothing.
-      const author = { kind: "plugin", plugin: surfacesPlugin.name, name: "Exosurface" } as const;
-      await to.send({ text: GO_ON, author, requestId: `go on: ${next}`, whenBusy: "followUp" }, root);
-      wentOn = next;
-      return true;
+      conversation ??= await talk();
+      const { did } = await conversation.goOn({ next }, root);
+      if (did === "asked") wentOn = next;
+      return did !== "nothing";
     };
     const ask = async () => {
       const looked = epochNow();
       control ??= await hold();
       if (died === STARTS) {
         await control.stop({}, root); // Answered once nothing is under way.
-        if (await goOn(control)) {
+        if (await goOn()) {
           died = 0;
           return;
         }
@@ -629,7 +632,7 @@ function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: Session
           return { kept: true, broke: false };
         });
         // A turn that a person stopped keeps what waits behind it until somebody asks for more.
-        if (!told.kept || (told.broke && (await goOn(control)))) {
+        if (!told.kept || (told.broke && (await goOn()))) {
           await sleep(ASK_EVERY, root);
           return;
         }

@@ -8,7 +8,7 @@ import { SURFACE_TOOLS, SurfaceActs, SurfaceToolsKind } from "./contract.ts";
 import { serveEarlierChatOnWorker } from "./earlier-chat/worker.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
 import { endingExtension, keepSeal, roundIn, sealTask } from "./ending.ts";
-import { Change, Comment, FoundAndSaid, GUIDE, Insert, Look, Mark, Move, Reading, Remove, Replied, Reply, Revised, SAID_LETTERS, SAYS, Search, Value, Write } from "./exo-form.ts";
+import { Change, Comment, FoundAndSaid, GUIDE, Insert, listed, LookOrList, Mark, Move, ReadingOrListing, Remove, Replied, Reply, Revised, SAID_LETTERS, SAYS, Search, Value, Write } from "./exo-form.ts";
 import { keptFromExo } from "./home/stays/exo.ts";
 import { seeingModels, serveAsking } from "./naming/worker.ts";
 import { surfacesPlugin } from "./plugin.ts";
@@ -59,11 +59,18 @@ export default defineFacet((host) => {
       defineTool({
         name: agentTool(SurfaceToolsKind.name, "read"),
         description: SAYS.read,
-        parameters: Look,
-        structuredOutputSchema: Reading,
+        parameters: LookOrList,
+        structuredOutputSchema: ReadingOrListing,
         replay: "safe",
-        execute: async (asked: Static<typeof Look>, _api, context) =>
-          answered(await chord(async (ctx) => (await actsOf(runtime.value.session, ctx)).read(asked, ctx), context)),
+        execute: async ({ versions, ...asked }: Static<typeof LookOrList>, _api, context) => {
+          const { after, day, ...of } = asked;
+          if (versions === undefined ? day !== undefined : Object.keys(of).length > 0)
+            throw invalid("args", "`versions` goes with `day` and `after` alone, and `day` with it: read({versions: true}) lists them, and read({version}), with `ref` or `from` for a section, reads one.");
+          return answered(await chord(async (ctx) => {
+            const acts = await actsOf(runtime.value.session, ctx);
+            return versions === undefined ? acts.read({ ...of, ...(after !== undefined && { after }) }, ctx) : listed(await acts.versions({ ...(after !== undefined && { after }), ...(day !== undefined && { day }) }, ctx));
+          }, context));
+        },
       }),
       defineTool({
         name: agentTool(SurfaceToolsKind.name, "search"),
@@ -74,9 +81,9 @@ export default defineFacet((host) => {
         execute: async ({ words, after }: Static<typeof Search>, api, context) => {
           const cursor = cursorIn(after, words);
           const asking = <Told>(send: (acts: Acts, ctx: ActsCtx) => Promise<Told>) => chord(async (ctx) => send(await actsOf(runtime.value.session, ctx), ctx), context);
-          const said = () => saidWith(words, SAID_LETTERS, (asked) => asking((acts, ctx) => acts.said(asked, ctx)), api, context, cursor);
+          const said = () => saidWith(words, SAID_LETTERS, { comments: (asked) => asking((acts, ctx) => acts.said(asked, ctx)), whoAnswered: (requests) => asking((acts, ctx) => acts.whoAnswered({ requests }, ctx)) }, api, context, cursor);
           // Each part goes on with one of the two. The surface is not searched for more of what was said: Exo would be seen to read there.
-          if (cursor !== undefined) return answered({ matches: [], next: null, ...(await said()) });
+          if (cursor !== undefined) return answered({ matches: [], next: null, before: { found: [], next: null }, ...(await said()) });
           const found = await asking((acts, ctx) => acts.search({ words, ...(after !== undefined && { after }) }, ctx));
           return answered({ ...found, said: after === undefined ? (await said()).said : { found: [], next: null } });
         },
