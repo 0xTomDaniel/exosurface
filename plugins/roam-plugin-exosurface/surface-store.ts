@@ -480,10 +480,10 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       for await (const { body } of tx.rows(removed, query(Removed).where((row) => and(eq(row.session, session), gt(row.revision, since))))) rows.removed.push(parsed(body));
       return whole(changes({ head, order: order === undefined ? undefined : parsed(order.body), ...rows }, since, wordsIn(session, (place) => words.get(nameOf(place)) ?? "")));
     };
-    /** Every operation after `revision`, the oldest first. By by_revision. */
-    const operationsAfter = async (tx: ServerTx, session: SessionId, revision: number): Promise<OperationRow[]> => {
+    /** Every operation after `revision`, up to `to`, the oldest first. By by_revision. */
+    const operationsAfter = async (tx: ServerTx, session: SessionId, revision: number, to = Number.MAX_SAFE_INTEGER): Promise<OperationRow[]> => {
       const later: OperationRow[] = [];
-      const since = query(Operations).where((row) => and(eq(row.session, session), gt(row.revision, revision)));
+      const since = query(Operations).where((row) => and(eq(row.session, session), gt(row.revision, revision), lte(row.revision, to)));
       for await (const row of tx.rows(operations, since)) later.push(parsed(row.body) as OperationRow);
       return later.sort((one, two) => one.revision - two.revision);
     };
@@ -806,12 +806,9 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       const last = "round" in of ? await tx.get(rounds, { session, round: of.round })
         : (await tx.page(rounds, query(Rounds).where((row) => and(eq(row.session, session), lt(row.round, of.before))).orderBy((row) => row.round, "desc"), 1)).items[0];
       if (last === undefined) return undefined;
-      // By by_revision. A version recorded then has that revision too, and changed nothing.
-      for await (const { body } of tx.rows(operations, query(Operations).where((row) => and(eq(row.session, session), eq(row.revision, last.changed))))) {
-        const { changed } = parsed(body) as OperationRow;
-        if (changed.length > 0) return { round: last.round, refs: changed.map(({ ref }) => ref) };
-      }
-      return undefined;
+      // A version recorded then has that revision too, and changed nothing.
+      const its = (await operationsAfter(tx, session, last.changed - 1, last.changed)).find(({ changed }) => changed.length > 0);
+      return its && { round: last.round, refs: its.changed.map(({ ref }) => ref) };
     };
     const othersChanged = async (tx: ServerTx, session: SessionId, since: number): Promise<OthersChange[]> => {
       const all: OthersChange[] = [];
@@ -984,12 +981,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
           return { ...listed, acts: new Map(acts.map((act) => [act.cause, act])) };
         }, ctx),
       steps: (session, ctx) => versions.steps(session, (use) => self.tx(use, ctx)),
-      operationsIn: (session, after, to, ctx) => self.tx(async (tx) => {
-        const its: OperationRow[] = [];
-        // By by_revision.
-        for await (const { body } of tx.rows(operations, query(Operations).where((row) => and(eq(row.session, session), gt(row.revision, after), lte(row.revision, to))).orderBy((row) => row.revision))) its.push(parsed(body) as OperationRow);
-        return its;
-      }, ctx),
+      operationsIn: (session, after, to, ctx) => self.tx((tx) => operationsAfter(tx, session, after, to), ctx),
       gone: (session, ref, ctx) => self.tx(async (tx) => (await removedRow(tx, session, ref)) ?? null, ctx),
       operation: (session, author, id, ctx) => self.tx((tx) => operationIn(tx, session, author, id), ctx),
     };
