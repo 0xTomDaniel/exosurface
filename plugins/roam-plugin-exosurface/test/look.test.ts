@@ -7,14 +7,14 @@ import { BACKGROUND_CONTEXT as context, PluginError, type SessionId } from "@ear
 import { type PagePerson, type TestServer } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../contract.ts";
 import { SurfaceDocument } from "../document-contract.ts";
-import { dataIn, PRESS, startSession, turnsOf } from "../demo/estimate.ts";
+import { PRESS, startSession, turnsOf } from "../demo/estimate.ts";
 import { PLUGIN_FOLDER } from "../demo/plugin-folder.ts";
 import { type ScriptedModel, scriptedModel } from "../demo/scripted-model.ts";
 import type { BlockBody } from "../editor/blocks.ts";
 import { insert, plain } from "./every-kind.ts";
 import { wholeServer } from "./lean-server.ts";
 import { storedRows } from "./stored.ts";
-import { clientOf, exoOf, personAt } from "./support.ts";
+import { clientOf, exoOf, personAt, namedAct } from "./support.ts";
 
 interface Change {
   readonly ref?: string;
@@ -276,7 +276,7 @@ for (const [kind, about] of [["comment", { ref: "museum", thread: "t-both" }], [
     assert.match(press, PRESS);
     assert.match(both, /kind="person"/);
     assert.match(both, /Too late\?/);
-    assert.deepEqual(dataIn(both, "surface-act"), { act: "both", kind, ...about });
+    assert.deepEqual(namedAct(both), { act: "both", kind, ...about });
     assert.deepEqual(changesIn(both), [
       { ref: "museum", type: "item", how: "changed", before: { value: { fields: { when: { time: "10:00" } } } }, now: { value: { fields: { when: { time: "11:30" } } }, words: { "": "Museum" } } },
     ]);

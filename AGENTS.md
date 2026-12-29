@@ -6,6 +6,8 @@ Existing native BB plugin, not a standalone CLI. Pilot migration scope and remai
 
 Before you build or propose anything a person sees, or any way to the chat: [ADR 0009](docs/adr/0009-the-surface-is-the-conversation-the-chat-is-a-record.md).
 
+Before you add anything Exo reads: is it Standing, Said or Now ([ADR 0011](docs/adr/0011-what-exo-sees-now-is-never-kept.md))? Now (view, index, date and time) is a render given to `plugins/roam-plugin-exosurface/present.ts`; the test that holds it: that plugin's `test/turn-view.test.ts`.
+
 Repo skills: typescript, pnpm, nodejs, verify-app
 
 ## Commands

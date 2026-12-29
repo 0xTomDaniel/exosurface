@@ -26,6 +26,8 @@ const path = arr(str());
  * back past 40,000 letters (10,000 tokens, four letters each), and one script may give back a read and a search.
  */
 export const LETTERS = 18_000;
+/** The letters of a search's answer that are left for what was said (`Said`); what stands on the surface has the rest. */
+export const SAID_LETTERS = 6_000;
 /** Where an answer goes on: the `next` of the part before. */
 const after = opt(str());
 /** What each part says of the whole: where it goes on, null at its end, and whether the surface changed since the first part, whose `revision` each part has. */
@@ -46,7 +48,12 @@ export const Reading = obj({
   ...on,
 });
 export const Search = obj({ words: str(), after });
-export const Found = obj({ revision, ...on, matches: arr(obj({ ref: str(), slot: opt(str()), section: nullable(str()), path, excerpt: str() })) });
+const found = { revision, ...on, matches: arr(obj({ ref: str(), slot: opt(str()), section: nullable(str()), path, excerpt: str() })) };
+export const Found = obj(found);
+/** What was said here with the words sought, the newest first: `entry` is its number in Pi Roam's history, and a comment of Exo's has its `thread` instead. `some`: nothing has all the words, and these have the most of them. */
+export const Said = obj({ found: arr(obj({ entry: opt(int()), thread: opt(str()), blockGone: opt(lit(true)), who: str(), at: str(), words: str() })), some: opt(lit(true)), next: nullable(str()) });
+/** All that a search gives Exo: what the surface's live document found, and what its worker did. */
+export const FoundAndSaid = obj({ ...found, said: Said });
 /** Which act of the round a change is for, by the id Exo got it with. */
 const answers = opt(str());
 /** What a change comes with beside itself. */
@@ -126,11 +133,18 @@ export function writtenBack(parts: Static<typeof Write>["parts"]): { readonly ok
   return { ok: true, seen: Math.min(...parts.map(({ revision }) => revision)), sections: [...sections].map(([ref, { blocks }]) => ({ ref, blocks })), parts: marked };
 }
 
-/** Where an answer goes and how a turn ends: told at the start of every turn an act on the surface began, and in the guide. */
+/** Where an answer goes and how a turn ends: told with the surface in every request (view-now.ts), and in the guide. */
 const ANSWER =
   "The person sees only the surface, never the Chat. Answer on the surface, a comment with reply; once it stands there, end the turn without any words.";
-/** What a turn starts with, as Exo reads it: `start` in the letters that are left for it of one answer. */
-export const starting = (start: (letters: number) => Start) => ({ answer: ANSWER, ...start(LETTERS - JSON.stringify({ answer: ANSWER }).length) });
+/** Whom to ask for what is long ago: told where `ANSWER` is, as Pi Roam's own words name only its history search, which lacks what a person said on a surface (#709). */
+const FINDS = "search({words}): what stands or was ever said here, with dates.";
+/** The letters beside what the server gives: what present.ts says first, `now` and the tags. */
+const AROUND = 500;
+/** The view as Exo reads it (view-now.ts gives it anew for each request): `start` in the letters that are left for it of one answer. */
+export const starting = (start: (letters: number) => Start) => {
+  const told = { answer: ANSWER, find: FINDS };
+  return { ...told, ...start(LETTERS - AROUND - JSON.stringify(told).length) };
+};
 
 const byName = ({ author, text }: Message) => ({ by: author.kind === "exo" ? "Exo" : author.name, text });
 /** What Exo reads with a comment: the messages of its thread before it, and how each other open thread on the block began. */
@@ -141,7 +155,7 @@ export const threadWritten = (before: readonly Message[], others: readonly Messa
 
 const PARTS =
   "An answer holds one part of what is long: while `next` is not null there is more, so ask the same again with `after` set to it. `changed`: the surface changed since the first part, so what you read of it may be old; `revision` stays the first part's.";
-const REVISION = "`revision` is that of the answer that gave you the blocks you name here, your turn's start, a read or your own change, not of your latest answer and never of a search; the lowest when they are several, 0 on an empty surface.";
+const REVISION = "`revision` is that of the answer that gave you the blocks you name here, the `<surface>` at the end of the request, a read or your own change, not of your latest answer and never of a search; the lowest when they are several, 0 on an empty surface.";
 const ANSWERS = "`answers`: with several acts in your turn, the `act` in the `surface-act` of the one this is for; the first that is not over when left out.";
 const WHY = "`why`: a few words for the person, at most 100 letters, when the reason is not plain from the change itself.";
 const REFUSED = "One that is kept, gone or changed by someone since is refused, and then nothing is changed: read it anew, with read({from: ref}), for its words and a new `revision`.";
@@ -150,12 +164,13 @@ export const SAYS = {
   read:
     "Reads one section as it is saved now: a heading and everything under it. `ref` is the heading's or any block's in it; `from` instead starts at that block, as for a match far down. With neither: `index`, every section's ref, heading path and level, then what stands before the first heading. " +
     "It answers the surface's revision, the blocks in reading order, each with its ref, type, value, parent, words and `priority` where it has one, and in `keep` what is kept among them or around them. " +
-    `${PARTS} The same goes for each section your turn started with, by its own \`next\` and \`ref\`, no \`ref\` where it is null, and for its index, by the \`next\` beside it and no \`ref\`. One with \`from\` starts at that block, which your act is about: a read without \`after\` gives it from its beginning. \`sectionsLeft\` is how many more there was no room for. ` +
-    "Only a block too long for one answer, or the one your act is about where it is too long for its place in your turn's start, is cut inside: `cut` says how far of `of` this piece goes, and the next piece follows; `valueText` is a piece of its value as JSON. " +
+    `${PARTS} The same goes for each section in the \`<surface>\` at the end of the request, by its own \`next\` and \`ref\`, no \`ref\` where it is null, and for its index, by the \`next\` beside it and no \`ref\`. One with \`from\` starts at that block, which your act is about: a read without \`after\` gives it from its beginning. \`sectionsLeft\` is how many more there was no room for. ` +
+    "Only a block too long for one answer, or the one your act is about where it is too long for its place in the `<surface>` at the end of the request, is cut inside: `cut` says how far of `of` this piece goes, and the next piece follows; `valueText` is a piece of its value as JSON. " +
     "In a path \"…\" stands for what was left out; a heading's whole words are in its block. " +
     "`version` reads the surface as it once was instead: a `surface-changes` names the one its changes were recorded in. Alone it gives every block of it in reading order, with `ref` or `from` that section of it; it never changes, `keep` and `priority` are not in it, and it is no ground for a change, by its `revision` or by `write`: read what is there now first.",
   search:
-    "Finds words anywhere on the surface as it is saved now, in headings and content, folded ones too, upper and lower case alike. Each match has the block's `ref`, the `section` it is in, its heading path and an excerpt; read({from: ref}) gives what stands there, and the `revision` to change it with: a search's is for no change. " + PARTS,
+    "Finds words on the surface and in what was said here. `matches`: where they stand on the surface as it is saved now, one after the other as you wrote them, in headings and content, folded ones too, upper and lower case alike. Each match has the block's `ref`, the `section` it is in, its heading path and an excerpt; read({from: ref}) gives what stands there, and the `revision` to change it with: a search's is for no change. " +
+    "`said`: what people said here, on the surface and before it in BB, and what you answered there in words or in comments and replies on the surface; also long ago, the newest first, each with who, `at` and an excerpt. `at` is the person's day and time then, by the clock of the machine Pi runs on, and its offset: tell them the day as it stands there, and the offset only when they ask. Each has all the words, anywhere and also inside longer ones; `some`: none has them all, these have the most. Only words as they were said are found: try others, also in the person's other language. tools.pi__context__tools__read({mode: \"items\", entries: [entry], around: 2}) gives what was said around it. A comment of yours has its `thread` in place of `entry`, and `blockGone` when its block is no longer on the surface; one that was taken back is not found. `said` has its own `next`. " + PARTS,
   insert:
     `Puts new blocks on the surface, all or none, each in the last place under \`parent\` (none: the surface itself) or before its child \`before\`. ${REVISION} ${ANSWERS} ${WHY} ` +
     "A block has a new ref (1 to 80 letters, digits, - or _), a type, a value, and in `words` each text it has by slot, \"\" for its main words; an empty text is \"\". " +
@@ -175,7 +190,7 @@ export const SAYS = {
   mark:
     "Keeps blocks and sets how much they matter, all or none; nothing moves. `keep`: \"words\" keeps a block's words and place, \"value\" its value too, null stops keeping it. Keep only what the person clearly relies on. " +
     `What a person kept is not yours to stop keeping: that is refused. \`priority\`: "high", "medium" or "low", null takes it away. What you leave out stays. ${REVISION} ${ANSWERS} ${WHY}`,
-  comment: `Begins a new comment on the block \`ref\`, also a kept one: for what the person should know or decide there, not for a change you can make. It answers a finished change or a request, never a person's comment: use reply in its thread for that. ${ANSWERS}`,
+  comment: `Begins a new comment on the block \`ref\`, also a kept one: for what the person should know or decide there, not for a change you can make. It answers a finished change or a request, never a person's comment: use reply in its thread for that. A request about the whole surface names no block: begin it on the block nearest to what was asked, or insert the answer as a block. ${ANSWERS}`,
   reply: "Puts your answer in a comment thread, where the person asked. `thread` is the one named in the comment's `surface-act`: with several comments, reply in each one's own.",
 } as const;
 
@@ -184,5 +199,5 @@ export const SAYS = {
  * shows and only names the call that gives them.
  */
 export const GUIDE =
-  `${ANSWER} Make the smallest change that helps. When a finished change needs nothing, change nothing. Show, do not tell: a table, a timeline. ` +
-  "Keep the person's words unless asked. read({ref}): a section, read({}): the index, search({words}). Refused? Read.";
+  `${ANSWER} search({words}): what was said. Make the smallest change that helps. When a finished change needs nothing, change nothing. Show, do not tell: table, timeline. ` +
+  "Keep the person's words unless asked. read({ref}): section, read({}): index. Refused? Read.";

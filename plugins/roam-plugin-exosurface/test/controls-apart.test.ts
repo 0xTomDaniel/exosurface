@@ -102,7 +102,7 @@ void it("Exo gets none of them with a comment, a press or a finished change, nor
   await hers.clickLine("rest");
   await got("<surface-changes>");
   const heard = (model.requests.at(-1)?.messages ?? []);
-  const told = heard.slice(heard.findIndex((message) => wordsOf(message).includes("Is it open?"))).filter(({ role }) => role !== "assistant").map(wordsOf);
+  const told = [...heard.slice(heard.findIndex((message) => wordsOf(message).includes("Is it open?"))).filter(({ role }) => role !== "assistant").map(wordsOf), ...model.requests.slice(from).map(({ view = "" }) => view)];
   assert.match(told.join("\n"), /Is it open\?[^]*Tram 28[^]*Museum at ten sharp/, "a comment, the surface, and the change");
   for (const name of names) assert.ok(!told.some((words) => words.includes(name)), `${name}: ${told.join("\n")}`);
   assert.deepEqual(hers.errors(), []);
