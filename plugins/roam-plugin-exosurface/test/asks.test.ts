@@ -10,7 +10,7 @@ import { askedOn, askingPlugin, asksSignIn, hotels, runs, takesBack, writes } fr
 import { SurfaceActs } from "../contract.ts";
 import { PLUGIN_FOLDER } from "../demo/plugin-folder.ts";
 import { type Answer, scriptedModel } from "../demo/scripted-model.ts";
-import { commenter } from "./comments/screen.ts";
+import { commenter, NUMBER_OF } from "./comments/screen.ts";
 import { insert, plain } from "./every-kind.ts";
 import { line } from "./folding-hands.ts";
 import { wholeServer } from "./lean-server.ts";
@@ -478,6 +478,18 @@ async function commenting() {
     await browser.wait(`${find} !== undefined && ${find} !== null`);
     await browser.evaluate(`${find}.click()`);
   };
+  // Counts the page's reads of the transcript that were answered: only then it knows whose question it was.
+  await browser.evaluate(`{
+    ${NUMBER_OF}
+    const { send } = WebSocket.prototype, heard = new WeakSet(), reads = new Set();
+    window.readsOver = 0;
+    WebSocket.prototype.send = function (data) {
+      if (!heard.has(this)) this.addEventListener("message", (event) => { if (reads.delete(numberOf(event.data, 8))) window.readsOver += 1; });
+      heard.add(this);
+      if (/"maxEntry"/.test(new TextDecoder().decode(data))) reads.add(numberOf(data, 3));
+      send.call(this, data);
+    };
+  }`);
   const texts = (which: string) => `JSON.stringify([...document.querySelectorAll(${JSON.stringify(which)})].map((one) => one.textContent))`;
   return {
     ...his,
@@ -495,12 +507,19 @@ async function commenting() {
       await open();
       await press(answer);
       await closed();
+      await browser.evaluate("window.readsOver = 0");
       if (on !== undefined) await click(button(`Comments on ${on}`));
     },
     /** Waits until the open comments have this receipt, and under it what became of what Exo asked there. */
     told: async (receipt: string, ...asked: readonly string[]) => {
       await browser.wait(`${texts(".thread .rec:not(.asked)")} === ${JSON.stringify(JSON.stringify([receipt]))}`);
       await browser.wait(`${texts(".thread .rec.asked")} === ${JSON.stringify(JSON.stringify(asked))}`);
+    },
+    /** That the comments just opened have this receipt and nothing under it, once whose question it was has been read and drawn. */
+    toldAlone: async (receipt: string) => {
+      await browser.wait("window.readsOver > 0");
+      await browser.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
+      assert.deepEqual(await browser.evaluate(texts(".thread .rec")), JSON.stringify([receipt]));
     },
   };
 }
@@ -546,7 +565,7 @@ void it("rule: a comment whose question got a no says so under Seen, and under D
 
 void it("rule: a no to what another act asked, or a turn that began by itself, stands under no comment that waited meanwhile", { skip }, async () => {
   assert.ok(roam);
-  const { window, browser, click, sends, answers, told, says, rests } = await commenting();
+  const { window, browser, click, sends, answers, told, toldAlone, says, rests } = await commenting();
   const RUN = "Run: touch booking.txt";
   const first = held(runs("touch booking.txt"));
   roam.plays(first.waits, { say: "" }, writes("hotel", "Hotel: one"));
@@ -557,7 +576,7 @@ void it("rule: a no to what another act asked, or a turn that began by itself, s
   first.go();
   await says(`Exo asks you: ${RUN} · 1 more request waits its turn.`);
   await answers("No", "Hotel: one");
-  await told("Done in under a minute");
+  await toldAlone("Done in under a minute");
   await rests();
 
   roam.plays(asksSignIn(roam.unused[1]), { say: "" });
@@ -572,6 +591,6 @@ void it("rule: a no to what another act asked, or a turn that began by itself, s
   itself.go();
   await says(`Exo asks you: ${RUN}`);
   await answers("No", "Hotel: two");
-  await told("Done in under a minute");
+  await toldAlone("Done in under a minute");
   assert.deepEqual([browser.errors, roam.server.errors], [[], []]);
 });
