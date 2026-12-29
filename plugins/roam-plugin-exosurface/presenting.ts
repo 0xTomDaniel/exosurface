@@ -45,7 +45,7 @@ export const showingThings = (isSurface: (context: Context) => Promise<boolean>,
       section("showing-things", async ({ conversationId }, context) => {
         if (conversationId !== (await main(context))) return undefined;
         try {
-          isOne ||= await isSurface(context);
+          if (isOne !== true) isOne = await isSurface(context);
         } catch (error) {
           if (context.abortSignal?.aborted === true) throw error;
         }

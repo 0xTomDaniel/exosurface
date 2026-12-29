@@ -23,12 +23,13 @@ import { owner, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs, SurfaceReport } from "../contract.ts";
 import { LEFT_OUT } from "../test/lean-server.ts";
 import { opened } from "../test/support.ts";
+import { SurfaceThreads } from "../surface-threads-contract.ts";
 import { chooseModel } from "../test/support/roam-window.ts";
 import { requireChromium } from "./chromium.ts";
 import { closing, limited, runDemo } from "./limits.ts";
 import { wholePicture } from "./picture.ts";
 import { PLUGIN_FOLDER } from "./plugin-folder.ts";
-import { type Case, CASES, type Check } from "./replay-cases.ts";
+import { type Case, CASES, type Check, type Done } from "./replay-cases.ts";
 import { type Door, doorTo, EXOS } from "./replay-model.ts";
 import { NARROW, openSurface, WIDE } from "./surface-page.ts";
 
@@ -61,15 +62,18 @@ if (Object.keys(cases).length === 0 || model === undefined || count === undefine
 const level = thinking;
 
 /** What Exo called, in its own words: the scripts it ran and what it said beside them. */
-const callsOf = (door: Door): readonly object[] =>
-  door.exchanges.flatMap(({ output }) => (output as readonly { type?: string; name?: string; arguments?: string; content?: readonly { text?: string }[] }[]).flatMap((item): readonly object[] => {
+const callsOf = (exchanges: Door["exchanges"]): readonly object[] =>
+  exchanges.flatMap(({ output }) => (output as readonly { type?: string; name?: string; arguments?: string; content?: readonly { text?: string }[] }[]).flatMap((item): readonly object[] => {
     if (item.type === "function_call") return [{ calls: item.name, with: JSON.parse(item.arguments ?? "null") as unknown }];
     return item.type === "message" ? [{ says: (item.content ?? []).map(({ text }) => text ?? "").join("") }] : [];
   }));
 
 /** Runs one case and keeps what it left in `folder`. */
-async function played(called: string, { surface, acts, checks }: Case, door: Door, folder: string): Promise<readonly Check[]> {
+async function played(called: string, { surface, acts, checks, zone }: Case, door: Door, folder: string): Promise<readonly Check[]> {
   const json = (file: string, what: unknown) => { writeFileSync(join(folder, file), `${JSON.stringify(what, null, 1)}\n`); };
+  // The server's worker, whose clock Exo's times go by, takes it from here.
+  if (zone === undefined) delete process.env["TZ"];
+  else process.env["TZ"] = zone;
   const server = await testServer({ plugins: [resolve(line.plugins)], leaveOut: WITHOUT }, context);
   const closeServer = closing("Pi Roam", () => server.close(context));
   try {
@@ -93,26 +97,45 @@ async function played(called: string, { surface, acts, checks }: Case, door: Doo
       await opened(host, page.session, "a page");
       const open: string[] = [];
       const rest = () => limited(`Exo to be done with ${called}`, async () => {
-        while (door.stopped === undefined && !open.every((cause) => report.exo.value.causes.some((one) => one.cause === cause && one.ended !== undefined))) await sleep(100);
+        const isOver = () => {
+          const { causes } = report.exo.value;
+          // An act that ended leaves the report when a later one in its place ends, so only the last must stand there.
+          return open.length === 0 || (causes.some(({ cause }) => cause === open.at(-1)) && causes.every(({ cause, ended }) => !open.includes(cause) || ended !== undefined));
+        };
+        while (door.stopped === undefined && !isOver()) await sleep(100);
         if (door.stopped !== undefined) throw new Error(door.stopped);
       }, undefined, ACT_MS);
-      for (const [at, { after, ask }] of acts.entries()) {
-        await (after === "rest" ? rest() : sleep(after));
+      const earlier: Done["earlier"][number][] = [];
+      const sent: Door["exchanges"][number][] = [];
+      const keep = () => {
+        json("calls.json", callsOf([...sent, ...door.exchanges]));
+        json("requests.json", [...sent, ...door.exchanges]);
+      };
+      for (const [at, { after, ask, on }] of acts.entries()) {
+        try { await (after === "rest" ? rest() : sleep(after)); } finally { if (at > 0) keep(); }
+        if (at > 0) {
+          const { blocks } = await page.exo.read();
+          earlier.push(blocks);
+          json(`after-${String(at)}.json`, blocks);
+          await picture(`after-${String(at)}`);
+          sent.push(...door.exchanges);
+        }
         door.ask(called);
         const cause = `ask-${String(at + 1)}`;
-        // As the circle does it, the words stand on the surface too.
-        const told = await person.request({ cause, page: "a page", text: ask, ref: null, line: { ref: `asked-${String(at + 1)}`, parent: null, before: null } }, context);
+        // As the circle does it, the words of a request stand on the surface too.
+        const told = on === undefined
+          ? await person.request({ cause, page: "a page", text: ask, ref: null, line: { ref: `asked-${String(at + 1)}`, parent: null, before: null } }, context)
+          : await person.comment({ cause, page: "a page", message: `asked-${String(at + 1)}`, text: ask, on: { block: on, thread: `thread-${String(at + 1)}` } }, context);
         if (!told.ok) throw new Error(told.say);
         open.push(cause);
       }
-      try { await rest(); } finally {
-        json("calls.json", callsOf(door));
-        json("requests.json", door.exchanges);
-      }
+      try { await rest(); } finally { keep(); }
       const { blocks } = await page.exo.read();
       json("after.json", blocks);
       await picture("after");
-      const found = checks(blocks);
+      const { messages } = await host.get(SurfaceThreads, params, context);
+      json("threads.json", messages.value);
+      const found = checks({ blocks, earlier, said: messages.value.filter(({ author }) => author.kind === "exo").map(({ text }) => text) });
       json("checks.json", found);
       return found;
     } finally {
