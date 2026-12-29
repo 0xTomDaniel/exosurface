@@ -30,6 +30,7 @@ import { closing, limited } from "./limits.ts";
 import { PAGE_WORDS } from "./page-words.ts";
 import { PLUGIN_FOLDER } from "./plugin-folder.ts";
 import { type Answer, type ModelRequest, type Script, type ScriptedModel, scriptedModel, wordsOf } from "./scripted-model.ts";
+import { withoutView } from "./view.ts";
 
 /** What code called at Pi Roam's server or from a client gets. */
 type RoamCtx = Parameters<Parameters<OpenedPage["server"]["host"]["root"]>[0]>[0];
@@ -58,8 +59,8 @@ interface PressRead {
 export const PRESS = /<surface-press>(.*?)<\/surface-press>/s;
 /** The data `tag` in the words Exo got for an act, or null. */
 export const dataIn = (words: string, tag: string): unknown => JSON.parse(new RegExp(`<${tag}>(.*?)</${tag}>`, "s").exec(words)?.[1] ?? "null");
-/** The act itself in the words Exo got for it, without the section and the index that go with it. */
-export const actIn = (words: string): string => words.replace(/<(surface|surface-changes)>.*?<\/\1>/gs, "");
+/** The act itself in the words Exo got for it, without the view of the surface that goes with it, which older builds kept as `surface-start`. */
+export const actIn = (words: string): string => withoutView(words).replace(/<(surface-start|surface-changes)>.*?<\/\1>/gs, "");
 
 /** Exo writes `total` on the surface. */
 export function drawTotal(total: string): Answer {
