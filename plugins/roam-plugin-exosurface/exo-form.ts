@@ -199,5 +199,5 @@ export const SAYS = {
  * shows and only names the call that gives them.
  */
 export const GUIDE =
-  `${ANSWER} search: what was said. Make the smallest change that helps. When a finished change needs nothing, change nothing. Show, do not tell: a table, a timeline. ` +
-  "Keep the person's words unless asked. read({ref}): a section, read({}): the index. Refused? Read.";
+  `${ANSWER} search({words}): what was said. Make the smallest change that helps. When a finished change needs nothing, change nothing. Show, do not tell: table, timeline. ` +
+  "Keep the person's words unless asked. read({ref}): section, read({}): index. Refused? Read.";
