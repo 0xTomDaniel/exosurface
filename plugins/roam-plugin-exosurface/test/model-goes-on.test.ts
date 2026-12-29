@@ -15,6 +15,7 @@ import { follow, words } from "../demo/report-follower.ts";
 import type { Answer } from "../demo/scripted-model.ts";
 import { eventually } from "./rounds.ts";
 import { PACKAGE, pluginsWith } from "./start-server.ts";
+import { storedRows } from "./stored.ts";
 import { providerOf } from "./support/compaction.ts";
 import { inserts, isOver, twoModels } from "./support/two-models.ts";
 
@@ -236,6 +237,27 @@ void it("a server that stops between the end of a silent request and going on go
   assert.deepEqual(words(await surface.ends("a")), ["done"]);
   assert.deepEqual(await surface.lines(), ["one", "two"]);
   await until((await surface.held()).lines, (lines) => lines.length > 0, within("the line", context));
+  assert.deepEqual(await surface.told(), [{ why: "silent", from: "other", to: "start" }]);
+});
+
+void it("a server that stops between a press and the end of the silent request leaves a button that works", async () => {
+  const surface = await roam.surfaceOn("other");
+  roam.answers["other"] = [new Promise<Answer>(() => undefined), new Promise<Answer>(() => undefined)];
+  await surface.ask("a");
+  const silent = async () => until((await surface.held()).silent, (now) => now !== null, within("the silence", context));
+  const { task = 0 } = (await silent()) ?? {};
+  // A worker that stands still ends no request: the press has its row and nothing more.
+  const now = (await roam.server.workers(context))[surface.session];
+  assert.ok(now?.status === "running");
+  process.kill(now.pid, "SIGSTOP");
+  (await surface.held()).goOn({ task }, context).catch(() => undefined);
+  await eventually("the row of the press", () => storedRows(roam.server.dataDir, surface.session).has(`lines model ${String(task)}`));
+  process.kill(now.pid, "SIGKILL");
+  await roam.restart();
+  const again = await silent();
+  assert.deepEqual([again?.from, again?.to], ["other", "start"]);
+  assert.deepEqual(await (await surface.held()).goOn({ task: again?.task ?? 0 }, context), { went: true });
+  await surface.ends("a");
   assert.deepEqual(await surface.told(), [{ why: "silent", from: "other", to: "start" }]);
 });
 

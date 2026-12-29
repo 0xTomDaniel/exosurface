@@ -107,7 +107,11 @@ export function serveWayBack(host: ServerHost): void {
         return false;
       }
       const exo = await agentOf(session, server);
-      if (!isDeepStrictEqual(exo.model, what.to)) await exo.choose(what.to);
+      if (!isDeepStrictEqual(exo.model, what.to)) {
+        // Its turn went on only after its model was chosen.
+        if (mayWait) return false;
+        await exo.choose(what.to);
+      }
       const { went: now, before: already } = await (await server.get(ExoConversation, { session })).wentOn({ task: what.task, model: what.to }, server);
       // Sent on by a server that stopped before it could say so here.
       const went = now || already;
@@ -145,8 +149,8 @@ export function serveWayBack(host: ServerHost): void {
       }, ctx),
       goOn: ({ session, task }, ctx) => inTurn(session, async (server) => {
         const now = silent.value[session];
-        // A second press, before the worker has told that the silence is over.
-        if (now?.task !== task || (await rowsOf(session, server)).some(({ what }) => what.do === "wentOn" && what.task === task)) return false;
+        // A second press, before the worker has told that the silence is over. A row still open is of a server that stopped before it ended the request.
+        if (now?.task !== task || (await rowsOf(session, server)).some(({ what }) => what.do === "wentOn" && what.task === task && what.went !== undefined)) return false;
         const { model: own } = await agentOf(session, server);
         if (own === null) return false;
         const to = await instead(session, own, server);
