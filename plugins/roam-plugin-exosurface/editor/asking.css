@@ -1,6 +1,6 @@
 /* Exo's field, asking.tsx, in the colors of page.css: the circle, or what it opens up into, in its place in the foot. Between and beside its parts it takes no clicks from the surface. */
 @scope (.exo-editor){
-.asking{display:flex;justify-content:center;padding-bottom:calc(20px + var(--under,0px));pointer-events:none}
+.asking{display:flex;flex-direction:column;align-items:center;padding-bottom:calc(20px + var(--under,0px));pointer-events:none}
 .asking .go{padding:0;border:0;border-radius:50%;background:none;pointer-events:auto}
 .asking .circle{display:block}
 /* On the circle itself, whose shadow would cover it. */

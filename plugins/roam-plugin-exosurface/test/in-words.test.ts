@@ -171,7 +171,7 @@ void it("rule: words that answer a finished change are at the foot too, once for
   await finishes("line-7");
   await finishes("line-8");
   await pass(10_000);
-  await bar("Exo is looking at your change…");
+  await on.wait('document.querySelector(".asking .doing p")?.textContent === "Looking at your change"');
   // A second act that the same words answer.
   await on.pressBlock("go");
   const { causes } = await report.hears("the look and the press, both kept", (now) => ["edit", "press"].every((kind) => now.causes.some((one) => one.kind === kind && one.ended === undefined)));

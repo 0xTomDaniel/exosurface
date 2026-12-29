@@ -5,6 +5,7 @@ import { mayLive } from "../../access.ts";
 import { dispatchesOf } from "../../dispatch.ts";
 import { openPagesOf } from "../../open-page.ts";
 import { cursorsOf } from "../../exo-cursor.ts";
+import { doingsOf } from "../../exo-doing.ts";
 import { pausesOf } from "../../pause.ts";
 import { surfacesPlugin } from "../../plugin.ts";
 import type { ServerTx } from "../../server-host.ts";
@@ -26,7 +27,7 @@ const rowsOf = (self: RowsSelf) => {
   const threads = threadsOf(self);
   return {
     pages,
-    live: { ...pages.live, ...cursorsOf(self).live, ...pauses.live, ...dispatches.live, undelivered: turns.undelivered, ...threads.live },
+    live: { ...pages.live, ...cursorsOf(self).live, ...doingsOf(self).live, ...pauses.live, ...dispatches.live, undelivered: turns.undelivered, ...threads.live },
     put: (tx: ServerTx, session: SessionId, id: string) => { tx.put(notes, { session, id }); },
     forget: async (tx: ServerTx, session: SessionId) => {
       for (const rows of [pages, pauses, dispatches, turns, threads]) rows.forget(tx, session);

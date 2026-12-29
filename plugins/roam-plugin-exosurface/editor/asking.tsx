@@ -55,11 +55,13 @@ export interface AskingProps {
   readonly sends: string;
   /** Whoever cannot send the words brings them back. Absent: nothing can be sent now, and they stay. */
   readonly onSend: ((words: string) => void) | undefined;
+  /** Stands above the circle or the field, outside its border. */
+  readonly line: ReactNode;
   /** The circle itself; what it says is the button's description. */
   readonly children: ReactNode;
 }
 
-export function Asking({ agent, at, onAt, pill, note, hint, words, onWords, sends, onSend, children }: AskingProps) {
+export function Asking({ agent, at, onAt, pill, note, hint, words, onWords, sends, onSend, line, children }: AskingProps) {
   const root = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const go = useRef<HTMLButtonElement>(null);
@@ -146,6 +148,7 @@ export function Asking({ agent, at, onAt, pill, note, hint, words, onWords, send
 
   return (
     <div className="asking" ref={root}>
+      {line}
       <div
         className="box"
         hidden={!open}

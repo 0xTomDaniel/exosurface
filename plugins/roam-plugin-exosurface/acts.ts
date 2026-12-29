@@ -13,6 +13,7 @@ import type { Message } from "./editor/threads.ts";
 import { HoldingMost, wordsSought } from "./holding-most.ts";
 import { changeEdits, insertEdits, markEdits, moveEdits, removeEdits, starting, threadWritten, valueEdits, type Write, writtenBack } from "./exo-form.ts";
 import { cursorsOf } from "./exo-cursor.ts";
+import { doingsOf } from "./exo-doing.ts";
 import { changesOf, knownOf, withChanges } from "./finished.ts";
 import { isUnanswered, letIn, mayLive } from "./access.ts";
 import { openPagesOf } from "./open-page.ts";
@@ -34,6 +35,7 @@ const rowsOf = (self: RowsSelf) => {
   const own = {
     cursors: cursorsOf(self),
     dispatches: dispatchesOf(self),
+    doings: doingsOf(self),
     known: knownOf(self),
     pages: openPagesOf(self),
     pauses: pausesOf(self),
@@ -42,7 +44,7 @@ const rowsOf = (self: RowsSelf) => {
   };
   return {
     ...own,
-    live: { ...own.cursors.live, ...own.pages.live, ...own.pauses.live, ...own.dispatches.live, undelivered: own.turns.undelivered, ...own.threads.live },
+    live: { ...own.cursors.live, ...own.doings.live, ...own.pages.live, ...own.pauses.live, ...own.dispatches.live, undelivered: own.turns.undelivered, ...own.threads.live },
     forget: (tx: ServerTx, session: SessionId) => { for (const rows of Object.values(own)) rows.forget(tx, session); },
   };
 };
@@ -72,9 +74,10 @@ const lastOf = (edits: readonly SurfaceEdit[]) => editedBy(edits.filter((edit) =
 export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
   /** The running store's, for what is kept outside a save of it. */
   let cursors: ReturnType<typeof cursorsOf> | undefined;
+  let doings: ReturnType<typeof doingsOf> | undefined;
   const surfaces = serveSurfaces(host, (self) => {
     const rows = rowsOf(self);
-    ({ cursors } = rows);
+    ({ cursors, doings } = rows);
     return rows;
   }, stillOpen);
   servePlace(host, surfaces);
@@ -451,6 +454,21 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           });
           if (!told.ok) throw invalid("args", told.say);
           return { thread: id };
+        },
+        step: async (now) => {
+          if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo tells what it does");
+          await doings?.step(session, now);
+          return {};
+        },
+        doing: async (now) => {
+          if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo tells what it does");
+          await doings?.say(session, now);
+          return {};
+        },
+        shortens: async ({ now }) => {
+          if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo tells what it does");
+          await doings?.shortens(session, now);
+          return {};
         },
         ended: async (ended, ctx) => {
           const told = await ofTurn((tx, { dispatches, turns }) => turns.ended(tx, session, ended, (cause) => dispatches.actOf(tx, session, cause)), ctx);

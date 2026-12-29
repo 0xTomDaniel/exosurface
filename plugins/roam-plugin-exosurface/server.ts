@@ -13,8 +13,8 @@ import { serveReport } from "./report.ts";
 import { whenRemoved } from "./surface-text.ts";
 
 const Switches = switchesValue(SURFACE_TOOLS);
-/** The tools that are off. Version 2 knows `write`, version 3 `mark` and `comment`: each is on where an older version saved the list. */
-const ToolSwitches = surfacesPlugin.thingValue(SurfaceToolsKind, "switches", { ...Switches, version: 3, migrate: (old) => old as Static<typeof Switches.schema> });
+/** The tools that are off. Version 2 knows `write`, version 3 `mark` and `comment`, version 4 `doing`: each is on where an older version saved the list. */
+const ToolSwitches = surfacesPlugin.thingValue(SurfaceToolsKind, "switches", { ...Switches, version: 4, migrate: (old) => old as Static<typeof Switches.schema> });
 
 export default defineFacet((host, self) => {
   serveHome(host);

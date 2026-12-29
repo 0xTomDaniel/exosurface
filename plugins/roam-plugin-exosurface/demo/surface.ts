@@ -262,6 +262,11 @@ async function exo(): Promise<void> {
       await on.wait(`(${ON_PAGE}) === ${JSON.stringify(`${line} / ${circle}`)}`);
       console.log(`${who}'s page: ${line} / ${circle}`);
     };
+    /** The live line above the circle. */
+    const saysLine = async (who: string, on: Browser, line: string) => {
+      await on.wait(`document.querySelector(".asking .doing p")?.textContent === ${JSON.stringify(line)}`);
+      console.log(`${who}'s page, above the circle: ${line}`);
+    };
     bob = await signedIn(server, await personAt(server, "Bob"));
     await bob.open(await browser.evaluate<string>("location.href"));
     const both = async (line: string, circle: string) => {
@@ -278,9 +283,10 @@ async function exo(): Promise<void> {
     await change("11:30");
     const left = Date.now();
     console.log("Ann changes the museum's time and places the cursor in the next line");
-    await shows("Ann", browser, "Exo is looking at your change…", "Exo is working");
+    await saysLine("Ann", browser, "Looking at your change");
     assert.ok(Date.now() - left < 5000, "within five seconds");
-    await both("Exo is looking at your change…", "Exo is working");
+    await saysLine("Bob", bob, `Looking at ${trip.page.as.name}’s change`);
+    await both("Exo can edit here. A purple edge marks its changes.", "Exo is working");
     answer();
     console.log(`Exo's answer on the open page: ${(await trip.noted()).find((line) => line.startsWith("Travel note")) ?? ""}`);
     await both("Exo looked and changed the surface.", "Exo is at rest");

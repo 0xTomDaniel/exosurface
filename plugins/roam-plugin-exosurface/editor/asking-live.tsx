@@ -75,7 +75,7 @@ const GONE = {
   "thread gone": { note: "fieldThreadGone", off: "fieldThreadOff" },
 } as const;
 
-export interface AskExoProps extends Pick<AskingProps, "at" | "onAt"> {
+export interface AskExoProps extends Pick<AskingProps, "at" | "onAt" | "line"> {
   readonly session: SessionId;
   /** What the blocks stand in, each a `.b` with its ref in `data-id`. */
   readonly box: HTMLElement | null;
@@ -98,7 +98,7 @@ export interface AskExoProps extends Pick<AskingProps, "at" | "onAt"> {
   readonly children: ReactNode;
 }
 
-export function AskExo({ session, box, wordsOf, isNew, send, newId, asked, takeAlong, posted, ended, at, onAt, now, children }: AskExoProps) {
+export function AskExo({ session, box, wordsOf, isNew, send, newId, asked, takeAlong, posted, ended, at, onAt, now, line, children }: AskExoProps) {
   const [asks, setAsks] = usePageSlot(AsksSlot, session);
   const [unsent, setUnsent] = usePageSlot(UnsentSlot, session);
   const { t } = useMessages(messages);
@@ -204,7 +204,7 @@ export function AskExo({ session, box, wordsOf, isNew, send, newId, asked, takeA
       onSend: gone ? undefined : now?.send,
     };
   return (
-    <Asking agent={t("exo")} at={at} onAt={onAt} {...field}>
+    <Asking agent={t("exo")} at={at} onAt={onAt} line={line} {...field}>
       {children}
     </Asking>
   );

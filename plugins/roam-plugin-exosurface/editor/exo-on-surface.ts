@@ -6,6 +6,9 @@ import type { SessionId } from "./surface-editor.ts";
 /** Names why work happens. */
 export type CauseId = string;
 
+/** The kinds of step the live line can name. "other" is any step that has no words of its own there. */
+export type Step = "reads" | "writes" | "runs" | "helper" | "other";
+
 /** Filled by the server from the authenticated call, never from what was sent. */
 export type Author =
   | { readonly kind: "person"; readonly person: string; readonly name: string }
@@ -31,6 +34,16 @@ export interface ExoOnSurface {
    * here. Whether it still does or rests there, the page works out by the time and by `working`.
    */
   readonly at: { readonly ref: Ref; readonly doing: "reading" | "writing"; readonly since: string } | null;
+  /**
+   * What Exo is doing in the turn under way: the kind of its latest step and, while it said them, its own words and since when
+   * (ISO 8601, UTC). The words are checked before they are kept: no path, key or command. Absent: no turn, or no step yet.
+   */
+  readonly doing?: { readonly step: Step; readonly words?: string; readonly said?: string };
+  /**
+   * What Exo remembers of the work here is being made shorter: in a turn, or while nothing waits for Exo. When that was told last (ISO
+   * 8601, UTC); it is told again every 15 seconds, and one that has gone silent is over. Absent: it is not.
+   */
+  readonly shortens?: string;
   /**
    * Listed are: every open cause ("saved", "taken"); the newest ended one per thread and author, since each person sees a
    * receipt under their own newest message; the newest ended one without a thread, for the status line; and every failed
