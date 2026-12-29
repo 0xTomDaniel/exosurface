@@ -7,7 +7,7 @@ Exosurface is a shared, adaptive workspace where a person and their personal age
 **Exo**: The personal agent that helps the user plan and act across their information and devices.
 _Avoid_: Exosurface (the workspace, not the agent).
 
-**Thread**: A surface's activity: everything sent, pressed, said, versioned and committed on one surface, across all of its pages, ordered through time and composed of visual interaction, language, or both. A thread and its surface are the same thing, and the person-facing word is surface. A thread remains a complete conversation when it contains no chat.
+**Thread**: A surface's activity: everything sent, pressed, said, versioned and committed on one surface, across all of its pages, ordered through time and composed of visual interaction, language, or both. A thread and its surface are the same thing, and the person-facing word is surface. A thread remains a complete conversation when it contains no chat; what the chat is instead: [ADR 0009](docs/adr/0009-the-surface-is-the-conversation-the-chat-is-a-record.md).
 _Avoid_: Chat transcript (language is optional), a separate list of chats (every thread belongs to a surface).
 
 **Turn**: A meaningful contribution to the thread from either participant, expressed through a visualization, direct interaction, language, or a combination of these.
@@ -16,7 +16,7 @@ _Avoid_: Text message, agent run (neither defines a turn).
 **Interaction context**: The shared meaning relevant at a point in the exchange, including prior contributions, the current surface, referenced objects, and relevant source information.
 _Avoid_: Chat history alone.
 
-**Surface**: The interactive visual expression of the exchange, which materializes around its intent and context and can evolve across turns and agent activities.
+**Surface**: The interactive visual expression of the exchange, which materializes around its intent and context and can evolve across turns and agent activities. The person and Exo work together there, visually ([ADR 0009](docs/adr/0009-the-surface-is-the-conversation-the-chat-is-a-record.md)).
 _Avoid_: Chat attachment, agent run.
 
 **Utterance**: A written or spoken linguistic expression within the exchange, which can combine with a surface interaction in the same turn.
