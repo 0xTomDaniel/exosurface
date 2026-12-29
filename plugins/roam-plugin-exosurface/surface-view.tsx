@@ -233,6 +233,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   const revision = useLatest(live.revision);
   const [comments] = useState(() => new CommentPlaces());
   const opener = useRef<((block: Ref, thread: string, sought?: boolean) => void) | null>(null);
+  const asker = useRef<(() => void) | null>(null);
   const [field, setField] = useState(CLOSED);
   const [target, setTarget] = useState<TargetNow>();
   const looking = useRef<Looking>(null);
@@ -269,10 +270,10 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
     });
   });
   const openPage = useLatest(page);
-  const sendAsk = useMemo(() => delivery && (({ cause, comment, block, line, text, finished }: SentAsk): Promise<Settled> => {
+  const sendAsk = useMemo(() => delivery && (({ cause, comment, block, line, about, text, finished }: SentAsk): Promise<Settled> => {
     if (line) openPage.current?.folds.await([line.ref]);
     return comment === null || block === null
-      ? delivery.deliver("request", cause, { cause, text, ref: block, ...(line && { line }), finished })
+      ? delivery.deliver("request", cause, { cause, text, ref: block, ...(line && { line }), ...(about && { about }), finished })
       : delivery.deliver("comment", cause, { cause, message: comment.message, text, on: { block, thread: comment.thread }, finished });
   }), [delivery, openPage]);
   // The drawing has a React root of its own, which draws at once: not while this one is at work.
@@ -347,6 +348,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
     queueMicrotask(() => {
       if (left) return;
       opened = openLivePage({ box, pressed: (ref) => press.current(ref), wanted: setWanted, changed: (change) => { looking.current?.changed(change); versionsNow.current.changed(); }, ask: (since) => ask.current(since), me: () => person.current, act: (id, edits, seen) => act.current(id, edits, seen), newRef: uuidv7, comments, marks,
+        askExo: () => { asker.current?.(); },
         above: (at) => putInTitle(name.current, at),
         behind: setBehind,
         inked: (ref) => { exoCursor.current?.ink(ref); },
@@ -444,7 +446,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
         {page && wanted.flatMap(({ ref, slots, again }) => slots.map((slot) => <OpenText key={`${ref} ${slot} ${String(again)}`} on={page} block={ref} slot={slot} opening={setOpening} />))}
         <div className="foot" ref={setFoot}>
           <AskExo session={session} at={field} onAt={setField} now={target} send={sendAsk} newId={uuidv7} takeAlong={() => looking.current?.takeAlong() ?? []}
-            box={box} isNew={page !== undefined && mayType && live.revision === 0} asked={(ref) => { looking.current?.asked(ref); }} wordsOf={(ref) => page?.lines.said(ref)?.words ?? ""}
+            box={box} page={page} opener={asker} isNew={page !== undefined && mayType && live.revision === 0} asked={(ref) => { looking.current?.asked(ref); }} wordsOf={(ref) => page?.lines.said(ref)?.words ?? ""}
             posted={(block, thread) => { openThread(block, thread); }}
             line={<DoingLine {...status} activity={activity} on={page} person={me?.kind === "person" ? me.person : undefined} />}
             ended={(end) => { void pressing.overlap(() => { setSaid(whyNot(end)); return Promise.resolve(); }); }}>

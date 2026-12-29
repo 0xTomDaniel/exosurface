@@ -152,3 +152,41 @@ void it("rule: a request whose line cannot stand saves neither the line nor the 
   assert.deepEqual(await request({ ...ask, cause: "gone", line: { ref: "asked", parent: null, before: null } }, context), { ok: true });
   assert.equal((await answered(page, "lunch", "asked", "answer1")).length, 1);
 });
+
+void it("shared-page#acceptance-ask-on-block: a request about selected blocks stands nowhere on the surface; Exo gets which they are, and one without them is as before", async () => {
+  const page = await clientOf(server, ann, session);
+  const heading = (ref: string, words: string) => insert(ref, { type: "text", text: true, value: { as: "heading", level: 1 } }, { "": words });
+  assert.ok((await page.act(
+    heading("sat", "Saturday"), insert("museum", plain, { "": "Museum at nine" }), heading("sun", "Sunday"), insert("castle", plain, { "": "Castle" }), heading("mon", "Monday"), insert("home", plain, { "": "Home" }),
+  )).ok);
+  const there = ["sat", "museum", "sun", "castle", "mon", "home"];
+  const { request } = await actsOf(ann);
+  const ask = { cause: "one", page: "a page", text: "Shorten these", ref: null, about: ["museum", "sun", "castle"] };
+  assert.deepEqual(await request(ask, context), { ok: true });
+  assert.deepEqual(await request(ask, context), { ok: true }, "its receipt was lost");
+  await answered(page, ...there, "answer1");
+  assert.deepEqual(await request({ cause: "two", page: "a page", text: "Say more", ref: null }, context), { ok: true });
+  const [first = "", second = "", ...more] = await answered(page, ...there, "answer1", "answer2");
+  assert.deepEqual(more, []);
+  assert.deepEqual([first, second].map(actIn), [{ act: "one", kind: "request", ref: null, about: ["museum", "sun", "castle"] }, { act: "two", kind: "request", ref: null }]);
+  assert.equal(dataIn(first, "surface-line"), null);
+});
+
+void it("rule: a request about blocks of which one is gone, or that names another place too, keeps nothing and starts no turn", async () => {
+  const page = await clientOf(server, ann, session);
+  assert.ok((await page.act(insert("lunch", plain, { "": "Lunch at one" }), insert("tea", plain, { "": "Tea at five" }))).ok);
+  assert.ok((await page.act({ do: "remove", ref: "tea" })).ok);
+  const { request } = await actsOf(ann);
+  const saved = () => [...storedRows(server.dataDir, session).keys()];
+  const before = saved();
+  const ask = { page: "a page", text: "Shorten these", ref: null, about: ["lunch", "tea"] };
+  const gone = await request({ ...ask, cause: "gone" }, context);
+  assert.ok(!gone.ok);
+  assert.equal(gone.again, false);
+  assert.match(gone.say, /no longer on the surface/);
+  await assert.rejects(request({ ...ask, cause: "ref", about: ["lunch"], ref: "lunch" }, context), /about/);
+  await assert.rejects(request({ ...ask, cause: "line", about: ["lunch"], line: { ref: "asked", parent: null, before: null } }, context), /about/);
+  assert.deepEqual(saved(), before);
+  assert.deepEqual(await request({ ...ask, cause: "good", about: ["lunch"] }, context), { ok: true });
+  assert.equal((await answered(page, "lunch", "answer1")).length, 1);
+});

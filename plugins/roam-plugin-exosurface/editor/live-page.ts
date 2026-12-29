@@ -87,6 +87,8 @@ export interface LivePageOptions {
   readonly movedIn: (ref: Ref, use: () => void) => void;
   /** That text will not open: the line was removed, or the server refused it. What was typed early is given back to the person. */
   readonly neverIn: (ref: Ref, why: "gone" | "refused" | "mayNotWrite") => void;
+  /** The person wants to ask Exo about the blocks they selected. */
+  readonly askExo: () => void;
   /** A ref never used. */
   readonly newRef: () => Ref;
   /** Arrow up in the first line's first row: puts the cursor before that letter of what stands above the lines; false: it takes none. */
@@ -145,6 +147,10 @@ export interface LivePage {
   chosen(): readonly Ref[];
   /** Ends that selection. */
   endChoice(): void;
+  /** Those of these blocks that are on the surface; all of them while the page does not hold it. */
+  left(refs: readonly Ref[]): readonly Ref[];
+  /** Brings these blocks into view, and selects them where they still stand beside each other. */
+  show(refs: readonly Ref[]): void;
   /** Puts the cursor before letter `at` of the first line that takes it; false: none does. */
   toFirst(at: number): boolean;
   /** Asks for what the page before left as soon as this one can tell what may be typed in: its letters go in their line, or back to the person, and the cursor where it was if it `stays`. */
@@ -186,7 +192,7 @@ export const isInEdgeRow = (line: HTMLElement, range: Range, edge: "first" | "la
   return !row || (edge === "first" ? row.top - all.top : all.bottom - row.bottom) < row.height * 0.8;
 };
 
-export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, behind, act, letGo, read, notDone, typedEarly, movedIn, neverIn, newRef, above, comments, marks, inked = () => undefined }: LivePageOptions): LivePage {
+export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, behind, act, letGo, read, notDone, typedEarly, movedIn, neverIn, askExo, newRef, above, comments, marks, inked = () => undefined }: LivePageOptions): LivePage {
   const copy = new SurfaceCopy();
   const texts = new Map<string, NamedText>();
   const typings = new Map<string, Typing>();
@@ -216,6 +222,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   let asking = false;
   /** Exo's values beside a person's, as the server told them last with the revision the page holds. */
   let suggested: Live["suggestions"] = [];
+  /** What the person cleared comes back: its lines, then the row over them, until she types or presses among them. The cursor is there by the page's doing, not hers: at the top of the page what comes pushes the lines down, and nothing scrolls. */
+  let comingBack: "lines" | "row" | undefined;
   /** The times and amounts the person writes in, each with its block as it was at the first letter and the revision that was of, until what they wrote is decided. */
   const writing = new Map<string, { readonly ref: Ref; readonly field: string; readonly block: SurfaceBlock; readonly since: number }>();
   /** The questions that failed since the last answer, and the wait before the next one. */
@@ -744,6 +752,10 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       const [before, order] = [new Map(refs.map((ref) => [ref, lines.said(ref)])), lines.order()];
       const sent = did([{ do: "undo", operation: id }], undefined, refs);
       const start = performance.now();
+      if (sent && cleared === true) {
+        comingBack = "lines";
+        void sent.saved.then((revision) => { if (typeof revision !== "number") comingBack = undefined; });
+      }
       return sent && {
         id: sent.id,
         inTime: sent.saved.then(() => performance.now() - start <= ASKED_MS),
@@ -759,6 +771,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
             typeEarly(first);
             putCaret(first, Infinity);
           }
+          if (comingBack === "lines") comingBack = "row";
           return revision;
         }),
       };
@@ -825,6 +838,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     select: (one, other) => { several.choose(one, other); },
     words, newRef, notDone, blocks: () => shown, revision: () => copy.revision,
     comment: (ref) => { comments.comment(ref); },
+    ask: askExo,
     act: (edits, caret, at) => { byHandle(edits, [], caret, at); },
     move: (refs, edits, caret) => { byHandle(edits, headsOf(shown, refs), caret); },
   };
@@ -1160,6 +1174,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     tellReaders();
   };
   comments.drawnBy(() => { show(); });
+  for (const what of ["pointerdown", "keydown", "beforeinput"] as const) box.addEventListener(what, () => { comingBack = undefined; }, { capture: true, signal: life.signal });
   /** From when a button or finger goes down until its click is over; "waits": Exo's rows are to be drawn then. */
   let button: "none" | "down" | "waits" = "none";
   // A tap's mouse events come after its pointer is up.
@@ -1183,7 +1198,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     }
     const last = draft === undefined ? undefined : drawing.frames.get(draft);
     const empty = last?.p?.t.textContent === "" ? last : undefined;
-    if (isAtTop(scroller, empty)) show();
+    if (isAtTop(scroller, comingBack === undefined ? empty : box)) show();
     else steady(box, scroller, show, empty);
   };
   marks.drawnBy((leadsTo) => {
@@ -1235,10 +1250,12 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
         known = true;
         if (copy.missing(asked) === undefined) suggested = asked.suggestions;
         const empty = draft === undefined ? undefined : drawing.frames.get(draft);
-        steady(box, scroller, () => {
+        const draw = () => {
           show();
           if (!isFirst) arrive(was);
-        }, empty?.p?.t.textContent === "" ? empty : undefined);
+        };
+        if (comingBack === "lines" && isAtTop(scroller, box)) draw();
+        else steady(box, scroller, draw, empty?.p?.t.textContent === "" ? empty : undefined);
       }
     } finally {
       asking = false;
@@ -1362,6 +1379,16 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     },
     chosen: () => several.chosen(),
     endChoice: () => { several.end(); },
+    left: (refs) => (known ? refs.filter((ref) => shown.some((block) => block.ref === ref)) : refs),
+    show(refs) {
+      const [first, last] = [refs[0], refs.at(-1)];
+      if (first === undefined || last === undefined) return;
+      folds.open(refs);
+      several.choose(first, last);
+      // Moved since, they may have others between them.
+      if (several.chosen().join(" ") !== refs.join(" ")) several.end();
+      drawing.frames.get(first)?.scrollIntoView({ block: "nearest" });
+    },
     toFirst(at) {
       const first = [...shown.map(({ ref }) => ref), ...(draft === undefined ? [] : [draft])].find(takesCursor);
       if (!mayType || first === undefined) return false;

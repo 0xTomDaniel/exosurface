@@ -55,14 +55,14 @@ function apart(text: string): { readonly words: string; readonly changes: readon
     left = block.before;
     return block.data;
   };
-  const { kind = "press", ref } = take("surface-act") ?? {};
+  const { kind = "press", ref, about } = take("surface-act") ?? {};
   take("surface-over");
   take(START);
   const told = take("surface-changes", ({ changes }) => Array.isArray(changes) && changes.length > 0)?.["changes"];
   const own = OWN[String(kind)];
   if (own !== undefined) take(own);
   // Only a request about the whole surface has its words there as a line.
-  else if (kind === "request" && ref === null) take("surface-line", (data) => typeof data["ref"] === "string" && Object.keys(data).length === 1);
+  else if (kind === "request" && ref === null && about === undefined) take("surface-line", (data) => typeof data["ref"] === "string" && Object.keys(data).length === 1);
   return { words: left, changes: Array.isArray(told) ? told : [] };
 }
 

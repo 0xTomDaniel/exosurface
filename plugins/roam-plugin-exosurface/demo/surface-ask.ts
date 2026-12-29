@@ -1,11 +1,13 @@
-// `demo/surface ask`: an estimate asked for at the circle of an empty surface, and a new one at the press of its button; then every way to ask Exo on an open surface, and its answer there. On a new surface the circle opens by itself;
+// `demo/surface ask`: an estimate asked for at the circle of an empty surface, and a new one at the press of its button; then every way to ask Exo on an open surface, and its answer there, and about three selected lines, which it changes while a reply begun before waits. On a new surface the circle opens by itself;
 // the circle is always about the whole surface, whose request is a line in view; a question about a line, by its Comment and by @Exo, is a comment on it. Only the model is scripted.
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { commentedServer, screenOf } from "../test/comments/screen.ts";
+import { commentedServer, commenter, screenOf } from "../test/comments/screen.ts";
 import { insert, plain } from "../test/every-kind.ts";
+import { keepingOn } from "../test/keeping-hands.ts";
+import { handleOn } from "../test/moving-hands.ts";
 import { clientOf, exoOf, personAt, startServer } from "../test/support.ts";
 import { dataIn, drawTotal, PRESS, startSession, TOOLS } from "./estimate.ts";
 import { limited } from "./limits.ts";
@@ -112,8 +114,131 @@ async function estimated(pictures: string): Promise<void> {
   }
 }
 
+const TRIP = [
+  ["bags", "Pack the bags on Friday evening"],
+  ["train", "Book the train to Lisbon before the prices go up", "Book the train"],
+  ["door", "Lock the front door and the one to the garden", "Lock both doors"],
+  ["keys", "Leave the keys with the neighbour on the second floor", "Leave the keys next door"],
+  ["go", "Leave at nine"],
+] as const;
+/** Exo makes each line shorter that the request it got is about, and says nothing. */
+const shortening: Script = ({ messages }) => {
+  const last = messages.at(-1);
+  const act = last?.role === "user" ? (dataIn(wordsOf(last), "surface-act") as { readonly about?: readonly string[] } | null) : null;
+  const edits = TRIP.flatMap(([ref, old, short]) => (act?.about?.includes(ref) ? [{ ref, old, new: short ?? "changed" }] : []));
+  return edits.length === 0 ? { say: "" } : { run: `const { revision } = await tools.${TOOLS}__read({});\nreturn await tools.${TOOLS}__change({ revision, edits: ${JSON.stringify(edits)} });` };
+};
+/**
+ * Ann begins a reply, selects three lines and asks Exo at the circle to shorten them, takes them off the field and selects them anew, sees
+ * exactly those three changed, and goes on with her reply: by mouse on a wide page, by finger on a phone.
+ */
+async function selected(pictures: string): Promise<void> {
+  const model = await scriptedModel(shortening);
+  try {
+    const server = await startServer();
+    try {
+      const [ann, bob] = [await personAt(server, "Ann"), await personAt(server, "Bob")];
+      for (const viewport of [WIDE, NARROW]) {
+        const session = await startSession(server, ann, model);
+        const hers = await clientOf(server, ann, session);
+        assert.ok((await hers.act(...TRIP.map(([ref, words]) => insert(ref, plain, { "": words })))).ok);
+        const page = await screenOf(server, ann, session, viewport);
+        try {
+          const [keeps, width] = [keepingOn(page.browser), String(viewport.width)];
+          const says = async (what: string, wanted: string) => {
+            await page.wait(`${SAYS} === ${JSON.stringify(wanted)}`);
+            console.log(`${width} wide, ${what}: ${wanted}`);
+          };
+          const picture = async (what: string) => {
+            // The field grows as it opens.
+            await page.wait(`(document.querySelector(".asking .box")?.getAnimations().length ?? 0) === 0`);
+            await page.browser.screenshot(join(pictures, `ask-${what}-${width}.png`));
+          };
+          const atRest = () => page.wait(`document.querySelector(".exo-circle [role=img]").ariaLabel === "Exo is at rest"`);
+          const select = async () => {
+            if (viewport.phone) await handleOn(page.browser).tap("train", "Select more");
+            else await keeps.hold("train", "shift");
+            await keeps.hold("keys", viewport.phone ? "tap" : "shift");
+            await keeps.chosen(["train", "door", "keys"]);
+          };
+          await (await commenter(server, session, bob)).add("when", "go", "Why so early?");
+          await page.marked("go", "1 new 1");
+          await atRest();
+          await page.click("Comments on Leave at nine, 1 new");
+          await page.click("Reply");
+          await page.type("The train goes");
+          await says("a reply is begun", 'Reply to “Why so early?” / "The train goes", the cursor in it');
+          await page.click("Close");
+
+          await select();
+          await page.click("Ask Exo");
+          await page.type("Shorten these");
+          await says("three lines selected, the circle", '3 blocks / "Shorten these", the cursor in it');
+          await picture("selected");
+          await page.click("Take the blocks off");
+          await says("the lines taken off", 'To Exo / "Shorten these", the cursor in it');
+          await keeps.chosen([]);
+          await picture("selected-off");
+          console.log(`ok shared-page#acceptance-field-context: ${width} wide, the field has no pill and still has the words`);
+          await page.click("Close");
+
+          await select();
+          await page.click("Ask Exo");
+          await says("selected anew", '3 blocks / "Shorten these", the cursor in it');
+          await page.enter();
+          // With the mark of what Exo did: on those three alone.
+          await page.wait(`JSON.stringify([...document.querySelectorAll(".sheet .b")].map((one) => [one.querySelector(".txt").textContent, one.matches(".add")])) === ${JSON.stringify(JSON.stringify(TRIP.map(([, words, short]) => [short ?? words, short !== undefined])))}`);
+          await atRest();
+          console.log(`sent; the surface shows: ${(await hers.read()).blocks.map(({ words }) => words[""]).join(" | ")}`);
+          const marks = async () => Promise.all(TRIP.map(([ref]) => page.marks(ref)));
+          // Bob's comment stands where it was, and beside it that she has begun something.
+          assert.deepEqual([await page.box(), await marks()], [null, ["", "", "", "", "Draft, 1"]]);
+          await picture("selected-done");
+          console.log(`ok shared-page#acceptance-ask-on-block: ${width} wide, Exo changed exactly the three selected lines; none has a comment, and there is no new line`);
+
+          // A finger on a handle closed her comments, as a tap elsewhere does.
+          if (viewport.phone) await page.click("Comments on Leave at nine");
+          await page.click("Reply");
+          await says("Reply again", 'Reply to “Why so early?” / "The train goes", the cursor in it');
+          await picture("selected-reply");
+          await page.type(" at ten");
+          await page.enter();
+          await page.shows("Bob: Why so early?", "You: The train goes at ten");
+          assert.deepEqual([await marks(), (await hers.read()).blocks.length], [["", "", "", "", "2"], TRIP.length]);
+          await picture("selected-replied");
+          console.log(`ok shared-page#acceptance-field-back: ${width} wide, the reply with the words begun before is in that thread, and nowhere else`);
+
+          await select();
+          await page.click("Ask Exo");
+          await page.type("Now translate them");
+          await page.click("Close");
+          await page.click("Comment on Pack the bags on Friday evening");
+          await page.type("Which bags?");
+          assert.ok((await hers.act({ do: "remove", ref: "bags" })).ok);
+          await page.click("Take the line off");
+          await says("a comment whose line is gone, taken off it", 'To Exo / "Which bags?", the cursor in it');
+          await page.wait(`document.querySelector(".asking .unsent-too span")?.textContent === "Another request of yours was not sent."`);
+          await picture("waits");
+          await page.click("Show it");
+          await says("Show it", '3 blocks / "Now translate them", the cursor in it');
+          await picture("waits-shown");
+          console.log(`ok: ${width} wide, words about the whole surface and a request about three lines are never put together`);
+          assert.deepEqual([page.errors(), server.errors], [[], []]);
+        } finally {
+          await page.close();
+        }
+      }
+    } finally {
+      await server.close(context);
+    }
+  } finally {
+    await model.close();
+  }
+}
+
 export async function ask(pictures: string): Promise<void> {
   await estimated(pictures);
+  await selected(pictures);
   const blank = await openSurface([], WIDE);
   try {
     const { browser } = blank;
