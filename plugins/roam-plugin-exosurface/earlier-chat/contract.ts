@@ -17,7 +17,7 @@ export const BroughtEntry = surfacesPlugin.entry<{ readonly version: 1; readonly
 /** Stands between the old chat and what was said since: the model's request begins here, with a note that there is more. No page draws it. */
 export const CutEntry = surfacesPlugin.entry<{ readonly version: 1 }>("brought-cut");
 
-/** The most bytes of rows, as JSON, that go in one step: Pi Roam's link takes a mebibyte, in which some of the letters are written twice. No row is larger. */
+/** The most bytes of rows, as JSON, that go in one step: Pi Roam's link takes a mebibyte, in which some of the letters are written twice. A larger row goes alone; chats.ts makes none that is much larger. */
 export const PART = 400_000;
 const said = { text: str(), at: int() };
 /** A row of the old chat. `at`: when, in milliseconds. `step`: what came of the call of a tool that `exo` has with the same `id`. */
@@ -38,10 +38,12 @@ const Stands = obj({ thread: nullable(str()), talked: bool() });
  * A second conversation, read back. `digest`: of the old chat's rows, worked out from the entries that stand there (rows.ts). `rows`: how
  * many of each kind; `first` and `last`: their dates. `said`: how many entries the former
  * chat has, and `copied`: how many of them stand here just so, from the first on; `more`: how many stand here beyond those.
- * `rest`: nothing is under way or waits in the session's chat of now, nor in the former one, and nobody is asked anything there.
+ * `rest`: whether nothing is under way or waits in the session's chat of now, `shown`, where nobody is asked anything either, and in the
+ * `former` one.
  */
-export const Checked = obj({ digest: str(), rows: obj({ person: int(), exo: int(), step: int(), summary: int() }), first: nullable(int()), last: nullable(int()), said: int(), copied: int(), more: int(), rest: bool() });
+export const Checked = obj({ digest: str(), rows: obj({ person: int(), exo: int(), step: int(), summary: int() }), first: nullable(int()), last: nullable(int()), said: int(), copied: int(), more: int(), rest: obj({ shown: bool(), former: bool() }) });
 export type Checked = Static<typeof Checked>;
+const Taken = obj({ rows: int(), spoiled: int() });
 const methods = {
   /** Only reads. */
   look: method(obj({}), Stands),
@@ -68,9 +70,10 @@ export const EarlierChat = surfacesPlugin.remote("earlier-chat", {
     ...methods,
     /**
      * Adds a part of the chat of the place's thread, in one step. One that does not go on where the chat stands changes nothing. The
-     * answer is how many rows stand then.
+     * answer is how many rows stand then, and how many conversations were `spoiled`: those rows stand there whole, but do not read back
+     * to the digest, so they are left, seen by nobody, and the chat goes into a new one.
      */
-    bring: method(obj(Part), obj({ rows: int() })),
+    bring: method(obj(Part), Taken),
   },
 });
 /** The same on the session's worker, which has the transcript, for the server alone. */
@@ -79,5 +82,5 @@ export const EarlierChatOnWorker = surfacesPlugin.remote("earlier-chat-on-worker
   params: { session: SessionId },
   hostAddress: ({ session }) => Session({ session }),
   admission: obj({}),
-  methods: { ...methods, bring: method(obj({ ...Part, by: obj({ person: PersonId, name: str() }) }), obj({ rows: int() })) },
+  methods: { ...methods, bring: method(obj({ ...Part, by: obj({ person: PersonId, name: str() }) }), Taken) },
 });

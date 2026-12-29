@@ -41,8 +41,13 @@ export function entryOf(row: Row, by: InputAuthor): EntryDraft {
       return { kind: "pi.compaction", model: [{ role: "user", content: text, timestamp }] };
   }
 }
+/** The rows these entries were made of; none if one of them was not. */
+export function rowsOf(entries: readonly EntryRecord[]): Row[] {
+  const rows = entries.flatMap((entry) => rowOf(entry) ?? []);
+  return rows.length === entries.length ? rows : [];
+}
 /** The row that `entryOf` made this entry of; undefined for any other. */
-export function rowOf({ kind, model }: EntryRecord): Row | undefined {
+function rowOf({ kind, model }: EntryRecord): Row | undefined {
   const message = model?.[0];
   if (message?.timestamp === undefined) return undefined;
   const { timestamp: at } = message;

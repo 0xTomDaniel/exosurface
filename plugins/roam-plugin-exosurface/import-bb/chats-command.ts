@@ -52,7 +52,7 @@ const day = (at: number | null) => (at === null ? "no date" : new Date(at).toISO
 const checkedAs = ({ rows, first, last, said, copied }: Checked) => `read back: ${kinds(rows)}, from ${day(first)} to ${day(last)}; said since: ${String(copied)} of ${String(said)} entries the same`;
 function outcome(one: Brought): string {
   switch (one.kind) {
-    case "brought": return `brought, ${checkedAs(one.checked)}`;
+    case "brought": return `brought, ${checkedAs(one.checked)}${one.spoiled === 0 ? "" : `; begun anew, as ${String(one.spoiled)} brought before did not read back as the file has it`}`;
     case "here": return "here already, left as it is";
     case "busy": return "NOT BROUGHT, Exo is at work there or something waits: run it again";
     case "failed": return `NOT BROUGHT, run it again: ${one.why}`;

@@ -75,7 +75,9 @@ const Part = z.object({ type: z.string() }).passthrough();
 const Content = z.union([z.string().transform((text) => [{ type: "text", text }]), z.array(Part)]);
 const Message = z.object({ role: z.string(), content: Content.optional(), timestamp: z.number().optional() }).passthrough();
 const Name = z.string().max(1_000);
-const Call = z.object({ id: Name, name: Name, arguments: z.record(z.unknown()).catch({}) });
+const Call = z.object({ id: Name, name: Name, arguments: z.unknown() });
+/** An object as it stands: zod's own record leaves out a key named __proto__. */
+const isObject = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
 const Result = z.object({ toolCallId: Name, toolName: Name, isError: z.boolean().catch(false) });
 const Press = z.object({ line: z.string(), label: z.string().optional() });
 
@@ -153,7 +155,10 @@ function chatOf(file: Buffer): Omit<BbChat, "thread"> {
           if (part.type !== "toolCall") return [];
           const { data: call } = Call.safeParse(part);
           if (call === undefined) leave("call without a name");
-          return call === undefined ? [] : [{ id: call.id, name: call.name, args: sizeOf(call.arguments) <= LONGEST ? call.arguments : { cut: cut(JSON.stringify(call.arguments)) } }];
+          if (call === undefined) return [];
+          const args = isObject(call.arguments) ? call.arguments : {};
+          if (args !== call.arguments) leave("arguments that are no object");
+          return [{ id: call.id, name: call.name, args: sizeOf(args) <= LONGEST ? args : { cut: cut(JSON.stringify(args)) } }];
         });
         const failed = message["stopReason"] === "error" ? z.string().catch("").parse(message["errorMessage"]) : undefined;
         const text = wordsOf(content);

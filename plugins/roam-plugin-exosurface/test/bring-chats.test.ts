@@ -43,6 +43,18 @@ function wideChat(): string {
   return chat.text();
 }
 
+/** A chat with halves of letters, letters that end a text or a line elsewhere, and odd names in a call, as cut outputs of tools have them. */
+function oddChat(): string {
+  const chat = sessionFile();
+  const odd = "half \ud83d and \ude00, end \0, line \u2028\u2029, \ufeff\uffff\u0085\r";
+  chat.person(odd);
+  const args = JSON.parse(`{"__proto__":{"a":1},"":-0,"2":1,"1":1e300,"toJSON":12345678901234567000,"in":{"__proto__":[]}}`) as Record<string, unknown>;
+  chat.exo(odd, { type: "toolCall", id: odd, name: odd, arguments: { ...args, ["__proto__" as string]: 1, [odd]: odd } }, { type: "toolCall", id: "c2", name: "read", arguments: args }, { type: "toolCall", id: "c3", name: "read", arguments: "all" });
+  chat.step(odd, odd, odd);
+  chat.add({ type: "compaction", summary: odd });
+  return chat.text();
+}
+
 void describe("What of a chat file comes", () => {
   void it("is what was said and done along the last branch, a press as its button's words; the rest is counted by kind", () => {
     const { chats: [chat], unreadable } = chatsIn(folderOf({ "trip-1": everyKind() }));
@@ -90,6 +102,16 @@ void describe("What of a chat file comes", () => {
     assert.deepEqual(found.count.left, { "line with the id of a later one": 1, "call without a name": 1, "end of a long text": 13 });
   });
 
+  void it("keeps every letter and every name in a call's arguments; arguments that are none are counted", () => {
+    const { chats: [found] } = chatsIn(folderOf({ odd: oddChat() }));
+    const file = oddChat().split("\n")[2] ?? "";
+    const args = found?.rows.flatMap((row) => (row.who === "exo" ? row.calls.map((call) => JSON.stringify(call.args)) : [])) ?? [];
+    assert.deepEqual([args.length, args[2]], [3, "{}"]);
+    for (const one of args.slice(0, 2)) assert.ok(file.includes(`"arguments":${one}`), one);
+    assert.match(args[1] ?? "", /"__proto__":\{"a":1\}/);
+    assert.deepEqual(found?.count.left, { "arguments that are no object": 1 });
+  });
+
   void it("is only counted with --count, in numbers without a word, a name or a path", () => {
     const folder = folderOf({ "thread-4711": everyKind(), "thread-4712": "TORNWORDS" });
     const { status, stdout, stderr } = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "import-bb/chats-command.ts", folder, "--count"], { cwd: join(import.meta.dirname, ".."), encoding: "utf8" });
@@ -108,6 +130,8 @@ void describe("A chat brought from BB", () => {
   const next: Answer[] = [];
   /** What a helper of Exo's answers. */
   let helper: Script = () => ({ say: "" });
+  /** The model's answer beside Exo's turns. */
+  let aside: () => Answer | Promise<Answer> = () => ({ say: "SUMMEDUP" });
   /** Once Exo is given what a helper found. */
   const told = Promise.withResolvers<null>();
   /** What the model was asked beside Exo's turns: names, and sums of a chat. */
@@ -118,7 +142,7 @@ void describe("A chat brought from BB", () => {
       if (wordsOf(messages.findLast(({ role }) => role === "user") ?? { role: "" }).includes("HELPERTASK")) return helper(request);
       if (JSON.stringify(messages).includes("HELPERDONE")) told.resolve(null);
       return next.shift() ?? { say: "" };
-    }, (request) => { asides.push(request); return { say: "SUMMEDUP" }; });
+    }, (request) => { asides.push(request); return aside(); });
     server = await startRoam({ everything: true });
     const me = await owner(server, context);
     await startSession(server, me, model);
@@ -200,7 +224,7 @@ void describe("A chat brought from BB", () => {
     assert.ok(first?.kind === "brought");
     const { digest, ...checked } = first.checked;
     assert.equal(digest, chats[0]?.digest);
-    assert.deepEqual(checked, { rows: { person: 2, exo: 4, step: 1, summary: 1 }, first: Date.UTC(2020, 10, 3, 9, 2), last: Date.UTC(2020, 10, 3, 9, 12), said: was.length - 1, copied: was.length - 1, more: 0, rest: true });
+    assert.deepEqual(checked, { rows: { person: 2, exo: 4, step: 1, summary: 1 }, first: Date.UTC(2020, 10, 3, 9, 2), last: Date.UTC(2020, 10, 3, 9, 12), said: was.length - 1, copied: was.length - 1, more: 0, rest: { shown: true, former: true } });
     assert.deepEqual(second, { thread: "nowhere", kind: "placeless" });
     const now = await entries(session);
     assert.deepEqual(now.map(({ kind }) => kind).slice(1, 10), ["pi.harness.input", "pi.assistant", "pi.tool-result", "pi.assistant", "pi.compaction", "pi.assistant", "pi.harness.input", "pi.assistant", "exosurface.surfaces.brought-cut"]);
@@ -374,11 +398,13 @@ void describe("A chat brought from BB", () => {
     assert.match(both?.kind === "failed" ? both.why : "", /said in both chats/);
   });
 
-  void it("comes with a row that is larger than Pi Roam takes at once", async () => {
+  void it("comes with a row that is larger than Pi Roam takes at once, and with odd letters", async () => {
     const session = await placed("trip-12");
     const [outcome] = await bring(roam, session, { "trip-12": wideChat() });
     assert.ok(outcome?.kind === "brought");
     assert.ok(outcome.checked.rows.exo > 1);
+    const odd = await placed("trip-13");
+    assert.deepEqual(kinds(await bring(roam, odd, { "trip-13": oddChat() })), ["brought"]);
   });
 
   void it("is compared word for word before it is shown", async () => {
@@ -393,11 +419,54 @@ void describe("A chat brought from BB", () => {
     const own = await roam.get(EarlierChat, { session }, context);
     const call = { who: "exo", at: 1, text: "", calls: [{ id: "c", name: "read", args: "3" as never }] } as const;
     await assert.rejects(own.bring({ thread, digest, from: 0, total: rows.length, rows: [{ ...call, calls: [...call.calls] }] }, context), (error) => isChordError(error, "invalid"));
-    await own.bring({ thread, digest, from: 0, total: rows.length, rows: rows.map((row) => ({ ...row, text: row.text.replace("7731", "7732") })) }, context);
+    // As if a run had stopped after its first part.
+    await own.bring({ thread, digest, from: 0, total: rows.length, rows: rows.slice(0, 5).map((row) => ({ ...row, text: row.text.replace("7731", "7732") })) }, context);
     const [outcome] = await bringChats(roam, [chat], await surfacesOf(roam, session));
     assert.match(outcome?.kind === "failed" ? outcome.why : "", /not what the file has/);
     assert.deepEqual(await shown(session), before);
+    // What it left is not taken up again.
+    const [anew] = await bringChats(roam, [chat], await surfacesOf(roam, session));
+    assert.ok(anew?.kind === "brought");
+    assert.equal(anew.spoiled, 1);
+    assert.match(JSON.stringify(await entries(session)), /7731/);
   });
+
+  for (const [what, isNew] of [["stays shown when it is at work itself just after the change", true], ["makes room again for the former chat when that one is at work just after the change", false]] as const)
+    void it(what, async () => {
+      const session = await placed(what.slice(0, 20));
+      await ask(session, "NEWWORDS early");
+      await ask(session, `NEWWORDS long ${"plan ".repeat(25_000)}`);
+      const { main } = await shown(session);
+      const [begun, sum] = [Promise.withResolvers<null>(), Promise.withResolvers<Answer>()];
+      let summed: Promise<unknown> = Promise.resolve();
+      let isChanged = false;
+      const before = asides.length;
+      const late = watched("setMain", () => { isChanged = true; return Promise.resolve(); });
+      // Just before the look after the change a sum of that chat begins: it is at work, and no entry says so. A message that waits there looks the same.
+      const works = async () => {
+        if (!isChanged) return;
+        isChanged = false;
+        if (asides.length > before) return;
+        aside = () => { begun.resolve(null); return sum.promise; };
+        const chat = withTicks(await roam.get(AgentConversation, { session, conversation: isNew ? (await shown(session)).main : main }, context), "configure");
+        summed = Promise.resolve(chat?.compact({}, context));
+        await begun.promise;
+      };
+      const from = { ...late, get: async (...asked: Parameters<Connection["get"]>) => {
+        const held = await late.get(...asked);
+        return "check" in held ? new Proxy({}, { has: (_none, key) => key in held, get: (_none, key) => (key === "check" ? async (...args: unknown[]) => { await works(); return (Reflect.get(held, key) as (...args: unknown[]) => unknown)(...args); } : Reflect.get(held, key) as unknown) }) : held;
+      } } as Connection;
+      try {
+        assert.deepEqual(kinds(await bring(from, session, { [what.slice(0, 20)]: everyKind() })), [isNew ? "brought" : "busy"]);
+        assert.equal((await shown(session)).former, isNew ? main : null);
+      } finally {
+        sum.resolve({ say: "SUMMEDUP" });
+        aside = () => ({ say: "SUMMEDUP" });
+      }
+      await summed;
+      await ask(session, "NEWWORDS then");
+      assert.match(JSON.stringify(await entries(session)), /NEWWORDS then/);
+    });
 
   void it("is brought, copied and read back only by who may also choose the surface's chat", async () => {
     const session = await placed("trip-10");

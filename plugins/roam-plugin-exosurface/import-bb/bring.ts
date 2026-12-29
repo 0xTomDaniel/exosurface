@@ -14,11 +14,11 @@ import { said } from "./said.ts";
 export interface Which { readonly at: number; readonly session: SessionId }
 /**
  * `here`: it was brought before. `busy`: Exo is at work there, or something waits, so nothing changed for the person: it is to be run
- * again. `placeless`: no surface has a place that names it.
+ * again. `spoiled`: how many conversations an earlier run left that did not read back as the file has it. `placeless`: no surface has a place that names it.
  */
 export type Brought = { readonly thread: string } & (
   | { readonly kind: "placeless" | "empty" }
-  | (Which & ({ readonly kind: "brought"; readonly checked: Checked } | { readonly kind: "here" | "busy" } | { readonly kind: "failed"; readonly why: string }))
+  | (Which & ({ readonly kind: "brought"; readonly checked: Checked; readonly spoiled: number } | { readonly kind: "here" | "busy" } | { readonly kind: "failed"; readonly why: string }))
 );
 /** `said`: how many entries came since into the chat that is left, and are not in the one that is shown again. */
 export type Back = Which & ({ readonly kind: "back"; readonly said: number } | { readonly kind: "none" | "busy" });
@@ -65,13 +65,13 @@ export async function bringChats(roam: Connection, chats: readonly BbChat[], amo
 }
 
 const brought = (roam: Connection, session: SessionId, { thread, digest, rows }: BbChat) =>
-  chatOn(roam, session, async (chat): Promise<{ kind: "here" | "busy" } | { kind: "brought"; checked: Checked }> => {
+  chatOn(roam, session, async (chat): Promise<{ kind: "here" | "busy" } | { kind: "brought"; checked: Checked; spoiled: number }> => {
     const { main, former } = await chat.shown({}, context);
     if (former !== null) {
       const { said: all, copied, more, rest } = await chat.check({ conversation: main, main }, context);
       if (copied === all) return { kind: "here" };
       if (more > 0) throw new Error(IN_BOTH);
-      if (!rest || !(await isAtRest(roam, session))) return { kind: "busy" };
+      if (!rest.shown || !rest.former || !(await isAtRest(roam, session))) return { kind: "busy" };
       // A run stopped just after the change, before it saw that something was said in the former chat: from there it goes on.
       await makeMain(roam, session, former);
       await chat.check({ conversation: main, main: former }, context);
@@ -83,6 +83,9 @@ const brought = (roam: Connection, session: SessionId, { thread, digest, rows }:
       if (stands.rows <= from && (tries += 1) > 1) throw new Error("Pi Roam takes no more of it");
       from = stands.rows;
     }
+    // Read back once more: one that is whole and is not the file's is none of it.
+    const { rows: whole, spoiled } = await chat.bring({ thread, digest, from: rows.length, total: rows.length, rows: [] }, context);
+    if (whole < rows.length) throw new Error(NOT_THE_SAME);
     for (let tries = 0; tries < TRIES; tries += 1) {
       let conversation: ConversationKey;
       for (;;) {
@@ -92,13 +95,13 @@ const brought = (roam: Connection, session: SessionId, { thread, digest, rows }:
       }
       if (!(await isAtRest(roam, session))) return { kind: "busy" };
       const checked = await chat.check({ conversation, main: now }, context);
-      if (!checked.rest) return { kind: "busy" };
-      if (checked.digest !== digest || checked.more > 0) throw new Error("what stands there is not what the file has: its chat stays as it was");
+      if (!checked.rest.shown) return { kind: "busy" };
+      if (checked.digest !== digest || checked.more > 0) throw new Error(NOT_THE_SAME);
       if (checked.copied < checked.said) continue;
       await makeMain(roam, session, conversation);
       const after = await chat.check({ conversation, main: conversation }, context);
-      if (after.copied === after.said && (after.rest || after.more > 0)) return { kind: "brought", checked };
-      if (after.more > 0) throw new Error(IN_BOTH);
+      if (after.copied === after.said && after.rest.former) return { kind: "brought", checked, spoiled };
+      if (after.more > 0 || !after.rest.shown) throw new Error(IN_BOTH);
       // Something was said in the former one just before: it is copied too.
       await makeMain(roam, session, now);
       await chat.check({ conversation, main: now }, context);
@@ -106,6 +109,7 @@ const brought = (roam: Connection, session: SessionId, { thread, digest, rows }:
     return { kind: "busy" };
   });
 
+const NOT_THE_SAME = "what stands there is not what the file has: its chat stays as it was, and the next run begins anew";
 const IN_BOTH = "something was said in both chats since they changed places: the new one is shown, and --back returns to the former";
 
 /** Makes the former chats of `among` the shown ones again. What was brought stays, and is taken up if it is brought again. */
@@ -116,7 +120,7 @@ export async function backAgain(roam: Connection, among: readonly Which[]): Prom
       const { main, former } = await chat.shown({}, context);
       if (former === null) return { kind: "none" };
       const { rest, more } = await chat.check({ conversation: main, main }, context);
-      if (!rest || !(await isAtRest(roam, which.session))) return { kind: "busy" };
+      if (!rest.shown || !rest.former || !(await isAtRest(roam, which.session))) return { kind: "busy" };
       await makeMain(roam, which.session, former);
       await chat.check({ conversation: main, main: former }, context);
       return { kind: "back", said: more };
