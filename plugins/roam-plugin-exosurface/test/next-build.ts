@@ -6,14 +6,14 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import type { TestServer } from "@earendil-works/pi-roam/v1/testing";
 import { PACKAGE, pluginsWith, startServer } from "./start-server.ts";
 
-/** A server with the build of now, or with `heldBuild` of it, and its update: it stops, `stopped` looks at what it left, and the next build starts there. */
-export async function updatable(older: "own" | "held" = "own") {
+/** A server with the build of now, or with `heldBuild` or `untoldBuild` of it, and its update: it stops, `stopped` looks at what it left, and the next build starts there. */
+export async function updatable(older: "own" | "held" | "untold" = "own") {
   const folder = await pluginsWith({});
   const worker = join(folder, PACKAGE, "worker.ts");
   await rename(worker, join(folder, PACKAGE, "worker-of-now.ts"));
-  const build = (name: "heldBuild" | "nextBuild") =>
+  const build = (name: "heldBuild" | "untoldBuild" | "nextBuild") =>
     writeFile(worker, `import { ${name} } from "./test/next-worker.ts";\nimport worker from "./worker-of-now.ts";\nexport default ${name}(worker);\n`);
-  await (older === "held" ? build("heldBuild") : writeFile(worker, 'export { default } from "./worker-of-now.ts";\n'));
+  await (older !== "own" ? build(`${older}Build`) : writeFile(worker, 'export { default } from "./worker-of-now.ts";\n'));
   const server = await startServer({ folder });
   return {
     server,

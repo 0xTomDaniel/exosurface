@@ -99,8 +99,8 @@ export async function namingModel(turn: Script = () => ({ say: "" })) {
 /** What a person does on a surface that Exo is told of. */
 export type Sent = "request" | "comment" | "press" | "look" | "press with a finished change";
 
-/** Sends an act of `who`'s with `words` in it, by the calls a page sends it with. */
-export async function send(server: TestServer, who: PagePerson, session: SessionId, kind: Sent, words: string): Promise<void> {
+/** Sends an act of `who`'s with `words` in it, by the calls a page sends it with. Gives its cause. */
+export async function send(server: TestServer, who: PagePerson, session: SessionId, kind: Sent, words: string): Promise<string> {
   const page = randomUUID();
   const mine = await clientOf(server, who, session, context, page);
   const acts = await (await server.client(who, context)).get(SurfaceActs, { session }, context);
@@ -124,6 +124,7 @@ export async function send(server: TestServer, who: PagePerson, session: Session
   acts.release();
   mine.release();
   if (!told.ok) throw new Error(`the ${kind} was refused: ${told.say}`);
+  return act.cause;
 }
 
 /** Sends requests of `who`'s from one page at the same moment. */

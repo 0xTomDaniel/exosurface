@@ -1,8 +1,9 @@
 // TEST ONLY: the plugin's own worker code as two builds have it, one after the other: `heldBuild`, in which a task of ending.ts
 // can be stopped while it is under way, and `nextBuild`, in which each of them keeps its input in another form, and has the next
-// version and the step to it, as README.md says ("Before you publish").
+// version and the step to it, as README.md says ("Before you publish"). And `untoldBuild`, for which Pi Roam does not say, before
+// a tool runs, which turn is under way.
 import { defineFacet, type JsonValue, sleep } from "@earendil-works/pi-roam/v1";
-import type { Extension } from "@earendil-works/pi-roam/v1/worker";
+import type { Extension, HookApi } from "@earendil-works/pi-roam/v1/worker";
 import { HarnessPlugins } from "@earendil-works/pi-roam/v1/worker/harness";
 import type { ServerHost } from "../server-host.ts";
 import type workerFacet from "../worker.ts";
@@ -42,13 +43,13 @@ function next(definition: Definition): Definition {
   };
 }
 
-/** A worker facet, each task it gives Pi Roam changed by `change`. */
-const withTasks = (change: (definition: Definition) => Definition) => (facet: typeof workerFacet): typeof workerFacet =>
+/** A worker facet, each extension it gives Pi Roam changed by `change`. */
+const withExtensions = (change: (one: Extension) => Extension) => (facet: typeof workerFacet): typeof workerFacet =>
   defineFacet((host, self) => {
     const serve = (Type: { readonly kind: string }, make: Does, ...options: unknown[]) => {
       const changed: Does = (params, own, ...more) => {
         const contribute = (registry: unknown, given: readonly Extension[], ...rest: unknown[]) =>
-          (own as { contribute: Does }).contribute(registry, registry === HarnessPlugins ? given.map((one) => (one.tasks ? { ...one, tasks: one.tasks.map(({ definition }) => ({ definition: change(definition) })) } : one)) : given, ...rest);
+          (own as { contribute: Does }).contribute(registry, registry === HarnessPlugins ? given.map(change) : given, ...rest);
         return make(params, new Proxy(own as object, { get: (target, member) => {
           const has: unknown = Reflect.get(target, member, target);
           return member === "contribute" ? contribute : typeof has === "function" ? (has.bind(target) as unknown) : has;
@@ -58,5 +59,17 @@ const withTasks = (change: (definition: Definition) => Definition) => (facet: ty
     };
     facet.setup({ ...host, serve: serve as ServerHost["serve"] }, self);
   });
+/** A worker facet, each task it gives Pi Roam changed by `change`. */
+const withTasks = (change: (definition: Definition) => Definition) =>
+  withExtensions((one) => (one.tasks ? { ...one, tasks: one.tasks.map(({ definition }) => ({ definition: change(definition) })) } : one));
 export const heldBuild = withTasks(held);
 export const nextBuild = withTasks(next);
+export const untoldBuild = withExtensions((one) => ({
+  ...one,
+  ...(one.hooks && { hooks: one.hooks.map((hook) => {
+    const { beforeTool } = hook.handlers as { readonly beforeTool?: Does };
+    if (beforeTool === undefined) return hook;
+    const untold = (call: unknown, api: HookApi, context: unknown) => beforeTool(call, { ...api, snapshot: () => Promise.reject(new Error("no answer")) }, context);
+    return { ...hook, handlers: { ...hook.handlers, beforeTool: untold } };
+  }) }),
+}));

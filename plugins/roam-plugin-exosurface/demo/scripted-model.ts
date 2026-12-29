@@ -12,8 +12,8 @@ export interface ModelRequest {
   readonly messages: readonly ModelMessage[];
   readonly tools?: readonly unknown[];
 }
-/** What the script answers: closing words, a script for Roam's code mode to run, or a refusal of the request. */
-export type Answer = ({ readonly say: string } | { readonly run: string } | { readonly refuse: string }) & {
+/** What the script answers: closing words, a script for Roam's code mode to run, a call of another tool, or a refusal of the request. */
+export type Answer = ({ readonly say: string } | { readonly run: string } | { readonly call: string; readonly with: object } | { readonly refuse: string }) & {
   /** How many tokens the model server says the request and its answer took; nothing said when left out. */
   readonly used?: number;
 };
@@ -70,7 +70,7 @@ export async function scriptedModel(answer: Script, aside: Script = () => ({ say
                 index: 0,
                 id: `call_${String(calls)}`,
                 type: "function",
-                function: { name: "codemode", arguments: JSON.stringify({ code: given.run }) },
+                function: "run" in given ? { name: "codemode", arguments: JSON.stringify({ code: given.run }) } : { name: given.call, arguments: JSON.stringify(given.with) },
               },
             ],
           };

@@ -302,18 +302,25 @@ async function causesIn(api: Pick<HookApi, "entries">, first: EntryId, last: Ent
   return causes;
 }
 
-/** The round under way: its name, the acts it answers, and whether Exo was sent back in it already. */
-async function roundOf(api: HookApi, context: Context): Promise<{ round?: number; causes: CauseId[]; told: boolean }> {
+/**
+ * The round under way: its name, the acts it answers, whether Exo was sent back in it already, and whether nobody asked for it:
+ * a finished change is in it, which the plugin sends (dispatch.ts), and no input by a person.
+ */
+export async function roundOf(api: HookApi, context: Context): Promise<{ round?: number; causes: CauseId[]; told: boolean; isUnasked: boolean }> {
   const round = (await api.snapshot(LiveDoc, api.conversationId, context))?.run?.first;
   const causes: CauseId[] = [];
   let told = false;
-  if (round === undefined) return { causes, told };
+  let [isLook, isAsked] = [false, false];
+  if (round === undefined) return { causes, told, isUnasked: false };
   for await (const entry of entriesOf((next) => api.entries({ minEntryId: round, order: "ascending" }, 100, next, context))) {
     const cause = causeOf(entry);
     if (cause !== undefined) causes.push(cause);
     told ||= isCorrection(entry);
+    const author = inputAuthor(entry)?.kind;
+    isLook ||= cause !== undefined && author === "plugin";
+    isAsked ||= author === "person";
   }
-  return { round, causes, told };
+  return { round, causes, told, isUnasked: isLook && !isAsked };
 }
 
 /**
