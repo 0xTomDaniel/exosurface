@@ -1014,6 +1014,10 @@
         "plugins/roam-plugin-exosurface/test/present.test.ts"
       ]
     },
+    "acceptance-view-thinking": {
+      "status": "planned",
+      "pr": null
+    },
     "acceptance-old-words": {
       "status": "built",
       "pr": 746,
