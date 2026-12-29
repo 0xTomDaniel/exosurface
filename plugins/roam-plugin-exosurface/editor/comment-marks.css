@@ -2,6 +2,8 @@
 @scope (.exo-editor){
 .marks{display:contents}
 .b.about{outline:2px solid var(--pi);outline-offset:2px}
+/* A reply is about its thread, which has the outline then. */
+.sheet:has(.th.to) .b.about{outline:none}
 .cm{flex:none;width:26px;height:24px;padding:0;border:0;background:none;color:var(--dim);display:grid;place-items:center;opacity:0}
 .b:hover>.ln .cm,.cm:focus-visible{opacity:1}
 .cm:hover{background:var(--soft);color:var(--pi)}

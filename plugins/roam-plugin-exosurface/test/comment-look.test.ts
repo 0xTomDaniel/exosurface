@@ -12,7 +12,7 @@ const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (C
 // Longer than the pause after a finished change (2.5 s), with the time a look takes to be kept.
 const LOOKED = 5000;
 
-/** Ann's screen with two lines, the first of them just changed and saved, and the box for a comment on the second open. */
+/** Ann's screen with two lines, the first of them just changed and saved, and the field open for a comment on the second. */
 async function changed() {
   const { server, session: start, close } = await commentedServer();
   try {
@@ -26,7 +26,7 @@ async function changed() {
     await screen.type(" sharp");
     while (!(await exo.read()).blocks.some(({ words }) => words[""] === "Lunch at one sharp")) await sleep(20);
     await screen.click("Comment on Tea at five");
-    await screen.boxIs("New comment");
+    await screen.boxIs("Comment on “Tea at five”");
     return {
       exo, screen,
       /** The blocks each act kept for Exo tells as changed. */

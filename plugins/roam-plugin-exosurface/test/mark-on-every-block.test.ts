@@ -41,7 +41,7 @@ void it("a slider, a button, a card, a toggle and the drawings in them have a co
     await browser.wait(`${mark("way")}.getAttribute("aria-label") === "Comment on The quick way"`);
 
     await browser.evaluate(`${mark("card")}.click()`);
-    await browser.wait(`document.activeElement === document.querySelector(".thread textarea")`);
+    await browser.wait(`document.activeElement === document.querySelector(".asking .box:not([hidden]) textarea")`);
     await surface.typeEach("Which one?");
     await surface.press("Enter");
     await bob.browser.wait(`document.querySelector('.b[data-id="card"]').querySelector(":scope > .ln .bub")?.textContent.startsWith("1")`);
