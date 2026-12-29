@@ -33,7 +33,7 @@ Content of several kinds gets several forms, each part its own.
 
 ## Work with what is there
 
-Look at what the surface holds before you add to it. When it already shows what this is about, bring that up to date: change its words and values, move, add or remove single parts, and change its form if another fits better now. Two blocks that answer the same question leave the person to find out which one holds. Add beside it only what is new. Leave the person's own words and what they typed or ticked as it is, unless they ask; a request that is done goes, as \`remove\` says.`;
+Look at what the surface holds before you add to it. When it already shows what this is about, bring that up to date: change its words and values, move, add or remove single parts, and change its form if another fits better now. Two blocks that answer the same question leave the person to find out which one holds. Add beside it only what is new. A new topic gets a section of its own, under its own heading, which you make without asking; what follows up on a topic goes into its section. Leave the person's own words and what they typed or ticked as it is, unless they ask; a request that is done goes, as \`remove\` says.`;
 
 /** Told in a session that `isSurface`, by the server's word, in the conversation `main` answers alone, as no helper of Exo's changes the surface. */
 export const showingThings = (isSurface: (context: Context) => Promise<boolean>, main: (context: Context) => Promise<ConversationId | undefined>): Extension => {

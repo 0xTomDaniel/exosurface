@@ -1,5 +1,6 @@
 // What Exo is told of showing things, read from what the model receives: shared-page#acceptance-answer-timeline, how to choose a
-// form, in every request of a surface's; and #acceptance-answer-renewed, `insert` with every form there is, each of which it takes.
+// form, in every request of a surface's; #acceptance-topic-heading, that a new topic gets a section; and #acceptance-answer-renewed,
+// `insert` with every form there is, each of which it takes.
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type SessionId, uuidv7, withAbortSignal, withTicks } from "@earendil-works/pi-roam/v1";
@@ -41,6 +42,8 @@ async function requestsOf(count: number, does: () => Promise<unknown>) {
   await limited(`${String(count)} requests`, async () => { while (model.requests.length < from + count) await new Promise((done) => setTimeout(done, 20)); });
   return model.requests.slice(from);
 }
+/** What a request holds beside what the person said. */
+const instructed = ({ messages }: ModelRequest) => messages.filter(({ role }) => role !== "user").map(wordsOf).join("\n");
 const ask = (session: SessionId) => send(server, tom, session, "request", "Show me.");
 const surface = async () => {
   const session = await startSession(server, tom, model);
@@ -48,7 +51,7 @@ const surface = async () => {
   return session;
 };
 /** How often a request tells how to show things. */
-const told = ({ messages }: ModelRequest) => messages.filter(({ role }) => role !== "user").map(wordsOf).join("\n").split("<showing-things>").length - 1;
+const told = (request: ModelRequest) => instructed(request).split("<showing-things>").length - 1;
 
 void it("acceptance-answer-timeline: every request of a surface's Exo tells once how to choose a form; a helper's and those of a session without a surface do not", async () => {
   const session = await surface();
@@ -63,6 +66,12 @@ void it("acceptance-answer-timeline: every request of a surface's Exo tells once
   const client = await server.client(tom, context);
   const [first] = await requestsOf(1, () => client.root(async (ctx) => { await withTicks(await mainOf(chat, ctx), "send")?.submit({ parts: ["Hello."], whenBusy: "followUp", requestId: uuidv7() }, ctx); }, context));
   assert.equal(first && told(first), 0);
+});
+
+void it("shared-page#acceptance-topic-heading: a surface's first request tells Exo to give a new topic a section of its own without asking, and to put what follows up on a topic into its section", async () => {
+  const session = await surface();
+  const [first] = await requestsOf(1, () => ask(session));
+  assert.match(first === undefined ? "" : instructed(first), /new topic gets a section of its own[^.]*without asking[^.]*follows up on a topic goes into its section/);
 });
 
 void it("rule: a session is told while the server never said whether it is a surface, and one it said is none is not, however slow a later answer", async () => {
