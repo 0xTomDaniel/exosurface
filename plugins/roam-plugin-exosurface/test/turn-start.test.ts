@@ -35,7 +35,7 @@ interface Start {
   readonly answer: string;
   readonly revision: number;
   readonly sections: readonly { readonly ref: string | null; readonly path: readonly string[]; readonly blocks: readonly { readonly ref: string; readonly words: Record<string, string> }[]; readonly keep: readonly object[] }[];
-  readonly index: readonly object[];
+  readonly index: readonly { readonly ref: string | null; readonly path: readonly string[]; readonly level: number; readonly changed?: object }[];
 }
 /** What a turn's words say it starts with. */
 const startOf = (words = "") => JSON.parse(/<surface>(.*?)<\/surface>/s.exec(words)?.[1] ?? "null") as Start;
@@ -121,7 +121,8 @@ void it("acceptance-turn-context: a comment, a finished change and a request are
 
     const all = (await turns(7)).map(startOf);
     assert.deepEqual(all.map(refsOf), [[BUDGET], [BUDGET], [BUDGET, ["days", "belem"]], [["hello"]], [["days", "belem"]], [BUDGET], []]);
-    for (const { index } of all) assert.deepEqual(index, INDEX);
+    for (const { index } of all) assert.deepEqual(index.map(({ ref, path, level }) => ({ ref, path, level })), INDEX);
+    assert.deepEqual(all.map(({ index }) => index.flatMap(({ ref, changed }) => (changed === undefined ? [] : [ref]))), [[], ["budget"], ["budget", "days"], [], [], [], ["budget"]], "marked in the turn after each change of a person's, and no longer");
   }));
 
 void it("a turn says which day and time it began on, by the clock of the machine Pi runs on, also where that is another day than UTC's", async () => {

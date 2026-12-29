@@ -25,6 +25,7 @@ import { serveSurfaces, type StillOpen, type SurfaceEdit, type Surfaces } from "
 import { serveThreads } from "./surface-threads.ts";
 import { threadsOf } from "./threads-store.ts";
 import { turnsOf } from "./turns.ts";
+import { whenOf } from "./when.ts";
 
 type Words = SaveNow["words"];
 
@@ -397,10 +398,10 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           reads(told.matches[0]?.ref);
           return told;
         },
-        view: async ({ round, causes }, ctx) => {
+        view: async ({ round, since, causes }, ctx) => {
           if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo is shown the surface this way");
           // The section in the view follows Exo's work, never a person's clicks (#744, ADR 0011).
-          const about = await surfaces.save({ session }, () => mayRead.value, ctx, async (tx, { dispatches, threads, turns }, now) => {
+          const workedOn: CallersSave<ReturnType<typeof rowsOf>, readonly string[]> = async (tx, { dispatches, threads, turns }, now) => {
             const { blocks } = await now.surface();
             const lastOf = (refs: readonly string[] = []) => refs.filter((ref) => blocks.has(ref)).slice(-1);
             // Where it last changed the surface in this turn. A read does not count: its answer stays in the talk, and the view does not.
@@ -419,11 +420,13 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
               if (there !== null) return [there];
             }
             return lastOf(changed?.refs);
-          });
+          };
+          const about = await surfaces.save({ session }, () => mayRead.value, ctx, async (tx, rows, now) => ({ refs: await workedOn(tx, rows, now), others: since === undefined ? [] : await now.othersChanged(since) }));
           if (!about.ok) throw invalid("args", about.say);
           const now = await surfaces.read(session, () => mayRead.value, ctx);
           if (!now.ok) throw invalid("args", now.reason);
-          return { view: asData(starting((letters) => startPart(now, about.value, letters))) };
+          const { refs, others } = about.value;
+          return { view: asData(starting((letters) => startPart(now, refs, letters, others.map((one) => ({ ...one, at: whenOf(one.at) }))))) };
         },
         said: async ({ words, held, before = Infinity }, ctx) => {
           // It saves nothing: a save sees the comments and the surface at one moment, and asks for the right before and after.

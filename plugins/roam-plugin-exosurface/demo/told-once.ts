@@ -33,8 +33,8 @@ const shownOf = (frames: readonly string[]): readonly string[] =>
     ...["finished a change", "surface-changes", "surface-start", ...VIEW_WORDS, "12:00"].filter((told) => words.includes(told)),
     ...OUTLINE.flatMap(({ path }) => path.slice(-1)).filter((title) => count(words, title) !== 1).map((title) => `${title}, ${String(count(words, title))} times`),
   ]);
-/** The outline in a turn's words. */
-const outlineIn = (words: string): unknown => viewIn(words)?.index;
+/** The outline in a turn's words, without its marks of who changed what: they depend on the turns before (test/turn-view.test.ts). */
+const outlineIn = (words: string): unknown => (viewIn(words)?.index as Record<string, unknown>[] | undefined)?.map(({ ref, path, level }) => ({ ref, path, level }));
 
 /** The whole criterion: one turn for the change, nothing else told in it, the line before and after, the outline, and none of it on the page. */
 export function checkToldOnce({ looks, frames }: Told): void {

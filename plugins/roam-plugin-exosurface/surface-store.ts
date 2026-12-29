@@ -108,6 +108,15 @@ export interface SaveNow {
   standsAt(ref: string): Promise<string | null>;
   /** Exo's last change of the surface in its `round`, or in the last round `before` one that made any; its blocks in reading order, new ones last. */
   exoChanged(of: { readonly round: number } | { readonly before: number }): Promise<{ readonly round: number; readonly refs: readonly string[] } | undefined>;
+  /** What people changed after the moment `since`, typing too, the oldest first. */
+  othersChanged(since: number): Promise<readonly OthersChange[]>;
+}
+/** What a person changed: a block, for one that is gone or went elsewhere where it stood (live-sections.ts), and when. */
+interface OthersChange {
+  readonly ref: string;
+  readonly was?: { readonly parent: string | null; readonly before: string | null };
+  readonly by: string;
+  readonly at: number;
 }
 /**
  * A caller's own writes with no operation, through `rows`, on its own tables only: `tx` would take others, and must not be
@@ -797,8 +806,26 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       }
       return undefined;
     };
+    const othersChanged = async (tx: ServerTx, session: SessionId, since: number): Promise<OthersChange[]> => {
+      const all: OthersChange[] = [];
+      const oldest = new Date(since - LATE_MS).toISOString();
+      for (const { author, time, changed } of await actsBackTo(tx, session, ({ time }) => time >= oldest)) {
+        const at = Date.parse(time);
+        if (author.kind === "person" && at > since)
+          for (const { ref, place, was } of changed) all.push({ ref, by: author.name, at, ...(was !== null && (place === "removed" || place === "moved") && { was: { parent: was.parent, before: was.before } }) });
+      }
+      // Typing is no operation. Whose it was stands on its block; words that Exo wrote over since are its own change.
+      for await (const text of tx.rows(texts, query(StoredTexts).where((row) => eq(row.session, session)))) {
+        const row = text.typed && text.time > since ? await tx.get(blocks, { session, ref: text.ref }) : undefined;
+        if (row === undefined) continue;
+        const { changedBy, changedBefore } = whole(readBlock(parsed(row.body))).block;
+        const by = changedBy.kind === "person" ? changedBy : changedBefore?.by;
+        if (by?.kind === "person") all.push({ ref: text.ref, by: by.name, at: text.time });
+      }
+      return all.sort((one, two) => one.at - two.at);
+    };
     const seenIn = (tx: ServerTx, session: SessionId, words: SaveNow["words"]): SaveNow => ({
-      surface: () => surfaceIn(tx, session), words, standsAt: (ref) => standsAt(tx, session, ref), exoChanged: (of) => exoChanged(tx, session, of),
+      surface: () => surfaceIn(tx, session), words, standsAt: (ref) => standsAt(tx, session, ref), exoChanged: (of) => exoChanged(tx, session, of), othersChanged: (since) => othersChanged(tx, session, since),
     });
     /** Runs `use` with what this save sees, and ends the save when a text it read was not in hand. */
     const seeing = async <T>(tx: ServerTx, session: SessionId, inHand: TextsInHand, use: (now: SaveNow) => Promise<T>): Promise<T> => {

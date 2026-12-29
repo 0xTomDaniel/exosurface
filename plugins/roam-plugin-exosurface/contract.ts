@@ -202,8 +202,8 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
     bringBack: method(obj({ ...byPerson, version: str({ min: 1 }), ref: opt(str({ min: 1 })) }), union([obj({ ok: lit(true), revision: int(), refs: arr(str()) }), NotActed])),
     read: method(Look, Reading),
     search: method(Search, Found),
-    /** What stands on the surface now, as JSON, for the turn `round` of these acts (`starting` of exo-form.ts): the section Exo works in, else those the acts are about, whole, and the index of all. It says nothing of where Exo reads. */
-    view: method(obj({ round: int(), causes: arr(str<CauseId>()) }), obj({ view: str() })),
+    /** What stands on the surface now, as JSON, for the turn `round` of these acts (`starting` of exo-form.ts): the section Exo works in, else those the acts are about, whole, and the index of all, with who else changed what after `since`, when Exo last answered in the turn before. It says nothing of where Exo reads. */
+    view: method(obj({ round: int(), since: opt(int()), causes: arr(str<CauseId>()) }), obj({ view: str() })),
     /** What Exo wrote in comments and replies with these words and is not taken back, for the rest of its search (said.ts). It says nothing of where Exo reads. */
     said: method(SaidAsked, SaidByExo),
     insert: method(obj({ ...byExo, asked: Insert }), Revised),

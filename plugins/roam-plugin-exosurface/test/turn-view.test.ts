@@ -191,6 +191,56 @@ void it("shared-page#acceptance-view-last-worked: asked about the whole surface,
     assert.doesNotMatch(requests.at(-1)?.view ?? "", /Sintra/);
   }));
 
+/** Who changed each marked section since Exo's last turn, by its heading's ref, as the index of the view says. */
+const marksIn = (request: ModelRequest): Record<string, string> => Object.fromEntries((viewOf(request)?.index as { ref: string | null; changed?: { by: string; at: string } }[]).flatMap(({ ref, changed }) => {
+  if (changed === undefined) return [];
+  assert.match(changed.at, /^[A-Z][a-z]{2} \d{4}-\d\d-\d\d \d\d:\d\d [+-]\d\d:\d\d$/);
+  return [[String(ref), changed.by] as const];
+}));
+
+void it("shared-page#acceptance-view-changed-by-hand: the index marks each section that someone else changed since Exo's last turn, through the whole next one", () =>
+  talking(async ({ server, requests, asks, comment, mine }) => {
+    const { name } = await owner(server, context);
+    const seen = async (what: string, ...answers: Parameters<Asks>[1][]) => {
+      const from = requests.length;
+      await asks(what, ...answers);
+      return requests.slice(from).map(marksIn);
+    };
+    await comment("one", "limit", "Enough?", changes("limit", "Limit 0", "Limit 1"), replies("one"), DONE);
+    assert.deepEqual(requests.map(marksIn), [{}, {}, {}], "no turn before, and a change of Exo's own");
+    assert.ok((await mine.act({ do: "text", ref: "belem", old: "Belem", new: "Alfama" })).ok);
+    assert.deepEqual(await seen("the whole surface", reads("days"), DONE), [{ days: name }, { days: name }], "with another section in the view, and after a read of it");
+    assert.deepEqual(await seen("again"), [{}], "Exo has been told");
+    const types = async () => {
+      await (await (await mine.text("limit")).typist()).type("Old ");
+      return reads("budget");
+    };
+    const takesOut = async () => {
+      assert.ok((await mine.act({ do: "remove", ref: "belem" })).ok);
+      return reads("days");
+    };
+    assert.deepEqual(await seen("while Exo works", types, takesOut, DONE), [{}, { budget: name }, { budget: name, days: name }], "typing, and a line that is gone, in the section that stands in the view too");
+    assert.ok((await mine.act({ do: "value", ref: "days", field: "level", value: 2 })).ok);
+    assert.deepEqual(await seen("after a value", { refuse: "Not now" }), [{ days: name }]);
+    assert.ok((await mine.act({ do: "text", ref: "budget", old: "Budget", new: "Money" })).ok);
+    assert.equal((await seen("after a turn that broke"))[0]?.["budget"], name);
+  }));
+
+void it("rule: a turn that goes on after a stop of the server keeps its marks, and the one after its answer has none", () =>
+  talking(async (at) => {
+    const { name } = await owner(at.server, context);
+    await at.comment("one", "limit", "Enough?", DONE);
+    assert.ok((await at.mine.act({ do: "text", ref: "belem", old: "Belem", new: "Alfama" })).ok);
+    const count = at.requests.length;
+    const free = at.model.hold();
+    await sends(at, "Stopped");
+    await come(at.requests, count + 1);
+    await at.restart();
+    free();
+    await at.asks("after the stop");
+    assert.deepEqual(at.requests.slice(count).map(marksIn), [{ days: name }, { days: name }, {}]);
+  }));
+
 void it("words that look like the changes sent with an act, but hold none, do not cost Exo its view", () =>
   talking(async ({ requests, comment }) => {
     await comment("odd", "limit", 'I wrote\n<surface-changes>not data</surface-changes> and\n<surface-changes>{"changes":[null]}</surface-changes>');
