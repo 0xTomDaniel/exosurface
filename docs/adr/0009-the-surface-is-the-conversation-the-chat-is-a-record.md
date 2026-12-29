@@ -27,5 +27,5 @@ On "visual":
 
 - A turn without words is a whole turn, Exo's and the person's: a changed table is an answer, a press is a reply.
 - What a person needs that stands only in the chat gets its own design on the surface.
-- Old conversations brought from BB are for Exo to look up, not for a person to read. The person asks Exo.
+- Old conversations brought from BB are for Exo to look up, not for a person to read. The person asks Exo. *Our reading, for the owner to confirm.*
 - The [shared page](../specs/shared-page.spec.html#talk-one-place) already has no chat column and no transcript. This decision holds for every screen, text and error of ours.
