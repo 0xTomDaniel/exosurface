@@ -56,6 +56,9 @@ const LINES = `[...document.querySelectorAll(".sheet .b, .sheet .went, .sheet .b
   return one.dataset.id + (one.matches(".add") ? "*" : "") + " " + one.querySelector(".txt").textContent + (did.checkVisibility() ? " / " + saying(did) : "");
 })`;
 const js = JSON.stringify;
+/** In the page, of a frame of Pi Roam's connection: a byte that names its kind, then for a call (3) and for its answer (8) the call's number. */
+export const NUMBER_OF = `const bytes = (data) => new Uint8Array(data.buffer ?? data, data.byteOffset ?? 0, data.byteLength);
+    const numberOf = (data, kind) => { const all = bytes(data); return all[0] === kind ? all.slice(1, all.findIndex((one, at) => at > 0 && one < 128) + 1).join() : undefined; };`;
 /** The surface of `session` on the screen of `who`. `prepare`: what is done to their browser before it opens the surface. */
 export async function screenOf(server: TestServer, who: Person, session: SessionId, viewport: Viewport = DESKTOP, prepare?: (browser: Browser) => Promise<void>) {
   const { name } = who;
@@ -65,9 +68,7 @@ export async function screenOf(server: TestServer, who: Person, session: Session
   const browser = await signedIn(server, who);
   // While `losesAnswers` is set nothing the server sends reaches the page. While `held` is a list, the answers to presses and pauses wait there.
   const connection = `{
-    // A frame of Pi Roam's connection: a byte that names its kind, then for a call (3) and for its answer (8) the call's number.
-    const bytes = (data) => new Uint8Array(data.buffer ?? data, data.byteOffset ?? 0, data.byteLength);
-    const numberOf = (data, kind) => { const all = bytes(data); return all[0] === kind ? all.slice(1, all.findIndex((one, at) => at > 0 && one < 128) + 1).join() : undefined; };
+    ${NUMBER_OF}
     window.WebSocket = class extends WebSocket {
       acts = new Set();
       constructor(...of) {

@@ -125,8 +125,8 @@ const brought = (roam: Connection, session: SessionId, thread: string, { digest,
     return { kind: "busy" };
   });
 
-const NOT_THE_SAME = "what stands there is not what the file has: its chat stays as it was, and the next run begins anew";
-const IN_BOTH = "something was said in both chats since they changed places: the new one is shown, and --back returns to the former";
+const NOT_THE_SAME = "what stands there is not what the file has: Exo's record there stays as it was, and the next run begins anew";
+const IN_BOTH = "something was said to Exo there while BB's record was added: Exo works on with the new one, and --back returns to the one before";
 
 /** Makes the former chats of `among` the shown ones again. What was brought stays, and is taken up if it is brought again. */
 export async function backAgain(roam: Connection, among: readonly Which[]): Promise<Back[]> {
@@ -166,7 +166,7 @@ async function makeMain(roam: Connection, session: SessionId, conversation: Conv
   const agent = await roam.get(AgentKind.contract, { workspace: session, thing }, context);
   try {
     const may = withTicks(agent, "configure");
-    if (may === undefined) throw new Error("this person may not choose which chat that surface shows");
+    if (may === undefined) throw new Error("this person may not choose which record Exo works with there");
     await may.setMain({ conversation }, context);
   } finally {
     agent.release();

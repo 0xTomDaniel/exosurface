@@ -16,8 +16,9 @@ import "./editor/comment-marks.css";
 import { linesOf, threadsFrom } from "./editor/live-threads.ts";
 import type { ExoMarks } from "./editor/exo-marks-drawing.ts";
 import { type AskResponses, useResponses } from "./editor/exo-marks-live.tsx";
+import { type Questions, Refused, refusedIn } from "./editor/exo-asks.tsx";
 import { InWords } from "./editor/in-words.tsx";
-import { receiptOf } from "./editor/receipt.ts";
+import { actIn, receiptOf } from "./editor/receipt.ts";
 import { ResponseRow } from "./editor/response-row.tsx";
 import { type Response, under } from "./editor/responses.ts";
 import { isAtTop, steady } from "./editor/steady.ts";
@@ -46,6 +47,8 @@ interface Props {
   readonly causes: Report["causes"];
   /** What Exo answered in words that are not on the surface, by act. */
   readonly undelivered: Report["undelivered"];
+  /** What Exo asked on this surface and is over. */
+  readonly asked: Questions["closed"];
   /** Resolves once what the person did before is saved, words and new lines, with the revision the page has then: a comment is on those, and whoever answers it reads them. */
   readonly saved: () => Promise<number>;
   /** What the person finished and Exo has not heard of: it goes along with a comment. */
@@ -340,6 +343,7 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
     const isTrying = failed !== undefined && trying.includes(againAfter(failed));
     const isTold = !isTrying && !unsent.sent.some((one) => one.thread === thread.id);
     const inWords = isTold ? props.undelivered.find(({ cause }) => cause === failed) : undefined;
+    const act = isTold && (receipt === "seen" || (receipt !== null && typeof receipt === "object" && "done" in receipt)) ? actIn(thread.id, person, props.causes) : undefined;
     return {
       thread,
       newAfter: thread.id === open?.thread ? open.newAfter : readTo(threads, thread.id, person),
@@ -348,6 +352,7 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
       did: new Map(Object.entries(Object.groupBy(answers.filter((one) => one.thread === thread.id), (one) => under(one, thread.messages) ?? "")).map(([message, its = []]) => [message, rowsOf(its)])),
       receipt: isTold ? receipt : null,
       inWords: inWords && <InWords key="words" text={inWords.text} />,
+      refused: act && refusedIn(props.asked, act).map((one) => <Refused key={one.request} question={one} cause={act.cause} me={person} />),
     };
   });
   const commented = useMemo(() => new Set(threads.messages.map(({ block }) => block)), [threads]);
