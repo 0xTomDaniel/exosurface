@@ -9,6 +9,7 @@ import { othersTurn } from "./others-turn.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerTx } from "./server-host.ts";
 import type { RowsSelf } from "./surface-store.ts";
+import { dayOf } from "./when.ts";
 
 const VersionsV1 = surfacesPlugin.table("versions", { version: 1, columns: { session: SessionId, id: str(), revision: int(), body: str() }, key: ["session", "id"] });
 /**
@@ -105,6 +106,8 @@ export interface VersionLine extends Pick<Version, "id" | "revision" | "author" 
   /** The act of a person's that Exo recorded it for; null for a person's own. */
   readonly cause: OperationRow["cause"];
 }
+/** Which of the versions to list: `most` of them from after the version `after` on, else from the last one of the `day` or before it on, else from the newest. */
+export interface Listing { readonly after?: string | undefined; readonly day?: string | undefined; readonly most: number }
 /** One in the list of which neither its row nor an operation says who made it and when. */
 export interface UnreadableLine extends Pick<Version, "id" | "revision"> {
   readonly unreadable: true;
@@ -178,9 +181,9 @@ export function versionsOf(self: Pick<RowsSelf, "table">) {
     },
     /**
      * The versions, the newest first, `most` at a time: those older than the version `after`, whose id the list before ended with, and
-     * whether there are more. `at` answers every operation of one revision. `wholes`: each of them, and then the one before the last when there is one.
+     * whether there are more; without `after`, from the last one made on the `day` or before it on. `at` answers every operation of one revision. `wholes`: each of them, and then the one before the last when there is one.
      */
-    list: async (tx: ServerTx, session: SessionId, after: string | undefined, most: number, at: (revision: number) => Promise<readonly OperationRow[]>): Promise<{ readonly ok: true; readonly versions: (VersionLine | UnreadableLine)[]; readonly wholes: readonly Whole[]; readonly more: boolean } | { readonly ok: false; readonly reason: string }> => {
+    list: async (tx: ServerTx, session: SessionId, { after, day, most }: Listing, at: (revision: number) => Promise<readonly OperationRow[]>): Promise<{ readonly ok: true; readonly versions: (VersionLine | UnreadableLine)[]; readonly wholes: readonly Whole[]; readonly more: boolean } | { readonly ok: false; readonly reason: string }> => {
       const last = after === undefined ? undefined : await tx.get(versions, { session, id: after });
       if (after !== undefined && last === undefined) return { ok: false, reason: `This surface has no version ${JSON.stringify(after)}.` };
       const all = query(Versions).where((one) => (last === undefined ? eq(one.session, session) : and(eq(one.session, session), lte(one.revision, last.revision)))).orderBy((one) => one.revision, "desc");
@@ -202,6 +205,8 @@ export function versionsOf(self: Pick<RowsSelf, "table">) {
         return { ok: true, versions: listed, wholes, more } as const;
       };
       let isPast = last === undefined;
+      let isEarly = last !== undefined || day === undefined;
+      let first: string | undefined;
       // By by_revision.
       for await (const row of tx.rows(versions, all)) {
         if (!isPast) {
@@ -209,6 +214,14 @@ export function versionsOf(self: Pick<RowsSelf, "table">) {
           continue;
         }
         const kept = listOf(row);
+        if (!isEarly && day !== undefined) {
+          const time = madeIn(kept)?.time ?? actsOf(await at(row.revision)).find(({ version }) => version === row.id)?.time;
+          // One that says no time says no day either.
+          if (time === undefined) continue;
+          first = dayOf(Date.parse(time));
+          isEarly = first <= day;
+          if (!isEarly) continue;
+        }
         rows.push(kept);
         if (listed.length === most) return told(true);
         const { id, revision } = row;
@@ -228,7 +241,7 @@ export function versionsOf(self: Pick<RowsSelf, "table">) {
         const last = ended === null ? undefined : (ended.changed === revision ? acts : actsOf(await at(ended.changed))).find((one) => one.author.kind === "exo" && one.round === ended.round);
         listed.push({ id, revision, author, time, act: act?.id ?? null, cause: last?.cause ?? null });
       }
-      return told(false);
+      return isEarly || day === undefined ? told(false) : { ok: false, reason: `This surface has no version of ${day} or before${first === undefined ? "" : `; its first is of ${first}`}.` };
     },
     /** Every version, the oldest first, by what changed from one to the next, and whether some of what is kept could not be read. `read` runs each of its short reads by itself. */
     steps: async (session: SessionId, read: <T>(use: (tx: ServerTx) => Promise<T>) => Promise<T>): Promise<{ readonly steps: Step[]; readonly unreadable: boolean }> => {

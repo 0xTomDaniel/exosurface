@@ -9,24 +9,25 @@ import {
   type PiRoamPrincipal,
   type SessionId,
   type TextAnchor,
+  type Static,
 } from "@earendil-works/pi-roam/v1";
 import { callerOfPrincipal } from "@earendil-works/pi-roam/v1/server";
 import type { Edit, Operation, Outcome, Refusal, Shown, Suggestion, Surface } from "../roam-page-code/built/live-document.js";
 import type { ChangedState, RemovedBlock, RoundBlock } from "../roam-page-code/built/live-before.js";
 import { backEdits } from "../roam-page-code/built/live-back.js";
-import { contextOf, type IndexRow, indexPart, savedIn, searchPart, type Section, type SectionPart, sectionPart, versionPart } from "../roam-page-code/built/live-sections.js";
+import { contextOf, type IndexRow, indexPart, LEAST, savedIn, searchPart, type Section, type SectionPart, sectionPart, versionPart } from "../roam-page-code/built/live-sections.js";
 import { type MidTyping, partMark, type SinceRead } from "../roam-page-code/built/live-write.js";
 import { SurfaceDocument, SurfaceWords } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { nameOf as wordsOf } from "./editor/version-blocks.ts";
 import type { Told } from "./editor/versions-said.ts";
-import { LETTERS, SAID_LETTERS, STOOD_LETTERS } from "./exo-form.ts";
+import { Found, LETTERS, SAID_LETTERS, STOOD_LETTERS } from "./exo-form.ts";
 import { ActEnded } from "./joint-act.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { type Access, isUnanswered, isYes, letIn, mayLive } from "./access.ts";
 import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
 import { type Alongside, type AlongsideFinish, Answered, type CallersSave, Elsewhere, followed, type Forgetting, type Holding, LIVE, type Live, NEWEST, NoAccess, type NotTaken, type RowsSelf, type OwnStore, type PageOf, type Response, serveStore, type Since, type StillOpen, StoreObject, storeObject, type TakenBack, type ToldComment, Unreadable } from "./surface-store.ts";
-import { type Stood, stoodAfter, stoodBefore } from "./stood-before.ts";
+import { pastOf, stoodAfter } from "./stood-before.ts";
 import { type Blocks, whatChanged } from "./version-changes.ts";
 import type { UnreadableLine, VersionLine } from "./versions-store.ts";
 import { logLoaded, nameOf, refusedAs, serveTexts, StepMissed, textFor, type TextPlace, type TextWrite, together, untilTaken } from "./surface-text.ts";
@@ -93,14 +94,14 @@ export interface Surfaces<Rows> {
   /** One part of the index of all sections and, after its last row, of the opening content, read as `read` is. `after` as in `section`. */
   index(asked: { readonly session: SessionId; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<Marked<ReturnType<typeof indexPart>>>;
   /** One part of where `words` stand now, read as `read` is: in reading order, one match for each text and value that has them, upper and lower case alike, and of what stood `before` and does no more (stood-before.ts). `after`: the `next` of one of the two, which alone goes on. */
-  search(asked: { readonly session: SessionId; readonly words: string; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<(Extract<ReturnType<typeof searchPart>, { ok: true }> & { before: Stood }) | Unread>;
+  search(asked: { readonly session: SessionId; readonly words: string; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<({ ok: true } & Static<typeof Found>) | Unread>;
   /**
    * One part of the version `version` of this surface, for someone who `may` read the surface now: all its blocks in reading
    * order, or with `ref` or `from` that section as it was then. `after` as in `section`, for this version alone.
    */
   version(asked: { readonly session: SessionId; readonly version: string; readonly ref?: string | undefined; readonly from?: string | undefined; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<ReturnType<typeof versionPart>>;
-  /** The versions of this surface, the newest first, a part at a time, read as `read` is, each with what it changed since the one before. `after`: the `next` of the part before. */
-  versions(asked: { readonly session: SessionId; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; versions: ((VersionLine & Told) | UnreadableLine)[]; next: string | null } | Unread>;
+  /** The versions of this surface, the newest first, a part at a time, read as `read` is, each with what it changed since the one before. `after`: the `next` of the part before; `day`: from the last one of that day or before it on. */
+  versions(asked: { readonly session: SessionId; readonly after?: string | undefined; readonly day?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; versions: ((VersionLine & Told) | UnreadableLine)[]; next: string | null } | Unread>;
   /**
    * Brings `version` back for a person, or with `ref` that block of it alone, as their one operation `id`, with its version. The surface as it
    * was just before has a version of its own first. Worked out on the surface as it is, anew when someone changes that meanwhile.
@@ -356,18 +357,29 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
       if (!now.ok) return now;
       if (words.trim() === "") return { ok: false, reason: "Say which words to look for." };
       const cursor = stoodAfter(after, words);
-      const matches = cursor === undefined ? searchPart(now, words, { letters: LETTERS - SAID_LETTERS - STOOD_LETTERS, after }) : { ok: true as const, revision: now.revision, matches: [], next: null };
-      if (!matches.ok) return matches;
-      if (after !== undefined && cursor === undefined) return { ...matches, before: { found: [], next: null } };
+      const LEFT = LETTERS - SAID_LETTERS - STOOD_LETTERS;
+      const partIn = (letters: number) => (cursor === undefined ? searchPart(now, words, { letters, after }) : { ok: true as const, revision: now.revision, matches: [], next: null });
+      const whole = partIn(LEFT);
+      if (!whole.ok) return whole;
       // It asks once more whether they may read, after the last of its reads.
-      return reading(may, ctx, async () => ({
-        ...matches,
-        before: await stoodBefore(words, { letters: STOOD_LETTERS, after: cursor }, now.blocks, {
+      return reading(may, ctx, async () => {
+        const past = await pastOf(words, now.blocks, {
           steps: () => store.steps(session, ctx),
           operationsIn: (from, to) => store.operationsIn(session, from, to, ctx),
           gone: (ref) => store.gone(session, ref, ctx),
-        }),
-      }));
+        });
+        const before = after !== undefined && cursor === undefined ? { found: [], next: null } : await past.before({ letters: STOOD_LETTERS, after: cursor });
+        const matches: Static<typeof Found>["matches"] = [];
+        for (const match of whole.matches) {
+          const wrote = await past.wrote(match);
+          matches.push({ ...match, ...(wrote !== undefined && Object.keys(wrote).length > 0 && { wrote }) });
+        }
+        // Who and when take letters too: fewer matches then, the first of the same.
+        const size = JSON.stringify(matches).length;
+        const fewer = size > LEFT ? partIn(Math.max(LEAST, Math.floor((LEFT * LEFT) / size))) : whole;
+        const part = fewer.ok ? fewer : whole;
+        return { ...part, matches: matches.slice(0, part.matches.length), before };
+      });
     },
     version: async ({ session, version, after, ...of }, may, ctx) => {
       const kept = await reading(may, ctx, async () => {
@@ -379,8 +391,8 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
       return kept.ok ? kept.part : kept;
     },
     // All of it is made ready before `reading` asks for the last time whether they may read.
-    versions: ({ session, after }, may, ctx) => reading(may, ctx, async () => {
-      const { wholes, acts, more, versions: lines } = await store.versions(session, { after, most: LISTED }, ctx);
+    versions: ({ session, after, day }, may, ctx) => reading(may, ctx, async () => {
+      const { wholes, acts, more, versions: lines } = await store.versions(session, { after, day, most: LISTED }, ctx);
       const blocksOf = (n: number): Blocks | null => { const row = wholes[n]?.() ?? null; return row === null ? null : (savedIn(row)?.blocks ?? null); };
       const versions: ((VersionLine & Told) | UnreadableLine)[] = [];
       let was = more ? blocksOf(lines.length) : [];
