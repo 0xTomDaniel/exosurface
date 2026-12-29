@@ -1,0 +1,79 @@
+// A Pi Roam server whose scripted provider has two models, `start` and `other`, and surfaces that use one of them; `start` is
+// what a surface goes on with (way-back/).
+import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { BACKGROUND_CONTEXT as context, type SessionId, sessionOf, until, withTicks } from "@earendil-works/pi-roam/v1";
+import type { ModelId, ProviderId } from "@earendil-works/pi-roam/v1/providers";
+import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { owner, type PagePerson, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { SurfaceActs } from "../../contract.ts";
+import { TOOLS } from "../../demo/estimate.ts";
+import { follow } from "../../demo/report-follower.ts";
+import { type Answer, scriptedModel } from "../../demo/scripted-model.ts";
+import type { ExoOnSurface } from "../../editor/exo-on-surface.ts";
+import { SurfaceModel } from "../../way-back/contract.ts";
+import { insert, plain } from "../every-kind.ts";
+import { startServer } from "../start-server.ts";
+import { clientOf } from "../support.ts";
+import { providerOf } from "./compaction.ts";
+import { modelsSetting } from "./naming.ts";
+
+/** Exo puts a line at the end, whose ref and words are `ref`. */
+export const inserts = (ref: string): Answer => ({
+  run: `const { revision } = await tools.${TOOLS}__read({}); return await tools.${TOOLS}__insert({ revision, blocks: [{ ref: "${ref}", type: "text", value: { as: "plain" }, words: { "": "${ref}" } }] });`,
+});
+export const isOver = (cause: string) => ({ causes }: ExoOnSurface) => causes.some((one) => one.cause === cause && one.ended !== undefined);
+
+/** `folder`: other plugins than this package's own. */
+export async function twoModels(folder?: string) {
+  /** What each model answers to its next requests; with none left it ends the turn. */
+  const answers: Record<string, (Answer | Promise<Answer>)[]> = {};
+  const model = await scriptedModel(({ model: id = "" }) => answers[id]?.shift() ?? { say: "" });
+  let server: TestServer;
+  let tom: PagePerson;
+  let provider: ProviderId;
+  const offers = (...ids: readonly string[]) => writeFile(join(server.dataDir, "models.json"), JSON.stringify({ providers: { scripted: {
+    api: "openai-completions", baseUrl: model.baseUrl, apiKey: "offline", models: ids.map((id) => ({ id, contextWindow: 200_000, maxTokens: 8_000 })),
+  } } }));
+  const choice = (id: string) => ({ provider, model: id as ModelId, thinking: "off" as const });
+  const close = async () => { try { await server.close(context); } finally { await model.close(); } };
+  try { server = await startServer(folder === undefined ? {} : { folder }); } catch (error) { await model.close(); throw error; }
+  try {
+    await offers("other", "start");
+    tom = await owner(server, context);
+    provider = await providerOf(server, "start");
+    await modelsSetting(server, tom, async (held) => { await withTicks(held, "edit")?.setStart({ choice: choice("start") }, context); });
+  } catch (error) { await close(); throw error; }
+  return {
+    answers, close, offers, tom,
+    /** Pi Roam as it runs now. */
+    get server() { return server; },
+    restart: async () => { server = await server.restart(context); },
+    /** A surface of Tom's whose Exo uses the model `id`. */
+    surfaceOn: async (id: string) => {
+      const { pi } = await thingsStore(server.host, context);
+      const session: SessionId = await server.host.root(async (ctx) => {
+        const made = await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, { workspace: pi, name: "Trip", input: { model: choice(id) }, by: { kind: "person", person: tom.person } }, ctx);
+        return sessionOf(made.workspace);
+      }, context);
+      const page = await clientOf(server, tom, session);
+      await page.act(insert("first", plain, { "": "first" }));
+      const from = model.requests.length;
+      const held = async () => (await server.client(tom, context)).get(SurfaceModel, { session }, context);
+      return {
+        session, held,
+        /** The models asked since, by their ids. */
+        asked: () => model.requests.slice(from).map((request) => request.model),
+        lines: async () => (await page.read()).blocks.map(({ ref }) => ref).filter((ref) => ref !== "first").sort(),
+        ask: async (cause: string, text = `Do ${cause}.`) => {
+          const acts = await (await server.client(tom, context)).get(SurfaceActs, { session }, context);
+          assert.deepEqual(await acts.request({ cause, page: "a page", text, ref: null }, context), { ok: true });
+        },
+        ends: async (cause: string) => (await follow(server, tom, session)).hears(`the end of ${cause}`, isOver(cause)),
+        told: async () => (await until((await held()).lines, () => true, context)).map(({ why, from: was, to }) => ({ why, from: was, to })),
+      };
+    },
+  };
+}

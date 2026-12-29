@@ -43,6 +43,10 @@ Which model names surfaces is the setting Exo's models of the Pi, on Pi Roam's o
 
 A model that was asked and failed is a failure: no second one is asked. The setting says which model names surfaces now, and why.
 
+A surface whose own model does not work goes on with the start model, once in that turn, and stays on it (`way-back/`). The start model is the setting's too, `start`: at first this Pi's default model at that time, then whatever an Admin of the Pi chooses. The turn goes on from its last finished step, by Pi Roam's own `continue`, so what Exo changed before stands once, also when the server or the worker stops in between. A line at the foot says it to everyone there, until someone who may write hides it or chooses another model. When the start model fails too, or is the surface's own, the turn is told as broken, as before. A request that failed only because Pi Roam was just reading a changed `models.json` goes on with the same model, and nothing is said. This holds for a surface's main conversation, not for Exo's helpers.
+
+A surface has no Stop, only Pause Exo, which lets Exo finish. A model that sends nothing may hold a request for up to some 40 minutes by Pi Roam's own limits and tries (read in its code, not timed). So once it has sent nothing for 3 minutes since the request began, Pi Roam's own next tries included, the foot says so, with one button for whoever may write there: Go on with the start model, or Try again when that is the silent one. Only a person's press does it; it ends that one request, and what waits behind it stays. The line goes by itself when the model sends anything. A tool at work, a helper or an open question is no silence. Not seen: a model that began to answer and then went quiet.
+
 An act's `said` holds the person's bare words of a request or a comment (`acts.ts`), and names come from it alone: `text` is what Exo reads, with more around it.
 
 ## The surface of a session

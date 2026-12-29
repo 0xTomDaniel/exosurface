@@ -31,6 +31,7 @@ import { type BringBack, useVersions } from "./editor/versions.tsx";
 import { Elsewhere, StatusLine, useClearLine, useNote, useReason, type Wrong } from "./editor/status-line.tsx";
 import { messages } from "./messages.ts";
 import { type OperateCall, type Operation, operateCall, WrittenSince } from "./operate-call.ts";
+import { useModelLines } from "./way-back/lines.tsx";
 import { OwnPage, type OwnPlace } from "./own-page.tsx";
 import { SurfaceComments } from "./surface-comments.tsx";
 import { AGAIN_MS } from "./surface-refused.tsx";
@@ -390,6 +391,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
     queueMicrotask(() => { page?.follow(live); });
   }, [page, live]);
   useRound(marks, document.plain.round, live.other, mayType, String(exo.working));
+  const ofModel = useModelLines(session, mayType);
   const clearing = useClearing(mayType ? page : undefined, versions.undo !== null);
   useEffect(() => {
     queueMicrotask(() => { page?.allow(mayType); });
@@ -439,7 +441,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
             ended={(end) => { void pressing.overlap(() => { setSaid(whyNot(end)); return Promise.resolve(); }); }}>
             <ExoCircle exo={exo} t={t} />
           </AskExo>
-          <StatusLine waits={waiting.some(({ kind }) => kind !== "look")} claiming={place.open === null || opening > 0} problem={live.problem} behind={behind} wrong={wrong}>{clearing.offer}</StatusLine>
+          <StatusLine waits={waiting.some(({ kind }) => kind !== "look")} claiming={place.open === null || opening > 0} problem={live.problem} behind={behind} wrong={wrong}>{clearing.offer || ofModel ? <>{clearing.offer}{ofModel}</> : null}</StatusLine>
         </div>
       </KeptLetters>
     </div>

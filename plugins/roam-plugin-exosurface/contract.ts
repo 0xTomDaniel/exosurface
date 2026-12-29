@@ -16,7 +16,7 @@ import {
   str,
   union,
 } from "@earendil-works/pi-roam/v1";
-import { switchSchemas, toolSwitches } from "@earendil-works/pi-roam/v1/harness";
+import { ModelChoice, switchSchemas, toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import type { CauseId, CauseState, Undelivered } from "./editor/exo-on-surface.ts";
 import { Change, Comment, Found, Insert, Look, Mark, Move, Reading, Remove, Replied, Reply, Revised, Search, Value, Write } from "./exo-form.ts";
 import { surfacesPlugin } from "./plugin.ts";
@@ -48,6 +48,13 @@ export const ExoConversation = surfacesPlugin.remote("exo-conversation", {
     tellBroken: method(obj({}), obj({ kept: bool(), broke: bool() })),
     /** The acts that the turn under way answers: none without one, or when someone's own words are in it too. It only reads. */
     underWay: method(obj({}), obj({ causes: arr(str<CauseId>()) })),
+    /**
+     * Has the last turn go on where its model failed, or where `endSilent` ended it, as the same round and with what it did
+     * standing, once the conversation has `model`. `task`: the request it ended at. Once for each, also after a worker or a server starts again. `went`: it goes on by this call.
+     */
+    wentOn: method(obj({ task: int(), model: ModelChoice }), obj({ went: bool() })),
+    /** Ends the request `task`, which its model has sent nothing for. False, and nothing ended, when the model sends or has answered, or a tool is at work. */
+    endSilent: method(obj({ task: int() }), obj({ ended: bool() })),
   },
 });
 

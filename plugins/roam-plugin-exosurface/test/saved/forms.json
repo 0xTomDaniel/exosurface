@@ -15,6 +15,9 @@
     "1": "c6075f99a703a516",
     "2": "9ab50cc983c02dfa"
   },
+  "start: start": {
+    "1": "3b6ec9ca2148c28b"
+  },
   "surface-store: blocks": {
     "1": "004dbabc544d36f1"
   },
@@ -114,6 +117,9 @@
   },
   "task: tell": {
     "1": "493492380e82fb81"
+  },
+  "way-back: lines": {
+    "1": "eca9e928f4873795"
   },
   "words-store: words-keys": {
     "1": "45c69af2e5b5b049"

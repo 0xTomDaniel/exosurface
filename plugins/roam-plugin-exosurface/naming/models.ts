@@ -1,7 +1,8 @@
 // The setting of Exo's models on the server: which model names surfaces, and whether Exo can ask it.
-import { awaitWithContext, BACKGROUND_CONTEXT, constant, type NativeWatchable, nul, obj, type SessionId, type ThingId, union, until, withCancel, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { awaitWithContext, BACKGROUND_CONTEXT, constant, idOf, type NativeWatchable, nul, obj, reportError, type SessionId, type ThingId, ThingsList, union, until, withCancel, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { builtInKindOf, CompatibleKind, NO_CONFIG, SessionModels } from "@earendil-works/pi-roam/v1/providers";
+import { SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
 import { OneThing, ServerRuntime, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { shippedNamer } from "../../roam-page-code/built/shipped-models.js";
 import { surfacesPlugin } from "../plugin.ts";
@@ -10,11 +11,15 @@ import { type CanAsk, ModelsKind } from "./contract.ts";
 
 const Models = surfacesPlugin.thingValue(ModelsKind, "chosen", { version: 1, schema: obj({ namer: union([ModelChoice, nul()]) }), empty: { namer: null } });
 
+/** A value of its own, so that an older build still reads the one above. */
+const Start = surfacesPlugin.thingValue(ModelsKind, "start", { version: 1, schema: obj({ model: union([ModelChoice, nul()]) }), empty: { model: null } });
+
 export function serveModels(host: ServerHost): void {
   thingServer(host, ModelsKind, {
-    values: [Models],
+    values: [Models, Start],
     implement: ({ thing, self }) => {
       const chosen = Models.at(self, thing);
+      const start = Start.at(self, thing);
       const namer = self.derive([chosen.value], ([now]) => now.namer);
       const shipped = constant(`${shippedNamer.provider}/${shippedNamer.model}, ${shippedNamer.thinking}`);
       const canAsk = self.writable<CanAsk | null>(null);
@@ -25,12 +30,23 @@ export function serveModels(host: ServerHost): void {
         // Ended just after `ctx`: that may end inside a commit, where Pi Roam lets nothing go.
         const { context: own, cancel } = withCancel(BACKGROUND_CONTEXT);
         ctx.abortSignal?.addEventListener("abort", () => { queueMicrotask(cancel); }, { once: true });
+        if (start.value.value.model === null) void runtime.value.host.root(async (server) => {
+          const model = await firstDefault(server);
+          await start.update((now) => (now.model === null ? { model } : now), server);
+        }, own).catch((error: unknown) => {
+          if (own.abortSignal?.aborted !== true) reportError("exosurface: there is no start model", error);
+        });
         return runtime.value.host.root((server) => followCanAsk(namer, (round) => runtime.value.host.root(round, own), server, (now) => { canAsk.set(now); }), own);
       });
       return {
         namer: () => namer,
         shippedNamer: () => shipped,
         namerCanBeAsked: () => known,
+        start: () => self.derive([start.value], ([now]) => now.model),
+        setStart: async ({ choice }, ctx) => {
+          await start.update(() => ({ model: choice }), ctx);
+          return null;
+        },
         setNamer: ({ choice }, ctx) => chosen.update((now) => ({ ...now, namer: choice }), ctx),
       };
     },
@@ -42,12 +58,27 @@ type At = { readonly session: SessionId } | "new surfaces";
 const placeOf = async (at: At, ctx: ServerCtx) => (at === "new surfaces" ? piOf(ctx) : (at.session as string as WorkspaceId));
 
 /** The model that names surfaces as the setting stands now: a person's choice; null: the shipped one. `ctx` is the server's. */
-export async function namerNow(ctx: ServerCtx): Promise<ModelChoice | null> {
+export const namerNow = (ctx: ServerCtx) => settingNow("namer", ctx);
+/** The model a surface goes on with when its own does not work; null: none is known yet. `ctx` is the server's. */
+export const startNow = (ctx: ServerCtx) => settingNow("start", ctx);
+async function settingNow(which: "namer" | "start", ctx: ServerCtx): Promise<ModelChoice | null> {
   const { thing: known } = await ctx.get(OneThing, { kind: ModelsKind.name });
   const thing = await until(known, (id) => id !== "", ctx);
-  const held = await ctx.get(ModelsKind.contract, { workspace: await piOf(ctx), thing });
-  if (held.namer === undefined) throw new Error("exosurface: the server may not read the setting of Exo's models");
-  return until(held.namer, () => true, ctx);
+  const setting = (await ctx.get(ModelsKind.contract, { workspace: await piOf(ctx), thing }))[which];
+  if (setting === undefined) throw new Error("exosurface: the server may not read the setting of Exo's models");
+  return until(setting, () => true, ctx);
+}
+
+/** The Pi's default model for new sessions, once it has one. `ctx` is the server's. */
+async function firstDefault(ctx: ServerCtx): Promise<ModelChoice> {
+  const pi = await piOf(ctx);
+  const { list } = await ctx.get(ThingsList, { workspace: pi, kind: SessionDefaultsKind.name, from: "" });
+  const row = (await until(list, ({ rows }) => rows.length > 0, ctx)).rows.at(-1);
+  const thing = row && idOf(SessionDefaultsKind, row);
+  const held = thing && (await ctx.get(SessionDefaultsKind.contract, { workspace: pi, thing })).defaults;
+  const model = held && (await until(held, (now) => now.model !== null, ctx)).model;
+  if (!model) throw new Error("Pi Roam does not say what new sessions start with");
+  return model;
 }
 
 /** `namer` with its provider, among those the agents of `at` may use; undefined when none of them offers exactly that model. */

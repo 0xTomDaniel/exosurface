@@ -13,7 +13,7 @@ export interface ModelRequest {
   readonly tools?: readonly unknown[];
 }
 /** What the script answers: closing words, a script for Roam's code mode to run, or a refusal of the request. */
-export type Answer = ({ readonly say: string } | { readonly run: string } | { readonly refuse: string }) & {
+export type Answer = ({ readonly say: string } | { readonly run: string } | { readonly refuse: string; /** 400 when left out. */ readonly status?: number }) & {
   /** How many tokens the model server says the request and its answer took; nothing said when left out. */
   readonly used?: number;
 };
@@ -23,6 +23,8 @@ export interface ScriptedModel {
   readonly baseUrl: string;
   /** Every request that offered tools, a session's turn, oldest first. */
   readonly requests: readonly ModelRequest[];
+  /** How many of them were given up by who asked, before the answer. */
+  givenUp(): number;
   /** From now on every answer waits, so Exo is at work, until the returned function is called. */
   hold(): () => void;
   close(): Promise<void>;
@@ -38,7 +40,7 @@ export function wordsOf({ content }: ModelMessage): string {
 /** `aside` answers a request that offers no tools: one beside a session's turns. */
 export async function scriptedModel(answer: Script, aside: Script = () => ({ say: "Estimate" })): Promise<ScriptedModel> {
   const requests: ModelRequest[] = [];
-  let calls = 0;
+  let calls = 0, givenUp = 0;
   let free = Promise.resolve();
   const server = createServer((incoming, response) => {
     const chunks: Buffer[] = [];
@@ -47,6 +49,7 @@ export async function scriptedModel(answer: Script, aside: Script = () => ({ say
       const request = JSON.parse(Buffer.concat(chunks).toString("utf8")) as ModelRequest;
       const turn = (request.tools?.length ?? 0) > 0;
       if (turn) requests.push(request);
+      response.on("close", () => { if (turn && !response.writableEnded) givenUp += 1; });
       void free.then(() => {
         void respond(request, turn, response);
       });
@@ -55,7 +58,7 @@ export async function scriptedModel(answer: Script, aside: Script = () => ({ say
   const respond = async (request: ModelRequest, turn: boolean, response: ServerResponse) => {
     const given: Answer = await (turn ? answer : aside)(request);
     if ("refuse" in given) {
-      response.writeHead(400, { "content-type": "application/json" });
+      response.writeHead(given.status ?? 400, { "content-type": "application/json" });
       response.end(JSON.stringify({ error: { message: given.refuse } }));
       return;
     }
@@ -87,6 +90,7 @@ export async function scriptedModel(answer: Script, aside: Script = () => ({ say
   return {
     baseUrl: `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/v1`,
     requests,
+    givenUp: () => givenUp,
     hold: () => {
       const { promise, resolve } = Promise.withResolvers<undefined>();
       free = free.then(() => promise);

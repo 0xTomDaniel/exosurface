@@ -1,6 +1,6 @@
 // Homes that stay, on the server: the thing in each Home (`keep.ts`), our switch, and its lock in `pi.json`.
 import { setTimeout as sleep } from "node:timers/promises";
-import { allow, awaitWithContext, bool, constant, type Context, contribute, deny, FilePolicy, nullable, reportError, type Watchable, withAbortSignal, Workspace, type Writable } from "@earendil-works/pi-roam/v1";
+import { allow, awaitWithContext, bool, constant, type Context, contribute, deny, FilePolicy, nullable, reportError, type SessionId, type Watchable, withAbortSignal, Workspace, type WorkspaceId, type Writable } from "@earendil-works/pi-roam/v1";
 import { type ServerConfig, ServerRuntime, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { surfacesPlugin } from "../../plugin.ts";
 import type { ServerCtx, ServerHost } from "../../server-host.ts";
@@ -56,25 +56,27 @@ function serveKeptFromExo(host: ServerHost): void {
   host.serve(
     KeptFromExo,
     ({ session }, _principal, _admitted, self) => {
-      const { info } = self.get(Workspace, { workspace: session });
-      const { places } = self.get(PlaceStore, {});
-      const { heads } = self.get(StoreObject, {});
-      return {
-        isKept: async (_args, ctx) => {
-          const { parent } = info.value;
-          const found = await Promise.all([
-            places.withHome.page({ home: session }, 1, ctx),
-            ...(parent === null ? [] : [places.at.page({ place: parent }, 1, ctx)]),
-            // A surface has a head from its first change on.
-            heads.of.page({ session }, 1, ctx),
-          ]);
-          return found.some(({ items }) => items.length > 0);
-        },
-      };
+      const held = { info: self.get(Workspace, { workspace: session }).info, places: self.get(PlaceStore, {}).places, heads: self.get(StoreObject, {}).heads };
+      return { isKept: (_args, ctx) => isExos(held, session, ctx) };
     },
     { admit: ({ session }, principal) => constant(principal.kind === "worker" && principal.session === session ? allow({}) : deny("exosurface: only the session's own Exo asks this")) },
   );
 }
+
+/** Whether `session` is a Home, a session directly inside a person's place, or one whose surface was ever written on. */
+export async function isExos({ info, places, heads }: Held, session: SessionId, ctx: ServerCtx): Promise<boolean> {
+  const { parent } = info.value;
+  const found = await Promise.all([
+    places.withHome.page({ home: session }, 1, ctx),
+    ...(parent === null ? [] : [places.at.page({ place: parent }, 1, ctx)]),
+    // A surface has a head from its first change on.
+    heads.of.page({ session }, 1, ctx),
+  ]);
+  return found.some(({ items }) => items.length > 0);
+}
+type Held = Pick<Awaited<ReturnType<typeof heldOf>>, "places" | "heads"> & { readonly info: Pick<Watchable<{ readonly parent: WorkspaceId | null }>, "value"> };
+/** What `isExos` reads, for one that does not hold it. */
+export const heldOf = async (session: SessionId, ctx: ServerCtx) => ({ info: (await ctx.get(Workspace, { workspace: session })).info, places: (await ctx.get(PlaceStore, {})).places, heads: (await ctx.get(StoreObject, {})).heads });
 
 /** Has our entry in `pi.json`, and Pi Roam know it, within `START_MS`; what fails or takes longer, `staysLocked` does and tells. */
 async function enterAtStart(config: ServerConfig, ctx: Context): Promise<void> {
