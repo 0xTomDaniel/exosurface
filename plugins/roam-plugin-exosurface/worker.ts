@@ -81,7 +81,7 @@ export default defineFacet((host) => {
         execute: async ({ words, after }: Static<typeof Search>, api, context) => {
           const cursor = cursorIn(after, words);
           const asking = <Told>(send: (acts: Acts, ctx: ActsCtx) => Promise<Told>) => chord(async (ctx) => send(await actsOf(runtime.value.session, ctx), ctx), context);
-          const said = () => saidWith(words, SAID_LETTERS, (asked) => asking((acts, ctx) => acts.said(asked, ctx)), api, context, cursor);
+          const said = () => saidWith(words, SAID_LETTERS, { comments: (asked) => asking((acts, ctx) => acts.said(asked, ctx)), whoAnswered: (requests) => asking((acts, ctx) => acts.whoAnswered({ requests }, ctx)) }, api, context, cursor);
           // Each part goes on with one of the two. The surface is not searched for more of what was said: Exo would be seen to read there.
           if (cursor !== undefined) return answered({ matches: [], next: null, before: { found: [], next: null }, ...(await said()) });
           const found = await asking((acts, ctx) => acts.search({ words, ...(after !== undefined && { after }) }, ctx));
