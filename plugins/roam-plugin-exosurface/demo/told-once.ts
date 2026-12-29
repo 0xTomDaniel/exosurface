@@ -29,11 +29,11 @@ const count = (words: string, line: string) => words.split("\n").filter((one) =>
 /** What of a turn's own words, the time before and the outline the page showed at any moment; none: no screen shows it. */
 const shownOf = (frames: readonly string[]): readonly string[] =>
   frames.flatMap((words) => [
-    ...["finished a change", "surface-changes", "surface-start", "12:00"].filter((told) => words.includes(told)),
+    ...["finished a change", "surface-changes", "surface", "12:00"].filter((told) => words.includes(told)),
     ...OUTLINE.flatMap(({ path }) => path.slice(-1)).filter((title) => count(words, title) !== 1).map((title) => `${title}, ${String(count(words, title))} times`),
   ]);
 /** The outline in a turn's words. */
-const outlineIn = (words: string): unknown => (dataIn(words, "surface-start") as { readonly index?: unknown } | null)?.index;
+const outlineIn = (words: string): unknown => (dataIn(words, "surface") as { readonly index?: unknown } | null)?.index;
 
 /** The whole criterion: one turn for the change, nothing else told in it, the line before and after, the outline, and none of it on the page. */
 export function checkToldOnce({ looks, frames }: Told): void {

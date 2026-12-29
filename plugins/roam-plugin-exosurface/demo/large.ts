@@ -155,7 +155,7 @@ export async function openLarge() {
           await sleep(20);
         }
         const words = turnsOf(model)[before] ?? "";
-        return { words, start: dataIn(words, "surface-start") };
+        return { words, start: dataIn(words, "surface") };
       },
       /** Exo follows the index, looks for a date and reads from there on. */
       searched: () => looks<Searched>(SEARCH),

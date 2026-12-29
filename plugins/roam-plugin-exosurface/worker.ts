@@ -1,7 +1,8 @@
 // The plugin on a session's worker: Exo's surface tools. Each asks the session's live document on the server, which decides.
 import { agentTool, contribute, defineFacet, invalid, type SessionId, type Static, uuidv7 } from "@earendil-works/pi-roam/v1";
+import { conversationId } from "@earendil-works/pi-roam/v1/harness";
 import { chord, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
-import { answered, defineTool, HarnessPlugins, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";
+import { answered, defineTool, HarnessPlugins, SessionSettings, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";
 import { serveConversation } from "./asked-again.ts";
 import { SURFACE_TOOLS, SurfaceActs, SurfaceToolsKind } from "./contract.ts";
 import { serveEarlierChatOnWorker } from "./earlier-chat/worker.ts";
@@ -12,7 +13,8 @@ import { keptFromExo } from "./home/stays/exo.ts";
 import { seeingModels, serveAsking } from "./naming/worker.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { cursorIn, saidWith } from "./said.ts";
-import { datedTurns } from "./today.ts";
+import { present } from "./present.ts";
+import { saidSteady, viewNow } from "./view-now.ts";
 
 type ActsCtx = Parameters<Parameters<typeof chord>[0]>[0];
 const actsOf = (session: SessionId, ctx: ActsCtx) => ctx.get(SurfaceActs, { session });
@@ -25,6 +27,8 @@ export default defineFacet((host) => {
   // A registry is read from an object, so the tools come from one of their own.
   contribute(host, surfacesPlugin.id("tools"), (self) => {
     const runtime = self.registry(WorkerRuntime);
+    const settings = self.registry(SessionSettings);
+    const main = () => { const now = settings.value; return now?.known === true ? conversationId(now.main) : undefined; };
     const seal = sealTask(() => runtime.value.session);
     /** A tool that changes the surface or its threads. Not for subagents: Exo's turn, which a change names, is not known in theirs. */
     const changing = <Asked extends typeof Insert | typeof Change | typeof Remove | typeof Move | typeof Value | typeof Write | typeof Mark | typeof Reply | typeof Comment, Told extends typeof Revised | typeof Replied>(
@@ -50,7 +54,7 @@ export default defineFacet((host) => {
           );
         },
       });
-    self.contribute(HarnessPlugins, [endingExtension(() => runtime.value.session, seal), keptFromExo(() => runtime.value.session), seeingModels, datedTurns]);
+    self.contribute(HarnessPlugins, [endingExtension(() => runtime.value.session, seal), keptFromExo(() => runtime.value.session), seeingModels, saidSteady, present(surfacesPlugin.id("now"), { ...viewNow(() => runtime.value.session, main) })]);
     switchedTools(self, SurfaceToolsKind, [
       defineTool({
         name: agentTool(SurfaceToolsKind.name, "read"),

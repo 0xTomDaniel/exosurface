@@ -22,7 +22,7 @@ export const OUTLINE = [
   { ref: "later", path: ["Itinerary", "Maybe later"], level: 2 },
 ];
 const CHANGES = /<surface-changes>(.*?)<\/surface-changes>/s;
-const START = /<surface-start>(.*?)<\/surface-start>/s;
+const START = /<surface>(.*?)<\/surface>/s;
 
 interface Changed {
   readonly ref: string;

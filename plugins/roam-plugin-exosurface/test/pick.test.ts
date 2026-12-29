@@ -12,7 +12,7 @@ import { type ScriptedModel, scriptedModel } from "../demo/scripted-model.ts";
 import { insert, plain } from "./every-kind.ts";
 import { readBack } from "./read-back.ts";
 import { storedRows } from "./stored.ts";
-import { clientOf, exoOf, personAt, startServer } from "./support.ts";
+import { clientOf, exoOf, personAt, startServer, namedAct } from "./support.ts";
 
 const choice = (ref: string, many: boolean, picked: string[], parent?: string) =>
   insert(ref, { type: "input", text: true, value: { holds: "choice", many, picked } }, { "": `The ${ref}` }, parent);
@@ -100,10 +100,10 @@ void it("a pick is saved and told in one turn, by its words, with what was picke
   assert.deepEqual(pickIn(fish), { choice: "meal", label: "The meal", picked: [FISH], before: [] });
   assert.ok(soup.includes("▸ The meal: Soup · before: Fish\n"), soup);
   assert.deepEqual(pickIn(soup), { choice: "meal", label: "The meal", picked: [SOUP], before: [FISH] });
-  assert.deepEqual(dataIn(soup, "surface-act"), { act: "two", kind: "choice", ref: "meal" });
+  assert.deepEqual(namedAct(soup), { act: "two", kind: "choice", ref: "meal" });
   assert.ok(extras.includes("▸ The extras: Bread, Wine · before: Bread\n"), extras);
   // The surface Exo starts from has the pick, at the revision it is saved in.
-  const start = dataIn(fish, "surface-start") as { readonly revision: number; readonly sections: readonly { readonly blocks: readonly { readonly ref: string; readonly value: unknown }[] }[] };
+  const start = dataIn(fish, "surface") as { readonly revision: number; readonly sections: readonly { readonly blocks: readonly { readonly ref: string; readonly value: unknown }[] }[] };
   assert.equal(start.revision, one.revision);
   assert.deepEqual(start.sections.flatMap(({ blocks }) => blocks).find(({ ref }) => ref === "meal")?.value, { holds: "choice", many: false, picked: ["fish"] });
 });
