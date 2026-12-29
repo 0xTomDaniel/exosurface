@@ -41,8 +41,15 @@ void describe("A surface's chat", () => {
   let server: TestServer;
   let ann: PagePerson;
   let breaks = false;
+  /** What Exo says next in the chat, once. */
+  let says = "";
+  const said = () => {
+    const words = says;
+    says = "";
+    return words;
+  };
   before(async () => {
-    model = await scriptedModel(() => (breaks ? { refuse: "The scripted model refuses this request." } : { say: "" }));
+    model = await scriptedModel(() => (breaks ? { refuse: "The scripted model refuses this request." } : { say: said() }));
     server = await startServer();
     ann = await personAt(server, "Ann");
   });
@@ -126,6 +133,22 @@ void describe("A surface's chat", () => {
       assert.notEqual(dataIn(words, "surface-start"), null);
     }
     assert.deepEqual(chat.errors, []);
+  });
+
+  void it("draws what is bold and what is italic in Exo's answer", async () => {
+    const { session, acts, act, over } = await surface();
+    const request = act();
+    says = "In the **Hotel Quirinale**, for *four* nights.";
+    assert.deepEqual(await acts.request({ ...request, text: "Where do we stay?", ref: null }, context), { ok: true });
+    await over(request.cause);
+    const chat = await chatOf(session);
+    await chat.wait(`document.querySelector("[data-transcript-markdown]")?.innerText.includes("Quirinale")`);
+    const drawn = await chat.evaluate<unknown>(`((answer) => ({
+      words: answer.innerText.trim(),
+      bold: [...answer.querySelectorAll("*")].filter((one) => one.children.length === 0 && Number(getComputedStyle(one).fontWeight) >= 600).map((one) => one.innerText),
+      italic: [...answer.querySelectorAll("*")].filter((one) => one.children.length === 0 && getComputedStyle(one).fontStyle === "italic").map((one) => one.innerText),
+    }))(document.querySelector("[data-transcript-markdown]"))`);
+    assert.deepEqual(drawn, { words: "In the Hotel Quirinale, for four nights.", bold: ["Hotel Quirinale"], italic: ["four"] });
   });
 
   void it("keeps a person's own words that look like such data, also at their end", async () => {

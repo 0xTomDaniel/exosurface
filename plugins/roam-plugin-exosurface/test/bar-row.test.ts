@@ -344,12 +344,12 @@ for (const [name, key] of [["Enter", { key: "Enter", code: "Enter", windowsVirtu
     assert.deepEqual(ann.errors(), []);
   });
 
-/** One press at a place, by hand; to the browser each is the first there: a phone may count a second no other way. */
-const pressAt = async (browser: Browser, by: "finger" | "mouse", place: { readonly x: number; readonly y: number }) => {
+/** One press at a place, by hand; to the browser each is the first there: a phone may count a second no other way. `at`: when the mouse made it, in seconds since 1970, however late the browser is told. */
+const pressAt = async (browser: Browser, by: "finger" | "mouse", place: { readonly x: number; readonly y: number }, at?: number) => {
   if (by === "finger") {
     await browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [place] });
     await browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  } else for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...place, button: "left", clickCount: 1 });
+  } else for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...place, button: "left", clickCount: 1, ...(at !== undefined && { timestamp: at }) });
 };
 
 for (const by of ["finger", "mouse"] as const) void it(`the second press of a quick two on Put back is none on Resume, which comes to its place; a press later is: by ${by}`, { skip }, async (t) => {
@@ -385,17 +385,27 @@ void it("one who taps on is heard: after Put back a press at 200 ms is none on R
   await browser.wait(named("Put the others back"));
   const place = await browser.evaluate<{ x: number; y: number }>(`((one) => { const { right, top, height } = one.getBoundingClientRect(); return { x: right - 12, y: top + height / 2 }; })(${named("Put the others back")})`);
   await browser.evaluate(`void (window.presses = [], window.addEventListener("click", ({ timeStamp }) => { presses.push(timeStamp); }, true))`);
-  const since = (ms: number) => browser.evaluate(`new Promise((done) => setTimeout(done, presses[0] + ${String(ms)} - performance.now()))`);
+  /** Presses Resume where it stands now, that long after Put back by the browser's own time of a press: a slow machine makes it no later. */
+  const pressResume = async (ms: number) => {
+    const { at, ...now } = await browser.evaluate<{ x: number; y: number; at: number }>(`new Promise((done) => setTimeout(() => {
+      const { right, top, height } = ${named("Resume Exo")}.getBoundingClientRect();
+      done({ x: right - 12, y: top + height / 2, at: (performance.timeOrigin + presses[0] + ${String(ms)}) / 1000 });
+    }, presses[0] + ${String(ms)} - performance.now()))`);
+    await pressAt(browser, "mouse", now, at);
+  };
   await pressAt(browser, "mouse", place);
-  await browser.wait(`${named("Resume Exo")}?.contains(document.elementFromPoint(${String(place.x)}, ${String(place.y)}))`);
-  await since(200);
-  await pressAt(browser, "mouse", place);
-  await since(590);
+  // The lines are back, with the row over them and the cursor in one: until then the page may scroll, and the bar with it.
+  await browser.wait(`document.querySelector(".sheet > .batch") !== null && document.activeElement.matches(".sheet .txt")`);
+  await pressResume(200);
+  // A resume of hers would be there before a line she writes after it.
+  await ann.putCaret("l0");
+  await ann.typeEach("!");
+  await ann.saved((now) => { assert.equal(now.get("l0")?.words[""], "Line 0!"); });
   assert.equal(await browser.evaluate(`${named("Resume Exo")} !== undefined`), true, "still paused");
-  await pressAt(browser, "mouse", place);
+  await pressResume(590);
+  const [first = 0, ...later] = await browser.evaluate<readonly number[]>("presses");
+  assert.deepEqual(later.map((at) => Math.round(at - first)), [200, 590]);
   await browser.wait(`${named("Resume Exo")} === undefined`);
-  const [first = 0, second = 0, third = 0] = await browser.evaluate<readonly number[]>("presses");
-  assert.ok(second - first < 500 && third - second < 500, `pressed at ${String(second - first)} and ${String(third - first)} ms`);
   assert.deepEqual(ann.errors(), []);
 });
 
