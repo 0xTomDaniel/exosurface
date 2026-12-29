@@ -121,7 +121,7 @@ export async function ask(pictures: string): Promise<void> {
     await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: `{
       const came = window.came = [];
       const look = () => {
-        const now = document.querySelector(".exo-circle")?.checkVisibility() ? (${SAYS} === "closed" ? "the circle" : "its input") : undefined;
+        const now = document.querySelector(".exo-circle")?.checkVisibility() ? "the circle" : document.querySelector(".asking .box")?.checkVisibility() ? "its field" : undefined;
         if (now !== undefined && came.at(-1) !== now) came.push(now);
         requestAnimationFrame(look);
       };
@@ -136,7 +136,7 @@ export async function ask(pictures: string): Promise<void> {
     assert.equal(await browser.evaluate(SAYS), 'To Exo / "", the cursor in it');
     const came = await browser.evaluate<readonly string[]>("came");
     console.log(`on a new surface came, in this order: ${came.join(", ")}`);
-    assert.deepEqual(came, ["the circle", "its input"]);
+    assert.deepEqual(came, ["the circle", "its field"]);
     console.log("ok shared-page#acceptance-first-circle: the circle came first, and opened into its field without a click");
     for (const viewport of [NARROW, WIDE]) {
       await browser.size(viewport);

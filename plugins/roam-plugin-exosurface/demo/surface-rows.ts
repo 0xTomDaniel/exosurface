@@ -134,8 +134,11 @@ async function talks(viewport: typeof WIDE, pictures: string): Promise<void> {
     }
 
     const widths = () => browser.evaluate<string>(`[...document.querySelectorAll('[data-id="w"] th')].map((one) => Math.round(one.getBoundingClientRect().width)).join(", ")`);
-    const before = await widths();
     await discuss("w-1");
+    await browser.evaluate(`document.querySelector(".thread .shut").click()`);
+    await browser.wait(`document.querySelector(".thread") === null`);
+    const before = await widths();
+    await browser.evaluate(`${surface.part("w-1", ".bub")}.click()`);
     await under("a row of a wide table", "w-1", "w-2");
     assert.equal(await widths(), before);
     console.log(`ok   its columns are as wide as before: ${before}`);
