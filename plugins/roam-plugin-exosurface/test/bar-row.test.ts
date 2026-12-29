@@ -379,6 +379,53 @@ for (const by of ["finger", "mouse"] as const) void it(`the second press of a qu
   assert.deepEqual(ann.errors(), []);
 });
 
+/** From the page's first moment, to hear before Pi Roam does: once `rowWaits` is set, the answer that tells what Exo's round did waits for `letRow`. */
+const HOLDS_ROW = `{
+  const late = [];
+  window.WebSocket = class extends WebSocket {
+    constructor(...to) {
+      super(...to);
+      this.addEventListener("message", (event) => {
+        if (window.rowWaits === undefined || !/"rounds":\\[\\d+\\],"blocks":\\[\\{/.test(typeof event.data === "string" ? event.data : new TextDecoder().decode(event.data))) return;
+        event.stopImmediatePropagation();
+        window.rowWaits = late.push([this, event.data]);
+      });
+    }
+  };
+  window.letRow = () => { window.rowWaits = undefined; for (const [one, data] of late.splice(0)) one.dispatchEvent(new MessageEvent("message", { data })); };
+}`;
+const ROW = `document.querySelector(".sheet > .batch") !== null`;
+for (const { what, kept, down } of [{ what: "all lines", kept: [], down: 0 }, { what: "the lines around a kept one", kept: ["l30"], down: 0 }, { what: "all lines, to one who scrolls down before the row is there", kept: [], down: 300 }])
+  void it(`Put back brings ${what}, then the row over them: neither scrolls the page nor moves what stands in it`, { skip }, async (t) => {
+    const { ann, his, browser, press } = await open(t, PHONE);
+    await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: HOLDS_ROW });
+    await browser.reload();
+    for (const ref of kept) assert.ok((await his.act({ do: "keep", ref, keep: "words" })).ok);
+    await browser.wait(DOTS);
+    await press("More");
+    await press("Clear all but kept");
+    await browser.wait(`${named("Put the others back")} && document.querySelectorAll(".sheet .b:not(.blank, .unseen)").length === ${String(kept.length)} && !(${ROW})`);
+    /** How far the page is scrolled, where the bar stands, and the line under the eye of one who is further down. */
+    const stands = () => browser.evaluate<readonly number[]>(`((bar) => {
+      let page = bar.parentElement;
+      while (page !== null && !(page.scrollHeight > page.clientHeight && /auto|scroll/.test(getComputedStyle(page).overflowY))) page = page.parentElement;
+      return [${down === 0 ? "(page ?? document.documentElement).scrollTop, " : ""}bar.getBoundingClientRect().top${down === 0 ? "" : `, document.querySelector('.b[data-id="l12"]').getBoundingClientRect().top`}].map(Math.round);
+    })(document.querySelector(".exo-bar"))`);
+    const before = down === 0 ? await stands() : [];
+    await browser.evaluate("window.rowWaits = 0");
+    await press("Put the others back");
+    await browser.wait(`window.rowWaits > 0 && document.activeElement.matches('.b[data-id="plan"] .txt')`);
+    if (down > 0) await browser.evaluate(`document.querySelector('.b[data-id="l12"]').scrollIntoView({ block: "center" })`);
+    const back = await stands();
+    if (down === 0) assert.deepEqual(back, before, "the lines are back");
+    assert.equal(await browser.evaluate(ROW), false);
+    await browser.evaluate("window.letRow()");
+    await browser.wait(ROW);
+    await browser.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
+    assert.deepEqual(await stands(), back, "the row is there");
+    assert.deepEqual(ann.errors(), []);
+  });
+
 void it("one who taps on is heard: after Put back a press at 200 ms is none on Resume, one at 600 ms is", { skip }, async (t) => {
   const { ann, browser, press } = await open(t, PHONE);
   await press("More");
@@ -397,7 +444,7 @@ void it("one who taps on is heard: after Put back a press at 200 ms is none on R
     await pressAt(browser, "mouse", now, at);
   };
   await pressAt(browser, "mouse", place);
-  // The lines are back, with the row over them and the cursor in one: until then the page may scroll, and the bar with it.
+  // The lines are back, with the row over them and the cursor in one.
   await browser.wait(`document.querySelector(".sheet > .batch") !== null && document.activeElement.matches(".sheet .txt")`);
   await pressResume(200);
   // A resume of hers would be there before a line she writes after it.
