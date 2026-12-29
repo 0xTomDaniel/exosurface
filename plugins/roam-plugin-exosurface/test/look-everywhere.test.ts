@@ -125,6 +125,39 @@ void it("rule: a link opens its address in a new tab by a press and by keys, and
   }
 });
 
+for (const viewport of [WIDE, NARROW])
+  void it(`rule: at ${String(viewport.width)} a phone and a mail link are handed over by a press and by keys, without a tab of their own, and the cursor stays out of the line`, { skip }, async () => {
+    const surface = await openSurface([line("top", "Home"), line("ring", "Ring [Ann](tel:+1-555-0100) now"), line("write", "Write [Bob](mailto:bob@example.org) now")], viewport);
+    try {
+      const { browser } = surface;
+      const looks = looksOn(surface, viewport);
+      await browser.evaluate(`window.went = []; addEventListener("click", (event) => { const link = event.target.closest?.("a"); if (link) went.push([link.href, link.title, link.target, event.defaultPrevented]); })`);
+      const went = () => browser.evaluate("went.splice(0)");
+      const tabs = async () => ((await browser.call("Target.getTargets")) as { readonly targetInfos: readonly { readonly type: string }[] }).targetInfos.filter(({ type }) => type === "page").length;
+      const before = await tabs();
+      for (const [ref, name, href, title] of [["ring", "Ann", "tel:+15550100", "tel:+1-555-0100"], ["write", "Bob", "mailto:bob@example.org", "mailto:bob@example.org"]] as const) {
+        const link = [[href, title, "", false]];
+        const words = await looks.reads(ref);
+        assert.equal(words, `${ref === "ring" ? "Ring" : "Write"} ${name} now`);
+        await surface.putCaret("top", 2);
+        await looks.pressAt(ref, words.indexOf(name) + 2);
+        assert.deepEqual([await went(), await surface.caret(), await looks.reads(ref)], [link, "top: Ho|me", words]);
+        await surface.putCaret(ref, 1);
+        await surface.press("Tab");
+        assert.equal(await browser.evaluate("document.activeElement.innerText"), name);
+        await surface.press("Enter");
+        assert.deepEqual([await went(), await looks.reads(ref)], [link, words]);
+      }
+      assert.equal(await tabs(), before);
+      await surface.putCaret("top");
+      await surface.typeEach("!");
+      await surface.saved((blocks) => { assert.equal(blocks.get("top")?.words[""], "Home!"); });
+      assert.deepEqual(surface.errors(), []);
+    } finally {
+      await surface.close();
+    }
+  });
+
 void it("rule: while others type in the line, Exo's words come in, and undo goes back, the letters are right and the look is drawn after", { skip }, async () => {
   const surface = await openSurface([line("a", "Pack **warm** socks"), line("b", "Home")]);
   try {

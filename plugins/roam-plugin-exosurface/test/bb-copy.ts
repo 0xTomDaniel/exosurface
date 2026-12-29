@@ -17,7 +17,7 @@ const { sharedPages } = bb("./shared-pages.ts") as { readonly sharedPages: (home
 const MORE = `- region "More" [ref=more]:
   - heading "Odds and *ends*" [ref=top] [level=1]
   - text [ref=marks]: Seats are 2*3, the file is a_b, and _this_ is **bold**; the door opens with \`4711#\`.
-  - text [ref=link]: Book at [the office](https://example.org/book).
+  - text [ref=link]: Book at [the office](https://example.org/book), ring [+1 555 0100](tel:+15550100) or write to [Ann](mailto:ann@example.org).
   - text [ref=list]: First line.\\n\\n- one\\n  - deeper\\n- two\\n\\n1. ready\\n2. go
   - note "Two parts" [ref=two]: The first part.\\n\\nThe second part.
   - meter "Guests" [ref=guests] [progress=0.5]: about ten

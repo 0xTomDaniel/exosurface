@@ -25,7 +25,7 @@ void it("rule: any other star, tick or bracket stays the letter it is", () => {
   for (const words of [
     "", "2*3", "2*3 and 4*5", "2**3 and 4**5", "a_b _c_ __d__", "* item", "* one * two *", "** a **", "5* hotel, 4* hotel", "**open", "open**", "*", "**", "****", "****a****", "``", "` a `", "`open",
     "[a]", "[a](", "[](https://a.example)", "[ ](https://a.example)", "[a] (https://a.example)",
-    "[a](javascript:alert(1))", "[a](data:text/html,*b*)", "[a](file:///etc)", "[a](/path)", "[a](//b.example)", "[a](mailto:b@c.example)", "[a](https://)", "[a](http://[)", "[*a*](/x)", "[a]( https://b.example)",
+    "[a](javascript:alert(1))", "[a](data:text/html,*b*)", "[a](file:///etc)", "[a](/path)", "[a](//b.example)", "[a](https://)", "[a](http://[)", "[*a*](/x)", "[a]( https://b.example)",
   ]) assert.deepEqual([drawn(readMarks(words)), withoutMarks(words)], [words, words]);
 });
 
@@ -40,7 +40,7 @@ void it("rule: the pieces hold every letter in its order, whatever the words are
 
 void it("rule: a line of any length is read at once, whatever stars are in it", () => {
   const start = performance.now();
-  for (const words of ["2*3 ", "a* ", "*a ", "**a ", "a** *b ", "*a **b ", '"*a" '].map((one) => one.repeat(40_000)).concat("*".repeat(20_000), "*a ".repeat(5_000) + "a* ".repeat(5_000)))
+  for (const words of ["2*3 ", "a* ", "*a ", "**a ", "a** *b ", "*a **b ", '"*a" '].map((one) => one.repeat(40_000)).concat("*".repeat(20_000), "*a ".repeat(5_000) + "a* ".repeat(5_000), ...["a", "5 ", "+", "a@", "5" + " ".repeat(99) + "a", "."].flatMap((one) => ["tel:5", "mailto:a@b.example", "https://b.example"].map((to) => `[a${one.repeat(20_000)}](${to})`)), "[a](tel:5 ".repeat(20_000), `[a](tel:${"5 (".repeat(20_000)}`))
     assert.equal(letters(readMarks(words)), words);
   assert.ok(performance.now() - start < 2_000);
 });
@@ -51,6 +51,32 @@ void it("rule: a link shows whom it leads to: words that are the address of anot
     "[in](https://bank.example@other.example)", "[in](https://ann:secret@bank.example)",
   ]) assert.equal(drawn(readMarks(words)).includes("l<"), false, words);
   for (const words of ["[https://bank.example](https://bank.example/in?a=1)", "[www.bank.example](http://bank.example)", "[bank](https://other.example)", "[see https://bank.example too](https://other.example)"]) assert.match(drawn(readMarks(words)), /^l</, words);
+});
+
+const isLink = (said: string, address: string) => drawn(readMarks(`[${said}](${address})`)).startsWith("l<");
+void it("rule: a phone number and one mail address are links; one with codes, pauses or more to it stays letters", () => {
+  for (const address of ["tel:+15550100", "tel:5550100", "TEL:+1-555.0100", "tel:+1(555)0100", "tel:+1%20555%200100", "tel:+1 (555) 01-00", "mailto:a@example.org", "MAILTO:Ann.B+trip@mail.example.org"]) assert.ok(isLink("Ann", address), address);
+  for (const address of [
+    "tel:", "tel:+", "tel:-", "tel:*21*5550100#", "tel:5550100#", "tel:%2A21", "tel:++15550100", "tel:1+5550100", "tel:5550100,,12", "tel:5550100;ext=12", "tel:5550100p12", "tel:5550100/12", "tel://5550100", "tel:555-FLOWERS",
+    "mailto:", "mailto:a", "mailto:a@", "mailto:@example.org", "mailto:a@example.org?subject=x", "mailto:a@example.org?bcc=b@example.org", "mailto:?to=a@example.org", "mailto:a@example.org,b@example.org", "mailto:a@example.org;b@example.org", "mailto:a@example.org%2Cb@example.org", "mailto:a@example.org#b", "mailto://a@example.org", "mailto:a b@example.org",
+    "file:///etc/hosts", "sms:+15550100", "facetime:+15550100", "ftp://a.example",
+  ]) assert.equal(drawn(readMarks(`[Ann](${address})`)), `[Ann](${address})`);
+});
+
+void it("rule: words that show a phone number, a mail address or one of the web are a link to that very one only", () => {
+  const [phone, mail, web] = ["tel:+15550100", "mailto:ann@example.org", "https://a.example/in"];
+  for (const [said, address] of [
+    ["+1 555 0100", phone], ["+1 (555) 01-00", phone], ["+1\u00a0555\u20110100", phone], ["Ring **+1 555** 0100 now", phone], ["1.555.0100", phone], ["555-0100", phone], ["0555 0100", phone], ["030 1234", "tel:+49301234"], ["06 1234", "tel:+39061234"], ["Desk 24", phone], ["\u260e", phone],
+    ["ann@example.org", mail], ["Write to Ann@Example.ORG.", mail], ["Ann, room 312", mail], ["ann1234567@example.org", "mailto:ann1234567@example.org"],
+    ["2026-12-28 10:30", web], ["28.12.2026", web], ["2019-2024", web], ["Room 312", web], ["react@19.3.0", web], ["https://a.example/5550100", web], ["www.a.example/ann@b.example", web], ["@ann@a.example", web],
+  ] as const) assert.ok(isLink(said, address), `${said} to ${address}`);
+  for (const [said, address] of [
+    ["+1 555 0101", phone], ["+2 555 0100", phone], ["Ring 555 0101", phone], ["555 0100 or 555 0101", phone], ["0100", phone], ["112", "tel:+19005550100"], ["Call 112", phone], ["12", phone], ["+15550100", "tel:15550100"], ["+15550100", "tel:5550100"], ["5550100", "tel:+12345550100"], ["005550100", phone],
+    ["55\u00b751\u00b700", phone], ["\uff15\uff15\uff15 0101", phone], ["5\u200b5\u200b5 0101", phone],
+    ["bob@example.org", mail], ["ann@example.org, bob@example.org", mail], ["ann@example.org.evil.example", mail], ["ann\uff20bank.example", mail], ["+1 555 0100", mail], ["ann@example.org", phone],
+    ["+1 555 0100", web], ["Ring 555-0100", web], ["ann@example.org", web], ["Write to ann@example.org", web],
+    ["https://a.example", phone], ["see www.a.example", phone], ["https://a.example", mail], ["see https://example.org now", mail],
+  ] as const) assert.equal(isLink(said, address), false, `${said} to ${address}`);
 });
 
 void it("rule: links are read without URL.parse, which Safari has only since 18", (t) => {

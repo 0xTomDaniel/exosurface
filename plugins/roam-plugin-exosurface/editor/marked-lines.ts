@@ -6,7 +6,9 @@
 import { type Piece, readMarks } from "./word-marks.ts";
 
 export const TAGS = { bold: "strong", italics: "em", code: "code", link: "a" } as const;
-export const LINK = { target: "_blank", rel: "noopener noreferrer" } as const;
+/** A page opens in a tab of its own. The phone and the mail program are no page: such a tab would stay behind, empty. */
+export const linkTo = (address: string) =>
+  /^http/i.test(address) ? { href: address, title: address, target: "_blank", rel: "noopener noreferrer" } : { href: /^tel:/i.test(address) ? address.replace(/%20|[ .()-]/g, "") : address, title: address };
 /** The line a button or a finger is down on: what it shows stays as it is. */
 let pressed: HTMLElement | undefined;
 
@@ -22,7 +24,7 @@ function drawn(piece: Piece): Node {
   const [made, open, close] = [document.createElement(TAGS[piece.as]), mark(piece.open), mark(piece.close)];
   made.className = "look";
   if (made instanceof HTMLAnchorElement && piece.address !== undefined) {
-    Object.assign(made, LINK, { href: piece.address, title: piece.address });
+    Object.assign(made, linkTo(piece.address));
     // Else the browser takes a press on it for one in the line.
     made.contentEditable = "false";
   }
