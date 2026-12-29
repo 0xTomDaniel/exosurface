@@ -45,6 +45,9 @@ type ActOf = (cause: CauseId) => Promise<OpenAct | undefined>;
 /** What the plugin's other objects read live: the rounds whose words are not on the surface, oldest first, for the visible fallback; one still under way is here too. */
 export const UNDELIVERED = { undelivered: queries(Ended, { ofSession: obj({ session: SessionId }) }) };
 
+/** The rounds whose words are not on the surface, the oldest first. */
+const wordsOf = (session: SessionId) => query(Turns).where((row) => and(eq(row.session, session), eq(row.answered, false))).orderBy((row) => row.round, "asc");
+
 /** The rows, for the store that keeps the surface: it calls these in its own transactions. */
 export function turnsOf(self: Pick<StoreSelf, "table" | "queries">) {
   const rows = self.table(Turns);
@@ -103,6 +106,12 @@ export function turnsOf(self: Pick<StoreSelf, "table" | "queries">) {
       if (await isReplied(tx, session, round, act.cause, act)) return "reply";
       return (await tx.get(rows, { session, round }))?.answered === false ? "words" : undefined;
     },
+    /** The rounds that Exo answered in words outside the surface, with their acts. */
+    inWords: async (tx: Tx, session: SessionId): Promise<{ readonly round: number; readonly causes: readonly CauseId[]; readonly block?: undefined }[]> => {
+      const its = [];
+      for await (const { round, causes } of tx.rows(rows, wordsOf(session))) its.push({ round, causes });
+      return its;
+    },
     /** Deletes every row of a session that is removed for good. Again, or with nothing there, it changes nothing. */
     forget: (tx: Tx, session: SessionId): void => {
       tx.deleteWhere(rows, (row) => eq(row.session, session));
@@ -112,8 +121,7 @@ export function turnsOf(self: Pick<StoreSelf, "table" | "queries">) {
       rows,
       { map: ({ round, causes, text }) => ({ round, causes, text }), reads: ["round", "causes", "text"] },
       {
-        ofSession: ({ session }: { session: SessionId }) =>
-          query(Turns).where((row) => and(eq(row.session, session), eq(row.answered, false))).orderBy((row) => row.round, "asc"),
+        ofSession: ({ session }: { session: SessionId }) => wordsOf(session),
       },
     ),
   };

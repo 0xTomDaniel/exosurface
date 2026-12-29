@@ -46,6 +46,11 @@ export const ExoConversation = surfacesPlugin.remote("exo-conversation", {
     askedAgain: method(obj({ cause: str<CauseId>(), acts: arr(Repeated) }), obj({})),
     /** Tells the server once more how the last turn ended, if it was stopped or broke. Not `kept`: to be asked again. `broke`: it broke, and nobody stopped it. */
     tellBroken: method(obj({}), obj({ kept: bool(), broke: bool() })),
+    /**
+     * Has Exo go on with what waits behind a turn that is over; `next`: the first act that does, asked for once. `busy`: a turn is
+     * under way, and `nothing`: none waits, so nothing is said to Exo.
+     */
+    goOn: method(obj({ next: str<CauseId>() }), obj({ did: oneOf("asked", "busy", "nothing") })),
     /** The acts that the turn under way answers: none without one, or when someone's own words are in it too. It only reads. */
     underWay: method(obj({}), obj({ causes: arr(str<CauseId>()) })),
   },
@@ -204,8 +209,8 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
     bringBack: method(obj({ ...byPerson, version: str({ min: 1 }), ref: opt(str({ min: 1 })) }), union([obj({ ok: lit(true), revision: int(), refs: arr(str()) }), NotActed])),
     read: method(Look, Reading),
     search: method(Search, Found),
-    /** What stands on the surface now, as JSON, for the turn of these acts (`starting` of exo-form.ts): the sections they are about whole and the index of all. It says nothing of where Exo reads. */
-    view: method(obj({ causes: arr(str<CauseId>()) }), obj({ view: str() })),
+    /** What stands on the surface now, as JSON, for the turn `round` of these acts (`starting` of exo-form.ts): the section Exo works in, else those the acts are about, whole, and the index of all, with who else changed what after `since`, when Exo last answered in the turn before. It says nothing of where Exo reads. */
+    view: method(obj({ round: int(), since: opt(int()), causes: arr(str<CauseId>()) }), obj({ view: str() })),
     /** What Exo wrote in comments and replies with these words and is not taken back, for the rest of its search (said.ts). It says nothing of where Exo reads. */
     said: method(SaidAsked, SaidByExo),
     /** Who answered each of these requests of this session's Exo, in their order; null for one that is not its own, has no answer or is gone. */
