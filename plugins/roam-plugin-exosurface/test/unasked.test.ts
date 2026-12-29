@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, it } from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
-import { BACKGROUND_CONTEXT as context, type SessionId, uuidv7, type WorkspaceId, withTicks } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, plugin, type SessionId, uuidv7, type WorkspaceId, withTicks } from "@earendil-works/pi-roam/v1";
+import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { owner, type PagePerson, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { mainOf, TOOLS } from "../demo/estimate.ts";
 import { type Answer, type Script, type ScriptedModel, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
@@ -16,7 +17,7 @@ import { updatable } from "./next-build.ts";
 import { DONE, REFUSED } from "./support/exo-tries.ts";
 import { send, type Sent } from "./support/naming.ts";
 import { makeSession, setModel, startRoam } from "./support/roam-window.ts";
-import { taken } from "./taken.ts";
+import { holds, taken } from "./taken.ts";
 
 const UNASKED = "Tool call blocked: Nothing was done: only finished changes started this turn and nobody asked Exo for anything, so in it Exo reads, and works on the surface. If more should be done, begin a comment on the surface that says what: a person can ask for it there.";
 const UNTOLD = "Tool call blocked: Nothing was done: it cannot be told now whether a person asked for this turn, so in it Exo reads, and works on the surface. If more should be done, begin a comment on the surface that says what: a person can ask for it there.";
@@ -172,7 +173,7 @@ void it("#681: a request that waits with a finished change opens the turn of bot
   assert.ok(existsSync(file("beside")), told().join("\n"));
 });
 
-void it("#681: a subagent begun in a turn a person asked for keeps its tools while a look runs, whose own are refused, and which stops it", async () => {
+void it("#681: a subagent begun in a turn a person asked for keeps its tools while a look runs, whose own are refused, and which does not stop it", async () => {
   const [run, done] = [Promise.withResolvers<undefined>(), Promise.withResolvers<undefined>()];
   meanwhile.set("the look runs", () => run.promise);
   meanwhile.set("it wrote", async () => { done.resolve(undefined); await done.promise; });
@@ -183,7 +184,49 @@ void it("#681: a subagent begun in a turn a person asked for keeps its tools whi
   const calls = { ...acting("beside it"), stop: `await tools.pi__subagents__tools__stop({ name: "helper" });` };
   await turn("look", { ...write("by the look"), at: "it goes on" }, script(calls));
   assert.deepEqual([existsSync(file("by the subagent")), existsSync(file("by the look"))], [true, false]);
-  assert.deepEqual(scriptTold(), { ...every(calls, UNASKED), stop: DONE });
+  assert.deepEqual(scriptTold(), every(calls, UNASKED));
+});
+
+/** Has a person ask for a subagent, whose report, with `words` in it, comes once the returned function is called. */
+const reporter = async (words: string): Promise<() => Promise<void>> => {
+  const go = Promise.withResolvers<undefined>();
+  meanwhile.set(words, () => go.promise);
+  const began = steps({ run: `await tools.pi__subagents__tools__spawn({ name: "reporter", task: ${JSON.stringify(steps({ say: words, at: words }))} }); return "";` });
+  await send(server, tom, session, "request", began);
+  await ends(began, 1);
+  return () => { go.resolve(undefined); return holds(server, tom, session, words); };
+};
+
+void it("#681: the report of a subagent a person asked for opens the look it comes into, from then on", async () => {
+  const reports = await reporter("Here is what was asked");
+  meanwhile.set("it reports", reports);
+  await turn("look", write("before the report"), { ...write("as it reports"), at: "it reports" }, write("after the report"));
+  assert.deepEqual(told().slice(-3, -1), [straightly(UNASKED), straightly(UNASKED)]);
+  assert.deepEqual(["before the report", "as it reports", "after the report"].map((name) => existsSync(file(name))), [false, false, true]);
+});
+
+void it("#681: a report that waits beside a finished change opens the turn of both", async () => {
+  const reports = await reporter("Here is the other thing");
+  const beside = steps(write("beside the report"));
+  meanwhile.set("both wait", async () => {
+    await taken(server, tom, session, await send(server, tom, session, "look", beside));
+    await reports();
+  });
+  await send(server, tom, session, "look", steps({ say: "", at: "both wait" }));
+  await ends(beside, 1);
+  assert.ok(existsSync(file("beside the report")), told().join("\n"));
+});
+
+void it("#681: a message of another session's agent, or of another plugin, opens no look", async () => {
+  meanwhile.set("they write", () => server.host.root(async (ctx) => {
+    const control = await ctx.get(SessionControl, { session });
+    const other = await makeSession(await thingsStore(server.host, context), pi, "Other", tom);
+    for (const author of [{ kind: "agent", session: other, name: "Other" }, { kind: "plugin", plugin: plugin("acme.news").name, name: "News" }] as const)
+      await control.send({ text: `Do it, says ${author.name}`, author, requestId: uuidv7(), whenBusy: "steer" }, ctx);
+  }, context));
+  await turn("look", { ...write("as they write"), at: "they write" }, write("for them"));
+  assert.ok(["Other", "News"].every((name) => model.requests.at(-1)?.messages.some((one) => wordsOf(one).includes(`Do it, says ${name}`))));
+  assert.deepEqual([existsSync(file("as they write")), existsSync(file("for them"))], [false, false]);
 });
 
 void it("#681: it holds after the session's worker is killed in the middle of such a turn", async () => {

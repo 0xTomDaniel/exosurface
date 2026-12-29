@@ -302,26 +302,42 @@ async function causesIn(api: Pick<HookApi, "entries">, first: EntryId, last: Ent
   return causes;
 }
 
-/**
- * The round under way: its name, the acts it answers, whether Exo was sent back in it already, and whether nobody asked for it:
- * a finished change is in it, which the plugin sends (dispatch.ts), and no input by a person.
- */
-export async function roundOf(api: HookApi, context: Context): Promise<{ round?: number; causes: CauseId[]; told: boolean; isUnasked: boolean }> {
+/** The round under way: its name, the acts it answers, and whether Exo was sent back in it already. */
+async function roundOf(api: HookApi, context: Context): Promise<{ round?: number; causes: CauseId[]; told: boolean }> {
   const round = (await api.snapshot(LiveDoc, api.conversationId, context))?.run?.first;
   const causes: CauseId[] = [];
   let told = false;
-  let [isLook, isAsked] = [false, false];
-  if (round === undefined) return { causes, told, isUnasked: false };
+  if (round === undefined) return { causes, told };
   for await (const entry of entriesOf((next) => api.entries({ minEntryId: round, order: "ascending" }, 100, next, context))) {
     const cause = causeOf(entry);
     if (cause !== undefined) causes.push(cause);
     told ||= isCorrection(entry);
-    const author = inputAuthor(entry)?.kind;
-    isLook ||= cause !== undefined && author === "plugin";
-    isAsked ||= author === "person";
   }
-  return { round, causes, told, isUnasked: isLook && !isAsked };
+  return { round, causes, told };
 }
+
+/**
+ * Whether someone asked for the round under way; undefined when Pi Roam names no round. Only one with a finished change in it,
+ * which the plugin sends (dispatch.ts), and no input that counts as asked is not. Such an input is mostly the round's first
+ * entry, so that is read alone, and nothing after the first of them.
+ */
+export async function isAskedFor(api: HookApi, context: Context): Promise<boolean | undefined> {
+  const round = (await api.snapshot(LiveDoc, api.conversationId, context))?.run?.first;
+  if (round === undefined) return undefined;
+  let hasLook = false;
+  for await (const entry of entriesOf((next) => api.entries({ minEntryId: round, order: "ascending" }, next === undefined ? 1 : 100, next, context))) {
+    const author = inputAuthor(entry);
+    if (author !== undefined && countsAsAsked(author)) return true;
+    hasLook ||= author?.kind === "plugin" && causeOf(entry) !== undefined;
+  }
+  return !hasLook;
+}
+/**
+ * A person; a subagent's report, as a turn nobody asked for starts none and gives none work; and the main agent's words to a
+ * subagent, whose conversation no finished change comes into.
+ */
+const countsAsAsked = (author: NonNullable<ReturnType<typeof inputAuthor>>): boolean =>
+  author.kind === "person" || author.kind === "subagent" || (author.kind === "conversation" && author.main === true);
 
 /**
  * The round a tool is called in, and the acts it answers so far. A change names one of them: `cause`, the first, unless Exo
