@@ -5,19 +5,11 @@ import { arr, int, type JsonValue, lit, map, nullable, obj, oneOf, opt, type Sch
 import type { Start } from "../roam-page-code/built/live-sections.js";
 import type { PartBack as MarkedPart, WrittenSection } from "../roam-page-code/built/live-write.js";
 import type { Message } from "./editor/threads.ts";
+import { NewBlock } from "./exo-blocks.ts";
 import type { SurfaceEdit } from "./surfaces.ts";
 
 /** Any JSON. Cast: Pi Roam has no schema of that name, and carries nothing else. */
 const anyJson = unknown() as Schema<JsonValue>;
-/** One block: a `BlockBody` of editor/blocks.ts with its ref, the words of each text it has, and its place. */
-const Written = obj({
-  ref: str(),
-  type: str(),
-  value: map(anyJson),
-  words: map(str()),
-  parent: opt(nullable(str())),
-  before: opt(nullable(str())),
-});
 const Priority = oneOf("high", "medium", "low");
 const revision = int({ min: 0 });
 const path = arr(str());
@@ -51,7 +43,7 @@ export const Found = obj({ revision, ...on, matches: arr(obj({ ref: str(), slot:
 const answers = opt(str());
 /** What a change comes with beside itself. */
 const change = { answers, /** Why, in a few words for the person. */ why: opt(str()) };
-export const Insert = obj({ revision, blocks: arr(Written, { min: 1 }), ...change });
+export const Insert = obj({ revision, blocks: arr(NewBlock, { min: 1 }), ...change });
 export const Change = obj({
   revision,
   edits: arr(obj({ ref: str(), slot: opt(str()), old: str(), new: str() }), { min: 1 }),
@@ -158,12 +150,7 @@ export const SAYS = {
     "Finds words anywhere on the surface as it is saved now, in headings and content, folded ones too, upper and lower case alike. Each match has the block's `ref`, the `section` it is in, its heading path and an excerpt; read({from: ref}) gives what stands there, and the `revision` to change it with: a search's is for no change. " + PARTS,
   insert:
     `Puts new blocks on the surface, all or none, each in the last place under \`parent\` (none: the surface itself) or before its child \`before\`. ${REVISION} ${ANSWERS} ${WHY} ` +
-    "A block has a new ref (1 to 80 letters, digits, - or _), a type, a value, and in `words` each text it has by slot, \"\" for its main words; an empty text is \"\". " +
-    'Types: text, value {as: "plain" | "caption" | "bullet"}, {as: "heading", level: 1 to 5} or {as: "callout", tone?, titled?: true with a "title" slot}. ' +
-    'group, value {as: "stack" | "card" | "tab", or "toggle" with open}, and {as: "columns" | "tabs" | "divider"} without words. ' +
-    'input, its label the main words, value {holds: "words"} with what is typed in the slot "value", {holds: "number", value, unit}, {holds: "time", value}, {holds: "check", value} or {holds: "choice", many, picked} holding option blocks, value {sends}. ' +
-    'button, its label the main words, value {action, sends: the refs of the inputs whose values it offers, look: "default" | "primary" | "borderless"}. ' +
-    'items, value {show, fields} with the slots "names" and "field:<id>", holding item blocks, value {fields}. diagram, value {}, its Mermaid source in the slot "source".',
+    "A block has a new ref (1 to 80 letters, digits, - or _), and in `words` every slot its kind has and no other, \"\" where it is empty. What a block holds comes after it, with its ref as `parent`.",
   change: `Replaces exact words in blocks that are there, all or none: \`old\` must occur once in the text \`slot\` ("" when left out) of \`ref\`. For a text without words \`old\` is "", and \`new\` its first words. In a \`surface-changes\`, \`how: "taken back"\` is a change of yours that a person undid, \`before\` what you had made and \`act\` what it was for: do not make it again unless they ask. ${REVISION} ${ANSWERS} ${WHY}`,
   remove: `Removes blocks with all they hold, all or none; a person can put them back, with their comments. A line that asked you for something goes this way once you have done it. ${REFUSED} ${REVISION} ${ANSWERS} ${WHY}`,
   move: `Moves blocks, each with all it holds and a heading with its section, all or none: to the last place under \`parent\` (none: the surface itself) or before its child \`before\`. Ref, words and comments stay, so never remove and insert instead. ${REFUSED} ${REVISION} ${ANSWERS} ${WHY}`,
@@ -184,5 +171,5 @@ export const SAYS = {
  * shows and only names the call that gives them.
  */
 export const GUIDE =
-  `${ANSWER} Make the smallest change that helps. When a finished change needs nothing, change nothing. Show, do not tell: a table, a timeline. ` +
+  `${ANSWER} Make the smallest change that helps. When a finished change needs nothing, change nothing. ` +
   "Keep the person's words unless asked. read({ref}): a section, read({}): the index, search({words}). Refused? Read.";

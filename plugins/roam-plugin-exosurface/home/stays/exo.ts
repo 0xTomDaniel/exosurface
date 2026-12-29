@@ -2,7 +2,7 @@
 // more of a session's settings than its name. Pi Roam gives these tools with the right to write, and no switch for them. The hook
 // sees each call Exo is offered before it runs, those from inside code mode and a subagent's too. The server says whether the
 // session is one (`KeptFromExo`).
-import { agentTool, type SessionId, withAbortSignal, Workspace } from "@earendil-works/pi-roam/v1";
+import { agentTool, type Context, type SessionId, withAbortSignal, Workspace } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { chord, defineExtension, type Extension, hook, ToolTask } from "@earendil-works/pi-roam/v1/worker";
 import { surfacesPlugin } from "../../plugin.ts";
@@ -25,6 +25,10 @@ function refusal(tool: string, asked: Readonly<Record<string, unknown>>): string
   return tool === CONFIGURE && Object.entries(asked).some(([field, value]) => value !== undefined && !PASSES.has(field)) ? SET : undefined;
 }
 
+/** Whether `session` is an Exo surface or a Home, as the server knows it; it throws when the server does not say so in time. */
+export const isSurface = (session: SessionId, context: Context): Promise<boolean> =>
+  chord(async (ctx) => (await ctx.get(KeptFromExo, { session })).isKept({}, ctx), withAbortSignal(AbortSignal.timeout(ANSWER_MS), context));
+
 export const keptFromExo = (session: () => SessionId): Extension =>
   defineExtension({
     name: surfacesPlugin.id("kept-from-exo"),
@@ -34,8 +38,7 @@ export const keptFromExo = (session: () => SessionId): Extension =>
           const why = refusal(call.name, call.arguments);
           if (why === undefined) return undefined;
           try {
-            const isKept = await chord(async (ctx) => (await ctx.get(KeptFromExo, { session: session() })).isKept({}, ctx), withAbortSignal(AbortSignal.timeout(ANSWER_MS), context));
-            return isKept ? { block: why } : undefined;
+            return (await isSurface(session(), context)) ? { block: why } : undefined;
           } catch (error) {
             if (context.abortSignal?.aborted === true) throw error;
             return { block: UNKNOWN };

@@ -24,6 +24,7 @@ import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/
 import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
 import { Browser, DESKTOP, type OpenedPage, type PagePerson, type TestServer, owner, person, targetPath, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceDocument } from "../document-contract.ts";
+import type { NewBlock } from "../exo-blocks.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import { pageOf, serverOf } from "../test/lean-server.ts";
 import { closing, limited } from "./limits.ts";
@@ -36,12 +37,12 @@ type RoamCtx = Parameters<Parameters<OpenedPage["server"]["host"]["root"]>[0]>[0
 
 export const TOOLS = "exosurface__surfaces__tools";
 
-const input = (ref: string, label: string) => ({ ref, type: "input", value: { holds: "words" }, words: { "": label, value: "" } });
+const input = (ref: string, label: string): NewBlock => ({ ref, type: "input", value: { holds: "words" }, words: { "": label, value: "" } });
 const BUTTON = "Work it out";
 /** The longest `controls` waits: well under the 120 s of a test, so that the test itself says what was there instead. */
 const CONTROLS_MS = 30_000;
 /** The estimate as Exo draws it: three fields, a button that sends two of them, and the total. */
-export const BLOCKS = [
+export const BLOCKS: readonly NewBlock[] = [
   { ref: "title", type: "text", value: { as: "heading", level: 1 }, words: { "": "Estimate" } },
   input("quantity", "Quantity"),
   input("price", "Unit price"),

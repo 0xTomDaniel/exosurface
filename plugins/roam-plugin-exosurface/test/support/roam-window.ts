@@ -8,8 +8,9 @@ import { tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, DefaultApp, type EpochMs, FilePolicy, type GroupId, idOf, type Party, type PersonId, type PiRoamPrincipal, type Reference, type SessionId, sessionOf, SIGN_IN_STORAGE, type ThingId, ThingPlace, ThingsList, until, type ViewId, withTicks, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, DefaultApp, type EpochMs, FilePolicy, type GroupId, idOf, type Party, type PersonId, type PiRoamPrincipal, type Reference, type SessionId, sessionOf, SIGN_IN_STORAGE, type Static, type ThingId, ThingPlace, ThingsList, until, type ViewId, withTicks, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { CompatibleKind, type ModelId, type ProviderId } from "@earendil-works/pi-roam/v1/providers";
+import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { SessionDefaultsKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { Browser, DESKTOP, ids, type PagePerson, targetPath, type TestServer, type TestThings, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
@@ -17,6 +18,7 @@ import { SurfaceActs } from "../../contract.ts";
 import { PERSON, PRESS } from "../../demo/estimate.ts";
 import { PLUGIN_FOLDER } from "../../demo/plugin-folder.ts";
 import { type Answer, scriptedModel, wordsOf } from "../../demo/scripted-model.ts";
+import type { NewBlock } from "../../exo-blocks.ts";
 import { ExoApp } from "../../home/contract.ts";
 import { HomeKeeperKind, HomesStayKind } from "../../home/stays/contract.ts";
 import { type Insert, insert, plain } from "../every-kind.ts";
@@ -456,6 +458,10 @@ export async function setModel(server: TestServer, owner: PagePerson, baseUrl: s
     api: "openai-completions", baseUrl, apiKey: "offline",
     models: ["scripted", ...others].map((id) => ({ id, contextWindow: 200_000, maxTokens: 8_000 })),
   } } }));
+  return chooseModel(server, owner, "scripted", "off");
+}
+/** The same for `model` of the one provider that the server's models.json has. */
+export async function chooseModel(server: TestServer, owner: PagePerson, model: string, thinking: Static<typeof ModelChoice>["thinking"]): Promise<ProviderId> {
   const { pi } = await thingsStore(server.host, context);
   const client = await server.client(owner, context);
   return client.root(async (ctx) => {
@@ -469,7 +475,7 @@ export async function setModel(server: TestServer, owner: PagePerson, baseUrl: s
     const provider = await first(CompatibleKind);
     const defaults = withTicks(await ctx.get(SessionDefaultsKind.contract, { workspace: pi, thing: await first(SessionDefaultsKind) }), "edit");
     if (defaults === undefined) throw new Error(`${owner.name} may not set the session defaults`);
-    await defaults.setFields({ model: { provider, model: "scripted" as ModelId, thinking: "off" } }, ctx);
+    await defaults.setFields({ model: { provider, model: model as ModelId, thinking } }, ctx);
     return provider;
   }, context);
 }
@@ -503,7 +509,7 @@ export const putItinerary = (server: TestServer, session: SessionId): Promise<vo
 /** Puts one button, `label`, on `session`'s surface, as the session's Exo does with its surface tool. */
 export async function drawButton(server: TestServer, session: SessionId, label: string): Promise<void> {
   const exo = await server.client({ kind: "worker", session }, context);
-  const blocks = [{ ref: "go", type: "button", value: { action: "go", sends: [], look: "primary" }, words: { "": label } }];
+  const blocks: NewBlock[] = [{ ref: "go", type: "button", value: { action: "go", sends: [], look: "primary" }, words: { "": label } }];
   await exo.root(async (ctx) => (await ctx.get(SurfaceActs, { session })).insert({ id: randomUUID(), round: 0, asked: { revision: 0, blocks } }, ctx), context);
 }
 
