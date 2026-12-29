@@ -13,6 +13,9 @@ export const ExoApp = surfacesPlugin.app("app");
  */
 export const Place = surfacesPlugin.workspace("place", { leaf: false, input: obj({}) });
 
+/** The name every new surface has until it gets its own. */
+export const SURFACE_NAME = "New surface";
+
 /** What opening Home answers: its session, or that the saved Home can't be read (no other is made in its stead). */
 const HomeOpened = union([obj({ kind: lit("open"), session: SessionId }), obj({ kind: lit("unreadable") })]);
 

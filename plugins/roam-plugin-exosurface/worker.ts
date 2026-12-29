@@ -4,6 +4,7 @@ import { chord, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import { answered, defineTool, HarnessPlugins, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";
 import { serveConversation } from "./asked-again.ts";
 import { SURFACE_TOOLS, SurfaceActs, SurfaceToolsKind } from "./contract.ts";
+import { serveEarlierChatOnWorker } from "./earlier-chat/worker.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
 import { endingExtension, keepSeal, roundIn, sealTask } from "./ending.ts";
 import { Change, Comment, Found, GUIDE, Insert, Look, Mark, Move, Reading, Remove, Replied, Reply, Revised, SAYS, Search, Value, Write } from "./exo-form.ts";
@@ -17,6 +18,7 @@ type Acts = Awaited<ReturnType<typeof actsOf>>;
 
 export default defineFacet((host) => {
   serveConversation(host);
+  serveEarlierChatOnWorker(host);
   serveAsking(host);
   // A registry is read from an object, so the tools come from one of their own.
   contribute(host, surfacesPlugin.id("tools"), (self) => {

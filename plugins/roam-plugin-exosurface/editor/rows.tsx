@@ -256,7 +256,7 @@ export function BarRows({ rows: { form, held, labels, draw }, held: { props: { m
     const most = unit === "%" ? 100 : (own ?? Math.max(1, ...amounts.filter((one) => one.unit === unit).map((one) => one.number)));
     return Math.min(100, Math.max(0, (100 * number) / most));
   };
-  return <div>{held.map((row) => draw({ ref: row.ref, form, now: { value: row.value, labels, share: shareOf(row) } }, "div"))}</div>;
+  return <div>{held.map((row) => draw({ ref: row.ref, form, now: { value: row.value, labels, share: shareOf(row) } }, "div", toneOf(row)))}</div>;
 }
 /** One of a list of amounts, each a component of its own. */
 export function AmountRow({ rows: { form, held, labels, draw }, held: { id, props: { progress } } }: { readonly rows: Rows; readonly held: ViewProps<{ readonly progress?: number }> }) {

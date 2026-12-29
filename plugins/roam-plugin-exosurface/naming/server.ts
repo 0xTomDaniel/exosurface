@@ -3,7 +3,7 @@ import { allow, BACKGROUND_CONTEXT, constant, deny, NAME_MAX, reportError, type 
 import { ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { isYes, letIn, mayLive } from "../access.ts";
-import { SURFACE_NAME } from "../home/new-surface.ts";
+import { SURFACE_NAME } from "../home/contract.ts";
 import { PlaceStore } from "../home/store.ts";
 import type { ServerCtx, ServerHost } from "../server-host.ts";
 import { askForName } from "./ask.ts";
