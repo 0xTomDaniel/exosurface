@@ -349,7 +349,7 @@ function TextView({ props: { text = "", variant }, id, metadata }: TextHeld) {
   const filled = useContext(Filled);
   const bullet = useContext(Bullet);
   const level = extended(metadata, "exosurface_heading");
-  const type = typeof level === "number" ? `h${String(level)}` : bullet ? "bullet" : "text";
+  const type = typeof level === "number" ? `h${String(level)}` : bullet ? "bullet" : variant === "caption" ? "small" : "text";
   useLine(id.startsWith("title_") ? { words: text, ...(bullet && { type }) } : { type, words: text });
   if (filled) return null;
   const sketched = extended(metadata, "exosurface_sketched") as { readonly line: string; readonly width: number } | undefined;
@@ -474,8 +474,9 @@ const CATALOG = exoCatalog({
 
 // ---------- a frame ----------
 
+const WRITE = "Write, / for blocks, @Exo to ask";
 const HINTS: Readonly<Record<string, string>> = {
-  view: "Caption", text: "Write, / for blocks, @Exo to ask", h1: "Page title", h2: "Heading", bullet: "List item",
+  view: "Caption", text: WRITE, small: WRITE, h1: "Page title", h2: "Heading", bullet: "List item",
   todo: "To-do", time: "What happens?", amount: "What for?", callout: "Callout",
 };
 const NAMES: Readonly<Record<string, string>> = {
