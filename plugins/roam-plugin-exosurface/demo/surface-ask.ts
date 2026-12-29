@@ -1,10 +1,10 @@
-// `demo/surface ask`: an estimate asked for at the circle of an empty surface, and a new one at the press of its button; then every way to ask Exo on an open surface, and its answer there, the last about three selected lines, which it changes. On a new surface the circle opens by itself;
+// `demo/surface ask`: an estimate asked for at the circle of an empty surface, and a new one at the press of its button; then every way to ask Exo on an open surface, and its answer there, and about three selected lines, which it changes while a reply begun before waits. On a new surface the circle opens by itself;
 // the circle is always about the whole surface, whose request is a line in view; a question about a line, by its Comment and by @Exo, is a comment on it. Only the model is scripted.
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { commentedServer, screenOf } from "../test/comments/screen.ts";
+import { commentedServer, commenter, screenOf } from "../test/comments/screen.ts";
 import { insert, plain } from "../test/every-kind.ts";
 import { keepingOn } from "../test/keeping-hands.ts";
 import { handleOn } from "../test/moving-hands.ts";
@@ -128,13 +128,16 @@ const shortening: Script = ({ messages }) => {
   const edits = TRIP.flatMap(([ref, old, short]) => (act?.about?.includes(ref) ? [{ ref, old, new: short ?? "changed" }] : []));
   return edits.length === 0 ? { say: "" } : { run: `const { revision } = await tools.${TOOLS}__read({});\nreturn await tools.${TOOLS}__change({ revision, edits: ${JSON.stringify(edits)} });` };
 };
-/** Ann selects three lines, asks Exo at the circle to shorten them, and sees exactly those three changed: by mouse on a wide page, by finger on a phone. */
+/**
+ * Ann begins a reply, selects three lines and asks Exo at the circle to shorten them, takes them off the field and selects them anew, sees
+ * exactly those three changed, and goes on with her reply: by mouse on a wide page, by finger on a phone.
+ */
 async function selected(pictures: string): Promise<void> {
   const model = await scriptedModel(shortening);
   try {
     const server = await startServer();
     try {
-      const ann = await personAt(server, "Ann");
+      const [ann, bob] = [await personAt(server, "Ann"), await personAt(server, "Bob")];
       for (const viewport of [WIDE, NARROW]) {
         const session = await startSession(server, ann, model);
         const hers = await clientOf(server, ann, session);
@@ -142,29 +145,73 @@ async function selected(pictures: string): Promise<void> {
         const page = await screenOf(server, ann, session, viewport);
         try {
           const [keeps, width] = [keepingOn(page.browser), String(viewport.width)];
-          if (viewport.phone) await handleOn(page.browser).tap("train", "Select more");
-          else await keeps.hold("train", "shift");
-          await keeps.hold("keys", viewport.phone ? "tap" : "shift");
-          await keeps.chosen(["train", "door", "keys"]);
+          const says = async (what: string, wanted: string) => {
+            await page.wait(`${SAYS} === ${JSON.stringify(wanted)}`);
+            console.log(`${width} wide, ${what}: ${wanted}`);
+          };
+          const picture = async (what: string) => {
+            // The field grows as it opens.
+            await page.wait(`(document.querySelector(".asking .box")?.getAnimations().length ?? 0) === 0`);
+            await page.browser.screenshot(join(pictures, `ask-${what}-${width}.png`));
+          };
+          const atRest = () => page.wait(`document.querySelector(".exo-circle [role=img]").ariaLabel === "Exo is at rest"`);
+          const select = async () => {
+            if (viewport.phone) await handleOn(page.browser).tap("train", "Select more");
+            else await keeps.hold("train", "shift");
+            await keeps.hold("keys", viewport.phone ? "tap" : "shift");
+            await keeps.chosen(["train", "door", "keys"]);
+          };
+          await (await commenter(server, session, bob)).add("when", "go", "Why so early?");
+          await page.marked("go", "1 new 1");
+          await atRest();
+          await page.click("Comments on Leave at nine, 1 new");
+          await page.click("Reply");
+          await page.type("The train goes");
+          await says("a reply is begun", 'Reply to “Why so early?” / "The train goes", the cursor in it');
+          await page.click("Close");
+
+          await select();
           await page.click("Ask Exo");
           await page.type("Shorten these");
-          const says = await page.browser.evaluate<string>(SAYS);
-          console.log(`${width} wide, three lines selected, the circle: ${says}`);
-          assert.equal(says, '3 blocks / "Shorten these", the cursor in it');
-          await page.browser.screenshot(join(pictures, `ask-selected-${width}.png`));
+          await says("three lines selected, the circle", '3 blocks / "Shorten these", the cursor in it');
+          await picture("selected");
+          await page.click("Take the blocks off");
+          await says("the lines taken off", 'To Exo / "Shorten these", the cursor in it');
+          await keeps.chosen([]);
+          await picture("selected-off");
+          console.log(`ok shared-page#acceptance-field-context: ${width} wide, the field has no pill and still has the words`);
+          await page.click("Close");
+
+          await select();
+          await page.click("Ask Exo");
+          await says("selected anew", '3 blocks / "Shorten these", the cursor in it');
           await page.enter();
           // With the mark of what Exo did: on those three alone.
           await page.wait(`JSON.stringify([...document.querySelectorAll(".sheet .b")].map((one) => [one.querySelector(".txt").textContent, one.matches(".add")])) === ${JSON.stringify(JSON.stringify(TRIP.map(([, words, short]) => [short ?? words, short !== undefined])))}`);
-          await page.wait(`document.querySelector(".exo-circle [role=img]").ariaLabel === "Exo is at rest"`);
+          await atRest();
           console.log(`sent; the surface shows: ${(await hers.read()).blocks.map(({ words }) => words[""]).join(" | ")}`);
-          assert.deepEqual([await page.texts(), await page.box(), await page.browser.evaluate(`document.querySelectorAll(".sheet .tail button").length`)], [[], null, 0]);
-          await page.browser.screenshot(join(pictures, `ask-selected-done-${width}.png`));
+          const marks = async () => Promise.all(TRIP.map(([ref]) => page.marks(ref)));
+          // Bob's comment stands where it was, and beside it that she has begun something.
+          assert.deepEqual([await page.box(), await marks()], [null, ["", "", "", "", "Draft, 1"]]);
+          await picture("selected-done");
+          console.log(`ok shared-page#acceptance-ask-on-block: ${width} wide, Exo changed exactly the three selected lines; none has a comment, and there is no new line`);
+
+          // A finger on a handle closed her comments, as a tap elsewhere does.
+          if (viewport.phone) await page.click("Comments on Leave at nine");
+          await page.click("Reply");
+          await says("Reply again", 'Reply to “Why so early?” / "The train goes", the cursor in it');
+          await picture("selected-reply");
+          await page.type(" at ten");
+          await page.enter();
+          await page.shows("Bob: Why so early?", "You: The train goes at ten");
+          assert.deepEqual([await marks(), (await hers.read()).blocks.length], [["", "", "", "", "2"], TRIP.length]);
+          await picture("selected-replied");
+          console.log(`ok shared-page#acceptance-field-back: ${width} wide, the reply with the words begun before is in that thread, and nowhere else`);
           assert.deepEqual([page.errors(), server.errors], [[], []]);
         } finally {
           await page.close();
         }
       }
-      console.log("ok shared-page#acceptance-ask-on-block: Exo changed exactly the three selected lines; no comment and no new line");
     } finally {
       await server.close(context);
     }
