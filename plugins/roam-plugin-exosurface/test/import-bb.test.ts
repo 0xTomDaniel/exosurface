@@ -187,7 +187,7 @@ void describe("Pages from BB", () => {
 ${EVERY.replace("Every block", "Earlier blocks")}
 text heading 1 | Odds and *ends*
 text plain | Seats are 2*3, the file is a_b, and *this* is **bold**; the door opens with \`4711#\`.
-text plain | Book at [the office](https://example.org/book).
+text plain | Book at [the office](https://example.org/book), ring [+1 555 0100](tel:+15550100) or write to [Ann](mailto:ann@example.org).
 text plain | First line.
 text bullet | one
 text bullet | deeper
@@ -239,7 +239,7 @@ button call default Guest name | Call`));
     assert.deepEqual(left("raw"), ['Button 7: it sends something that is no input from: "Lisbon"']);
     assert.deepEqual(left("more"), ["Metric 7: its bar, as there is no number to fill it by 0.5"]);
     const { count, deepest } = page("more");
-    assert.deepEqual([count.texts.missing, count.values.missing.map(({ words }) => words), KINDS.map((kind) => count.looks[kind]), count.misread, deepest, page("second").deepest], [[], ["share 0.5"], [{ in: 1, found: 1 }, { in: 3, found: 3 }, { in: 1, found: 1 }, { in: 1, found: 1 }], [], 0, 1]);
+    assert.deepEqual([count.texts.missing, count.values.missing.map(({ words }) => words), KINDS.map((kind) => count.looks[kind]), count.misread, deepest, page("second").deepest], [[], ["share 0.5"], [{ in: 1, found: 1 }, { in: 3, found: 3 }, { in: 1, found: 1 }, { in: 3, found: 3 }], [], 0, 1]);
 
     const { lines } = report({ unread, empty: 0, archived: [], fileless: 0, unknown: 0 }, outcomes, { say: "numbers" });
     assert.match(lines.find((line) => line.startsWith("surface 2:")) ?? "", /^surface 2: page 1 NOT THERE: only a line that says so; pages 4 in, 3 out; .* 1 headings at the deepest level;/);
@@ -575,6 +575,9 @@ button call default Guest name | Call`));
       ["[w](https://a.example/x_(y))", "[w](https://a.example/x_(y))", ["link w (https://a.example/x_(y))"]],
       ["[**w**](https://a.example/p)", "[**w**](https://a.example/p)", [link, bold]],
       ["[www.a.example/p](https://a.example/p)", "[www.a.example/p](https://a.example/p)", ["link www.a.example/p (https://a.example/p)"]],
+      ["[+1 555 0100](tel:+15550100)", "[+1 555 0100](tel:+15550100)", ["link +1 555 0100 (tel:+15550100)"]],
+      ["[w](<tel:+1 555 0100>)", "[w](tel:+1%20555%200100)", ["link w (tel:+1%20555%200100)"]],
+      ["[w](mailto:w@a.example) <w@a.example>", "[w](mailto:w@a.example) [w@a.example](mailto:w@a.example)", ["link w (mailto:w@a.example)", "link w@a.example (mailto:w@a.example)"]],
       ["** w** \\_w\\_", "** w** _w_", []],
     ];
     for (const [bb, surface, looks] of same) {
@@ -588,7 +591,8 @@ button call default Guest name | Call`));
     const others: readonly [string, string, readonly string[], readonly string[]][] = [
       ["a**w**c", "awc", [bold], []],
       ["[w](/a/path) and **w**", "w (/a/path) and **w**", ["link w (/a/path)"], []],
-      ["[w](mailto:w@a.example)", "w (mailto:w@a.example)", ["link w (mailto:w@a.example)"], []],
+      ["[w](mailto:w@a.example?subject=x)", "w (mailto:w@a.example?subject=x)", ["link w (mailto:w@a.example?subject=x)"], []],
+      ["[555 0101](tel:+15550100)", "555 0101 (tel:+15550100)", ["link 555 0101 (tel:+15550100)"], []],
       ["`` a`b ``", "a`b", ["code a`b"], []],
       ["\\*w\\* and __w__", "*w* and **w**", [], [italics]],
       ["\\[w](https://a.example/p)", "[w](https://a.example/p)", [], [link]],

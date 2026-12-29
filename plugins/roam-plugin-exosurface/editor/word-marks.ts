@@ -9,7 +9,7 @@ interface Marked {
   readonly open: string;
   readonly inside: readonly Piece[];
   readonly close: string;
-  /** A link's: http or https. */
+  /** A link's: http, https, tel or mailto. */
   readonly address?: string;
 }
 /** Stars that may be marks: how many are not used yet. */
@@ -20,8 +20,8 @@ interface Stars {
 }
 
 const CODE = /`([^\s`](?:[^`]*[^\s`])?)`/y;
-/** An address may hold a pair of brackets, as those of an encyclopedia do. */
-const LINK = /\[([^[\]]+)\]\(((?:[^\s()]|\([^\s()]*\))*)\)/y;
+/** An address may hold a pair of brackets, as those of an encyclopedia do, and a phone number spaces. */
+const LINK = /\[([^[\]]+)\]\((tel:(?:[+\d .-]|\([\d .-]*\))*|(?:[^\s()]|\([^\s()]*\))*)\)/iy;
 const STARS = /\*+/y;
 const PLAIN = /[^*`[]+|[`[]/y;
 
@@ -48,7 +48,7 @@ export function readMarks(words: string): readonly Piece[] {
     if (link) {
       const [whole, said = "", address = ""] = link;
       // The letters of one that leads nowhere are all to be seen.
-      all.push(said.trim() !== "" && isWeb(address, withoutMarks(said)) ? { as: "link", open: "[", inside: readMarks(said), close: `](${address})`, address } : whole);
+      all.push(said.trim() !== "" && isHonest(address, withoutMarks(said)) ? { as: "link", open: "[", inside: readMarks(said), close: `](${address})`, address } : whole);
       continue;
     }
     const [stars] = take(STARS) ?? [];
@@ -115,6 +115,17 @@ function pair(all: (Piece | Stars)[], open: Open, last: Stars): void {
     all.splice(from + 1, all.length, { as: many === 2 ? "bold" : "italics", open: mark, inside, close: mark }, last);
   }
 }
+/** An address of the web, a phone number or one mail address, that shows whom it leads to. Words with a number, a mail or a web address are no phone or mail link to another one. */
+function isHonest(address: string, said: string): boolean {
+  const words = said.normalize("NFKC").replace(/\p{Cf}/gu, "").trim();
+  const [, phone] = /^tel:(\+?[\d .()-]+)$/i.exec(address.replaceAll("%20", " ")) ?? [];
+  // Nothing behind a "?" and no "%": either could hold a second address.
+  const [, mail] = /^mailto:([\w.+~'-]+@[a-z\d-]+(?:\.[a-z\d-]+)+)$/i.exec(address) ?? [];
+  if (phone === undefined && mail === undefined) return isWeb(address, said);
+  if (WEB.test(words)) return false;
+  if (mail === undefined) return /\d/.test(phone ?? "") && mailsIn(words).length === 0 && isSameNumber(words, phone ?? "");
+  return mailsIn(words).every((one) => one.toLowerCase().startsWith(mail.toLowerCase()) && /^[.!?]*$/.test(one.slice(mail.length))) && (/\p{L}/u.test(words) || !/\p{N}/u.test(words));
+}
 /** An address of the web that shows whom it leads to: no name and password in it, and words that are an address themselves are of the same place. */
 function isWeb(address: string, said: string): boolean {
   const to = /^https?:\/\//i.test(address) ? read(address) : null;
@@ -123,6 +134,21 @@ function isWeb(address: string, said: string): boolean {
   if (!/^(?:https?:\/\/|www\.)\S*$/i.test(words)) return true;
   const shown = read(/^www/i.test(words) ? `https://${words}` : words);
   return placeOf(shown) === placeOf(to);
+}
+const WEB = /https?:\/\/|(?<![\p{L}\p{N}])www\./iu;
+const isMail = (one: string) => /^[^@]+@[^@]+$/.test(one) && /\.\p{L}/u.test(one.slice(one.indexOf("@")));
+const mailsIn = (words: string) => words.split(/[\s<>()[\]",;:]+/).filter(isMail);
+const digitsOf = (words: string) => words.replace(/\P{N}/gu, "");
+/**
+ * Whether all digits of the words together are that number, whatever stands between them; words without any are a name. The link may
+ * have a country code that the words do not show; a 0 that they begin with is then dropped.
+ */
+function isSameNumber(words: string, to: string): boolean {
+  const [shown, all] = [digitsOf(words), digitsOf(to)];
+  if (shown === "") return true;
+  const [isWhole, hasCode] = [/^\P{N}*\+/u.test(words), to.startsWith("+")];
+  if (isWhole || !hasCode) return shown === all && isWhole === hasCode;
+  return shown === all || [shown, shown.replace(/^0/, "")].some((own) => own !== "" && all.endsWith(own) && /^[1-9]\d{0,2}$/.test(all.slice(0, -own.length)));
 }
 /** Not URL.parse: Safari has that only since 18. */
 const read = (address: string) => (URL.canParse(address) ? new URL(address) : null);
