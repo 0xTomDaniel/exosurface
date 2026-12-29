@@ -126,7 +126,7 @@ export async function importSurfaces(roam: Connection, surfaces: readonly BbSurf
 }
 
 /** What `asked` gives; undefined when Pi Roam refuses it to the person. */
-async function unlessRefused<T>(asked: Promise<T>): Promise<T | undefined> {
+export async function unlessRefused<T>(asked: Promise<T>): Promise<T | undefined> {
   try {
     return await asked;
   } catch (error) {
@@ -165,7 +165,7 @@ export const counted = (surfaces: readonly BbSurface[]): Outcome[] => surfaces.m
 const isOn = (page: BbPage | TornPage, refs: readonly string[]) => refs.some((ref) => ref.startsWith(markOf(page.from)));
 const isStandIn = (page: BbPage | TornPage, blocks: readonly Saved[]) => blocks.some(({ ref, words }) => ref === `${markOf(page.from)}1` && words[""]?.includes(STAND_IN) === true);
 
-async function chatOn<T>(roam: Connection, session: SessionId, ask: (chat: Awaited<ReturnType<typeof chatOf>>) => Promise<T>): Promise<T> {
+export async function chatOn<T>(roam: Connection, session: SessionId, ask: (chat: Awaited<ReturnType<typeof chatOf>>) => Promise<T>): Promise<T> {
   const chat = await chatOf(roam, session);
   try {
     return await ask(chat);
@@ -188,10 +188,10 @@ async function newSurface(roam: Connection, mine: Awaited<ReturnType<typeof home
   }
   throw new Error("Pi Roam made no surface on which nothing is said yet, so it has no place for BB's chat");
 }
-const homeOf = (roam: Connection) => roam.get(MyHome, {}, context);
+export const homeOf = (roam: Connection) => roam.get(MyHome, {}, context);
 
 /** The person's surfaces and their names, without their Home. */
-async function sessionsOf(roam: Connection): Promise<ReadonlyMap<SessionId, string>> {
+export async function sessionsOf(roam: Connection): Promise<ReadonlyMap<SessionId, string>> {
   const list = await roam.get(MySurfaces, {}, context);
   try {
     return new Map(((await until(list.surfaces, (known) => known !== null, context)) ?? []).map(({ session, name }) => [session, name]));

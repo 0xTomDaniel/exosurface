@@ -13,16 +13,17 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { callerKey, SessionAccess } from "@earendil-works/pi-roam/v1/server";
 
-type Want = "read" | "edit";
+type Want = "read" | "edit" | "configure";
 export type Access = "yes" | "no" | "no answer";
 type Asking = Pick<AdmitSelf, "get" | "derive">;
 
 /**
- * Pi Roam's own word for it. A person: who may read the session's transcript, and who may send to its agent. Exo: its session's
+ * Pi Roam's own word for it. A person: who may read the session's transcript, and who may send to its agent; "configure" is who may choose, among more, which
+ * chat it shows. Exo: its session's
  * agents are a party with a role there, Editor unless someone changes it. "send" is for people only, so what Exo may change goes
  * by "configure", which an agent has from Editor up.
  */
-const TICK = { person: { read: "read", edit: "send" }, worker: { read: "read", edit: "configure" } } as const;
+const TICK = { person: { read: "read", edit: "send", configure: "configure" }, worker: { read: "read", edit: "configure", configure: "configure" } } as const;
 
 /** Whose right Pi Roam is asked for: a person's, or Exo's as the worker of this very session. Nobody else has one. */
 const mayHave = (session: SessionId, caller: PiRoamPrincipal) =>

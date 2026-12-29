@@ -6,6 +6,8 @@ import { entryRenderer } from "@earendil-works/pi-roam/v1/web/transcript";
 import { ActWords } from "./act-entry.tsx";
 import { ActEntry, SurfaceView } from "./contract.ts";
 import { SurfaceTextsKind } from "./document-contract.ts";
+import { CutEntry, NoteEntry } from "./earlier-chat/contract.ts";
+import { Note } from "./earlier-chat/note.tsx";
 import { contributeHomesStay } from "./home/stays/web.tsx";
 import { contributeHome } from "./home/web.tsx";
 import { messages, pageTexts } from "./messages.ts";
@@ -25,6 +27,9 @@ export default defineFacet((_host, self) => {
   entryRenderer(self, ActEntry, ActWords);
   // Its name alone, for a list that ever shows it: nobody opens or makes one.
   thingPage(self, SurfaceTextsKind, { title: messages.message("surfaceTexts"), icon: () => null, views: [], configuration: true, face: { share: false, manage: [] } });
+  // The note where BB's chat ends is the model's alone; without this, Pi Roam draws it as somebody's message.
+  entryRenderer(self, CutEntry, () => null);
+  entryRenderer(self, NoteEntry, Note);
   self.contribute(Translations, pageTexts);
 });
 

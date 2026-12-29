@@ -1,0 +1,7 @@
+/* Pi Roam's own tokens only. As quiet as the line of a run's steps, which stands beside it. */
+.note {
+  margin: 0;
+  color: var(--semantic-color-text-secondary);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}

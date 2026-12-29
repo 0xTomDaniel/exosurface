@@ -5,3 +5,8 @@ packages:
 
 onlyBuiltDependencies:
   - esbuild
+
+overrides:
+  # Elanor's Markdown 0.3.0 asks for ^0.1.3, and 0.1.4 leaves the stars of **bold** and *italic* in the chat (#693). Goes with
+  # the first Pi Roam on Elanor 0.3.1, which asks for exactly 0.1.3 itself.
+  "@earendil-works/elanor-markdown>marked-cjk-friendly": 0.1.3
