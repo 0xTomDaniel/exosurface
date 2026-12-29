@@ -21,6 +21,8 @@ const heading = (ref: string, words: string, level: 2 | 3 = 2) => insert(ref, { 
 const COLUMNS: BlockBody = { type: "group", text: false, value: { as: "columns" } };
 const COLUMN: BlockBody = { type: "group", text: true, value: { as: "stack" } };
 const FIVE = [line("a", "Pack bags"), line("b", "Book the train"), line("c", "Lock the door"), line("d", "Leave the keys"), line("e", "Go")];
+/** The two lines under the first heading are kept as one. */
+const KEPT_IN_SECTION = [heading("h", "Food"), line("p", "Bread"), line("q", "Milk"), { do: "keep", ref: "p", keep: "words", with: ["q"] } as unknown as Insert, heading("g", "The way"), line("r", "Train")];
 const FIRST = ["Pack bags", "Book the train", "Lock the door", "Leave the keys", "Go"];
 const MOVED = ["Pack bags", "Go", "Book the train", "Lock the door", "Leave the keys"];
 
@@ -177,6 +179,18 @@ void it("a kept group of which one line is selected moves whole", { skip }, asyn
   noErrors();
 });
 
+void it("a selected heading and a kept line of its section move with all of the section, and one Undo brings them back", { skip }, async (t) => {
+  const { ann, hand, selects, saved, undo, noErrors } = await two(t, KEPT_IN_SECTION);
+  const { revision } = await ann.exo.read();
+  await selects("h", "p");
+  await hand.drag("p", { below: "r" });
+  await saved("g r h p q");
+  assert.equal((await ann.exo.read()).revision, revision + 1);
+  await undo();
+  await saved("h p q g r");
+  noErrors();
+});
+
 void it("several go into a column and out of it, and together into a new one at a line's right edge", { skip }, async (t) => {
   const { ann, hers, his, hand, selects, noErrors } = await two(t, [line("a", "Pack bags"), insert("set", COLUMNS, {}), insert("left", COLUMN, { "": "" }, "set"), line("p", "Train", "left"), insert("right", COLUMN, { "": "" }, "set"), line("q", "Bus", "right"), line("b", "Lock the door"), line("c", "Leave the keys"), line("d", "Go")]);
   const saved = (wanted: string) => ann.saved((now) => { assert.equal([...now.values()].filter(({ type }) => type === "text").map(({ ref, parent }) => (parent === null ? ref : `${parent}/${ref}`)).join(" "), wanted); });
@@ -197,6 +211,7 @@ void it("several go into a column and out of it, and together into a new one at 
 for (const [what, blocks, [from, to], [one, below], now] of [
   ["one of them", FIVE, ["b", "d"], ["c", "e"], "a b d e c"],
   ["a line that a selected heading takes along", [heading("h", "Food"), line("p", "Bread"), line("q", "Milk"), heading("g", "The way"), line("r", "Train")], ["h", "p"], ["p", "r"], "h q g r p"],
+  ["the kept group of a line that a selected heading takes along", KEPT_IN_SECTION, ["h", "p"], ["p", "r"], "h g r p q"],
 ] as const)
   void it(`a move is refused whole, with the reason, when someone else moved ${what} meanwhile`, { skip }, async (t) => {
     const { ann, bob, hand, selects, saved, noErrors } = await two(t, blocks);

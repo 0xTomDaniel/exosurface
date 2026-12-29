@@ -55,7 +55,7 @@ function together(blocks: readonly Here[], refs: readonly Ref[]) {
     /** Those of the chosen ones that go with no other's section. */
     heads,
     /** Each that goes with a section, put where it stands: the document then refuses all of it when someone else moved that one since. */
-    still: each.filter((one) => !heads.includes(one) && groupAt(one.block) === undefined).map(({ block, its }) => move(block.ref, parent, siblings[siblings.findLastIndex((one) => its.includes(one)) + 1]?.ref ?? null)),
+    still: each.filter((one) => !heads.includes(one)).map(({ block, its }) => move(block.ref, parent, siblings[siblings.findLastIndex((one) => its.includes(one)) + 1]?.ref ?? null)),
     to: (into: Ref | null, before: Ref | null) => heads.filter(({ block }, n) => !heads.slice(0, n).some(({ its }) => its.includes(block))).map(({ block }) => move(block.ref, into, before)),
   };
 }
@@ -110,7 +110,8 @@ export function dropAt({ blocks, refs }: Dragged, { rectOf, page, wide }: Drawn,
         const [columns, left, made] = [newRef(), newRef(), newRef()];
         // The line beside it first: a heading takes the dragged one along when that is in its section.
         // The columns above both: right behind a dragged heading's section they would be in it, and it cannot go into itself.
-        const before = stands(blocks, taken, null, beside.ref) ? first.ref : beside.ref;
+        const [highest = beside] = movingWith(blocks, beside.ref);
+        const before = stands(blocks, taken, null, highest.ref) ? first.ref : highest.ref;
         return [...moving.still, { do: "insert", block: { ...COLUMNS, ref: columns }, words: {}, parent: null, before }, column(left, columns), column(made, columns), { do: "move", ref: beside.ref, parent: left, before: null }, ...moving.to(made, null)];
       },
     };
