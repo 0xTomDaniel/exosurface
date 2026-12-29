@@ -1,22 +1,21 @@
 // The earlier chat, on the session's worker. Its place is looked for and written in one step, so no message comes between. The chat
 // goes into a conversation of its own, part by part, as Pi Roam's link takes no more in one call; nobody sees it before `setMain`.
-import { allow, constant, deny, type JsonObject, until } from "@earendil-works/pi-roam/v1";
-import { conversationId, type ConversationKey, conversationKey, INPUT_ENTRY, type InputAuthor, inputDraft } from "@earendil-works/pi-roam/v1/harness";
+import { allow, constant, deny, SessionRequests, until } from "@earendil-works/pi-roam/v1";
+import { conversationId, type ConversationKey, conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { type ConversationId, type EntryDraft, type EntryId, type EntryRecord, InboxDoc, LiveDoc, type Tx } from "@earendil-works/pi-roam/v1/worker";
 import { SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
 import { entriesOf } from "../ending.ts";
 import type { ServerCtx, ServerHost } from "../server-host.ts";
-import { BroughtEntry, type Checked, CutEntry, EarlierChatEntry, EarlierChatOnWorker, type Row } from "./contract.ts";
+import { BroughtEntry, type Checked, CutEntry, EarlierChatEntry, EarlierChatOnWorker, PART } from "./contract.ts";
+import { digestOf, entryOf, rowOf } from "./rows.ts";
 
 /** What the model gets in the old chat's stead. It says nothing of what was in it. */
 const NOTE = "(Older turns of this conversation came before this note. They are kept: the history tools search and read them.)";
-/** About how many bytes are copied in one step. */
-const PART = 400_000;
 
 export function serveEarlierChatOnWorker(host: ServerHost): void {
   host.serve(
     EarlierChatOnWorker,
-    (_params, _caller, _admitted, self) => {
+    ({ session }, _caller, _admitted, self) => {
       const [harness, settings] = [self.registry(SessionHarness), self.registry(SessionSettings)];
       /** The session's conversations and which is its chat, once that is `expected`, if given. */
       const opened = async (ctx: ServerCtx, expected?: ConversationKey) => {
@@ -82,19 +81,20 @@ export function serveEarlierChatOnWorker(host: ServerHost): void {
         },
         check: async ({ conversation, main: expected }, ctx) => {
           const { durable, main } = await opened(ctx, expected);
+          // A person's answer goes into the chat in which they were asked, and begins a turn there.
+          const asked = await (await ctx.get(SessionRequests, { session })).page({ closed: false, limit: 1 }, ctx);
           return durable.commit(async (tx) => {
             const own = await broughtAs(tx, conversationId(conversation));
             if (own === undefined) throw new Error("exosurface: that conversation holds no chat from BB");
             const { old, said, since = [] } = await read(tx, own);
+            const back = old.flatMap((entry) => rowOf(entry) ?? []);
             const rows: Checked["rows"] = { person: 0, exo: 0, step: 0, summary: 0 };
-            for (const { kind } of old) {
-              const who = WHO[kind];
-              if (who !== undefined) rows[who] += 1;
-            }
+            for (const { who } of back) rows[who] += 1;
             const [copied, former] = [alike(said, since), conversationId(own.former)];
             return {
-              rows, first: dateOf(old[0]), last: dateOf(old.at(-1)), said: said.length, copied, more: since.length - copied,
-              rest: (await isAtRest(tx, main)) && (former === main || (await isAtRest(tx, former))),
+              // None for what is not rows alone.
+              digest: back.length === old.length ? digestOf(back) : "", rows, first: back[0]?.at ?? null, last: back.at(-1)?.at ?? null, said: said.length, copied, more: since.length - copied,
+              rest: asked.rows.length === 0 && (await isAtRest(tx, main)) && (former === main || (await isAtRest(tx, former))),
             };
           }, ctx);
         },
@@ -170,28 +170,3 @@ async function isAtRest(tx: Tx, conversation: ConversationId): Promise<boolean> 
   const { run, compactions } = await tx.doc(LiveDoc, conversation);
   return run === undefined && Object.keys(compactions ?? {}).length === 0 && (await tx.doc(InboxDoc, conversation)).items.length === 0;
 }
-
-const WHO: Readonly<Record<string, keyof Checked["rows"]>> = { [INPUT_ENTRY]: "person", "pi.assistant": "exo", "pi.tool-result": "step", "pi.compaction": "summary" };
-const dateOf = (entry: EntryRecord | undefined): number | null => entry?.model?.[0]?.timestamp ?? null;
-const NOTHING = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
-/** The row as Pi Roam's transcript draws one of its own. A tool's name says that it was BB's, so none of Pi Roam's cards, with what they offer, takes it for its own. */
-function entryOf(row: Row, by: InputAuthor): EntryDraft {
-  const { text, at: timestamp } = row;
-  switch (row.who) {
-    case "person": {
-      const { content, entry } = inputDraft(by, text, []);
-      return { ...entry, model: [{ role: "user", content, timestamp }] };
-    }
-    case "exo": {
-      const calls = row.calls.map(({ id, name, args }) => ({ type: "toolCall" as const, id, name: inBb(name), arguments: JSON.parse(args) as JsonObject }));
-      const stopReason = row.failed !== undefined ? "error" : calls.length > 0 ? "toolUse" : "stop";
-      return { kind: "pi.assistant", model: [{ role: "assistant", content: [...(text === "" ? [] : [{ type: "text" as const, text }]), ...calls], api: "bb", provider: "bb", model: "bb", usage: NOTHING, stopReason, ...(row.failed !== undefined && { errorMessage: row.failed }), timestamp }] };
-    }
-    case "step":
-      return { kind: "pi.tool-result", data: { diagnostics: [] }, model: [{ role: "toolResult", toolCallId: row.id, toolName: inBb(row.name), content: [{ type: "text", text }], isError: row.failed, timestamp }] };
-    case "summary":
-      // Drawn as Pi Roam's own; without a `head` it cuts nothing.
-      return { kind: "pi.compaction", model: [{ role: "user", content: text, timestamp }] };
-  }
-}
-const inBb = (tool: string) => `BB ${tool}`;

@@ -2,7 +2,7 @@
 // all that is said there later. An entry takes the next number and never moves, so what is not there first can never stand first.
 // The chat itself comes into a second conversation of the same session, with everything that was said here since copied below it. Pi
 // Roam's `setMain` then makes that one the session's chat, and takes it back: the former one stays as it is.
-import { arr, bool, int, lit, method, nullable, obj, opt, PersonId, Server, Session, SessionId, type Static, str, union } from "@earendil-works/pi-roam/v1";
+import { arr, bool, int, lit, map, method, nullable, obj, opt, PersonId, Server, Session, SessionId, type Static, str, union, unknown } from "@earendil-works/pi-roam/v1";
 import { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { surfacesPlugin } from "../plugin.ts";
 
@@ -17,11 +17,13 @@ export const BroughtEntry = surfacesPlugin.entry<{ readonly version: 1; readonly
 /** Stands between the old chat and what was said since: the model's request begins here, with a note that there is more. No page draws it. */
 export const CutEntry = surfacesPlugin.entry<{ readonly version: 1 }>("brought-cut");
 
+/** The most bytes of rows, as JSON, that go in one step: Pi Roam's link takes a mebibyte, in which some of the letters are written twice. No row is larger. */
+export const PART = 400_000;
 const said = { text: str(), at: int() };
-/** A row of the old chat. `at`: when, in milliseconds. `step`: what came of the call of a tool that `exo` has with the same `id`; `args` as JSON. */
+/** A row of the old chat. `at`: when, in milliseconds. `step`: what came of the call of a tool that `exo` has with the same `id`. */
 export const Row = union([
   obj({ who: lit("person"), ...said }),
-  obj({ who: lit("exo"), ...said, calls: arr(obj({ id: str(), name: str(), args: str() })), failed: opt(str()) }),
+  obj({ who: lit("exo"), ...said, calls: arr(obj({ id: str(), name: str(), args: map(unknown()) })), failed: opt(str()) }),
   obj({ who: lit("step"), ...said, id: str(), name: str(), failed: bool() }),
   obj({ who: lit("summary"), ...said }),
 ]);
@@ -33,11 +35,12 @@ const Part = { ...chat, from: int({ min: 0 }), total: int({ min: 1 }), rows: arr
 /** What stands in the transcript. `thread`: that of its place, null without one. `talked`: a message stands there. */
 const Stands = obj({ thread: nullable(str()), talked: bool() });
 /**
- * A second conversation, read back. `rows`: the old chat's, by kind; `first` and `last`: their dates. `said`: how many entries the former
+ * A second conversation, read back. `digest`: of the old chat's rows, worked out from the entries that stand there (rows.ts). `rows`: how
+ * many of each kind; `first` and `last`: their dates. `said`: how many entries the former
  * chat has, and `copied`: how many of them stand here just so, from the first on; `more`: how many stand here beyond those.
- * `rest`: nothing is under way or waits in the session's chat of now, nor in the former one.
+ * `rest`: nothing is under way or waits in the session's chat of now, nor in the former one, and nobody is asked anything there.
  */
-export const Checked = obj({ rows: obj({ person: int(), exo: int(), step: int(), summary: int() }), first: nullable(int()), last: nullable(int()), said: int(), copied: int(), more: int(), rest: bool() });
+export const Checked = obj({ digest: str(), rows: obj({ person: int(), exo: int(), step: int(), summary: int() }), first: nullable(int()), last: nullable(int()), said: int(), copied: int(), more: int(), rest: bool() });
 export type Checked = Static<typeof Checked>;
 const methods = {
   /** Only reads. */
@@ -55,7 +58,7 @@ const methods = {
   check: method(obj({ conversation: ConversationKey, main: ConversationKey }), Checked),
 };
 
-/** For a person who may write on the surface. */
+/** `look`, `place` and `shown` are for a person who may write on the surface, the rest for one who may also choose its chat. */
 export const EarlierChat = surfacesPlugin.remote("earlier-chat", {
   version: 1,
   params: { session: SessionId },

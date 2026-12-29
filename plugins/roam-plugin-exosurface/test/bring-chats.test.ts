@@ -6,20 +6,21 @@ import { chmodSync, mkdtempSync, renameSync, rmSync, symlinkSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, idOf, PI_WORKSPACE, type SessionId, ThingsList, until, withTicks, Workspace } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, ChordError, idOf, isChordError, PI_WORKSPACE, type SessionId, ThingsList, until, withTicks, Workspace } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { CompatibleKind, type ModelId } from "@earendil-works/pi-roam/v1/providers";
 import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
-import { owner, type TestServer, within } from "@earendil-works/pi-roam/v1/testing";
+import { owner, person, type TestServer, within } from "@earendil-works/pi-roam/v1/testing";
+import { z } from "zod";
 import { SurfaceActs, SurfaceReport } from "../contract.ts";
 import { startSession } from "../demo/estimate.ts";
-import { type Answer, type ModelRequest, type ScriptedModel, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
-import { EarlierChat } from "../earlier-chat/contract.ts";
+import { type Answer, type ModelRequest, type Script, type ScriptedModel, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
+import { EarlierChat, PART } from "../earlier-chat/contract.ts";
 import { MyHome, MySurfaces } from "../home/contract.ts";
 import { backAgain, bringChats, surfacesOf } from "../import-bb/bring.ts";
 import { chatsIn } from "../import-bb/chats.ts";
 import type { Connection } from "../import-bb/import.ts";
-import { chatFolder, everyKind, longChat } from "./bb-chats.ts";
+import { chatFolder, everyKind, longChat, sessionFile } from "./bb-chats.ts";
 import { insert, plain } from "./every-kind.ts";
 import { clientOf, opened } from "./support.ts";
 import { startRoam } from "./support/roam-window.ts";
@@ -32,6 +33,15 @@ const folderOf = (chats: Readonly<Record<string, string>>) => {
   return folder;
 };
 after(() => { for (const folder of folders) rmSync(folder, { recursive: true, force: true }); });
+
+/** A chat with one answer of 4 MB: letters of three bytes, quotes, and many calls. */
+function wideChat(): string {
+  const chat = sessionFile();
+  chat.person("Pack the \u6f22 bag");
+  const wide = "\u6f22".repeat(120_000);
+  chat.exo(wide, ...Array.from({ length: 12 }, (_none, n) => ({ type: "toolCall", id: `c${String(n)}`, name: "write", arguments: { path: "a", content: `"\\${wide}` } })), { type: "toolCall", name: "nameless" });
+  return chat.text();
+}
 
 void describe("What of a chat file comes", () => {
   void it("is what was said and done along the last branch, a press as its button's words; the rest is counted by kind", () => {
@@ -67,6 +77,19 @@ void describe("What of a chat file comes", () => {
     assert.throws(() => chatsIn(folder), /not private/);
   });
 
+  void it("comes though a line stands there twice, a date has a fraction, or a row is larger than Pi Roam takes at once", () => {
+    const [head = "", person = "", ...rest] = wideChat().split("\n");
+    const text = [head, person.replace("Pack", "Twice"), person.replace(/"timestamp":(\d+)\}/, '"timestamp":$1.5}'), ...rest].join("\n");
+    const { chats: [found], unreadable } = chatsIn(folderOf({ wide: text }));
+    assert.ok(found);
+    assert.deepEqual(unreadable, []);
+    const [asked, ...answers] = found.rows;
+    assert.deepEqual([asked?.text, asked?.at], ["Pack the \u6f22 bag", Date.UTC(2020, 10, 3, 9, 1)]);
+    assert.ok(found.rows.every((row) => Buffer.byteLength(JSON.stringify(row)) <= PART));
+    assert.equal(answers.flatMap((row) => (row.who === "exo" ? row.calls : [])).length, 12);
+    assert.deepEqual(found.count.left, { "line with the id of a later one": 1, "call without a name": 1, "end of a long text": 13 });
+  });
+
   void it("is only counted with --count, in numbers without a word, a name or a path", () => {
     const folder = folderOf({ "thread-4711": everyKind(), "thread-4712": "TORNWORDS" });
     const { status, stdout, stderr } = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "import-bb/chats-command.ts", folder, "--count"], { cwd: join(import.meta.dirname, ".."), encoding: "utf8" });
@@ -83,10 +106,19 @@ void describe("A chat brought from BB", () => {
   let choice: ModelChoice;
   /** What Exo does next. */
   const next: Answer[] = [];
+  /** What a helper of Exo's answers. */
+  let helper: Script = () => ({ say: "" });
+  /** Once Exo is given what a helper found. */
+  const told = Promise.withResolvers<null>();
   /** What the model was asked beside Exo's turns: names, and sums of a chat. */
   const asides: ModelRequest[] = [];
   before(async () => {
-    model = await scriptedModel(() => next.shift() ?? { say: "" }, (request) => { asides.push(request); return { say: "SUMMEDUP" }; });
+    model = await scriptedModel((request) => {
+      const { messages } = request;
+      if (wordsOf(messages.findLast(({ role }) => role === "user") ?? { role: "" }).includes("HELPERTASK")) return helper(request);
+      if (JSON.stringify(messages).includes("HELPERDONE")) told.resolve(null);
+      return next.shift() ?? { say: "" };
+    }, (request) => { asides.push(request); return { say: "SUMMEDUP" }; });
     server = await startRoam({ everything: true });
     const me = await owner(server, context);
     await startSession(server, me, model);
@@ -166,7 +198,9 @@ void describe("A chat brought from BB", () => {
     const chats = chatsIn(folderOf({ "trip-1": everyKind(), nowhere: everyKind() })).chats;
     const [first, second] = await bringChats(roam, chats, await surfacesOf(roam));
     assert.ok(first?.kind === "brought");
-    assert.deepEqual(first.checked, { rows: { person: 2, exo: 4, step: 1, summary: 1 }, first: Date.UTC(2020, 10, 3, 9, 2), last: Date.UTC(2020, 10, 3, 9, 12), said: was.length - 1, copied: was.length - 1, more: 0, rest: true });
+    const { digest, ...checked } = first.checked;
+    assert.equal(digest, chats[0]?.digest);
+    assert.deepEqual(checked, { rows: { person: 2, exo: 4, step: 1, summary: 1 }, first: Date.UTC(2020, 10, 3, 9, 2), last: Date.UTC(2020, 10, 3, 9, 12), said: was.length - 1, copied: was.length - 1, more: 0, rest: true });
     assert.deepEqual(second, { thread: "nowhere", kind: "placeless" });
     const now = await entries(session);
     assert.deepEqual(now.map(({ kind }) => kind).slice(1, 10), ["pi.harness.input", "pi.assistant", "pi.tool-result", "pi.assistant", "pi.compaction", "pi.assistant", "pi.harness.input", "pi.assistant", "exosurface.surfaces.brought-cut"]);
@@ -232,10 +266,10 @@ void describe("A chat brought from BB", () => {
       assert.deepEqual(await shown(session), { main, former: null });
     } finally { go(); }
     await ended(session, "NEWWORDS waiting");
-    let times = 0;
-    const late = watched("setMain", async () => { if ((times += 1) === 1) await ask(session, "NEWWORDS at the last moment"); });
+    let isLate = true;
+    const late = watched("setMain", async () => { if (isLate) { isLate = false; await ask(session, "NEWWORDS at the last moment"); } });
     assert.deepEqual(kinds(await bring(late, session, chats)), ["brought"]);
-    assert.equal(times, 3); // There, back, and there again.
+    assert.equal((await shown(session)).former, main);
     const said = JSON.stringify(await entries(session));
     for (const words of ["under way", "waiting", "at the last moment"]) assert.ok(said.includes(`NEWWORDS ${words}`), words);
     await ask(session, "NEWWORDS after");
@@ -311,5 +345,101 @@ void describe("A chat brought from BB", () => {
     assert.ok(asides.length > length);
     assert.doesNotMatch(JSON.stringify([asides, model.requests.at(-1)]), OLD);
     assert.match(await ask(session, "The code?", { run: LOOK }, { say: "" }), /door code is 7731/);
+  });
+
+  void it("that a run left just after the change, with something said in the former chat, is put right by the next; said in both, it is told", async () => {
+    const session = await placed("trip-8");
+    await ask(session, "NEWWORDS before");
+    const { main } = await shown(session);
+    const chats = { "trip-8": everyKind() };
+    /** Stops at the look after the change, just before which the person says `words` in the chat of then. */
+    const stopped = async (words: string) => {
+      let changed = false;
+      const late = watched("setMain", async () => { await ask(session, words); changed = true; });
+      const from = { ...late, get: async (...asked: Parameters<Connection["get"]>) => {
+        const held = await late.get(...asked);
+        return "check" in held ? new Proxy({}, { has: (_none, key) => key in held, get: (_none, key) => (key === "check" && changed ? () => Promise.reject(new Error("the run was stopped")) : Reflect.get(held, key) as unknown) }) : held;
+      } } as Connection;
+      assert.deepEqual(kinds(await bring(from, session, chats)), ["failed"]);
+      assert.equal((await shown(session)).former, main);
+    };
+    await stopped("NEWWORDS unheard");
+    assert.deepEqual(kinds(await bring(roam, session, chats)), ["brought"]);
+    assert.match(JSON.stringify(await entries(session)), /7731[^]*NEWWORDS before[^]*NEWWORDS unheard/);
+    assert.deepEqual(kinds(await bring(roam, session, chats)), ["here"]);
+    await backAgain(roam, await surfacesOf(roam, session));
+    await stopped("NEWWORDS in the former one");
+    await ask(session, "NEWWORDS in the new one");
+    const [both] = await bring(roam, session, chats);
+    assert.match(both?.kind === "failed" ? both.why : "", /said in both chats/);
+  });
+
+  void it("comes with a row that is larger than Pi Roam takes at once", async () => {
+    const session = await placed("trip-12");
+    const [outcome] = await bring(roam, session, { "trip-12": wideChat() });
+    assert.ok(outcome?.kind === "brought");
+    assert.ok(outcome.checked.rows.exo > 1);
+  });
+
+  void it("is compared word for word before it is shown", async () => {
+    const session = await placed("trip-9");
+    const before = await shown(session);
+    const { chats: [chat] } = chatsIn(folderOf({ "trip-9": everyKind() }));
+    assert.ok(chat);
+    const { thread, digest, rows } = chat;
+    // What Pi Roam says of an error may hold anything: its code alone is told.
+    const [failed] = await bringChats(watched("bring", () => Promise.reject(new ChordError({ code: "invalid", reason: "args", message: "SECRETWORDS" }))), [chat], await surfacesOf(roam, session));
+    assert.equal(failed?.kind === "failed" && failed.why, "Pi Roam did not do it (invalid, args)");
+    const own = await roam.get(EarlierChat, { session }, context);
+    const call = { who: "exo", at: 1, text: "", calls: [{ id: "c", name: "read", args: "3" as never }] } as const;
+    await assert.rejects(own.bring({ thread, digest, from: 0, total: rows.length, rows: [{ ...call, calls: [...call.calls] }] }, context), (error) => isChordError(error, "invalid"));
+    await own.bring({ thread, digest, from: 0, total: rows.length, rows: rows.map((row) => ({ ...row, text: row.text.replace("7731", "7732") })) }, context);
+    const [outcome] = await bringChats(roam, [chat], await surfacesOf(roam, session));
+    assert.match(outcome?.kind === "failed" ? outcome.why : "", /not what the file has/);
+    assert.deepEqual(await shown(session), before);
+  });
+
+  void it("is brought, copied and read back only by who may also choose the surface's chat", async () => {
+    const session = await placed("trip-10");
+    const guest = await person(server, { name: "Pat", in: [] }, context);
+    const place = withTicks(await roam.get(Workspace, { workspace: session }, context), "share");
+    await place?.setRole({ party: { kind: "person", person: guest.person }, role: "participant" }, context);
+    const theirs = await (await server.client(guest, context)).get(EarlierChat, { session }, context);
+    const { chats: [chat] } = chatsIn(folderOf({ "trip-10": everyKind() }));
+    assert.ok(chat);
+    const { thread, digest, rows } = chat;
+    const { main } = await theirs.shown({}, context);
+    for (const refused of [
+      () => theirs.bring({ thread, digest, from: 0, total: rows.length, rows: [...rows] }, context),
+      () => theirs.follow({ thread, digest }, context),
+      () => theirs.check({ conversation: main, main }, context),
+    ]) await assert.rejects(refused(), (error) => isChordError(error, "forbidden"));
+    assert.equal((await theirs.look({}, context)).thread, thread);
+  });
+
+  void it("waits for a person's answer to Exo; a helper at work then tells the chat that is shown, and one made of it gets no old word", async () => {
+    const session = await placed("trip-11");
+    const chats = { "trip-11": everyKind() };
+    const asked = await ask(session, "NEWWORDS ask me", { run: `return await tools.pi__things__workspace__ask({ question: "Which day?" });` }, { say: "" });
+    const { request } = z.object({ request: z.string() }).parse(JSON.parse(/\{.*\}/s.exec(asked)?.[0] ?? ""));
+    assert.deepEqual(kinds(await bring(roam, session, chats)), ["busy"]);
+    await ask(session, "NEWWORDS never mind", { run: `return await tools.pi__things__workspace__withdraw({ request: ${JSON.stringify(request)} });` }, { say: "" });
+    const spawn = (how: object) => ({ run: `return await tools.pi__subagents__tools__spawn(${JSON.stringify({ task: "HELPERTASK", ...how })});` });
+    const [begun, found] = [Promise.withResolvers<null>(), Promise.withResolvers<Answer>()];
+    helper = () => { begun.resolve(null); return found.promise; };
+    await ask(session, "NEWWORDS send a helper", spawn({ name: "first" }), { say: "" });
+    await begun.promise;
+    assert.deepEqual(kinds(await bring(roam, session, chats)), ["brought"]);
+    found.resolve({ say: "HELPERDONE" });
+    await told.promise;
+    const { former } = await shown(session);
+    assert.match(JSON.stringify(await entries(session)), /HELPERDONE/);
+    assert.ok(former);
+    assert.doesNotMatch(JSON.stringify(await entries(session, former)), /HELPERDONE/);
+    const forked = Promise.withResolvers<string>();
+    helper = (request) => { forked.resolve(JSON.stringify(request)); return { say: "" }; };
+    await ask(session, "NEWWORDS send one like you", spawn({ name: "second", context: "fork" }), { say: "" });
+    assert.match(await forked.promise, /Older turns of this conversation[^]*NEWWORDS never mind/);
+    assert.doesNotMatch(await forked.promise, OLD);
   });
 });

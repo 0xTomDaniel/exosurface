@@ -12,6 +12,7 @@ import type { Checked } from "../earlier-chat/contract.ts";
 import { type Back, backAgain, type Brought, bringChats, surfacesOf, type Which } from "./bring.ts";
 import { type ChatCount, chatsIn, type FoundChats } from "./chats.ts";
 import { runningRoam } from "./running.ts";
+import { said } from "./said.ts";
 
 const USAGE = "usage: node import-bb/chats-command.ts FOLDER --pi NAME | --dir FOLDER | --count [--only SURFACE], or --back --pi NAME | --dir FOLDER [--only SURFACE]";
 
@@ -71,6 +72,6 @@ const counted = (found: FoundChats) => [
 ];
 
 run().then((allThere) => process.exit(allThere ? 0 : 1), (error: unknown) => {
-  console.error(error instanceof Error ? error.message : String(error));
+  console.error(error instanceof Error && "code" in error && String(error.code).startsWith("ERR_PARSE_ARGS") ? USAGE : said(error));
   process.exit(1);
 });

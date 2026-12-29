@@ -1,12 +1,12 @@
 // BB's chats in a private folder: one of Pi's session files (JSON lines, version 3) for each thread, and chats.json, which says which
 // file is whose: {"<BB's thread id>": "<file>"}, "Home" for the person's own. Of each comes the branch that its last whole entry ends.
 // The folder is only ever read, and what of a chat does not come is counted by its kind.
-import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { PRESS_ENTRY } from "../../bb-plugin-exosurface/legacy/surface/src/press-line.ts";
-import type { Row } from "../earlier-chat/contract.ts";
+import { PART, type Row } from "../earlier-chat/contract.ts";
+import { digestOf } from "../earlier-chat/rows.ts";
 import { notLive } from "./copy.ts";
 
 /** What a chat's file holds, in numbers. `rows` and `left`: by kind, what comes and what does not. `branches`: how many ends it has. */
@@ -32,8 +32,9 @@ export interface FoundChats {
 }
 
 const LIST = "chats.json";
-/** The most letters of one text that come: Pi Roam's link takes a mebibyte in one message. */
+/** The most bytes of one text that come, as JSON has it: a row of two texts and a call is then no larger than `PART`. */
 const LONGEST = 100_000;
+const sizeOf = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
 const PICTURE = "[A picture stood here in BB.]";
 
 export function chatsIn(folder: string): FoundChats {
@@ -73,8 +74,9 @@ type Line = z.output<typeof Line>;
 const Part = z.object({ type: z.string() }).passthrough();
 const Content = z.union([z.string().transform((text) => [{ type: "text", text }]), z.array(Part)]);
 const Message = z.object({ role: z.string(), content: Content.optional(), timestamp: z.number().optional() }).passthrough();
-const Call = z.object({ id: z.string(), name: z.string(), arguments: z.record(z.unknown()).catch({}) });
-const Result = z.object({ toolCallId: z.string(), toolName: z.string(), isError: z.boolean().catch(false) });
+const Name = z.string().max(1_000);
+const Call = z.object({ id: Name, name: Name, arguments: z.record(z.unknown()).catch({}) });
+const Result = z.object({ toolCallId: Name, toolName: Name, isError: z.boolean().catch(false) });
 const Press = z.object({ line: z.string(), label: z.string().optional() });
 
 const parsed = (line: string): unknown => {
@@ -98,6 +100,8 @@ function chatOf(file: Buffer): Omit<BbChat, "thread"> {
       leave("unfinished last line");
       continue;
     }
+    // As Pi reads it: the later one counts.
+    if (entries.has(entry.id)) leave("line with the id of a later one");
     entries.set(entry.id, entry);
     if (entry.parentId !== null) parents.add(entry.parentId);
     last = entry;
@@ -118,9 +122,11 @@ function chatOf(file: Buffer): Omit<BbChat, "thread"> {
   const rows: Row[] = [];
   let pictures = 0;
   const cut = (text: string) => {
-    if (text.length <= LONGEST) return text;
+    let kept = text;
+    for (let size = sizeOf(kept); size > LONGEST; size = sizeOf(kept)) kept = kept.slice(0, Math.floor((kept.length * LONGEST) / size)).replace(/[\uD800-\uDBFF]$/, "");
+    if (kept === text) return text;
     leave("end of a long text");
-    return `${text.slice(0, LONGEST)}\n[The rest of this text, ${String(text.length - LONGEST)} letters, did not come from BB.]`;
+    return `${kept}\n[The rest of this text, ${String(text.length - kept.length)} letters, did not come from BB.]`;
   };
   const wordsOf = (content: readonly z.output<typeof Part>[]) => cut(content.flatMap((part) => {
     if (part.type === "text" && typeof part["text"] === "string") return [part["text"]];
@@ -131,8 +137,8 @@ function chatOf(file: Buffer): Omit<BbChat, "thread"> {
   let press: z.output<typeof Press> | undefined;
   for (const entry of branch.toReversed()) {
     const { data: message } = Message.safeParse(entry["message"]);
-    const at = message?.timestamp ?? Date.parse(entry.timestamp);
-    if (Number.isNaN(at)) throw new Unreadable("an entry of its file has no date");
+    const at = Math.floor(message?.timestamp ?? Date.parse(entry.timestamp));
+    if (!Number.isSafeInteger(at)) throw new Unreadable("an entry of its file has no date");
     if (entry.type === "message" && message?.content !== undefined) {
       const { role, content } = message;
       if (role === "user") {
@@ -144,15 +150,15 @@ function chatOf(file: Buffer): Omit<BbChat, "thread"> {
       }
       if (role === "assistant") {
         const calls = content.flatMap((part) => {
-          const { data: call } = part.type === "toolCall" ? Call.safeParse(part) : {};
-          if (call === undefined) return [];
-          const args = JSON.stringify(call.arguments);
-          return [{ id: call.id, name: call.name, args: args.length <= LONGEST ? args : JSON.stringify({ cut: cut(args) }) }];
+          if (part.type !== "toolCall") return [];
+          const { data: call } = Call.safeParse(part);
+          if (call === undefined) leave("call without a name");
+          return call === undefined ? [] : [{ id: call.id, name: call.name, args: sizeOf(call.arguments) <= LONGEST ? call.arguments : { cut: cut(JSON.stringify(call.arguments)) } }];
         });
         const failed = message["stopReason"] === "error" ? z.string().catch("").parse(message["errorMessage"]) : undefined;
         const text = wordsOf(content);
         if (text === "" && calls.length === 0 && failed === undefined) leave("message without words");
-        else rows.push({ who: "exo", at, text, calls, ...(failed !== undefined && { failed: cut(failed) }) });
+        else rows.push(...parted({ who: "exo", at, text, calls, ...(failed !== undefined && { failed: cut(failed) }) }));
         continue;
       }
       const { data: result } = Result.safeParse(message);
@@ -169,7 +175,24 @@ function chatOf(file: Buffer): Omit<BbChat, "thread"> {
   const kinds: Record<string, number> = { person: 0, exo: 0, step: 0, summary: 0 };
   for (const { who } of rows) kinds[who] = (kinds[who] ?? 0) + 1;
   return {
-    rows, digest: createHash("sha256").update(JSON.stringify(rows)).digest("hex"),
+    rows, digest: digestOf(rows),
     count: { bytes: file.length, rows: kinds, left, branches: [...entries.keys()].filter((id) => !parents.has(id)).length, pictures },
   };
+}
+
+/** An answer whose calls are too many for one step, as several: the first has its words, the last why it failed. */
+function parted({ calls, text, failed, ...own }: Extract<Row, { who: "exo" }>): Row[] {
+  const parts: (typeof calls)[] = [[]];
+  // What a text and an error may take is kept free in each.
+  let free = PART - 2 * LONGEST;
+  for (const call of calls) {
+    const size = sizeOf(call);
+    if (size > free && parts.at(-1)?.length !== 0) {
+      parts.push([]);
+      free = PART - 2 * LONGEST;
+    }
+    parts.at(-1)?.push(call);
+    free -= size;
+  }
+  return parts.map((its, at) => ({ ...own, text: at === 0 ? text : "", calls: its, ...(failed !== undefined && at === parts.length - 1 && { failed }) }));
 }
