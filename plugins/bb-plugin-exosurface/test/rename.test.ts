@@ -349,7 +349,8 @@ void test('a primary models.json with a literal key for the namer\'s provider, l
     assert.deepEqual(['models.json', 'auth.json'].map(n => [lstatSync(join(folder!, n)).isSymbolicLink(), readlinkSync(join(folder!, n))]), [[true, models], [true, auth]], 'links, not copies');
     await until('the namer\'s models-store.json', () => existsSync(join(folder!, 'models-store.json')));
     assert.equal(dirname(realpathSync(join(folder!, 'models-store.json'))), realpathSync(folder!), 'models-store.json (and its lock) in the namer folder');
-    const own = readdirSync(folder!).filter(n => !lstatSync(join(folder!, n)).isSymbolicLink() && lstatSync(join(folder!, n)).isFile());
+    // What each entry is comes from the listing itself: Pi's lock in this folder may be gone at a second look. A link is no file here.
+    const own = readdirSync(folder!, { withFileTypes: true }).filter(e => e.isFile()).map(e => e.name);
     assert.deepEqual(own.filter(n => readFileSync(join(folder!, n), 'utf8').includes('literal-')), [], 'no credential copied into a file of the folder');
     f.model.release();
     await until('named', async () => (await listedName(made)) === 'Attic insulation');
