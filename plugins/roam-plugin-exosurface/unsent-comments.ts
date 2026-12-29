@@ -2,6 +2,7 @@
 // answer is not in. A sent one stays here until it is seen among the comments, so its words are never only in a call.
 import { arr, bool, map, obj, opt, type Static, str } from "@earendil-works/pi-roam/v1";
 import { plugin } from "@earendil-works/pi-roam/v1/web";
+import type { CommentTarget } from "./editor/asking.tsx";
 import type { Ref } from "./editor/blocks.ts";
 import { type Joined, linesOf } from "./editor/live-threads.ts";
 import { draftKey, type Drafts, type Message, type PersonId, type Threads } from "./editor/threads.ts";
@@ -33,6 +34,8 @@ export const UnsentSlot = plugin("exosurface.surfaces").pageSlot<Unsent>("unsent
   stored: { version: 1, schema: Unsent, evict: "last" },
 });
 
+/** Where the unsent words of a comment or reply are kept. */
+export const keyOf = (target: CommentTarget): string => draftKey(target.to === "comment" ? { newOn: target.block } : { replyTo: target.thread });
 export function written({ words, sent }: Unsent, key: string, now: string): Unsent {
   const others = Object.entries(words).filter(([one]) => one !== key);
   return { sent, words: Object.fromEntries(now === "" ? others : [...others, [key, now]]) };

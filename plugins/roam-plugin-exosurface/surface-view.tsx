@@ -9,7 +9,7 @@ import { type Report, SurfaceActs, SurfaceReport } from "./contract.ts";
 import { type Call, type Delivery, openDelivery, type Settled, WaitingActsSlot, type Waits } from "./deliver.ts";
 import { SurfaceDocument } from "./document-contract.ts";
 import { CLOSED } from "./editor/asking.tsx";
-import { AskExo, type CommentHands, type SentAsk, type TargetNow } from "./editor/asking-live.tsx";
+import { AskExo, type SentAsk, type TargetNow } from "./editor/asking-live.tsx";
 import type { Ref } from "./editor/blocks.ts";
 import { CommentPlaces } from "./editor/comment-places.ts";
 import { SurfaceRemoved, useExoMarks, useRound } from "./editor/exo-marks-live.tsx";
@@ -234,7 +234,6 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   const opener = useRef<((block: Ref, thread: string, sought?: boolean) => void) | null>(null);
   const [field, setField] = useState(CLOSED);
   const [target, setTarget] = useState<TargetNow>();
-  const hands = useRef<CommentHands>(null);
   const looking = useRef<Looking>(null);
   const [waits, setWaits] = useState(false);
   const [box, setBox] = useState<HTMLDivElement | null>(null);
@@ -430,7 +429,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       <SurfaceTitle {...title} field={name} said={setSaid} toLines={(at) => page?.toFirst(at) ?? false} />
       <div ref={setBox} className="sheet" />
       {presence.cursor}
-      <SurfaceComments opener={opener} field={field} onField={setField} hands={hands} onTarget={setTarget} leadsTo={openFolds} news={news} newsSay={setNewsSays} session={session} place={place} places={comments} causes={exo.causes} undelivered={exo.undelivered} asked={questions.closed} post={acts.plain.comment} did={{ marks, responses: document.plain.responses, newest: live.other, mayEdit: mayType }} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
+      <SurfaceComments opener={opener} field={field} onField={setField} onTarget={setTarget} leadsTo={openFolds} news={news} newsSay={setNewsSays} session={session} place={place} places={comments} causes={exo.causes} undelivered={exo.undelivered} asked={questions.closed} post={acts.plain.comment} did={{ marks, responses: document.plain.responses, newest: live.other, mayEdit: mayType }} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
         saved={async () => {
           await delivery?.allSettled();
           await letters.current?.allSaved();
@@ -442,7 +441,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
         <GiveLetters into={letters} acts={delivery} />
         {page && wanted.flatMap(({ ref, slots, again }) => slots.map((slot) => <OpenText key={`${ref} ${slot} ${String(again)}`} on={page} block={ref} slot={slot} opening={setOpening} />))}
         <div className="foot" ref={setFoot}>
-          <AskExo session={session} at={field} onAt={setField} now={target} hands={hands} send={sendAsk} newId={uuidv7} takeAlong={() => looking.current?.takeAlong() ?? []}
+          <AskExo session={session} at={field} onAt={setField} now={target} send={sendAsk} newId={uuidv7} takeAlong={() => looking.current?.takeAlong() ?? []}
             box={box} isNew={page !== undefined && mayType && live.revision === 0} asked={(ref) => { looking.current?.asked(ref); }} wordsOf={(ref) => page?.lines.said(ref)?.words ?? ""}
             posted={(block, thread) => { openThread(block, thread); }}
             ended={(end) => { void pressing.overlap(() => { setSaid(whyNot(end)); return Promise.resolve(); }); }}>

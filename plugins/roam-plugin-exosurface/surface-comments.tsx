@@ -6,8 +6,8 @@ import { Component, memo, type ReactNode, type RefObject, useEffect, useImperati
 import { createPortal } from "react-dom";
 import type { Report, SurfaceActs } from "./contract.ts";
 import { type Call, type Delivery, openDelivery, type Settled, WaitingActsSlot } from "./deliver.ts";
-import { type CommentTarget, type FieldAt, keyOf, shutField } from "./editor/asking.tsx";
-import type { CommentHands, TargetNow } from "./editor/asking-live.tsx";
+import { type CommentTarget, type FieldAt, offerField, shutField } from "./editor/asking.tsx";
+import type { TargetNow } from "./editor/asking-live.tsx";
 import { Arriving } from "./editor/arriving.ts";
 import { type Writing, watchWriting } from "./editor/arriving-here.ts";
 import type { Ref } from "./editor/blocks.ts";
@@ -30,7 +30,7 @@ import { withoutMarks } from "./editor/word-marks.ts";
 import { messages as texts } from "./messages.ts";
 import type { OwnPlace } from "./own-page.tsx";
 import { SurfaceThreads } from "./surface-threads-contract.ts";
-import { arrived, begunOn, type SentComment, sending, shownWords, takenBack, UnsentSlot, withSent } from "./unsent-comments.ts";
+import { arrived, begunOn, keyOf, type SentComment, sending, shownWords, takenBack, UnsentSlot, withSent } from "./unsent-comments.ts";
 
 /** A new thread on a block, its id made by the page, or a reply. */
 type Comment = Readonly<{ cause: string; message: string; text: string; on: Readonly<{ block: string; thread: string }> | Readonly<{ thread: string }>; finished?: readonly Ref[]; at?: number }>;
@@ -62,8 +62,7 @@ interface Props {
   readonly opener?: RefObject<((block: Ref, thread: ThreadId, sought?: boolean) => void) | null>;
   readonly field: FieldAt;
   readonly onField: (change: FieldAt | ((was: FieldAt) => FieldAt)) => void;
-  /** Gets what the comments do for the field, and what they know of what it is for. */
-  readonly hands: RefObject<CommentHands | null>;
+  /** Gets what the comments know and do of what the field is for; undefined: it is for none of theirs. */
   readonly onTarget: (now: TargetNow | undefined) => void;
   /** The person goes to a block's replies by the bar: opens the folds around it. */
   readonly leadsTo?: (block: Ref) => void;
@@ -140,7 +139,7 @@ interface Open {
 }
 
 function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly person: PersonId; readonly name: string } }) {
-  const { session, places, live, me, field, onField, hands, onTarget } = props;
+  const { session, places, live, me, field, onField, onTarget } = props;
   const { messages, resolved, joined, mine } = live.data;
   const { person, name } = me;
   const [unsent, setUnsent] = usePageSlot(UnsentSlot, session);
@@ -271,7 +270,7 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
     takeBack(comment);
     setWhy({ block: comment.block, say });
     const { block, thread } = comment;
-    onField((was) => (was.open ? was : { target: isThere.current(thread) ? { to: "reply", block, thread } : { to: "comment", block }, open: true, quiet: isTyping(), back: () => markOf.current(lineOf(block)) }));
+    onField(offerField(isThere.current(thread) ? { to: "reply", block, thread } : { to: "comment", block }, () => markOf.current(lineOf(block))));
   };
   useEffect(() => { setUnsent((was) => arrived(was, messages)); }, [messages, setUnsent]);
   // What the pages before this one sent, once: its answer is still to come, or it never got on its way.
@@ -374,28 +373,26 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
     return () => { clearTimeout(timer); };
   }, [wanted, places, newestOf, reads]);
 
-  // What the field says of what it is for.
+  // What the field is told of what it is for.
   const isGone = useLate(target !== null && (!isShown || (target.to === "reply" && !onBlock.some(({ id }) => id === target.thread))), GONE_MS);
-  const gone = isGone ? (isShown ? "thread" : "line") : undefined;
   const isResolved = target?.to === "reply" && onBlock.some(({ id, resolved }) => id === target.thread && resolved);
-  const note = gone ? t(gone === "line" ? "fieldLineGone" : "fieldThreadGone") : why !== undefined && refusedOn === line ? why.say : isResolved ? t("fieldResolved") : undefined;
+  const is = isGone ? (isShown ? "thread gone" : "line gone") : isResolved ? "resolved" : "there";
+  const refused = why !== undefined && refusedOn === line ? why.say : undefined;
   const before = key !== null && named?.key === key ? named.words : undefined;
   const targetWords = target === null ? undefined : (target.to === "comment" ? wordsOn(lineOf(target.block)) ?? before : before ?? answered(target)) ?? t("fieldNoLine");
-  useLayoutEffect(() => {
-    onTarget(targetWords === undefined ? undefined : { words: targetWords, note, isResolved, gone });
-  }, [onTarget, targetWords, note, isResolved, gone]);
   const writtenAbout = useLatest(() => (target?.to === "reply" ? threadIn(places.host, target.thread) : null) ?? about?.line);
-  useImperativeHandle(hands, () => ({
-    send,
-    show: () => {
-      if (line === null) return;
-      props.leadsTo?.(line);
-      requestAnimationFrame(() => {
-        const it = writtenAbout.current();
-        if (it) reveal(it);
-      });
-    },
-  }));
+  const sendNow = useLatest(send);
+  const showNow = useLatest(() => {
+    if (line === null) return;
+    props.leadsTo?.(line);
+    requestAnimationFrame(() => {
+      const it = writtenAbout.current();
+      if (it) reveal(it);
+    });
+  });
+  useLayoutEffect(() => {
+    onTarget(targetWords === undefined ? undefined : { words: targetWords, is, refused, send: (words) => { sendNow.current(words); }, show: () => { showNow.current(); } });
+  }, [onTarget, targetWords, is, refused, sendNow, showNow]);
   // The field takes room, and so does a phone's keyboard: what the person writes about stays in sight above them, unless they scrolled away from it.
   useEffect(() => {
     const foot = places.blocks()[0]?.marks.closest(".exo-editor")?.querySelector<HTMLElement>(".foot");
@@ -545,7 +542,6 @@ const GONE_MS = 400;
 /** Between what is written about and the field, or the bar. */
 const AIR = 12;
 const threadIn = (host: HTMLElement, thread: ThreadId) => host.querySelector(`[data-t="${CSS.escape(thread)}"]`);
-const isTyping = () => document.activeElement?.matches("input, textarea, [contenteditable]:not([contenteditable=false])") === true;
 /** Brings it between Exo's bar and the foot, by as little as that takes; of what is too high for that, its end. */
 function reveal(one: Element): void {
   const page = one.closest(".exo-editor");

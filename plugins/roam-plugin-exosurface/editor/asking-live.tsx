@@ -3,11 +3,11 @@
 // comment or reply is surface-comments.tsx's to send.
 import { arr, bool, map, nullable, obj, opt, type SessionId, type Static, str } from "@earendil-works/pi-roam/v1";
 import { plugin, useMessages, usePageSlot } from "@earendil-works/pi-roam/v1/web";
-import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import type { Settled } from "../deliver.ts";
 import { messages } from "../messages.ts";
-import { brought, inFrontOf, UnsentSlot, written } from "../unsent-comments.ts";
-import { Asking, type AskingProps, keyOf } from "./asking.tsx";
+import { brought, inFrontOf, keyOf, UnsentSlot, written } from "../unsent-comments.ts";
+import { Asking, type AskingProps, isTyping, offerField } from "./asking.tsx";
 import "./asking.css";
 import { followLines, type LineAsk, OWN_LINE } from "./asking-line.ts";
 import type { Ref } from "./blocks.ts";
@@ -56,16 +56,23 @@ function placeInView(box: HTMLElement | null, wordsOf: (ref: Ref) => string): { 
   if ((blocks.at(-1)?.at.bottom ?? 0) <= end) return { parent: null, before: null };
   return { parent: null, before: (blocks.findLast(({ at }) => at.top <= end) ?? blocks[0])?.ref ?? null };
 }
-const isTyping = () => document.activeElement?.matches("input, textarea, [contenteditable]:not([contenteditable=false])") === true;
 
-/** What the comments know of what the field is for: its words, what has become of it, and what the button says then. */
-export type TargetNow = Readonly<{ words: string; note: string | undefined; isResolved: boolean; gone: "line" | "thread" | undefined }>;
-/** What the comments do for the field while it is for one of theirs. */
-export interface CommentHands {
-  send(words: string): void;
+/** What the comments know and do of the comment or reply that the field is for. What the field says and offers then is decided here. */
+export interface TargetNow {
+  /** The words of the block, or those answered. */
+  readonly words: string;
+  /** What has become of the block or thread. */
+  readonly is: "there" | "resolved" | keyof typeof GONE;
+  /** Why it was not taken when it was sent. */
+  readonly refused: string | undefined;
+  readonly send: (words: string) => void;
   /** Leads to the block or thread. */
-  show(): void;
+  readonly show: () => void;
 }
+const GONE = {
+  "line gone": { note: "fieldLineGone", off: "fieldLineOff" },
+  "thread gone": { note: "fieldThreadGone", off: "fieldThreadOff" },
+} as const;
 
 export interface AskExoProps extends Pick<AskingProps, "at" | "onAt"> {
   readonly session: SessionId;
@@ -87,11 +94,10 @@ export interface AskExoProps extends Pick<AskingProps, "at" | "onAt"> {
   readonly ended: (end: Settled) => void;
   /** Undefined until the comments are there. */
   readonly now: TargetNow | undefined;
-  readonly hands: RefObject<CommentHands | null>;
   readonly children: ReactNode;
 }
 
-export function AskExo({ session, box, wordsOf, isNew, send, newId, asked, takeAlong, posted, ended, at, onAt, now, hands, children }: AskExoProps) {
+export function AskExo({ session, box, wordsOf, isNew, send, newId, asked, takeAlong, posted, ended, at, onAt, now, children }: AskExoProps) {
   const [asks, setAsks] = usePageSlot(AsksSlot, session);
   const [unsent, setUnsent] = usePageSlot(UnsentSlot, session);
   const { t } = useMessages(messages);
@@ -109,7 +115,7 @@ export function AskExo({ session, box, wordsOf, isNew, send, newId, asked, takeA
     }));
     ended(how);
     if (how.how !== "refused") return;
-    onAt((was) => (was.open ? was : { target: block === null ? { to: "exo" } : { to: "comment", block }, open: true, quiet: isTyping() }));
+    onAt(offerField(block === null ? { to: "exo" } : { to: "comment", block }));
   };
   const again = useRef<() => void>(() => undefined);
   useLayoutEffect(() => {
@@ -165,9 +171,10 @@ export function AskExo({ session, box, wordsOf, isNew, send, newId, asked, takeA
       clearTimeout(timer);
     };
   }, [meets, box, setAsks, onAt]);
+  const gone = now === undefined || now.is === "there" || now.is === "resolved" ? undefined : GONE[now.is];
   const field = target.to === "exo"
     ? {
-      pill: undefined, off: undefined, note: undefined, hint: t("fieldAsk"), sends: t("fieldSend"),
+      pill: undefined, note: undefined, hint: t("fieldAsk"), sends: t("fieldSend"),
       words: asks.words[WHOLE] ?? "",
       onWords: (now: string) => { setAsks((was) => ({ ...was, words: now === "" ? {} : { [WHOLE]: now } })); },
       onSend: send && ((text: string) => {
@@ -176,24 +183,27 @@ export function AskExo({ session, box, wordsOf, isNew, send, newId, asked, takeA
       }),
     }
     : {
-      pill: { says: t(target.to === "comment" ? "fieldComment" : "fieldReply"), words: now?.words ?? wordsOf(target.block) },
-      off: now?.gone && {
-        says: t(now.gone === "line" ? "fieldLineOff" : "fieldThreadOff"),
-        press: () => {
-          const key = keyOf(target);
-          // There first, then gone here: never in neither.
-          setAsks((was) => ({ ...was, words: { [WHOLE]: inFrontOf(was.words[WHOLE] ?? "", unsent.words[key] ?? "") } }));
-          setUnsent((was) => written(was, key, ""));
-          onAt({ target: { to: "exo" }, open: true });
+      pill: {
+        says: t(target.to === "comment" ? "fieldComment" : "fieldReply"), words: now?.words ?? wordsOf(target.block),
+        onPress: () => { now?.show(); },
+        off: gone && {
+          says: t(gone.off),
+          onPress: () => {
+            const key = keyOf(target);
+            // There first, then gone here: never in neither.
+            setAsks((was) => ({ ...was, words: { [WHOLE]: inFrontOf(was.words[WHOLE] ?? "", unsent.words[key] ?? "") } }));
+            setUnsent((was) => written(was, key, ""));
+            onAt({ target: { to: "exo" }, open: true });
+          },
         },
       },
-      note: now?.note, hint: t(target.to === "comment" ? "fieldCommentHint" : "fieldReplyHint"), sends: t(now?.isResolved ? "fieldReopen" : "fieldSend"),
+      note: gone ? t(gone.note) : now?.refused ?? (now?.is === "resolved" ? t("fieldResolved") : undefined), hint: t(target.to === "comment" ? "fieldCommentHint" : "fieldReplyHint"), sends: t(now?.is === "resolved" ? "fieldReopen" : "fieldSend"),
       words: unsent.words[keyOf(target)] ?? "",
-      onWords: (now: string) => { setUnsent((was) => written(was, keyOf(target), now)); },
-      onSend: now === undefined || now.gone ? undefined : (text: string) => { hands.current?.send(text); },
+      onWords: (words: string) => { setUnsent((was) => written(was, keyOf(target), words)); },
+      onSend: gone ? undefined : now?.send,
     };
   return (
-    <Asking agent={t("exo")} at={at} onAt={onAt} onPill={() => { hands.current?.show(); }} closes={{ says: t("fieldClose"), why: t("fieldCloseWhy") }} {...field}>
+    <Asking agent={t("exo")} at={at} onAt={onAt} {...field}>
       {children}
     </Asking>
   );
