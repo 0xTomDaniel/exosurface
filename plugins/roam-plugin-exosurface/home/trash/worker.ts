@@ -5,7 +5,7 @@
 // a server that is away is waited for. Pi Roam itself waits at most 10 s before it takes the work up; the hooks here hold
 // after that too. What they cannot hold is a call that ran as the worker was cut and that its tool declares safe to run again:
 // that reads anew, and nothing goes on from it.
-import { type Context, type SessionId, sleep, withAbortSignal, withCancel } from "@earendil-works/pi-roam/v1";
+import { awaitWithContext, type Context, type SessionId, sleep, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { chord, CompactionTask, type ConversationId, defineExtension, type Extension, GenerationTask, type Harness, hook, InboxDoc, LiveDoc, type TaskId, ToolTask } from "@earendil-works/pi-roam/v1/worker";
 import type { OpenHarness } from "@earendil-works/pi-roam/v1/worker/harness";
@@ -49,13 +49,8 @@ export function heldAfterTrash({ session, life, opened }: { readonly session: ()
       const before = freeing;
       freeing = (async () => { await before; await stopWhatIsDue(); })();
     }
-    const { context: mine, cancel } = withCancel(context);
-    const now = freeing;
-    try {
-      await Promise.race([now, ended(mine)]);
-    } finally {
-      cancel();
-    }
+    // Called off, also before this, it ends at once: the stop waits for the very turn that would wait here.
+    await awaitWithContext(freeing, context);
   };
   /** For a hook whose throw Pi Roam passes over: a request that was called off goes out nowhere. */
   const waits = async (context: Context): Promise<undefined> => {
@@ -77,9 +72,6 @@ export function heldAfterTrash({ session, life, opened }: { readonly session: ()
 
 type ServerSide = Parameters<Parameters<typeof chord>[0]>[0];
 const workOf = (session: SessionId, ctx: ServerSide) => ctx.get(TrashedWork, { session });
-
-const ended = (context: Context): Promise<never> =>
-  new Promise((_, reject) => { context.abortSignal?.addEventListener("abort", () => { reject(new Error("called off")); }, { once: true }); });
 
 /** Ends every turn of the session's conversations, a subagent's too, and all that waits behind them. What a person typed in the chat itself Pi Roam gives back to them. */
 async function stopAll(open: OpenHarness, context: Context): Promise<void> {

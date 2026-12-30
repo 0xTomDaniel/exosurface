@@ -10,7 +10,7 @@ import { ArchivedList, BACKGROUND_CONTEXT as context, type SessionId, until, typ
 import { owner, type PagePerson, type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { Trash } from "../home/trash/contract.ts";
 import { gone, pressedSurface } from "./removal.ts";
-import { archive, copyStoppingBefore, makeSession, moving, share, startRoam } from "./support/roam-window.ts";
+import { archive, copyStoppingBefore, makeSession, moving, remove as removeInRoam, share, startRoam } from "./support/roam-window.ts";
 import { type ServerClock, serverClock } from "./support/server-clock.ts";
 import { personAt, startServer } from "./support.ts";
 
@@ -126,6 +126,63 @@ void it("roam-home#trash-restore: Restore runs as whoever pressed it, not as who
   } finally {
     await copy.remove();
   }
+});
+
+const RESTORES = "          await setArchived({ ...record, person: record.restorer ?? record.person }, false, ctx);";
+for (const [meanwhile, answer] of [["deleted for good", "over"], ["archived anew where they may not restore", "over"], ["taken from them", "refused"]] as const) {
+  void it(`rule: a surface that is ${meanwhile} in Pi Roam just before our Restore: who pressed it reads what is so`, async () => {
+    const copy = await copyStoppingBefore("home/trash/store.ts", RESTORES);
+    try {
+      server = await startRoam({ plugin: copy.dir });
+      const [ann, bea] = [await withSurface("Ann"), await personAt(server, "Bea")];
+      const things = await thingsStore(server.host, context);
+      const party = { kind: "person", person: bea.person } as const;
+      await share(things, ann.place, party, ann.who);
+      const { deletion } = await remove(ann.who, ann.session);
+      const restoring = Promise.allSettled([restore(bea, ann.session, deletion)]);
+      await copy.stopped();
+      const archived = (is: boolean) => things.setArchived({ workspace: spaceOf(ann.session), parent: ann.place, archived: is }, context);
+      if (meanwhile === "deleted for good") await removeInRoam(server, ann.who, ann.place, spaceOf(ann.session));
+      else {
+        if (meanwhile !== "taken from them") {
+          await archived(false);
+          clock.set(START + HOUR);
+          await archived(true);
+        }
+        await things.unsetRole({ workspace: ann.place, party }, context);
+      }
+      copy.goOn();
+      const [told] = await restoring;
+      if (answer === "refused") {
+        assert.ok(told.status === "rejected");
+        assert.match(JSON.stringify(told.reason), /"key":"mayNotRestore"/);
+        assert.equal(await archivedAt(ann.session), START);
+        assert.equal(await restore(ann.who, ann.session, deletion), "restored");
+        return;
+      }
+      assert.deepEqual(told, { status: "fulfilled", value: answer });
+      assert.equal(await archivedAt(ann.session), meanwhile === "deleted for good" ? undefined : START + HOUR);
+      assert.deepEqual(await listed(ann.who), []);
+    } finally {
+      await copy.remove();
+    }
+  });
+}
+
+void it("rule: whoever may not delete a surface is not told that it is in Trash: they are refused as for any other; who may is told", async () => {
+  server = await startServer();
+  const [ann, bob, tom] = [await withSurface("Ann"), await personAt(server, "Bob"), await owner(server, context)];
+  const refusal = async (who: PagePerson) => {
+    const [told] = await Promise.allSettled([remove(who, ann.session)]);
+    assert.ok(told.status === "rejected");
+    return JSON.stringify(told.reason);
+  };
+  const before = await refusal(bob);
+  assert.match(before, /"key":"mayNot"/);
+  const first = await remove(ann.who, ann.session);
+  assert.equal(await refusal(bob), before);
+  assert.match(await refusal(tom), /"key":"already"/);
+  assert.deepEqual(await remove(ann.who, ann.session), first);
 });
 
 void it("rule: while Pi Roam does not say whether somebody may restore, Trash offers no Restore, says so, and restores nothing; once it answers, both are there again", async () => {

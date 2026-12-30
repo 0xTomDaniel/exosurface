@@ -145,8 +145,9 @@ export function serveTrashStore(host: ServerHost): void {
     };
     const setArchived = async ({ session, person, place }: Pick<Deletion, "session" | "person" | "place">, archived: boolean, ctx: Context) => {
       await root(async (theirs) => {
-        const move = withTicks(await theirs.get(Workspace, { workspace: place }), "move");
-        if (move === undefined) throw forbidden("exosurface: Pi Roam does not let this person delete here", { message: messages.message("mayNot") });
+        const above = await unlessRefused(theirs.get(Workspace, { workspace: place }));
+        const move = above && withTicks(above, "move");
+        if (move === undefined) throw archived ? mayNotDelete() : forbidden("exosurface: Pi Roam does not let this person restore here", { message: messages.message("mayNotRestore") });
         await move.archiveWorkspace({ workspace: session, archived }, theirs);
       }, ctx, person);
     };
@@ -243,22 +244,24 @@ export function serveTrashStore(host: ServerHost): void {
       else if (record.step === "restoring") return bringBack(record, ctx);
       return now;
     };
-    /** Has Pi Roam restore a surface whose Restore is saved. Refused, the deletion is in force again. */
-    const bringBack = async (record: Deletion, ctx: Context): Promise<"live"> => {
+    /** Has Pi Roam restore a surface whose Restore is saved; gives how it then stands, "live" also for one archived before its Delete. Refused, the deletion is in force again. */
+    const bringBack = async (record: Deletion, ctx: Context): Promise<Standing> => {
+      let now: Standing = "live";
       if (!record.wasArchived) {
         try {
           await workerEnded(record.session, ctx);
           await setArchived({ ...record, person: record.restorer ?? record.person }, false, ctx);
         } catch (error) {
           // Pi Roam may have done it all the same, and only its answer be lost.
-          if (isIts(await stands(record, ctx), record)) {
+          now = await stands(record, ctx);
+          if (isIts(now, record)) {
             await change(record, { step: "inForce" }, ctx);
             throw error;
           }
         }
       }
       await change(record, "drop", ctx);
-      return "live";
+      return now;
     };
 
     const purge = self.job(Purge, {
@@ -367,6 +370,7 @@ export function serveTrashStore(host: ServerHost): void {
           const standsNow = await recorded(session, ctx);
           if (standsNow !== undefined) {
             if (standsNow.step === "inForce" && standsNow.person === person) return { deletion: standsNow.deletion, until: standsNow.until };
+            if (!(await mayRestore(standsNow, person, root, ctx))) throw mayNotDelete();
             throw invalid("args", "exosurface: this surface is in Trash already", { message: messages.message("already") });
           }
           const found = await root((theirs) => findSurface(session, theirs), ctx, person);
@@ -435,15 +439,16 @@ export function serveTrashStore(host: ServerHost): void {
   });
 }
 
+const mayNotDelete = () => forbidden("exosurface: Pi Roam does not let this person delete here", { message: messages.message("mayNot") });
+
 /** Where the surface is and what it is called, as the person of `ctx` sees it; its stamp when it is archived already. Refused where they have no Move. */
 async function findSurface(session: SessionId, ctx: ServerCtx): Promise<{ readonly place: WorkspaceId; readonly name: string; readonly stamp: EpochMs }> {
-  const mayNot = () => forbidden("exosurface: Pi Roam does not let this person delete here", { message: messages.message("mayNot") });
   const live = await unlessRefused(ctx.get(Workspace, { workspace: session }));
   const row = live === undefined ? await unlessRefused(archivedRow(session, PI_WORKSPACE, ctx)) : undefined;
   const place = live?.info.value.parent ?? row?.parent;
-  if (place === undefined) throw mayNot();
+  if (place === undefined) throw mayNotDelete();
   const above = await unlessRefused(ctx.get(Workspace, { workspace: place }));
-  if (above === undefined || withTicks(above, "move") === undefined) throw mayNot();
+  if (above === undefined || withTicks(above, "move") === undefined) throw mayNotDelete();
   return { place, name: live?.info.value.name ?? row?.name ?? "", stamp: row?.archivedAt ?? NO_TIME };
 }
 
