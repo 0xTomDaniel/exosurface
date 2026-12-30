@@ -351,6 +351,40 @@ for (const meanwhile of ["restored", "restored and archived again", "a Home arch
   });
 }
 
+const SAVES = '      await change(record, { step: "ending" }, ctx, (tx) => {';
+const CHECKED = "              assertSession(now);";
+for (const [when, stop] of [["the look and the save", SAVES], ["the save and the removal", CHECKED]] as const) {
+  void it(`roam-home#trash-end: the clock set back between ${when}: nothing is deleted before 168 hours, and it is done once they are over`, async () => {
+    const copy = await copyStoppingBefore("home/trash/store.ts", stop);
+    try {
+      server = await startRoam({ plugin: copy.dir });
+      const ann = await withSurface("Ann");
+      const { deletion, until: end } = await remove(ann.who, ann.session);
+      clock.set(end);
+      await copy.stopped();
+      clock.set(end - HOUR);
+      copy.goOn();
+      if (stop === SAVES) {
+        await looked(ann.who);
+        assert.deepEqual((await listed(ann.who)).map(({ until, late }) => [until, late]), [[end, false]]);
+      } else {
+        await comes("a word in the log", () => said().length > 0);
+        assert.match(said()[0] ?? "", /the clock was set back/);
+        assert.equal(await trashOf(ann.who, (trash) => trash.restore({ session: ann.session, deletion }, context)), "over");
+      }
+      clock.set(end - 1);
+      await looked(ann.who);
+      await new Promise((done) => setTimeout(done, 100)); // the job, were it to remove it now
+      assert.equal(await archivedAt(ann.session), START);
+      assert.equal(said().length, stop === SAVES ? 0 : 1, said().join("\n"));
+      await comes("its end", async () => !(await isThere(ann.session)), () => { clock.set(Math.max(end, clock.now() + HOUR)); });
+      await gone(server, ann.session);
+    } finally {
+      await copy.remove();
+    }
+  });
+}
+
 void it("roam-home#trash: only a person deletes, lists and restores, never a Home, and only where Pi Roam gives them Move", async () => {
   server = await startServer();
   const ann = await withSurface("Ann");

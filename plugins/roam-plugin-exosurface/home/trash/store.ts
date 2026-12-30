@@ -86,11 +86,12 @@ export function serveTrashStore(host: ServerHost): void {
       all,
     });
 
-    /** Changes the record in one save, if it is still this deletion at this step; tells whether it was. */
+    /** Changes the record in one save, if it is still this deletion at this step, and to `ending` only once its week is over; tells whether it did. */
     const change = ({ session, deletion, step }: Pick<Deletion, "session" | "deletion" | "step">, to: Partial<Deletion> | "drop", ctx: Context, also?: (tx: Tx) => void) =>
       self.tx(async (tx) => {
         const now = await tx.get(rows, { session });
         if (now?.deletion !== deletion || now.step !== step) return false;
+        if (to !== "drop" && to.step === "ending" && now.until > epochNow()) return false;
         if (to === "drop") tx.delete(rows, { session });
         else tx.put(rows, { ...now, ...to });
         also?.(tx);
@@ -176,6 +177,7 @@ export function serveTrashStore(host: ServerHost): void {
                 return;
               }
               assertSession(now);
+              if (record.until > epochNow()) throw new Error("the clock was set back to before its end");
               await move.removeWorkspace({ workspace: session }, asServer);
             }, ctx);
             // Removed: the next look finds it gone, or says why not.

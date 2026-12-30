@@ -40,12 +40,12 @@ void it("roam-home#acceptance-trash-delete: Delete in the row's menu takes the s
   const now = Date.now();
   // To the minute, and the minute may have turned meanwhile.
   const words = [before, now].map((time) => new Date(time + 168 * 3_600_000).toLocaleString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }).replace(/\s/gu, " "));
-  assert.ok(words.some((until) => said === `“Plan” is in Trash. It is gone for good on ${until}. Its files stay on this machine.`), `${said}, not ${words.join(" or ")}`);
+  assert.ok(words.some((until) => said === `“Plan” is in Trash. It is gone for good on ${until}. Its files stay on the machine Exo works on.`), `${said}, not ${words.join(" or ")}`);
   assert.deepEqual((await window.listing("Home")).problem, null);
   assert.equal(await window.browser.text("[data-exo-undo]"), "Undo");
   const [[name, until, button] = []] = await window.trash(1);
   assert.deepEqual([name, button], ["Plan", "Restore"]);
-  assert.match(until ?? "", /^Gone for good on .+\. Its files stay on this machine\.$/u);
+  assert.match(until ?? "", /^Gone for good on .+\. Its files stay on the machine Exo works on\.$/u);
 });
 
 void it("roam-home#acceptance-trash-undo: Undo brings the same surface back to the sidebar, with what stood on it", async () => {
