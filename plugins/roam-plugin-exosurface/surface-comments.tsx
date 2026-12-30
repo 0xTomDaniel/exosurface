@@ -325,7 +325,7 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
     if (open === null) return;
     const others = onBlock.some((one) => one.id !== thread && !one.resolved);
     const hasWords = (words.get(draftKey({ replyTo: thread })) ?? "").trim() !== "";
-    if (!others && draftOn(threads, words, open.block) === null) close(true);
+    if (!others && draftOn(threads, words, open.block, replies) === null) close(true);
     else if (hasWords) landing.current = thread;
     else {
       onField((was) => (was.target.to === "reply" && was.target.thread === thread ? shutField(was) : was));

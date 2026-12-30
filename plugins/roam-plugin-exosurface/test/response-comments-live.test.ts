@@ -5,10 +5,11 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { SurfaceDocument } from "../document-contract.ts";
 import { TOOLS } from "../demo/estimate.ts";
 import { ROWS } from "../demo/surface-responses.ts";
-import { screenOf } from "./comments/screen.ts";
+import { commenter, screenOf } from "./comments/screen.ts";
 import { insert, plain } from "./every-kind.ts";
 import { exoTurns } from "./exo-turns.ts";
 import { foldingOn, heading } from "./folding-hands.ts";
+import { personAt } from "./support.ts";
 import { line } from "./write-back-surfaces.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
@@ -115,6 +116,29 @@ void it("shared-page#acceptance-field-gone, -draft: a thread taken back while th
     await anns.click("Take the thread off");
     await anns.noted(null);
     assert.deepEqual([await anns.box(), await anns.marks("tram")], [{ ...reply, pill: null }, ""]);
+    assert.deepEqual([anns.errors(), turns.server.errors], [[], []]);
+  } finally {
+    await anns.close();
+  }
+});
+
+void it("shared-page#acceptance-draft: a thread is resolved, the last open one of its line, whose only unsent words are a reply to a thread that was taken back: the comments stay open", { skip }, async () => {
+  const { trip, anns, takeBack } = await answeredBeside();
+  try {
+    await (await commenter(turns.server, trip.session, await personAt(turns.server, "Bob"))).add("which", "tram", "Which stop?");
+    await anns.marked("tram", "2 new 1");
+    await anns.click("Comments on Tram, 1 new");
+    await anns.click("Reply: Ten minutes.");
+    await anns.boxIs("Reply to “Ten minutes.”");
+    await anns.type("By foot?");
+    await anns.escape();
+    await takeBack();
+    await anns.click("Reply: Which stop?");
+    await anns.escape();
+    await anns.click("Resolve this thread");
+    await anns.shows("Resolved · Which stop?");
+    await anns.marked("tram", "Draft");
+    assert.deepEqual((await anns.under()).about, ["tram"], "they are open");
     assert.deepEqual([anns.errors(), turns.server.errors], [[], []]);
   } finally {
     await anns.close();

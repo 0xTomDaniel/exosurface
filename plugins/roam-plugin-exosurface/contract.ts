@@ -106,7 +106,8 @@ export const ExoActivity = surfacesPlugin.remote("exo-activity", {
   admission: obj({}),
   state: { now: nullable(Activity) },
   ticks: { read: { gives: ["now"] } },
-});
+  // Pi Roam's page would hold it for 30 s more, and the worker awake with it.
+}, { linger: false });
 
 /** What Exo is doing on a surface: `ExoOnSurface` of editor/exo-on-surface.ts, which says what each part means. */
 const Report = obj({

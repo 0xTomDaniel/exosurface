@@ -448,9 +448,10 @@ void it("rule: a page that is only open starts no worker, and one that showed a 
     await both(trip, PURPOSE, WORKS);
     trip.goOn("ends");
     await both(trip, null, RESTS);
-    // Pi Roam's page lets go of what no component holds any more after 30 s.
-    await new Promise((done) => setTimeout(done, 15_000));
+    const over = performance.now();
     await asleep(trip.server, trip.session);
+    // Pi Roam's page would hold for 30 s what no component holds any more.
+    assert.ok(performance.now() - over < 10_000, `after ${String(performance.now() - over)} ms`);
   } finally {
     await trip.close();
   }

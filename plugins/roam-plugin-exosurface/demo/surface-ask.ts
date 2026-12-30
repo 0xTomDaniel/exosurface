@@ -1,4 +1,4 @@
-// `demo/surface ask`: an estimate asked for at the circle of an empty surface, and a new one at the press of its button; then every way to ask Exo on an open surface, and its answer there, and about three selected lines, which it changes while a reply begun before waits. On a new surface the circle opens by itself;
+// `demo/surface ask`: an estimate asked for at the circle of an empty surface, and a new one at the press of its button; then every way to ask Exo on an open surface, and its answer there, and about three selected lines, which it changes, while a reply begun before waits. On a new surface the circle opens by itself;
 // the circle is always about the whole surface, whose request is a line in view; a question about a line, by its Comment and by @Exo, is a comment on it. Only the model is scripted.
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -83,9 +83,9 @@ async function estimated(pictures: string): Promise<void> {
         await page.wait(`JSON.stringify((${PAGE_WORDS})().content) === ${JSON.stringify(JSON.stringify(drawn))}`);
         const words = await browser.evaluate<PageWords>(`(${PAGE_WORDS})()`);
         console.log(`every word on the page: ${JSON.stringify(words)}`);
-        // Beside the surface only her own name, which is Pi Roam's; on it its title, its blocks, Exo's line, and no comments: a transcript would be more, wherever it stood.
+        // Beside the surface only her own name, which is Pi Roam's; on it its title, its blocks, Exo's line, what a screen reader is told of Exo, and no comments: a transcript would be more, wherever it stood.
         const { content, title, told, other, outside } = words;
-        assert.deepEqual({ content, title, told, other, outside }, { content: drawn, title: ["Estimate"], told: ["Exo looked and changed the surface."], other: [], outside: ["Ann"] });
+        assert.deepEqual({ content, title, told, other, outside }, { content: drawn, title: ["Estimate"], told: ["Exo looked and changed the surface.", "Exo is at rest"], other: [], outside: ["Ann"] });
         assert.deepEqual(await page.texts(), [], "no comments are open");
         await browser.screenshot(join(pictures, "ask-estimate-1100.png"));
         console.log("ok roam-page-turns#acceptance-ask: the estimate, its quantity and its button are there, with no chat and no copy of the request");
@@ -121,16 +121,20 @@ const TRIP = [
   ["keys", "Leave the keys with the neighbour on the second floor", "Leave the keys next door"],
   ["go", "Leave at nine"],
 ] as const;
+const SHORTEN = "Shorten these";
 /** Exo makes each line shorter that the request it got is about, and says nothing. */
 const shortening: Script = ({ messages }) => {
   const last = messages.at(-1);
   const act = last?.role === "user" ? (dataIn(wordsOf(last), "surface-act") as { readonly about?: readonly string[] } | null) : null;
+  // Its later request is about the same lines, and changes none.
+  if (last === undefined || !wordsOf(last).includes(SHORTEN)) return { say: "" };
   const edits = TRIP.flatMap(([ref, old, short]) => (act?.about?.includes(ref) ? [{ ref, old, new: short ?? "changed" }] : []));
   return edits.length === 0 ? { say: "" } : { run: `const { revision } = await tools.${TOOLS}__read({});\nreturn await tools.${TOOLS}__change({ revision, edits: ${JSON.stringify(edits)} });` };
 };
 /**
- * Ann begins a reply, selects three lines and asks Exo at the circle to shorten them, takes them off the field and selects them anew, sees
- * exactly those three changed, and goes on with her reply: by mouse on a wide page, by finger on a phone.
+ * Ann selects the second to the fourth of five lines and asks Exo at the circle to shorten them, and sees exactly those three changed. Bob
+ * comments; she begins a reply, asks about three lines, and goes on with her reply. Then she writes about three lines and takes them off
+ * the field: by mouse on a wide page, by finger on a phone.
  */
 async function selected(pictures: string): Promise<void> {
   const model = await scriptedModel(shortening);
@@ -161,22 +165,67 @@ async function selected(pictures: string): Promise<void> {
             await keeps.hold("keys", viewport.phone ? "tap" : "shift");
             await keeps.chosen(["train", "door", "keys"]);
           };
+          const marks = async () => Promise.all(TRIP.map(([ref]) => page.marks(ref)));
+          const lines = async () => (await hers.read()).blocks.map(({ words }) => words[""] ?? "");
+
+          console.log(`${width} wide, a surface with five lines and no comments: ${(await lines()).join(" | ")}`);
+          await select();
+          console.log("she selects the second to the fourth line");
+          await page.click("Ask Exo");
+          await says("the circle", '3 blocks / "", the cursor in it');
+          await page.type(SHORTEN);
+          await says("she types", `3 blocks / "${SHORTEN}", the cursor in it`);
+          await picture("selected");
+          await page.enter();
+          // With the mark of what Exo did: on those three alone.
+          await page.wait(`JSON.stringify([...document.querySelectorAll(".sheet .b")].map((one) => [one.querySelector(".txt").textContent, one.matches(".add")])) === ${JSON.stringify(JSON.stringify(TRIP.map(([, words, short]) => [short ?? words, short !== undefined])))}`);
+          await atRest();
+          const shown = await lines(), repeats = shown.filter((words) => words.includes(SHORTEN));
+          console.log(`sent, and Exo is done; the surface shows: ${shown.join(" | ")}; lines with a comment: ${String((await marks()).filter((one) => one !== "").length)}; lines with the words of the request: ${String(repeats.length)}`);
+          assert.deepEqual([await page.box(), await marks(), shown.length, repeats], [null, ["", "", "", "", ""], TRIP.length, []]);
+          await picture("selected-done");
+          console.log(`ok shared-page#acceptance-ask-on-block: ${width} wide, Exo changed exactly the three selected lines; none of the lines has a comment, and none has the words of the request`);
+
           await (await commenter(server, session, bob)).add("when", "go", "Why so early?");
           await page.marked("go", "1 new 1");
           await atRest();
           await page.click("Comments on Leave at nine, 1 new");
           await page.click("Reply");
           await page.type("The train goes");
-          await says("a reply is begun", 'Reply to “Why so early?” / "The train goes", the cursor in it');
+          await says("Bob asked something about the last line, and she begins a reply", 'Reply to “Why so early?” / "The train goes", the cursor in it');
+          await picture("reply-begun");
           await page.click("Close");
+          await says("she closes the field", "closed");
+          await select();
+          await page.click("Ask Exo");
+          await page.type("Can one of these wait?");
+          await says("she selects three lines, presses the circle and types", '3 blocks / "Can one of these wait?", the cursor in it');
+          await page.enter();
+          await page.boxIs(null);
+          await atRest();
+          assert.deepEqual(await marks(), ["", "", "", "", "Draft, 1"]);
+          console.log("sent; Bob's line shows: Draft, 1");
+          // A finger on a handle closed her comments, as a tap elsewhere does.
+          if (viewport.phone) await page.click("Comments on Leave at nine");
+          await page.click("Reply");
+          await says("she presses Reply in that thread", 'Reply to “Why so early?” / "The train goes", the cursor in it');
+          await picture("selected-reply");
+          await page.type(" at ten");
+          await page.enter();
+          await page.shows("Bob: Why so early?", "You: The train goes at ten");
+          console.log(`she adds " at ten" and sends it; the thread shows: ${(await page.texts()).join(" | ")}; the lines: ${(await lines()).join(" | ")}; comments on each: ${(await marks()).map((one) => one || "0").join(", ")}`);
+          assert.deepEqual([await marks(), await lines()], [["", "", "", "", "2"], shown]);
+          await picture("selected-replied");
+          console.log(`ok shared-page#acceptance-field-back: ${width} wide, the reply with the words begun before is in that thread, and nowhere else`);
 
           await select();
           await page.click("Ask Exo");
-          await page.type("Shorten these");
-          await says("three lines selected, the circle", '3 blocks / "Shorten these", the cursor in it');
-          await picture("selected");
+          await page.type("Now translate them");
+          await says("she selects the second to the fourth of the five lines, presses the circle and writes", '3 blocks / "Now translate them", the cursor in it');
+          await picture("selected-on");
           await page.click("Take the blocks off");
-          await says("the lines taken off", 'To Exo / "Shorten these", the cursor in it');
+          await says("she takes the lines off the field", 'To Exo / "Now translate them", the cursor in it');
+          assert.equal(await page.browser.evaluate(`document.querySelector(".asking .pill")`), null);
           await keeps.chosen([]);
           await picture("selected-off");
           console.log(`ok shared-page#acceptance-field-context: ${width} wide, the field has no pill and still has the words`);
@@ -184,33 +233,7 @@ async function selected(pictures: string): Promise<void> {
 
           await select();
           await page.click("Ask Exo");
-          await says("selected anew", '3 blocks / "Shorten these", the cursor in it');
-          await page.enter();
-          // With the mark of what Exo did: on those three alone.
-          await page.wait(`JSON.stringify([...document.querySelectorAll(".sheet .b")].map((one) => [one.querySelector(".txt").textContent, one.matches(".add")])) === ${JSON.stringify(JSON.stringify(TRIP.map(([, words, short]) => [short ?? words, short !== undefined])))}`);
-          await atRest();
-          console.log(`sent; the surface shows: ${(await hers.read()).blocks.map(({ words }) => words[""]).join(" | ")}`);
-          const marks = async () => Promise.all(TRIP.map(([ref]) => page.marks(ref)));
-          // Bob's comment stands where it was, and beside it that she has begun something.
-          assert.deepEqual([await page.box(), await marks()], [null, ["", "", "", "", "Draft, 1"]]);
-          await picture("selected-done");
-          console.log(`ok shared-page#acceptance-ask-on-block: ${width} wide, Exo changed exactly the three selected lines; none has a comment, and there is no new line`);
-
-          // A finger on a handle closed her comments, as a tap elsewhere does.
-          if (viewport.phone) await page.click("Comments on Leave at nine");
-          await page.click("Reply");
-          await says("Reply again", 'Reply to “Why so early?” / "The train goes", the cursor in it');
-          await picture("selected-reply");
-          await page.type(" at ten");
-          await page.enter();
-          await page.shows("Bob: Why so early?", "You: The train goes at ten");
-          assert.deepEqual([await marks(), (await hers.read()).blocks.length], [["", "", "", "", "2"], TRIP.length]);
-          await picture("selected-replied");
-          console.log(`ok shared-page#acceptance-field-back: ${width} wide, the reply with the words begun before is in that thread, and nowhere else`);
-
-          await select();
-          await page.click("Ask Exo");
-          await page.type("Now translate them");
+          await says("selected anew", '3 blocks / "Now translate them", the cursor in it');
           await page.click("Close");
           await page.click("Comment on Pack the bags on Friday evening");
           await page.type("Which bags?");
@@ -262,7 +285,9 @@ export async function ask(pictures: string): Promise<void> {
     const came = await browser.evaluate<readonly string[]>("came");
     console.log(`on a new surface came, in this order: ${came.join(", ")}`);
     assert.deepEqual(came, ["the circle", "its field"]);
-    console.log("ok shared-page#acceptance-first-circle: the circle came first, and opened into its field without a click");
+    assert.equal(await browser.evaluate(`document.querySelector(".asking textarea").getAttribute("aria-label")`), "Ask Exo");
+    assert.equal(await browser.evaluate(`[...document.querySelectorAll("textarea, input, [contenteditable]:not([contenteditable=false]), [role=log]")].filter((one) => one.checkVisibility() && one.closest(".exo-editor") === null).length`), 0, "nothing beside the surface takes words");
+    console.log("ok shared-page#acceptance-first-circle: she touched nothing; the circle came first and opened by itself into its field, named Ask Exo, with no pill, as it is about the whole surface; nothing beside the surface takes words, as a chat would");
     for (const viewport of [NARROW, WIDE]) {
       await browser.size(viewport);
       await browser.screenshot(join(pictures, `ask-new-${String(viewport.width)}.png`));
@@ -272,6 +297,7 @@ export async function ask(pictures: string): Promise<void> {
     await blank.close();
   }
   await noted();
+  await fromCircle(pictures);
 
   const running = await commentedServer();
   try {
@@ -290,18 +316,6 @@ export async function ask(pictures: string): Promise<void> {
     };
     const says = () => page.browser.evaluate<string>(SAYS);
     try {
-      await page.clickLine("lunch");
-      await page.click("Ask Exo");
-      await page.type("Plan the evening");
-      console.log(`the circle, from a line: ${await says()}`);
-      await page.escape();
-      await page.clickLine("tea");
-      await page.click("Ask Exo");
-      console.log(`Escape, then the circle from another line: ${await says()}`);
-      assert.equal(await says(), 'To Exo / "Plan the evening", the cursor in it');
-      await page.escape();
-      assert.deepEqual([await page.marks("lunch"), await page.marks("tea"), (await exo.read()).blocks.length], ["", "", 2], "nothing is posted");
-      console.log("ok shared-page#acceptance-circle-draft: her unsent words are in the field again from any line, and nothing was posted");
       await page.click("Comment on Lunch at one");
       await page.type("Exo, is that late?");
       console.log(`Comment on the line: ${await says()}`);
@@ -348,27 +362,6 @@ export async function ask(pictures: string): Promise<void> {
       await page.click("Comments on Nuts at three");
       await page.shows("You: or at four?");
       console.log("ok shared-page#acceptance-mention: leaving the line sends its request once; no line moves and no comments open, and a press on the count shows it");
-
-      const more = Array.from({ length: 40 }, (_, n) => insert(`more${String(n)}`, plain, { "": `Idea ${String(n + 1)}` }));
-      assert.ok((await exo.act(...more)).ok);
-      await page.wait(`document.querySelector('[data-id="more39"]') !== null`);
-      await page.browser.evaluate("document.activeElement?.blur()");
-      await page.click("Ask Exo");
-      assert.equal(await says(), 'To Exo / "Plan the evening", the cursor in it');
-      console.log("ok shared-page#acceptance-ask-opens: the circle opens into its field, the cursor in it, without a pill");
-      await page.type(" for four");
-      console.log(`the circle, from no line: ${await says()}`);
-      await pictured("whole");
-      await page.enter();
-      const LINE = `[...document.querySelectorAll(".sheet .b .txt")].filter((one) => one.textContent === "Plan the evening for four")`;
-      await page.wait(`${LINE}.length === 1`);
-      const isSeen = await page.browser.evaluate<boolean>(`(() => { const { top, bottom } = ${LINE}[0].getBoundingClientRect(); return top >= 0 && bottom <= document.querySelector(".foot").getBoundingClientRect().top; })()`);
-      const after = (await exo.read()).blocks.map(({ words }) => words[""]);
-      const at = after.indexOf("Plan the evening for four");
-      console.log(`sent; it stands between "${String(after[at - 1])}" and "${String(after[at + 1])}", ${isSeen ? "in view" : "out of view"}`);
-      assert.ok(isSeen);
-      console.log("ok shared-page#acceptance-ask-on-page: the request is a line on the surface, in the part in view");
-      await page.browser.screenshot(join(pictures, "ask-whole-sent-1100.png"));
       assert.deepEqual([page.errors(), server.errors], [[], []]);
     } finally {
       await page.close();
@@ -397,5 +390,84 @@ async function noted(): Promise<void> {
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();
+  }
+}
+
+/** Ann at the circle of a surface with content: what it opens into, her unsent words, and a request sent while the cursor was in a line; on a wide page and on a phone. */
+async function fromCircle(pictures: string): Promise<void> {
+  const running = await commentedServer();
+  try {
+    const { server } = running;
+    const ann = await personAt(server, "Ann");
+    for (const viewport of [WIDE, NARROW]) {
+      const session = await running.session(ann);
+      const exo = await clientOf(server, exoOf(session), session);
+      assert.ok((await exo.act(...Array.from({ length: 40 }, (_, n) => insert(`idea${String(n + 1)}`, plain, { "": `Idea ${String(n + 1)}` })))).ok);
+      const page = await screenOf(server, ann, session, viewport);
+      try {
+        const { browser } = page, width = String(viewport.width);
+        const says = async (what: string, wanted: string) => {
+          await page.wait(`${SAYS} === ${JSON.stringify(wanted)}`);
+          console.log(`${width} wide, ${what}: ${wanted}`);
+        };
+        const picture = async (what: string) => {
+          await page.wait(`(document.querySelector(".asking .box")?.getAnimations().length ?? 0) === 0`);
+          await browser.screenshot(join(pictures, `ask-${what}-${width}.png`));
+        };
+        /** How many lines there are, how many of them are selected, and how many comments and drafts they have. */
+        const counts = () => browser.evaluate<readonly number[]>(`[".sheet .b", ".sheet .chosen", ".sheet .b .tail button"].map((one) => document.querySelectorAll(one).length)`);
+        assert.deepEqual(await counts(), [40, 0, 0]);
+        console.log(`${width} wide, a surface with 40 lines, nothing selected, no comments`);
+        await picture("circle");
+        await page.click("Ask Exo");
+        await says("she presses the circle", 'To Exo / "", the cursor in it');
+        const inside = await browser.evaluate<readonly string[]>(`[...document.querySelectorAll(".asking .box button")].map((one) => one.textContent)`);
+        assert.deepEqual([inside, await browser.evaluate(`document.querySelector(".asking .pill")`)], [["Close", "Send"], null]);
+        await picture("opens");
+        console.log(`ok shared-page#acceptance-ask-opens: ${width} wide, the circle opened into a field with the cursor in it; the buttons inside it: ${inside.join(", ")}; no pill`);
+
+        const words = "Plan the evening";
+        await page.type(words);
+        await says("she writes", `To Exo / "${words}", the cursor in it`);
+        await page.escape();
+        await says("Escape", "closed");
+        assert.deepEqual([await counts(), (await exo.read()).blocks.length], [[40, 0, 0], 40]);
+        await picture("draft-closed");
+        await page.click("Ask Exo");
+        await says("the circle again", `To Exo / "${words}", the cursor in it`);
+        await picture("draft");
+        console.log(`ok shared-page#acceptance-circle-draft: ${width} wide, her unsent words are in the field again; the surface still has 40 lines and no comment: nothing was posted`);
+        for (let left = words.length; left > 0; left--) await page.backspace();
+        await page.click("Close");
+        await says("she empties and closes it", "closed");
+
+        await page.clickLine("idea20");
+        assert.deepEqual([await browser.evaluate(`document.activeElement.closest(".b").dataset.id`), await counts()], ["idea20", [40, 0, 0]]);
+        console.log(`${width} wide, nothing selected; she places the cursor in the line "Idea 20"`);
+        await picture("cursor-in-line");
+        await page.click("Ask Exo");
+        const request = "Plan the evening for four";
+        await page.type(request);
+        await says("she presses the circle and types", `To Exo / "${request}", the cursor in it`);
+        await picture("whole");
+        await page.enter();
+        const LINE = `[...document.querySelectorAll(".sheet .b .txt")].filter((one) => one.textContent === ${JSON.stringify(request)})`;
+        await page.wait(`${LINE}.length === 1`);
+        await page.boxIs(null);
+        await page.wait(`document.querySelector(".exo-circle [role=img]").ariaLabel === "Exo is at rest"`);
+        const isSeen = await browser.evaluate<boolean>(`(() => { const { top, bottom } = ${LINE}[0].getBoundingClientRect(); return top >= document.querySelector(".exo-bar").getBoundingClientRect().bottom && bottom <= document.querySelector(".foot").getBoundingClientRect().top; })()`);
+        const after = (await exo.read()).blocks.map((one) => one.words[""]), at = after.indexOf(request);
+        const [lines, , comments] = await counts();
+        console.log(`${width} wide, sent; the surface has ${String(lines)} lines; the request stands between "${String(after[at - 1])}" and "${String(after[at + 1])}", ${isSeen ? "in view" : "out of view"}; comments on "Idea 20": ${await page.marks("idea20") || "none"}; comments on the whole surface: ${String(comments)}`);
+        assert.deepEqual([isSeen, lines, comments], [true, 41, 0]);
+        await picture("whole-sent");
+        console.log(`ok shared-page#acceptance-ask-on-page: ${width} wide, the request is a line on the surface, in the part in view, and no comment was posted, also not on the line where the cursor was`);
+        assert.deepEqual([page.errors(), server.errors], [[], []]);
+      } finally {
+        await page.close();
+      }
+    }
+  } finally {
+    await running.close();
   }
 }

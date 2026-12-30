@@ -3,7 +3,10 @@
 // Exo works in a real turn with its own tools; only the model is scripted.
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { afterLong, asks, COMMAND, cursorIs, findExo, isInView, lineIs, MADE_UP, presence as onSurface, PURPOSE, SHORTENS } from "../test/exo-presence.ts";
+import { setTimeout as sleep } from "node:timers/promises";
+import { afterLong, asks, COMMAND, cursorIs, findExo, headed, isInView, lineIs, MADE_UP, presence as onSurface, PURPOSE, SHORTENS } from "../test/exo-presence.ts";
+import { limited } from "./limits.ts";
+import { wordsOf } from "./scripted-model.ts";
 import { NARROW } from "./surface-page.ts";
 
 type Trip = Awaited<ReturnType<typeof onSurface>>;
@@ -59,7 +62,7 @@ export async function presence(pictures: string): Promise<void> {
     goOn("slips");
     await line("Thinking");
     for (const one of [ann, bob]) for (const secret of [MADE_UP.key, MADE_UP.path, COMMAND]) assert.equal(await one.browser.evaluate(`document.documentElement.outerHTML.includes(${JSON.stringify(secret)})`), false);
-    console.log("ok shared-page#acceptance-live-line-private: Exo ran that command and then thought under a headline with the path and the key; neither is anywhere on the two pages");
+    console.log("Exo ran that command and then thought under a headline with the path and the key; neither is anywhere on the two pages");
     goOn("says");
     await line(PURPOSE);
     await picture("headline", [ann, bob]);
@@ -93,7 +96,7 @@ export async function presence(pictures: string): Promise<void> {
     await line(null);
     assert.deepEqual([await field(ann), await field(bob)], open);
     await picture("idle", [ann, bob]);
-    console.log("ok shared-page#acceptance-live-line, acceptance-live-line-typing: the line said what Exo did until it was done, above the open field too, and the field, its words and the cursor stay as it goes");
+    console.log("The line said what Exo did until it was done, above the open field too, and the field, its words and the cursor stay as it goes");
     const later = [await trip.anHourLater(), await trip.anHourLater(NARROW)];
     for (const one of later) {
       await cursorIs(one, "note, faded: Exo", true);
@@ -110,6 +113,7 @@ export async function presence(pictures: string): Promise<void> {
     await trip.close();
   }
   await compaction(pictures);
+  await requested(pictures);
   console.log(`pictures: ${pictures}`);
   console.log("ok: both people see where Exo is and what it does there");
 }
@@ -128,8 +132,64 @@ async function compaction(pictures: string): Promise<void> {
     trip.goOn("over");
     await line(null);
     assert.deepEqual(trip.errors(), []);
-    console.log("ok shared-page#acceptance-live-line: while Exo's conversation is compacted the line says so, then what Exo does again");
+    console.log("While Exo's conversation is compacted the line says so, then what Exo does again");
   } finally {
     await close();
+  }
+}
+
+/** A request sent at the circle: the live line while Exo works on it, above the field that is open meanwhile, and while Exo runs a command with a path and a key. */
+async function requested(pictures: string): Promise<void> {
+  const trip = await onSurface({ thinks: headed(PURPOSE), runs: { run: `return await tools.bash({ command: ${JSON.stringify(COMMAND)} });` }, ends: { say: "" } });
+  try {
+    const { ann, bob, goOn } = trip;
+    const { line, picture } = looksAt(trip, pictures);
+    const each = [[ann, "1100"], [bob, "390"]] as const;
+    const request = "When does the castle open?";
+    await ann.click("Ask Exo");
+    await ann.type(request);
+    await ann.enter();
+    await ann.wait(`[...document.querySelectorAll(".sheet .txt")].some((one) => one.textContent === ${JSON.stringify(request)})`);
+    console.log(`Ann sends Exo a request at the circle: ${request}`);
+    await line("Working");
+    goOn("thinks");
+    await line(PURPOSE);
+    for (const [one, width] of each) {
+      const [end, circle, says] = await one.browser.evaluate<readonly [number, number, string]>(`[document.querySelector(".asking .doing p").getBoundingClientRect().bottom, document.querySelector(".exo-circle [role=img]").getBoundingClientRect().top, document.querySelector(".exo-circle [role=img]").ariaLabel]`);
+      assert.ok(end <= circle, `${String(end)} is under ${String(circle)}`);
+      console.log(`ok shared-page#acceptance-live-line: ${width} wide, ${says}; the line above the circle says: ${PURPOSE}; it ends at ${String(Math.round(end))}, the circle begins at ${String(Math.round(circle))}`);
+    }
+    await picture("request", [ann, bob]);
+
+    const typed = "And how do we get there?";
+    for (const [one, width] of each) {
+      await one.click("Ask Exo");
+      await one.type(typed);
+      await one.wait(`document.querySelector(".asking .box").getAnimations().length === 0`);
+      const [says, end, field, isInside, words] = await one.browser.evaluate<readonly [string, number, number, boolean, string]>(`((line, box) => [line.textContent, line.getBoundingClientRect().bottom, box.getBoundingClientRect().top, box.contains(line), box.querySelector("textarea").value])(document.querySelector(".asking .doing p"), document.querySelector(".asking .box"))`);
+      assert.deepEqual([says, end <= field, isInside, words], [PURPOSE, true, false, typed]);
+      console.log(`ok shared-page#acceptance-live-line-typing: ${width} wide, Exo is at work; the circle is opened and typed in; the line says: ${says}; it ends at ${String(Math.round(end))}, the border of the field begins at ${String(Math.round(field))}; in the field: ${words}`);
+    }
+    await picture("request-typing", [ann, bob]);
+    for (const [one] of each) await one.escape();
+
+    console.log(`Exo now has to run this command, with a made-up private path and key: ${COMMAND}`);
+    goOn("runs");
+    await line("Running a command");
+    await limited("the command's output to be back at Exo", async () => { while (!trip.asked().some(({ messages }) => messages.some((one) => one.role === "tool" && wordsOf(one).includes(MADE_UP.key)))) await sleep(20); }, ann, 20_000);
+    console.log("Exo has run it, and has its output");
+    await line("Running a command");
+    for (const [one, width] of each) {
+      const page = await one.browser.evaluate<string>("document.documentElement.outerHTML");
+      const found = [MADE_UP.path, MADE_UP.key, COMMAND, "echo "].filter((secret) => page.includes(secret));
+      assert.deepEqual(found, []);
+      console.log(`ok shared-page#acceptance-live-line-private: ${width} wide, the line above the circle says: Running a command; the path, the key and the command, searched for in the whole page: ${found.join(", ") || "none found"}`);
+    }
+    await picture("request-command", [ann, bob]);
+    goOn("ends");
+    await line(null);
+    assert.deepEqual(trip.errors(), []);
+  } finally {
+    await trip.close();
   }
 }
