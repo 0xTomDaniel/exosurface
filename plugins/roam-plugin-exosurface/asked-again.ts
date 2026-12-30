@@ -8,6 +8,7 @@ import type { ContextEdit, Conversation, EntryRecord } from "@earendil-works/pi-
 import { SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ExoConversation, type Repeated } from "./contract.ts";
 import { causeOf, endSilent, goOn, standingOf, tellBroken, underWay, wentOn } from "./ending.ts";
+import type { Held } from "./home/trash/worker.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerCtx, ServerHost } from "./server-host.ts";
 
@@ -21,7 +22,7 @@ const AGAIN_MS = 20;
 /** The longest it waits for that. */
 const CHOSEN_MS = 30_000;
 
-export function serveConversation(host: ServerHost): void {
+export function serveConversation(host: ServerHost, free: Held["free"]): void {
   host.serve(
     ExoConversation,
     ({ session }, _caller, _admitted, self) => {
@@ -46,6 +47,7 @@ export function serveConversation(host: ServerHost): void {
           const conversation = await main(ctx);
           return { did: conversation === undefined ? "nothing" : await goOn(conversation, next, ctx) };
         },
+        free: async (_asked, ctx) => { await free(ctx, true); return {}; },
         underWay: async (_asked, ctx) => {
           const own = await opened(ctx);
           return { causes: own === undefined ? [] : await underWay(own.open.durable, own.id, ctx) };

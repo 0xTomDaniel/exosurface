@@ -11,7 +11,7 @@ const SURFACES = ["surfaces"] as const;
 const BUTTON = `exo-button ${styles["button"] ?? ""}`;
 
 /** The day and the time `until` is, where the person is. */
-const inWords = (until: number) => new Intl.DateTimeFormat("en-US", { dateStyle: "full", timeStyle: "short" }).format(until).replace(/\s/gu, " ");
+export const inWords = (until: number) => new Intl.DateTimeFormat("en-US", { dateStyle: "full", timeStyle: "short" }).format(until).replace(/\s/gu, " ");
 
 export interface TrashHere {
   /** The menu of a row whose surface the person may delete. */

@@ -1,7 +1,7 @@
 // Trash on the server, for the signed-in person. What it keeps and does: `store.ts`.
 import { allow, constant, deny, type SessionId } from "@earendil-works/pi-roam/v1";
 import type { ServerCtx, ServerHost } from "../../server-host.ts";
-import { Trash } from "./contract.ts";
+import { Trash, TrashedWork } from "./contract.ts";
 import { serveTrashStore, TrashStore } from "./store.ts";
 
 /** The most deletions one person's Trash lists. */
@@ -11,6 +11,7 @@ const NOT_A_PERSON = deny("exosurface: only a person has a Trash");
 
 export function serveTrash(host: ServerHost): void {
   serveTrashStore(host);
+  serveTrashedWork(host);
   host.serve(
     Trash,
     (_params, principal, _admitted, self) => {
@@ -31,6 +32,18 @@ export function serveTrash(host: ServerHost): void {
       };
     },
     { admit: (_params, principal) => constant(principal.kind === "person" ? LET_IN : NOT_A_PERSON) },
+  );
+}
+
+/** What a restored surface's worker has to stop, for that worker alone. */
+function serveTrashedWork(host: ServerHost): void {
+  host.serve(
+    TrashedWork,
+    ({ session }, _principal, _admitted, self) => {
+      const store = self.get(TrashStore, {});
+      return { due: (_args, ctx) => store.due({ session }, ctx), stopped: ({ deletion }, ctx) => store.stopped({ session, deletion }, ctx) };
+    },
+    { admit: ({ session }, principal) => constant(principal.kind === "worker" && principal.session === session ? LET_IN : deny("exosurface: only the session's own worker asks this")) },
   );
 }
 

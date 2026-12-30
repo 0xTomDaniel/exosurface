@@ -10,6 +10,7 @@ export const messages = surfacesPlugin.messages({
     deleted: (name: string, until: string) => `“${name}” is in Trash. It is gone for good on ${until}. Its files stay on the machine Exo works on.`,
     undo: "Undo",
     until: (until: string) => `Gone for good on ${until}. Its files stay on the machine Exo works on.`,
+    trashed: (until: string) => `This surface is in Trash. It is gone for good on ${until}. Until then, whoever deleted it can restore it.`,
     late: "Its week is over. Exo could not delete it yet and tries again.",
     restore: "Restore",
     restoreNamed: (name: string) => `Restore ${name}`,

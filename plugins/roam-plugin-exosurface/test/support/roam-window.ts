@@ -314,6 +314,13 @@ export class RoamWindow {
     await this.enter();
   }
 
+  /** Opens what is said on the line `line` of the surface in view, with the mouse. */
+  async openComments(line: string): Promise<void> {
+    const button = `[aria-label=${JSON.stringify(`Comments on ${line}`)}]`;
+    await this.#shows(`document.querySelector(${JSON.stringify(button)})?.checkVisibility() === true`);
+    await this.browser.click(button);
+  }
+
   /** Presses Enter. */
   async enter(): Promise<void> {
     for (const type of ["keyDown", "keyUp"]) await this.browser.call("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
@@ -356,6 +363,11 @@ export class RoamWindow {
     const shown = await this.listing(...names);
     await this.#shows(`document.querySelector("[data-exo-undo]") === null`);
     return shown;
+  }
+
+  /** Waits until the window says, in place of `session`, that it is in Trash until `until`. */
+  async inTrash(session: string, until: string): Promise<void> {
+    await this.#shows(`document.querySelector('[data-exo-trashed="${session}"] [role=status]')?.textContent.includes(${JSON.stringify(`in Trash. It is gone for good on ${until}.`)}) === true`);
   }
 
   /** Opens Trash in the sidebar unless it is open, and gives what it lists once that is `count` surfaces: name, what is said, and its button. */

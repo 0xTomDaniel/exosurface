@@ -1,7 +1,7 @@
 // One surface, one tab: which of a person's pages in one browser has the surface open. The newest opening wins, and a page
 // that lost its place never gets it back. The rows live in the store whose saves ask for them, so a save and its answer
 // are one. This is about tabs alone: having the surface open gives no right to anything.
-import { and, bool, eq, int, obj, PersonId, queries, query, SessionId, str } from "@earendil-works/pi-roam/v1";
+import { and, bool, type Context, eq, int, obj, PersonId, queries, query, SessionId, str } from "@earendil-works/pi-roam/v1";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerTx } from "./server-host.ts";
 import type { PageOf, RowsSelf } from "./surface-store.ts";
@@ -55,6 +55,13 @@ export function openPagesOf(self: RowsSelf) {
       if (isNew) tx.put(pages, { session, person, page, browser, place, open: true });
       return lost;
     },
+    /** Whoever had a page open on the surface. */
+    people: (session: SessionId, ctx: Context): Promise<PersonId[]> =>
+      self.tx(async (tx) => {
+        const people = new Set<PersonId>();
+        for await (const { person } of tx.rows(pages, query(Pages).where((row) => eq(row.session, session)))) people.add(person);
+        return [...people];
+      }, ctx),
     /** Takes away all of a session's claims. */
     forget: (tx: ServerTx, session: SessionId): void => {
       tx.deleteWhere(pages, (row) => eq(row.session, session));
