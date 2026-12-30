@@ -149,7 +149,7 @@ export function writtenBack(parts: Static<typeof Write>["parts"]): { readonly ok
 
 /** Where an answer goes and how a turn ends: told with the surface in every request (view-now.ts), and in the guide. */
 const ANSWER =
-  "The person sees only the surface, never the Chat. Answer on the surface, a comment with reply; once it stands there, end the turn without any words.";
+  "The person sees only the surface, never the Chat. Answer in its blocks, a comment also with reply, or with reply alone if a sentence or two says it all; then end the turn without words.";
 /** Whom to ask for what is long ago: told where `ANSWER` is, as Pi Roam's own words name only its history search, which lacks what a person said on a surface (#709). */
 const FINDS = "search({words}): what stands or was ever said here, with dates.";
 /** The letters beside what the server gives: what present.ts says first, `now` and the tags. */
@@ -223,7 +223,7 @@ export const SAYS = {
     "Keeps blocks and sets how much they matter, all or none; nothing moves. `keep`: \"words\" keeps a block's words and place, \"value\" its value too, null stops keeping it. Keep only what the person clearly relies on. " +
     `What a person kept is not yours to stop keeping: that is refused. \`priority\`: "high", "medium" or "low", null takes it away. What you leave out stays. ${REVISION} ${ANSWERS} ${WHY}`,
   comment: `Begins a new comment on the block \`ref\`, also a kept one: for what the person should know or decide there, not for a change you can make. It answers a finished change or a request, never a person's comment: use reply in its thread for that. A request about the whole surface names no block: begin it on the block nearest to what was asked, or insert the answer as a block. ${ANSWERS}`,
-  reply: "Puts your answer in a comment thread, where the person asked. `thread` is the one named in the comment's `surface-act`: with several comments, reply in each one's own.",
+  reply: "Says something in a comment's thread; every comment gets a reply. What a sentence or two answers whole is said here alone. For everything else the answer goes into blocks first, and the reply says in a few words what stands there now. `thread` is the one named in the comment's `surface-act`: with several comments, reply in each one's own.",
 } as const;
 
 /**

@@ -90,7 +90,7 @@ void it("roam-page-turns#acceptance-queued-pages, acceptance-answer-here: takes 
     { act: "one", kind: "comment", ref: "budget", thread: "t-budget" }, { act: "two", kind: "comment", ref: "itinerary", thread: "t-days" }, { act: "three", kind: "comment", ref: "budget", thread: "t-budget" },
   ]);
   for (const words of turns) {
-    assert.match((dataIn(words, "surface") as { answer: string }).answer, /sees only the surface.*end the turn without any words/);
+    assert.match((dataIn(words, "surface") as { answer: string }).answer, /sees only the surface.*end the turn without words/);
     assert.doesNotMatch(actIn(words), /sees only the surface/, "never as the person's own words");
   }
   assert.deepEqual(turns.map(sectionsIn), [[["costs", "costs", "budget"]], [["days", "days", "itinerary", "go"]], [["costs", "costs", "budget"]]]);
