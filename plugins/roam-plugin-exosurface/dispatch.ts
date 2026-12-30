@@ -199,8 +199,11 @@ type RowStore = Pick<StoreSelf, "table" | "queries" | "tx" | "registry"> & {
   ): JobHandle<A, R, S>;
 };
 
-/** The rows, for the store that keeps the surface: it keeps an act in its own transaction, and that sends it. */
-export function dispatchesOf(self: RowStore) {
+/** Whether something of Exo's on the session is still to be stopped before anything new begins there, as the server has it saved. */
+type StopIsDue = (session: SessionId, ctx: RunCtx) => Promise<boolean>;
+
+/** The rows, for the store that keeps the surface: it keeps an act in its own transaction, and that sends it. `stopIsDue`: none is, where nobody says. */
+export function dispatchesOf(self: RowStore, stopIsDue: StopIsDue = () => Promise.resolve(false)) {
   const rows = self.table(Dispatches);
   const runtime = self.registry(ServerRuntime);
   const firstWaiting = async (tx: Tx, session: SessionId): Promise<Dispatch | undefined> => {
@@ -279,7 +282,7 @@ export function dispatchesOf(self: RowStore) {
         const asked = over.length === 0 ? row : { ...row, text: withData(row.text, "surface-over", { acts: over, say: OVER }) };
         const areOver = async (causes: readonly CauseId[]) => (await self.tx((tx) => openOf(tx, session, causes), ctx)).length === 0;
         underWay.add(session);
-        const passed = await unlessDying(runtime.value, session, (own, wakes) => passOn(runtime.value, asked, isBehind ? areOver : undefined, wakes, own), () => self.tx((tx) => isCalledBack(tx, row), ctx), ctx)
+        const passed = await unlessDying(runtime.value, session, (own, wakes) => passOn(runtime.value, asked, isBehind ? areOver : undefined, stopIsDue, wakes, own), () => self.tx((tx) => isCalledBack(tx, row), ctx), ctx)
           .finally(() => { underWay.delete(session); });
         if (passed === "called back") continue;
         if (passed.dropped === undefined) await firstWords(row, ctx);
@@ -467,6 +470,7 @@ async function passOn(
   runtime: Pick<ServerRuntime, "host">,
   row: Dispatch,
   areOver: ((causes: readonly CauseId[]) => Promise<boolean>) | undefined,
+  stopIsDue: StopIsDue,
   wakes: () => void,
   ctx: Context,
 ): Promise<Pick<Dispatch, "acceptedAt" | "dropped">> {
@@ -478,7 +482,10 @@ async function passOn(
         until((await root.get(Right, { session: row.session, person: row.person })).given, (access) => access !== "no answer", root), ctx);
       if (given === "no") return { dropped: "noAccess" };
       wakes(); // Not before: nobody without the right starts a worker.
-      await runtime.host.root(async (root) => { await (await root.get(ExoConversation, { session: row.session })).free({}, root); }, ctx);
+      if (!(await stopped(runtime, row.session, stopIsDue, ctx))) {
+        reportError("exosurface: an act starts no turn", "what Exo was at before the surface was deleted is not known to be stopped", ctx);
+        return { dropped: "notStarted" };
+      }
       if (areOver) await stopLeft(runtime, row.session, areOver, ctx);
       // Wakes the session's worker as the stop does, so it stays behind `wakes`, which counts its deaths.
       if (row.repeats !== undefined) await takeBack(runtime, row.session, { cause: row.cause, acts: [...row.repeats] }, ctx);
@@ -492,6 +499,32 @@ async function passOn(
       }
     }
     await sleep(wait, ctx);
+  }
+}
+
+/**
+ * Waits until nothing of before a Delete can go on, so that what is sent next is no part of what is stopped; false when that is
+ * not known after `LONGEST_HELD`, for whatever reason. The server's own rows say it, and no worker is asked while they have
+ * nothing: one may be of an older build, or never get ready. With something there the worker is asked, which has it do so.
+ */
+async function stopped({ host }: Pick<ServerRuntime, "host">, session: SessionId, stopIsDue: StopIsDue, ctx: Context): Promise<boolean> {
+  const { context, cancel } = withCancel(ctx);
+  try {
+    return await host.root(async (root) => {
+      const mayBeDue = () => stopIsDue(session, root).catch(() => true);
+      const done = async () => {
+        let asked: Promise<void> | undefined;
+        const over = () => { asked = undefined; };
+        while (await mayBeDue()) {
+          asked ??= root.get(ExoConversation, { session }).then((exo) => exo.free({}, root)).then(over, over);
+          await sleep(LOOK_EVERY, root);
+        }
+        return true;
+      };
+      return Promise.race([done(), sleep(LONGEST_HELD, root).then(() => false)]);
+    }, context);
+  } finally {
+    cancel();
   }
 }
 
@@ -539,6 +572,8 @@ const ASK_EVERY = 1_000;
 const SETTLES = 20;
 /** How long a held worker may be gone in one go before the session is let go: Pi Roam lets one that died often rest up to 10 min, and never starts one again whose start threw. */
 const LONGEST_GONE = 90_000;
+/** How long an act waits for what is of before a Delete to be stopped. */
+const LONGEST_HELD = 90_000;
 
 /**
  * Counts the deaths of the session's worker until `ctx` ends, by a hold: Pi Roam starts a held worker again, and each death
