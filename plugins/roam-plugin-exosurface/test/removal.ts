@@ -55,7 +55,7 @@ export async function filled(server: Pick<TestServer, "client" | "dataDir" | "ho
   // Whoever replies has read what they reply to: the read mark the other two are made from.
   assert.deepEqual(await comment({ cause: "replied", page: "a page", message: "m2", text: "a private reply", on: { thread: "t1" } }, context), { ok: true });
   const exo = await acts(exoOf(session));
-  assert.deepEqual(await exo.reply({ id: "r1", round: 1, asked: { thread: "t1", text: "a private answer" } }, context), { thread: "t1" });
+  assert.deepEqual(await exo.reply({ id: "r1", round: 1, causes: ["replied"], asked: { thread: "t1", text: "a private answer" } }, context), { thread: "t1" });
   addThreadMarks(server.dataDir, session);
   assert.deepEqual(await pause({ page: "a page", paused: true }, context), { ok: true });
   assert.deepEqual(await exo.ended({ round: 1, causes: ["press"], text: "said beside it" }, context), { kept: true, open: [{ kind: "press", ref: "go" }] });

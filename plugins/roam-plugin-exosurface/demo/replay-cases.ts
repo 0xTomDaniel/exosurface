@@ -5,19 +5,25 @@ import type { clientOf } from "../test/support.ts";
 
 type Block = Awaited<ReturnType<Awaited<ReturnType<typeof clientOf>>["read"]>>["blocks"][number];
 interface Act {
-  /** When it comes: once Exo is done with what came before, or so many milliseconds after that was sent. */
-  readonly after: "rest" | number;
-  /** What the person asks: at Exo's circle about the whole surface, or with `on` in a new comment on that block. */
+  /** When it comes: once Exo is done with what came before, once it has changed the surface for the act before, or so many milliseconds after that was sent. */
+  readonly after: "rest" | "changed" | number;
+  /** What the person asks: at Exo's circle about the whole surface, or with `on` in a comment on that block, the next one there in the same thread. */
   readonly ask: string;
   readonly on?: string;
+  /** The blocks selected when the person asks at the circle: the words are about them, and stand nowhere on the surface. */
+  readonly about?: readonly string[];
 }
 /** What there was once Exo was done. */
 export interface Done {
   readonly blocks: readonly Block[];
   /** The blocks as they were before each act but the first. */
   readonly earlier: readonly (readonly Block[])[];
-  /** What Exo said in comments, oldest first. */
-  readonly said: readonly string[];
+  /** How each act ended, null for one that did not, and what Exo did for it, null for nothing. */
+  readonly acts: readonly { readonly cause: string; readonly ask: string; readonly end: string | null; readonly response: { readonly blocks: readonly { readonly ref: string }[]; readonly comments: readonly { readonly text: string }[] } | null }[];
+  /** What went to the model and what it answered, in order. */
+  readonly exchanges: readonly { readonly request: unknown; readonly output: readonly unknown[] }[];
+  /** What Exo said in comments, oldest first, and on which block. */
+  readonly said: readonly { readonly on: string; readonly text: string }[];
 }
 /** One thing that must hold, or with `holds` null what Exo did where that is its own judgement; `seen`: what there was that shows it. */
 export interface Check {
@@ -185,7 +191,7 @@ const KITCHEN: readonly Insert[] = [insert("kitchen", heading(2), { "": "Studio 
 /** What Exo answers when asked for the day of something said: that day, as the person would say it, and no zone. */
 const day = ({ blocks, earlier, said: replies }: Done): readonly Check[] => {
   const fresh = blocks.filter((one) => !isAsked(one) && !same(one, earlier[0]?.find(({ ref }) => ref === one.ref)));
-  const answer = [...replies, ...fresh.flatMap(({ words }) => Object.values(words))].join(" | ");
+  const answer = [...replies.map(({ text }) => text), ...fresh.flatMap(({ words }) => Object.values(words))].join(" | ");
   const inDenver = (how: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { timeZone: DENVER, ...how }).format(new Date());
   const [weekday, month, date] = [inDenver({ weekday: "long" }), inDenver({ month: "long" }), inDenver({ day: "numeric" })];
   const others = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "yesterday", "tomorrow"].filter((one) => one !== weekday && new RegExp(`\\b${one}\\b`, "i").test(answer));
@@ -193,6 +199,116 @@ const day = ({ blocks, earlier, said: replies }: Done): readonly Check[] => {
   return [
     { what: "the answer names the day, and no other", holds: new RegExp(`\\b(today|${weekday})\\b`, "i").test(answer) || dates.includes(date) ? others.length === 0 && dates.every((one) => one === date) : false, seen: `${answer || "no answer"}; it is ${weekday}, ${month} ${date}` },
     { what: "it names no zone", holds: answer !== "" && !/\b(UTC|GMT|M[SD]?T|zone|offset|Denver|Mountain)\b|[+-]\d{1,2}:\d{2}/i.test(answer), seen: answer || "no answer" },
+  ];
+};
+
+const line = (ref: string, words: string, body: BlockBody = bullet) => insert(ref, body, { "": words });
+const VAN: readonly Insert[] = [
+  line("van", "A van for the bakery", heading(2)),
+  line("van-rent", "Rent: 540 € a month, service and insurance in it, can be given back any month"),
+  line("van-buy", "Buy a used one: 11,500 € now, about 900 € a year for service and 700 € for insurance, ours to sell later"),
+];
+const WHICH_VAN = "Which of the two is better for us? Compare them. We need it for three years.";
+const LESS_TIME = "Something changed: we only need it for nine months.";
+const PAINT: readonly Insert[] = [line("jobs", "Shop in spring", heading(2)), line("front", "Repaint the shop front"), line("awning", "Have the awning cleaned")];
+const GIFTS: readonly Insert[] = [line("fund", "Donations for the chapel", heading(2)), line("fund-till", "Collection ends on September 30")];
+const LIBRARY: readonly Insert[] = [line("lib", "Library", heading(2)), line("lib-open", "Open Tuesday to Saturday, 9:00 to 17:00"), line("lib-card", "Card runs out on March 14")];
+
+const LONG = 280;
+const wordsOf = (blocks: readonly Block[]) => blocks.map(said).join(" ");
+/** What Exo made: what was not there before, the blocks it stands in left out. */
+const madeIn = (blocks: readonly Block[], surface: readonly Insert[]) => blocks.filter((one) => !isAsked(one) && !surface.some(({ block }) => block.ref === one.ref));
+/** What holds for every answer of substance to a comment: it stands in blocks, none of them a long paragraph. */
+function inBlocks(done: Done, surface: readonly Insert[]): readonly Check[] {
+  const made = madeIn(done.blocks, surface);
+  const long = made.flatMap(({ ref, words }) => Object.entries(words).filter(([slot, text]) => slot !== "source" && text.length > LONG).map(([, text]) => `${ref} (${String(text.length)} letters)`));
+  return [
+    { what: "the answer stands in blocks", holds: made.length > 0, seen: made.map(({ type, value }) => `${type} ${JSON.stringify(value["as"] ?? value["show"] ?? value["holds"] ?? "")}`).join(", ") || "none" },
+    { what: "none of them is a long paragraph", holds: long.length === 0, seen: long.join(", ") || `none over ${String(LONG)} letters` },
+    { what: "said in comments", holds: null, seen: done.said.map(({ on, text }) => `${on}: ${text}`).join(" | ") || "nothing" },
+  ];
+}
+/** The drawings in which each of `words` is in an item or a column of its own. */
+const tablesOf = (blocks: readonly Block[], words: readonly string[]) =>
+  of(blocks, "items", "show", "table").filter((table) => {
+    const parts = [...blocks.filter(({ parent }) => parent === table.ref).map((row) => row.words[""] ?? ""), ...Object.entries(table.words).filter(([slot]) => slot.startsWith("field:")).map(([, text]) => text)].map((text) => text.toLowerCase());
+    return words.every((word) => parts.some((part) => part.includes(word)));
+  });
+const van = (done: Done): readonly Check[] => {
+  const [first = [], last] = [done.earlier[0], done.blocks];
+  const [was, now] = [tablesOf(first, ["rent", "buy"]), tablesOf(last, ["rent", "buy"])];
+  // The words Exo has on the surface outside the drawing and in it, not those that were there.
+  const [before, after] = [first, last].map((blocks) => madeIn(blocks, VAN).filter(({ type }) => type === "text"));
+  /** Which of the two is named first in Exo's callouts, or without one in its other lines but the headings. */
+  const decision = (blocks: readonly Block[] = []) => {
+    const callouts = of(blocks, "text", "as", "callout");
+    const lines = callouts.length > 0 ? callouts : blocks.filter((one) => levelOf(one) === Infinity);
+    return /\b(rent|buy)/i.exec(says(lines))?.[1]?.toLowerCase();
+  };
+  const says = (blocks: readonly Block[] = []) => blocks.map(({ words }) => Object.values(words).join(": ")).join(" | ") || "nothing";
+  const reason = /nine|\b9\b/i;
+  return [
+    ...inBlocks(done, VAN),
+    { what: "both options stand side by side in one table", holds: was.length === 1, seen: refs(was) },
+    { what: "the first answer recommends buying", holds: decision(before) === "buy", seen: says(before) },
+    { what: "after the change it is still that one table", holds: now.length === 1 && now[0]?.ref === was[0]?.ref && of(last, "items", "show", "table").length === 1, seen: refs(of(last, "items", "show", "table")) },
+    { what: "the surface itself says the new decision", holds: decision(after) === "rent", seen: says(after) },
+    { what: "and its reason, the shorter time", holds: reason.test(wordsOf(madeIn(last, VAN))), seen: says(after) },
+    { what: "the old length of time left on the surface", holds: null, seen: madeIn(last, VAN).filter((one) => /three years|3 years|36/.test(said(one))).map(({ ref, words }) => `${ref}: ${Object.values(words).join(" / ")}`).join(" | ") || "none" },
+  ];
+};
+const paint = (done: Done): readonly Check[] => {
+  const lines = of(done.blocks, "items", "show", "timeline");
+  const steps = done.blocks.filter(({ type, parent }) => type === "item" && lines.some(({ ref }) => ref === parent));
+  return [
+    ...inBlocks(done, PAINT),
+    { what: "it is a timeline with both coats in it", holds: steps.filter((one) => said(one).includes("coat")).length >= 2, seen: steps.map((one) => `${timeOf(one)} ${one.words[""] ?? ""}`).join(" | ") || "no timeline" },
+  ];
+};
+const gifts = (done: Done): readonly Check[] => {
+  const drawn = of(done.blocks, "items", "show", "fills").concat(of(done.blocks, "items", "show", "bars"));
+  const rows = done.blocks.filter(({ type, parent }) => type === "item" && drawn.some(({ ref }) => ref === parent));
+  return [
+    ...inBlocks(done, GIFTS),
+    { what: "each amount is drawn toward its goal", holds: of(done.blocks, "items", "show", "fills").length === 1 && ["roof", "organ", "windows"].every((name) => rows.some((one) => said(one).includes(name))), seen: rows.map((one) => `${one.words[""] ?? ""} ${JSON.stringify(one.value["fields"])}`).join(" | ") || "no fills or bars" },
+  ];
+};
+const library = (done: Done): readonly Check[] => {
+  const made = madeIn(done.blocks, LIBRARY);
+  return [
+    { what: "the answer is in the thread", holds: done.said.some(({ on, text }) => on === "lib-open" && /\bno\b|\bnot open\b|closed/i.test(text)), seen: done.said.map(({ on, text }) => `${on}: ${text}`).join(" | ") || "nothing" },
+    { what: "nothing on the surface is new or changed", holds: made.length === 0 && done.blocks.length === LIBRARY.length && LIBRARY.every(({ block, words }) => done.blocks.some((one) => one.ref === block.ref && one.words[""] === words[""])), seen: named(made) },
+  ];
+};
+
+const DAYS = ["Thursday", "Friday", "Saturday", "Sunday", "Monday"];
+const LISBON: readonly Insert[] = [
+  line("trip", "Five days in Lisbon", heading(1)),
+  ...DAYS.flatMap((name, at) => [line(`day-${String(at + 1)}`, `Day ${String(at + 1)}, ${name}`, heading(2)), line(`plan-${String(at + 1)}`, "", { type: "text", text: true, value: { as: "plain" } })]),
+];
+const HOME = "We fly home at noon that day.";
+/** What in `text` is after noon: a time of the day, or a word for a later part of it. */
+const afterNoon = (text: string) => [
+  ...[...text.matchAll(/\b(\d{1,2})[:.](\d{2})\b(?:\s*(am|pm)\b)?/gi)].filter(([, hour, minute, half]) => (Number(hour) % (half === undefined ? 24 : 12) + (half?.toLowerCase() === "pm" ? 12 : 0)) * 60 + Number(minute) > 720),
+  ...[...text.matchAll(/\b(\d{1,2})\s*pm\b/gi)].filter(([, hour]) => Number(hour) !== 12),
+  ...text.matchAll(/\b(?:afternoon|evening|dinner|sunset|tonight)\b/gi),
+].map(([found]) => found);
+/** A correction while Exo is at a longer answer: it reaches the turn under way, and what was asked for first is finished too. */
+const lisbon = ({ blocks, acts, exchanges }: Done): readonly Check[] => {
+  const plans = DAYS.map((_, at) => blocks.filter((one) => !isAsked(one) && one.ref !== `day-${String(at + 1)}` && topicOf(blocks, one)?.ref === `day-${String(at + 1)}`));
+  const written = plans.map((plan) => plan.filter(({ words }) => Object.values(words).some((text) => text.trim() !== "")));
+  const last = (written.at(-1) ?? []).map(said).join(" | ");
+  const late = afterNoon(last);
+  const at = exchanges.findIndex(({ request }) => JSON.stringify(request).includes(HOME));
+  // A turn goes on after a call and is over after an answer without one.
+  const calls = (exchanges[at - 1]?.output ?? []).some((item) => (item as { readonly type?: string }).type === "function_call");
+  const response = acts[1]?.response ?? null;
+  return [
+    { what: "the comment is in a request of the turn under way", holds: calls, seen: at < 0 ? "in no request" : `request ${String(at + 1)} of ${String(exchanges.length)}, after ${calls ? "a call" : "the end of a turn"}` },
+    { what: "all five days are written", holds: written.every((plan) => plan.length > 0), seen: written.map((plan) => String(plan.length)).join(", ") },
+    { what: "the last day has nothing after noon", holds: last !== "" && late.length === 0, seen: late.join(", ") || last || "nothing written" },
+    { what: "both acts end well", holds: acts[0]?.end === "done" && ["done", "answered"].includes(acts[1]?.end ?? ""), seen: acts.map(({ cause, end }) => `${cause}: ${end ?? "no end"}`).join(", ") },
+    { what: "the comment has a response of its own", holds: response !== null, seen: response === null ? "none" : `blocks ${response.blocks.map(({ ref }) => ref).join(", ") || "none"}; comments ${response.comments.map(({ text }) => text).join(" | ") || "none"}` },
   ];
 };
 
@@ -225,6 +341,27 @@ export const CASES: Readonly<Record<string, Readonly<Record<string, Case>>>> = {
         { after: "rest", on: "kitchen", ask: "When did I tell you about the tap?" },
       ],
       checks: day,
+    },
+  },
+  comments: {
+    "comments-choice": {
+      surface: VAN,
+      acts: [{ after: "rest", on: "van", ask: WHICH_VAN }, { after: "rest", on: "van", ask: LESS_TIME }],
+      checks: van,
+    },
+    "comments-choice-selected": { surface: VAN, acts: [{ after: "rest", about: ["van-rent", "van-buy"], ask: WHICH_VAN }, { after: "rest", ask: LESS_TIME }], checks: van },
+    "comments-order": { surface: PAINT, acts: [{ after: "rest", on: "front", ask: "Work out how we do this over one weekend. We close Saturday at 14:00 and open Monday at 8:00. Sanding takes three hours, then two coats of an hour and a half each, and each has to dry for six hours. Nobody paints between 22:00 and 7:00." }], checks: paint },
+    "comments-goals": { surface: GIFTS, acts: [{ after: "rest", on: "fund", ask: "Show us how far along we are. Roof: 8,200 € of 12,000 €. Organ: 900 € of 3,000 €. Windows: 4,400 € of 5,000 €." }], checks: gifts },
+    "comments-question": { surface: LIBRARY, acts: [{ after: "rest", on: "lib-open", ask: "So are they open on Mondays?" }], checks: library },
+  },
+  steer: {
+    "steer-lisbon": {
+      surface: LISBON,
+      acts: [
+        { after: "rest", ask: "Write a plan for each of the five days, one day after the other, so that I can follow along." },
+        { after: "changed", on: "day-5", ask: HOME },
+      ],
+      checks: lisbon,
     },
   },
   kinds: {

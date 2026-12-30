@@ -12,7 +12,7 @@ import { dataIn, startSession, TOOLS } from "./estimate.ts";
 import { type Answer, scriptedModel, wordsOf } from "./scripted-model.ts";
 import { NARROW, WIDE } from "./surface-page.ts";
 
-const TO_60 = `{ const { revision } = await tools.${TOOLS}__read({ ref: "taxi" }); await tools.${TOOLS}__change({ revision, edits: [{ ref: "taxi", old: "80", new: "60" }] }); }`;
+const to60 = (answers?: string): string => `{ const { revision } = await tools.${TOOLS}__read({ ref: "taxi" }); await tools.${TOOLS}__change({ revision, edits: [{ ref: "taxi", old: "80", new: "60" }]${answers === undefined ? "" : `, answers: ${JSON.stringify(answers)}`} }); }`;
 /** What goes along with the person's own words: the thread's earlier messages too. */
 const DATA = /<(surface-[a-z]+)>.*?<\/\1>/gs;
 /**
@@ -25,14 +25,14 @@ export async function answeredTrip() {
     if (does.says !== undefined) return { say: does.says };
     const asked = messages.slice(messages.findLastIndex(({ role }) => role !== "user") + 1).map(wordsOf);
     const acts = asked.flatMap((words) => {
-      const thread = (dataIn(words, "surface-act") as { thread?: string } | null)?.thread;
-      return thread === undefined ? [] : [{ thread, changes: /\bchange\b/i.test(words.replace(DATA, "")), three: /\bthree\b/i.test(words.replace(DATA, "")) }];
+      const { act, thread } = (dataIn(words, "surface-act") as { act: string; thread?: string } | null) ?? {};
+      return act === undefined || thread === undefined ? [] : [{ act, thread, changes: /\bchange\b/i.test(words.replace(DATA, "")), three: /\bthree\b/i.test(words.replace(DATA, "")) }];
     });
     if (does.breaks === true && acts.length > 0) return { refuse: "the model is out of order" };
-    if (does.breaks === "after its change") return acts.length === 0 ? { refuse: "the model is out of order" } : { run: TO_60 };
+    if (does.breaks === "after its change") return acts.length === 0 ? { refuse: "the model is out of order" } : { run: to60() };
     if (acts.length === 0) return { say: "" };
-    return { run: acts.map(({ thread, changes, three }) => (changes
-      ? `${TO_60} await tools.${TOOLS}__reply({ thread: "${thread}", text: "It is 60 now." });`
+    return { run: acts.map(({ act, thread, changes, three }) => (changes
+      ? `${to60(act)} await tools.${TOOLS}__reply({ thread: "${thread}", text: "It is 60 now." });`
       : `await tools.${TOOLS}__reply({ thread: "${thread}", text: "${three ? "Three do not." : "Two fit."}" });`)).join("\n") };
   });
   const server = await startServer();

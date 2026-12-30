@@ -17,7 +17,7 @@ import { DoingLine, useActivity } from "./editor/doing-line.tsx";
 import { useExoCursor } from "./editor/exo-cursor-live.tsx";
 import { BarButton } from "./editor/exo-more.tsx";
 import { askedOf, useQuestions } from "./editor/exo-asks.tsx";
-import { ExoBar, ExoCircle, isLooking } from "./editor/exo-status.tsx";
+import { ExoBar, ExoCircle } from "./editor/exo-status.tsx";
 import { KeptLetters, useKeptText, useLetters } from "./editor/kept-text.tsx";
 import { useCursorBack, useNoField } from "./editor/cursor-back.ts";
 import { useClearing } from "./editor/keeping-bar.tsx";
@@ -385,7 +385,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   const activity = useActivity(session, exo);
   const status = { exo, sending: looks.some(({ state }) => state !== "again") };
   // While the page has no delivery, as when it takes the surface back, a look would go nowhere; of a person who may not edit it would be refused.
-  const isLookOpen = delivery === undefined || live.mayEdit !== true || looks.length > 0 || isLooking(status);
+  const isLookOpen = delivery === undefined || live.mayEdit !== true || looks.length > 0;
   useEffect(() => {
     queueMicrotask(() => { looking.current?.follow({ paused, looking: isLookOpen }); });
   }, [page, paused, isLookOpen]);

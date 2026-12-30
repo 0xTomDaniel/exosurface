@@ -396,7 +396,7 @@ async function causesIn(api: Pick<HookApi, "entries">, first: EntryId, last: Ent
   return causes;
 }
 
-/** The round under way: its name, the acts it answers, and whether Exo was sent back in it already. */
+/** The round under way: its name, the acts it answers, and whether Exo was sent back in it already since the newest of them came. */
 export async function roundOf(api: HookApi, context: Context): Promise<{ round?: EntryId; causes: CauseId[]; told: boolean }> {
   const round = (await api.snapshot(LiveDoc, api.conversationId, context))?.run?.first;
   const causes: CauseId[] = [];
@@ -405,7 +405,7 @@ export async function roundOf(api: HookApi, context: Context): Promise<{ round?:
   for await (const entry of entriesOf((next) => api.entries({ minEntryId: round, order: "ascending" }, 100, next, context))) {
     const cause = causeOf(entry);
     if (cause !== undefined) causes.push(cause);
-    told ||= isCorrection(entry);
+    told = cause === undefined && (told || isCorrection(entry));
   }
   return { round, causes, told };
 }

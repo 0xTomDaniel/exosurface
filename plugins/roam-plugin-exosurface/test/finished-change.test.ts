@@ -3,8 +3,10 @@
 // session's transcript. The page takes most of the time to open, so both tests share it.
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { changesIn, openItinerary } from "../demo/itinerary.ts";
 import { checkToldOnce, finishOnce } from "../demo/told-once.ts";
+import { storedActs } from "./stored.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
 
@@ -46,4 +48,27 @@ void describe("a finished change on an open surface", { skip }, () => {
     checkToldOnce(await finishOnce(page));
     assert.deepEqual(errors().slice(known), []);
   });
+});
+
+void it("roam-page-turns#acceptance-queued-pages: a second finished change is sent while Exo is still at the first", { skip }, async () => {
+  const page = await openItinerary();
+  try {
+    const sent = () => storedActs(page.page.server.dataDir, page.session).length;
+    await page.rested();
+    const [free, before] = [page.model.hold(), sent()];
+    await page.retype("Museum", "11:30");
+    await page.finish();
+    await page.received(2);
+    await page.retype("Tram to Belem", "12:30");
+    await page.finish();
+    const over = Date.now() + 15_000;
+    while (sent() < before + 2) {
+      assert.ok(Date.now() < over, "sent before Exo ended");
+      await sleep(50);
+    }
+    free();
+    await page.rested();
+  } finally {
+    await page.close();
+  }
 });

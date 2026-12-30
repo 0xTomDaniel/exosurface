@@ -214,7 +214,8 @@ void it("keeps the words of a turn that gets no answer after them, each under it
 void it("corrects a turn that answers several presses once, and keeps its words under each of them", async () => {
   const words = "Both come to 42.";
   let draws = false;
-  const estimate = await estimateWith(outside(words, () => (draws ? drawTotal("42") : { say: "" })));
+  let behind: readonly string[] = [];
+  const estimate = await estimateWith(outside(words, () => (draws ? drawTotal("42", behind[0]) : { say: "" })));
   const kept = async () => (await estimate.kept()).map(({ causes, text }) => ({ causes, text }));
   /** One press Exo works on and two behind it, which Pi Roam gives Exo as one turn. */
   const threePresses = async () => {
@@ -225,7 +226,7 @@ void it("corrects a turn that answers several presses once, and keeps its words 
     await limited("Exo to begin on the first", async () => {
       while (estimate.requests().length === requested) await new Promise((done) => setTimeout(done, 20));
     });
-    const behind = [await estimate.press(), await estimate.press()];
+    behind = [await estimate.press(), await estimate.press()];
     answer();
     const report = await estimate.over(behind[1] ?? "");
     assert.equal(estimate.turns().length, before + 4, "the three presses, and one correction for the two");
@@ -238,10 +239,9 @@ void it("corrects a turn that answers several presses once, and keeps its words 
   draws = true;
   const answered = await threePresses();
   assert.equal(await estimate.total(), "Total: 42");
-  assert.deepEqual(await kept(), [first, both, answered.first], "one answer on the surface answers both");
-  // The change names the first of the two; its round, the same as in the transcript, finds the other.
-  assert.deepEqual(answered.outcomes, ["done", "nothingToAdd"]);
-  assert.equal(await revisionOf(server, estimate.session), 2, "the drawing, and one change for both");
+  assert.deepEqual(await kept(), [first, both, answered.first, { causes: answered.both.causes.slice(1), text: words }], "a change answers the one it names, and the words stay for the other");
+  assert.deepEqual(answered.outcomes, ["done", "failed: undelivered"]);
+  assert.equal(await revisionOf(server, estimate.session), 2, "the drawing, and one change");
 });
 
 /** The surface's revision, which counts its changes; the end of a round is none. */

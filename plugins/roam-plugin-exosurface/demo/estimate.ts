@@ -63,12 +63,12 @@ export const dataIn = (words: string, tag: string): unknown => JSON.parse(new Re
 /** The act itself in the words Exo got for it, without the view of the surface that goes with it, which older builds kept as `surface-start`. */
 export const actIn = (words: string): string => withoutView(words).replace(/<(surface-start|surface-changes)>.*?<\/\1>/gs, "");
 
-/** Exo writes `total` on the surface. */
-export function drawTotal(total: string): Answer {
+/** Exo writes `total` on the surface, for the act `answers` when it names one. */
+export function drawTotal(total: string, answers?: string): Answer {
   return {
     run: `const { revision, section } = await tools.${TOOLS}__read({ ref: "total" });
 const old = section.blocks.find(({ ref }) => ref === "total").words[""];
-return await tools.${TOOLS}__change({ revision, edits: [{ ref: "total", old, new: "Total: ${total}" }] });`,
+return await tools.${TOOLS}__change({ revision, edits: [{ ref: "total", old, new: "Total: ${total}" }]${answers === undefined ? "" : `, answers: ${JSON.stringify(answers)}`} });`,
   };
 }
 
@@ -81,7 +81,7 @@ export function exo({ messages }: ModelRequest): Answer {
   if (press !== undefined) {
     const { values } = JSON.parse(press) as PressRead;
     const total = String(Number(values["quantity"]) * Number(values["price"]));
-    return drawTotal(total);
+    return drawTotal(total, (dataIn(words, "surface-act") as { readonly act: string }).act);
   }
   return { run: `return await tools.${TOOLS}__insert({ revision: 0, blocks: ${JSON.stringify(BLOCKS)} });` };
 }

@@ -77,7 +77,7 @@ void it("gives each act of a turn its own state and end, says how the turn ended
     free();
     await page.hears("both taken", ({ working, causes }) => working && causes.every(({ state }) => state === "taken"));
     const both = await page.hears("both ended", ({ causes }) => causes.length === 2 && causes.every(({ ended }) => ended !== undefined));
-    assert.deepEqual([both.working, words(both)], [false, ["done", "nothingToAdd"]], "Exo's one change names the first");
+    assert.deepEqual([both.working, words(both)], [false, ["nothingToAdd", "done"]], "Exo's one change names the second");
     assert.deepEqual(both.causes.map(({ cause }) => cause), behind);
 
     does = "nothing";

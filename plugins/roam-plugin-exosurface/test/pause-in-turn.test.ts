@@ -20,22 +20,21 @@ after(async () => {
   try { await server.close(context); } finally { await model.close(); }
 });
 
-void it("rule: paused in the middle of a turn, Exo goes on to its end, then answers the request that waited behind it", async () => {
+void it("rule: paused in the middle of a turn, Exo goes on to its end, and answers the request that came meanwhile", async () => {
   const gus = await personAt(server, "Gus");
   const session = await startSession(server, gus, model);
   const [atSecondStep, paused] = [Promise.withResolvers<undefined>(), Promise.withResolvers<undefined>()];
-  // Each request asks for a word; Exo writes apples on three lines, each in a step of its own, and pears on one.
+  // Exo writes apples on three lines for the first request, each in a step of its own, then pears on one for the second, which came meanwhile.
   script = async ({ messages }) => {
-    const asked = messages.findLastIndex(({ role }) => role === "user");
-    const word = /Write (\w+)/.exec(wordsOf(messages[asked] ?? { role: "none" }))?.[1] ?? "nothing";
-    const step = messages.slice(asked).filter(({ role }) => role === "tool").length + 1;
-    if (word === "apples" && step === 2) {
+    const step = messages.filter(({ role }) => role === "tool").length + 1;
+    if (step === 2) {
       atSecondStep.resolve(undefined);
       await paused.promise;
     }
-    if (step > (word === "apples" ? 3 : 1)) return { say: "" };
-    const line = { ref: `${word}-${String(step)}`, type: "text", value: { as: "plain" }, words: { "": word } };
-    return { run: `const { revision } = await tools.${TOOLS}__read({}); return await tools.${TOOLS}__insert({ revision, blocks: [${JSON.stringify(line)}] });` };
+    const [ref, answers] = step <= 3 ? [`apples-${String(step)}`, "first"] : ["pears-1", "second"];
+    if (step > 4 || !messages.some((message) => wordsOf(message).includes(`"act":"${answers}"`))) return { say: "" };
+    const line = { ref, type: "text", value: { as: "plain" }, words: { "": ref } };
+    return { run: `const { revision } = await tools.${TOOLS}__read({}); return await tools.${TOOLS}__insert({ revision, blocks: [${JSON.stringify(line)}], answers: "${answers}" });` };
   };
   const surface = await clientOf(server, gus, session);
   const host = await server.client(gus, context);
@@ -52,7 +51,7 @@ void it("rule: paused in the middle of a turn, Exo goes on to its end, then answ
   assert.deepEqual(await acts.pause({ page: "a page", paused: true }, context), { ok: true });
   assert.deepEqual(await written(), ["apples-1"], "paused with two steps to come");
   paused.resolve(undefined);
-  const last = await until(exo, ({ working, causes }) => !working && causes.some(({ cause, ended }) => cause === "second" && ended !== undefined), within("the end of both turns", context));
+  const last = await until(exo, ({ working, causes }) => !working && causes.some(({ cause, ended }) => cause === "second" && ended !== undefined), within("the end of both requests", context));
   assert.deepEqual(await written(), ["apples-1", "apples-2", "apples-3", "pears-1"]);
-  assert.deepEqual([last.paused, last.causes.map(({ cause, state }) => [cause, state])], [true, [["second", "done"]]]);
+  assert.deepEqual([last.paused, last.causes.map(({ cause, state }) => [cause, state])], [true, [["first", "done"], ["second", "done"]]]);
 });
