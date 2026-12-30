@@ -293,6 +293,22 @@ interface Point {
   readonly hit: string;
   readonly control: boolean;
 }
+/** Presses at a point of the page, by a mouse or a finger. */
+function presser({ browser }: Surface, viewport: Viewport) {
+  let last = { x: 0, y: 0, at: 0 };
+  /** Whether the cursor is in a line after a press at this point, with none in any before it. */
+  const press = async ({ x, y }: Pick<Point, "x" | "y">) => {
+    await browser.evaluate("document.activeElement.blur(); getSelection().removeAllRanges()");
+    if (viewport.phone) {
+      // Two taps near each other are one double tap, unless time lies between them.
+      if (Math.hypot(x - last.x, y - last.y) < NEAR) await new Promise((done) => setTimeout(done, Math.max(0, last.at + 400 - Date.now())));
+      for (const [type, touchPoints] of [["touchStart", [{ x, y }]], ["touchEnd", []]] as const) await browser.call("Input.dispatchTouchEvent", { type, touchPoints });
+      last = { x, y, at: Date.now() };
+    } else await Promise.all(["mousePressed", "mouseReleased"].map((type) => browser.call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 })));
+    return browser.evaluate<boolean>(`(async () => { for (let times = 0; times < ${viewport.phone ? "50" : "1"}; times++) { if (document.activeElement.matches(".sheet .txt") && document.activeElement.contains(getSelection().focusNode)) return true; await new Promise((done) => setTimeout(done, 10)); } return false; })()`);
+  };
+  return press;
+}
 /** Lines of every kind, the points to press on and around them, and a press there. */
 async function pressable(viewport: Viewport, does: (page: { readonly surface: Surface; readonly points: readonly Point[]; readonly press: (at: Pick<Point, "x" | "y">) => Promise<boolean> }) => Promise<void>): Promise<void> {
   const as = (type: "text" | "input", value: object) => ({ type, text: true, value }) as Parameters<typeof insert>[1];
@@ -311,18 +327,7 @@ async function pressable(viewport: Viewport, does: (page: { readonly surface: Su
     // A tap takes longer: some of those beside the words. One near a control is the control's: so the browser takes it. On a phone every line has some at both ends.
     const points = viewport.phone ? all.filter(({ hit, control }) => !hit.startsWith("txt") && !control).filter((_, n) => n % 4 === 0) : all;
     assert.ok(points.length > 10);
-    let last = { x: 0, y: 0, at: 0 };
-    /** Whether the cursor is in a line after a press at this point, with none in any before it. */
-    const press = async ({ x, y }: Pick<Point, "x" | "y">) => {
-      await browser.evaluate("document.activeElement.blur(); getSelection().removeAllRanges()");
-      if (viewport.phone) {
-        // Two taps near each other are one double tap, unless time lies between them.
-        if (Math.hypot(x - last.x, y - last.y) < NEAR) await new Promise((done) => setTimeout(done, Math.max(0, last.at + 400 - Date.now())));
-        for (const [type, touchPoints] of [["touchStart", [{ x, y }]], ["touchEnd", []]] as const) await browser.call("Input.dispatchTouchEvent", { type, touchPoints });
-        last = { x, y, at: Date.now() };
-      } else await Promise.all(["mousePressed", "mouseReleased"].map((type) => browser.call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 })));
-      return browser.evaluate<boolean>(`(async () => { for (let times = 0; times < ${viewport.phone ? "50" : "1"}; times++) { if (document.activeElement.matches(".sheet .txt") && document.activeElement.contains(getSelection().focusNode)) return true; await new Promise((done) => setTimeout(done, 10)); } return false; })()`);
-    };
+    const press = presser(surface, viewport);
     await does({ surface, points, press });
     assert.deepEqual(surface.errors(), []);
   } finally {
@@ -385,6 +390,63 @@ for (const [how, viewport] of [["a click", WIDE], ["a tap", NARROW]] as const)
         await surface.values({ todo: true });
       }
     }));
+
+/** What has controls and lines and no frame of its own in a bullet: in `parent`, or each by itself. */
+const holding = (by: string, parent: string | null) => {
+  const button = { type: "button", text: true, value: { action: "go", sends: [], look: "default" } } as const;
+  return [
+    insert(`${by}-fold`, { type: "group", text: true, value: { as: "toggle", open: true } }, { "": `${by} fold` }, parent), insert(`${by}-folded`, plain, { "": "Folded" }, `${by}-fold`),
+    insert(`${by}-button`, button, { "": `${by} go` }, parent),
+    insert(`${by}-tabs`, { type: "group", text: false, value: { as: "tabs" } }, {}, parent),
+    ...["one", "two"].flatMap((day) => [insert(`${by}-${day}`, { type: "group", text: true, value: { as: "tab" } }, { "": `${by} ${day}` }, `${by}-tabs`), insert(`${by}-${day}-line`, plain, { "": `Day ${day}` }, `${by}-${day}`)]),
+    insert(`${by}-card`, { type: "group", text: true, value: { as: "card" } }, { "": `${by} card` }, parent), insert(`${by}-in-card`, plain, { "": "In a card" }, `${by}-card`), insert(`${by}-pay`, button, { "": `${by} pay` }, `${by}-card`),
+  ];
+};
+for (const [how, viewport] of [["a click", WIDE], ["a tap", NARROW]] as const)
+  void it(`${how} on what stands in a bullet is its own, as when it stands by itself, and one in the room around it puts the cursor in a line`, { skip }, async () => {
+    const surface = await openSurface([insert("full", { type: "text", text: true, value: { as: "bullet" } }, { "": "Full" }), insert("held", plain, { "": "Held" }, "full"), ...holding("in", "full"), ...holding("own", null), line("last", "last")], viewport);
+    try {
+      const { browser } = surface;
+      const press = presser(surface, viewport);
+      /** Brings what `find` finds to the middle of the screen, and says where on it `points` lie. */
+      const pointsOf = (find: string, points: string) => browser.evaluate<readonly { readonly x: number; readonly y: number }[]>(`((one) => { one.scrollIntoView({ block: "center" }); const q = one.getBoundingClientRect(); return (${points})(q, one); })(${find})`);
+      const middle = "({ left, right, top, bottom }) => [{ x: (left + right) / 2, y: (top + bottom) / 2 }]";
+      const control = (words: string) => `[...document.querySelectorAll(".sheet :is(summary, .a2ui-button, .a2ui-tab-button)")].find((one) => one.textContent.trim() === ${JSON.stringify(words)})`;
+      await browser.evaluate(`{ window.clicked = []; document.addEventListener("click", ({ target }) => { clicked.push(target.closest("summary, button")?.textContent.trim()); }, true); }`);
+      const taken: string[] = [];
+      for (const by of ["in", "own"]) {
+        for (const words of [`${by} go`, `${by} pay`, `${by} two`, `${by} fold`]) {
+          const [at] = await pointsOf(control(words), middle);
+          assert.ok(at);
+          if (await press(at)) taken.push(words);
+          assert.equal(await browser.evaluate("clicked.at(-1)"), words, "it has the press");
+        }
+        assert.equal(await browser.evaluate(`${control(`${by} fold`)}.closest("details").open`), false, "it is folded");
+        assert.equal(await browser.evaluate(`${control(`${by} two`)}.classList.contains("a2ui-tab-button-active")`), true, "the other tab is open");
+        // In a card and in a tab, but on no words and no control; at the right, as near the start of a line the browser itself puts the cursor in it. A tap near a button that lies over them is the button's.
+        for (const [what, inside] of [["card", `${control(`${by} pay`)}.closest(".a2ui-card")`], ["tabs", `${control(`${by} two`)}.closest(".a2ui-tabs")`]] as const) {
+          const points = await pointsOf(inside, `({ right, top, bottom }, one) => { const all = [], x = right - 3, controls = [...document.querySelectorAll(".sheet button")].filter((button) => !one.contains(button)).map((button) => button.getBoundingClientRect()).filter(({ width }) => width > 0); for (let y = Math.ceil(top) + 1; y < bottom - 1; y += ${viewport.phone ? "12" : "2"}) { const hit = document.elementFromPoint(x, y); if (one.contains(hit) && !hit.closest(".txt, button") && !controls.some(({ left, right, top, bottom }) => x > left - 24 && x < right + 24 && y > top - 24 && y < bottom + 24)) all.push({ x, y }); } return all; }`);
+          assert.ok(points.length > 0);
+          for (const point of points) {
+            await pointsOf(inside, "() => []"); // Back where the points were taken: a press can move the page.
+            if (await press(point)) taken.push(`${by} ${what} at ${String(point.x)}, ${String(point.y)}`);
+          }
+        }
+      }
+      assert.deepEqual(taken, [], "the cursor goes to no line");
+      const room = await pointsOf(`document.querySelector('.b[data-id="full"] > .viz')`, `({ left, top, bottom }, one) => { const all = [], x = left + 11, controls = [...document.querySelectorAll(".sheet button")].map((button) => button.getBoundingClientRect()).filter(({ width }) => ${String(viewport.phone)} && width > 0); for (let y = Math.ceil(top) + 1; y < Math.min(bottom, innerHeight) - 1; y += 6) if (y > 60 && document.elementFromPoint(x, y) === one && !controls.some(({ left, right, top, bottom }) => x > left - 24 && x < right + 24 && y > top - 24 && y < bottom + 24)) all.push({ x, y }); return all; }`);
+      assert.ok(room.length > (viewport.phone ? 4 : 10));
+      const missed: number[] = [];
+      for (const point of room) {
+        await browser.evaluate(`document.querySelector('.b[data-id="full"] > .viz').scrollIntoView({ block: "center" })`);
+        if (!(await press(point))) missed.push(point.y);
+      }
+      assert.deepEqual(missed, [], "a press beside them puts the cursor in a line");
+      assert.deepEqual(surface.errors(), []);
+    } finally {
+      await surface.close();
+    }
+  });
 
 void it("a marker typed at a line's start turns that line, with its words and what another types in it, and Backspace turns it back", { skip }, async () => {
   const surface = await openSurface([line("one", "Book the train"), line("two", "last")]);

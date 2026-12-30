@@ -174,8 +174,23 @@ const PLAIN: BlockBody = { type: "text", text: true, value: { as: "plain" } };
 /** Between a question that failed and the next, twice as long each time. */
 const FIRST_WAIT_MS = 500;
 const LONGEST_WAIT_MS = 30_000;
-/** Where a press is not for a line: a control, a drawing or the comments. */
-const NO_LINE = "button, a, input, textarea, select, label, [role=button], .b:not([data-type=bullet]) > .viz, .marks, .thread";
+/** Where a press is never for a line: a control or the comments. */
+const NO_LINE = "button, a, input, textarea, select, label, [role=button], .marks, .thread";
+/** Whether a press on `one` may be for a line: not in a drawing. Of what stands in a bullet only the room is: its area itself, and the row of a line right in it. */
+const isRoom = (one: Element): boolean => {
+  if (one.closest(NO_LINE)) return false;
+  const area = one.closest(".viz");
+  if (area === null) return true;
+  const bullet = area.closest<HTMLElement>(".b");
+  if (bullet?.dataset["type"] !== "bullet" || !isRoom(bullet)) return false;
+  if (one === area || one.matches(".held")) return true;
+  const line = one.closest(".b");
+  // The element a line's frame is put in, and those around it that only wrap.
+  let around = line === bullet ? one : line?.parentElement;
+  if (!around?.firstElementChild?.matches(".b")) return false;
+  do around = around.parentElement; while (around instanceof HTMLElement && around.style.display === "contents");
+  return around?.matches(".held") === true;
+};
 /** What an open text says and what the server tells of the change come one after the other, by no more than this. */
 const TOGETHER_MS = 50;
 /** Before a line the person was about to begin is tried again. */
@@ -1063,7 +1078,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   }, { capture: true, signal: life.signal });
   /** The line nearest to a press beside a line's words or between two lines, and where in it. */
   const lineBeside = ({ target, clientX: x, clientY: y }: MouseEvent) => {
-    if (!(target instanceof Element) || !box.contains(target) || target.closest(NO_LINE) || target.closest(".txt")) return undefined;
+    if (!(target instanceof Element) || !box.contains(target) || !isRoom(target) || target.closest(".txt")) return undefined;
     const pressed = target.closest<HTMLElement>(".b")?.dataset["id"];
     let best: { readonly ref: Ref; readonly x: number; readonly y: number; readonly isBefore: boolean; readonly far: number } | undefined;
     for (const [ref, { p }] of drawing.frames) {
@@ -1080,7 +1095,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   /** Puts the cursor at the letter nearest to a press beside the lines, wherever that line is by now: the browser often puts none there. */
   const pressBeside = ({ target }: MouseEvent) => {
     const line = beside && drawing.frames.get(beside.ref)?.p?.t;
-    if (!beside || !line || !takesCursor(beside.ref) || !(target instanceof Element) || !box.contains(target) || target.closest(NO_LINE) || getSelection()?.isCollapsed === false) return;
+    if (!beside || !line || !takesCursor(beside.ref) || !(target instanceof Element) || !box.contains(target) || !isRoom(target) || getSelection()?.isCollapsed === false) return;
     typeEarly(beside.ref);
     const { left, top } = line.getBoundingClientRect();
     const at = "caretPositionFromPoint" in document ? document.caretPositionFromPoint(left + beside.x, top + beside.y) : null;
