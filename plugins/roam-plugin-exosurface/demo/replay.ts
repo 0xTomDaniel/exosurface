@@ -111,7 +111,7 @@ async function played(called: string, { surface, acts, checks, zone }: Case, doo
         json("calls.json", callsOf([...sent, ...door.exchanges]));
         json("requests.json", [...sent, ...door.exchanges]);
       };
-      for (const [at, { after, ask, on }] of acts.entries()) {
+      for (const [at, { after, ask, on, about }] of acts.entries()) {
         try { await (after === "rest" ? rest() : sleep(after)); } finally { if (at > 0) keep(); }
         if (at > 0) {
           const { blocks } = await page.exo.read();
@@ -122,10 +122,10 @@ async function played(called: string, { surface, acts, checks, zone }: Case, doo
         }
         door.ask(called);
         const cause = `ask-${String(at + 1)}`;
-        // As the circle does it, the words of a request stand on the surface too.
+        // As the circle does it, the words of a request stand on the surface too, but those about selected blocks.
         const told = on === undefined
-          ? await person.request({ cause, page: "a page", text: ask, ref: null, line: { ref: `asked-${String(at + 1)}`, parent: null, before: null } }, context)
-          : await person.comment({ cause, page: "a page", message: `asked-${String(at + 1)}`, text: ask, on: { block: on, thread: `thread-${String(at + 1)}` } }, context);
+          ? await person.request({ cause, page: "a page", text: ask, ref: null, ...(about === undefined ? { line: { ref: `asked-${String(at + 1)}`, parent: null, before: null } } : { about: [...about] }) }, context)
+          : await person.comment({ cause, page: "a page", message: `asked-${String(at + 1)}`, text: ask, on: { thread: `on-${on}`, ...(!acts.slice(0, at).some((one) => one.on === on) && { block: on }) } }, context);
         if (!told.ok) throw new Error(told.say);
         open.push(cause);
       }
@@ -135,7 +135,7 @@ async function played(called: string, { surface, acts, checks, zone }: Case, doo
       await picture("after");
       const { messages } = await host.get(SurfaceThreads, params, context);
       json("threads.json", messages.value);
-      const found = checks({ blocks, earlier, said: messages.value.filter(({ author }) => author.kind === "exo").map(({ text }) => text) });
+      const found = checks({ blocks, earlier, said: messages.value.filter(({ author }) => author.kind === "exo").map(({ block, text }) => ({ on: block, text })) });
       json("checks.json", found);
       return found;
     } finally {
