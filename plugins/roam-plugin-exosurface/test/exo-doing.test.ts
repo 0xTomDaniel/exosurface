@@ -212,7 +212,7 @@ const KINDS: readonly (readonly [string, Steps[string], string])[] = [
   ["changes", own("change", { revision: 0, edits: [{ ref: "castle", old: "No such words", new: "None" }] }), "Changing “Castle”"],
   ["moves", own("move", { revision: 0, moves: [{ ref: "l7", before: "l7" }] }), "Moving “Stop 7”"],
   ["removes", { run: `const { revision } = await tools.${TOOLS}__read({}); return await tools.${TOOLS}__remove({ revision, refs: ["l9"] });` }, "Removing “Stop 9”"],
-  ["inserts", own("insert", { revision: 0, blocks: [{ ref: "new", type: "none", value: {}, words: {}, before: "castle" }] }), "Writing in “Sunday”"],
+  ["inserts", own("insert", { revision: 0, blocks: [{ ref: "l3", type: "text", value: { as: "plain" }, words: { "": "A ref that is taken" }, before: "castle" }] }), "Writing in “Sunday”"],
   ["comments", own("comment", { ref: "castle", text: "A question", answers: "none" }), "Writing a comment in “Sunday”"],
   ["replies", own("reply", { thread: "none", text: "An answer" }), "Answering a comment"],
   ["reads a file", { run: `return await tools.read({ path: "${FOLDER}/budget 2027.csv" });` }, "Reading budget 2027.csv"],
