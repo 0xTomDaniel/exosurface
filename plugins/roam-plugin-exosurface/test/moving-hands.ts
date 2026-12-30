@@ -49,12 +49,8 @@ export function handleOn(browser: Browser) {
     at = await placeAt(to);
     await mouse("mouseMoved", at);
   };
-  /** Until a click is heard again: the page swallows those that the browser makes of a drag's end, until a timer that may wait for the next frame. */
-  const settled = () => browser.evaluate("new Promise((done) => { requestAnimationFrame(() => { requestAnimationFrame(() => { setTimeout(done); }); }); })");
-  const letGo = async () => {
-    await mouse("mouseReleased", at);
-    await settled();
-  };
+  /** The next press may come at once, as a quick hand's does. */
+  const letGo = () => mouse("mouseReleased", at);
   return {
     handle, there, mouse, middle, items, lift, letGo, touch: tap,
     drag: async (ref: string, to: To) => {
@@ -66,7 +62,6 @@ export function handleOn(browser: Browser) {
       await there(ref, true);
       const from = await middle(handle(ref));
       for (const [type, points] of [["touchStart", [from]], ["touchMove", [{ x: from.x + 4, y: from.y + 8 }]], ["touchMove", [await placeAt(to)]], ["touchEnd", []]] as const) await browser.call("Input.dispatchTouchEvent", { type, touchPoints: points });
-      await settled();
     },
     /** The blocks shown as lifted. */
     lifted: () => browser.evaluate<readonly string[]>(`[...document.querySelectorAll(".sheet .lift")].map((one) => one.dataset.id)`),
