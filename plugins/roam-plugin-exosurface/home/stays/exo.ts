@@ -21,7 +21,7 @@ const BY_OURS: ReadonlySet<string> = new Set([ModelProvider.name, McpServerKind.
 
 const KEPT = "Nothing was archived, moved or removed: Exo does none of these from an Exo surface, and a person can, from its row's menu in Pi Roam, though nobody archives or deletes a Home.";
 const SET = "Nothing was changed: of an Exo surface's settings Exo changes only the name and, of its own, the model and thinking. A person can choose the rest in Pi Roam.";
-const USE = `Nothing was done this way, but you may do it: call ${agentTool(SurfaceToolsKind.name, "settings")}({ do: "look" }) first. It sets models, the default of new surfaces and MCP servers.`;
+const USE = `Nothing was done this way, but you may do it: call ${agentTool(SurfaceToolsKind.name, "settings")}({ do: "look" }) first.`;
 const UNKNOWN = "Nothing was done: Pi Roam does not say now whether this is an Exo surface, so try again later, or a person can do it in Pi Roam.";
 /** The longest a call waits for the server's answer. */
 const ANSWER_MS = 2_000;

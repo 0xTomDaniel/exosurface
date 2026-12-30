@@ -41,10 +41,10 @@ export const ExoSettings = surfacesPlugin.remote("exo-settings", {
 
 /** What Exo reads of the tool. */
 export const SAYS =
-  "Exo's own settings, for this whole Pi. Change one only when the person asked for it, and say on the surface what you changed. " +
-  '`do`: "look" shows the models there are, those the provider offers beside them, the default of new surfaces and the MCP servers. ' +
+  "Exo's own settings, for this whole Pi. Change one only when the person asked for it. " +
+  '`do`: "look" shows the models there are and those the provider offers beside them. ' +
   '"add_model" {model} asks that model one short question and adds it only if it answers; subagents and surfaces can use it at once. "remove_model" {model}. ' +
   '"set_default" {model?, thinking?}: what new surfaces start with. ' +
-  '"add_mcp" {name, url} or {name, command, args?}, the command with its full path: never a key or a login in it, a person adds a server that needs one; its tools come a moment later. "remove_mcp" {name}. ' +
+  '"add_mcp" {name, url} or {name, command, args?}, the command with its full path: never a key or a login in it, a person adds a server that needs one. "remove_mcp" {name}. ' +
   '"undo" takes back the last of these changes made from this surface. ' +
   "Your own model and thinking on this surface, from your next request: pi__sessions__session__configure({model, thinking}).";

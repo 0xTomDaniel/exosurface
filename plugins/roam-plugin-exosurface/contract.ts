@@ -103,7 +103,7 @@ export const SurfacePlace = surfacesPlugin.remote("surface-place", {
 const by = union([obj({ kind: lit("person"), person: str(), name: str() }), obj({ kind: lit("exo"), session: SessionId })]);
 const Failure = obj({ failed: oneOf("notStarted", "broke", "undelivered"), say: str() });
 /** The kinds of what Exo is at that the live line has words for (editor/doing-line.tsx). `works`: any other. */
-const ACTIVITIES = ["shortens", "retries", "thinks", "answers", "reads", "searches", "changes", "moves", "removes", "inserts", "comments", "replies", "readsFile", "writesFile", "runs", "issue", "pull", "helper", "works"] as const;
+const ACTIVITIES = ["shortens", "retries", "thinks", "answers", "reads", "searches", "changes", "moves", "removes", "inserts", "comments", "replies", "readsFile", "writesFile", "runs", "issue", "pull", "helper", "sets", "works"] as const;
 /** `says`: plain words that go with it, checked where they were read: Exo's own headline, the words sought, a file's name, a number. `ref`: the block it is about, whose words the page has. */
 export const Activity = obj({ kind: oneOf(...ACTIVITIES), says: opt(str()), ref: opt(str()) });
 export type Activity = Static<typeof Activity>;

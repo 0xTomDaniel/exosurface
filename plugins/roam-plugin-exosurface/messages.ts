@@ -132,6 +132,7 @@ export const messages = surfacesPlugin.messages({
     doingIssue: (number: string) => `Checking issue #${number}`,
     doingPull: (number: string) => `Checking pull request #${number}`,
     doingHelper: "A helper works on it",
+    doingSets: "Changing its settings",
     doingWorks: "Working",
     exoReads: "Exo is reading",
     findExo: "Find Exo",
