@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { SurfaceActs } from "../contract.ts";
+import { follow, inWord } from "../demo/report-follower.ts";
 import { changes, ends, exoInSteps, type Kind, KINDS, reads, replies } from "./exo-steps.ts";
 
 let exo: Awaited<ReturnType<typeof exoInSteps>>;
@@ -235,3 +236,33 @@ void it("an act that joined is neither lost nor done twice when the worker dies 
   (await surface.step()).answer(ends);
   assert.deepEqual(await surface.ended("first", "second"), { first: "done", second: "answered" });
 });
+
+for (const where of ["waiting for Exo's next step", "in the turn already"]) {
+  void it(`roam-page-turns#acceptance-restart: a press, a comment and a finished change that are ${where} when the server ends are neither lost nor done twice, and each has its own end`, async () => {
+    const surface = await exo.surface();
+    const all = ["first", "press", "comment", "look"];
+    await surface.act("request", "first");
+    const one = await surface.step();
+    for (const kind of ["press", "comment", "look"] as const) await surface.act(kind, kind);
+    if (where === "in the turn already") {
+      one.answer(reads);
+      assert.deepEqual((await surface.step()).acts, all);
+    }
+    await exo.restart();
+    let next = await surface.step();
+    if (next.acts.length === 1) {
+      next.answer(reads);
+      next = await surface.step();
+    }
+    assert.deepEqual(next.acts, all);
+    next.answer(changes("museum", "one", "for the press", "press"));
+    (await surface.step()).answer(replies("t comment", "Answer to the comment"));
+    (await surface.step()).answer(changes("tram", "one", "for the request", "first"));
+    const last = await surface.step();
+    assert.deepEqual(last.acts, all);
+    last.answer(ends);
+    const report = await follow(exo.server, exo.ann, surface.session);
+    const { causes } = await report.hears("every end", ({ causes }) => all.every((cause) => causes.some((act) => act.cause === cause && act.ended !== undefined)));
+    assert.deepEqual(Object.fromEntries(causes.map((act) => [act.cause, inWord(act)])), { first: "done", press: "done", comment: "answered", look: "nothingToAdd" });
+  });
+}
