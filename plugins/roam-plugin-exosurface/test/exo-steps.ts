@@ -44,10 +44,14 @@ class Step {
 export async function exoInSteps() {
   const open: Step[] = [];
   const model = await scriptedModel((request) => new Promise<Answer>((answer) => { open.push(new Step(request, answer)); }));
-  const server = await startServer().catch(async (error: unknown) => { await model.close(); throw error; });
+  let server = await startServer().catch(async (error: unknown) => { await model.close(); throw error; });
   const ann = await personAt(server, "Ann");
   return {
-    server, ann, model,
+    ann, model,
+    /** Pi Roam as it runs now. */
+    get server() { return server; },
+    /** Ends the server and starts it again on its data. A surface from before is then known by its session and its steps alone. */
+    restart: async () => { server = await server.restart(context); },
     close: async () => { try { await server.close(context); } finally { await model.close(); } },
     /** A new session with lines and a button on its surface, which Ann has open. */
     surface: async () => {

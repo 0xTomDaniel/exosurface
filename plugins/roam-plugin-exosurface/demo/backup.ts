@@ -40,8 +40,10 @@ runDemo(async () => {
     made += 1;
     if (made === 1)
       return { run: `const { revision } = await ${TOOLS}read({}); const next = await ${TOOLS}change({ revision, edits: [${JSON.stringify(SHORTER)}] }); return await ${TOOLS}remove({ revision: next.revision, refs: [${JSON.stringify(REMOVED)}] });` };
-    const block = { ref: `answer${String(made)}`, type: "text", value: { as: "plain" }, words: { "": `Exo answered: ${wordsOf(last).includes("surface-press") ? "the press" : "the comment"}` } };
-    return { run: `const { revision } = await ${TOOLS}read({}); return await ${TOOLS}insert({ revision, blocks: [${JSON.stringify(block)}] });` };
+    // The press joins the comment's turn, so the answer names the act it is for.
+    const act = wordsOf(last).includes("surface-press") ? "waiting press" : "comment";
+    const block = { ref: `answer${String(made)}`, type: "text", value: { as: "plain" }, words: { "": `Exo answered: the ${act}` } };
+    return { run: `const { revision } = await ${TOOLS}read({}); return await ${TOOLS}insert({ revision, answers: ${JSON.stringify(act)}, blocks: [${JSON.stringify(block)}] });` };
   });
   closing("both machines and the scripted model", async () => {
     try { await Promise.all(machines.map((machine) => machine.stop())); } finally { await model.close(); }
@@ -129,8 +131,10 @@ runDemo(async () => {
   seen("the press that waited", report.value.causes.find(({ cause }) => cause === "waiting press")?.state, "saved");
 
   answer(undefined);
-  await until(report, ({ causes }) => causes.some(({ cause, state }) => cause === "waiting press" && state === "done"), within("Exo to answer the press", context));
-  say("then", "Exo got that press on the new machine and answered it on the surface");
+  await until(report, ({ causes }) => ["comment", "waiting press"].every((wanted) => causes.some(({ cause, state }) => cause === wanted && state === "done")), within("Exo to answer the comment and the press", context));
+  const answered = (await open.read()).blocks.map(({ words }) => words[""] ?? "").filter((words) => words.startsWith("Exo answered"));
+  assert.deepEqual(answered, ["Exo answered: the comment", "Exo answered: the waiting press"]);
+  say("then", "Exo went on with the comment on the new machine, got that press too, and answered each on the surface, once");
   assert.deepEqual(await (await (await open.text("seat")).typist()).type("My "), { kind: "applied" });
   assert.ok((await open.act({ do: "putBack", ref: REMOVED })).ok);
   const { whole: { lines } } = await shownTo(again, again.owner, surface, "one more look");
