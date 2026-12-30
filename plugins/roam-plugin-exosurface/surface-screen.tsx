@@ -35,7 +35,7 @@ export function SurfaceScreen({ session, name }: { readonly session: SessionId; 
 }
 
 /** Exosurface's theme on the document while a surface shows: a constructed sheet, which Pi Roam's security policy takes. */
-function useTheme(): void {
+export function useTheme(): void {
   useInsertionEffect(() => {
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(HOST_COLOURS + THEME);

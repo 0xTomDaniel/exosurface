@@ -13,8 +13,8 @@
 // What Exo was at stays stopped after Restore (#777). Its acts end as the surface goes to Trash (`StoppedActs`). Pi Roam's own
 // turn and queue can only be stopped once a worker runs again, so a row in `Stops`, saved with the week's begin, has that worker
 // do so first (`worker.ts`). It is a table of its own, as it outlives the record: that goes with the restore, by whomever.
-import { BACKGROUND_CONTEXT, bool, type Context, EpochMs, epochNow, epochPlus, eq, forbidden, invalid, isChordError, lit, method, NO_TIME, nul, nullable, obj, PersonId, PI_WORKSPACE, queries, query, reportError, SessionId, sleep, type Static, str, type Tx, union, uuidv7, withTicks, Workspace, WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { arr, BACKGROUND_CONTEXT, bool, type Context, EpochMs, evolveTable, epochNow, epochPlus, eq, forbidden, invalid, isChordError, json, lit, method, NO_TIME, nul, nullable, obj, opt, PersonId, PI_WORKSPACE, queries, query, reportError, SessionId, sleep, type Static, str, type Tx, union, until as untilIs, uuidv7, withTicks, Workspace, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { callerKey, ServerRuntime, SessionAccess } from "@earendil-works/pi-roam/v1/server";
 import { surfacesPlugin } from "../../plugin.ts";
 import type { ServerCtx, ServerHost } from "../../server-host.ts";
 import { PlaceStore } from "../store.ts";
@@ -54,8 +54,12 @@ const COLUMNS = {
   /** Why it could not be deleted yet though its week is over; empty while nothing holds it back. */
   held: str(),
 };
-const Deletions = surfacesPlugin.table("trash", { version: 1, columns: COLUMNS, key: ["session"], indexes: { by_person: ["person", "session"] } });
-const Deletion = obj(COLUMNS);
+const DeletionsV1 = surfacesPlugin.table("trash", { version: 1, columns: COLUMNS, key: ["session"], indexes: { by_person: ["person", "session"] } });
+const Deletions = evolveTable(DeletionsV1, (table) =>
+  table
+    /** Who had opened it and might read it as it was deleted: their pages are told of Trash. None when it was archived before. */
+    .add("readers", opt(json(arr(PersonId), { version: 1 }))));
+const Deletion = obj({ ...COLUMNS, readers: opt(arr(PersonId)) });
 type Deletion = Static<typeof Deletion>;
 /** The surfaces whose worker has still to stop what Exo was at before `deletion`. */
 const Stops = surfacesPlugin.table("trash-stops", { version: 1, columns: { session: SessionId, deletion: str() }, key: ["session"] });
@@ -149,6 +153,17 @@ export function serveTrashStore(host: ServerHost): void {
       return runner === undefined || (await runner.stored(ctx)).includes(session);
     };
     const stopActs = (session: SessionId, ctx: Context) => root(async (asServer) => { await (await asServer.get(StoppedActs, {})).stop({ session }, asServer); }, ctx);
+    /** Those who opened the surface and may read it now. */
+    const readersOf = (session: SessionId, ctx: Context) =>
+      root(async (asServer) => {
+        const people = await (await asServer.get(StoppedActs, {})).people({ session }, asServer);
+        const may = await Promise.all(people.map(async (person) => {
+          const access = await asServer.get(SessionAccess, { session, callerKey: callerKey({ kind: "person", person, name: "" }) });
+          await untilIs(access.state, ({ kind }) => kind === "live", asServer);
+          return access.answer.value?.ticks.includes("read") === true;
+        }));
+        return people.filter((_, at) => may[at]);
+      }, ctx);
     /** The week of `record` begins: what Exo was at is over from here on. */
     const enforce = async (record: Deletion, stamp: EpochMs, until: EpochMs, ctx: Context) => {
       const { session, deletion } = record;
@@ -318,7 +333,8 @@ export function serveTrashStore(host: ServerHost): void {
             }, ctx);
             return { deletion: record.deletion, until };
           }
-          await self.tx((tx) => { tx.put(rows, record); return Promise.resolve(null); }, ctx);
+          const readers = await readersOf(session, ctx);
+          await self.tx((tx) => { tx.put(rows, { ...record, readers }); return Promise.resolve(null); }, ctx);
           let refused: unknown;
           await setArchived(record, true, ctx).catch((error: unknown) => { refused = error; });
           // Pi Roam may have archived it all the same, and only its answer be lost.

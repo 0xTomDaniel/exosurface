@@ -6,7 +6,7 @@ import { plugin, useMessages, usePageSlot } from "@earendil-works/pi-roam/v1/web
 import { type ReactNode, type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useRef } from "react";
 import type { Settled } from "../deliver.ts";
 import { messages } from "../messages.ts";
-import { brought, keyOf, UnsentSlot, written } from "../unsent-comments.ts";
+import { brought, keyOf, takenBack, UnsentSlot, written } from "../unsent-comments.ts";
 import { Asking, type AskingProps, isTyping, offerField } from "./asking.tsx";
 import { type AskedPage, useLeft } from "./asking-blocks.ts";
 import * as drafts from "./asking-drafts.ts";
@@ -57,6 +57,22 @@ const AsksSlot = plugin("exosurface.surfaces").pageSlot<Asks>("asks", {
   initial: { words: {}, sent: [] },
   stored: { version: 1, schema: Asks, evict: "last" },
 });
+
+/** Asks and comments that were on their way go back to where they were written, unsent; gives the words of all that is unsent. */
+export function useAllUnsent(session: SessionId): readonly string[] {
+  const [asks, setAsks] = usePageSlot(AsksSlot, session);
+  const [unsent, setUnsent] = usePageSlot(UnsentSlot, session);
+  useEffect(() => {
+    if (unsent.sent.length > 0) setUnsent((was) => was.sent.reduce(takenBack, was));
+  }, [unsent.sent, setUnsent]);
+  useEffect(() => {
+    if (asks.sent.length === 0) return;
+    setUnsent((was) => asks.sent.reduce((all, { block, text }) => (block === null ? all : brought(all, keyOf({ to: "comment", block }), text)), was));
+    setAsks((was) => asks.sent.reduce(
+      (all, { cause, block, text, about = [] }) => ({ ...(block === null ? keep(all, drafts.cameBack(draftsIn(all), { text, about })) : all), sent: all.sent.filter((one) => one.cause !== cause) }), was));
+  }, [asks.sent, setAsks, setUnsent]);
+  return [...Object.values(unsent.words), ...draftsIn(asks).map(({ text }) => text)].filter((words) => words.trim() !== "");
+}
 
 /** Room for one line above the circle. */
 const LINE = 40;

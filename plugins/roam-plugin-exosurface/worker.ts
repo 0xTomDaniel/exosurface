@@ -1,5 +1,5 @@
 // The plugin on a session's worker: Exo's surface tools. Each asks the session's live document on the server, which decides.
-import { agentTool, BACKGROUND_CONTEXT, type Context, contribute, defineFacet, invalid, type SessionId, type Static, until, uuidv7 } from "@earendil-works/pi-roam/v1";
+import { agentTool, BACKGROUND_CONTEXT, type Context, contribute, defineFacet, invalid, type SessionId, type Static, until, uuidv7, withCancel } from "@earendil-works/pi-roam/v1";
 import { conversationId } from "@earendil-works/pi-roam/v1/harness";
 import { chord, withChordHost, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import { answered, defineTool, HarnessPlugins, SessionHarness, SessionSettings, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";
@@ -64,11 +64,16 @@ export default defineFacet((host) => {
         },
       });
     const harness = self.registry(SessionHarness);
+    // Over with this object, also when new code of the plugin takes its place in the same worker.
+    const life = withCancel(BACKGROUND_CONTEXT);
     const afterTrash = heldAfterTrash({
-      session: () => runtime.value.session, life: () => withChordHost(runtime.value.host, BACKGROUND_CONTEXT), opened: (context) => until(harness, (one) => one !== undefined, context),
+      session: () => runtime.value.session, life: () => withChordHost(runtime.value.host, life.context), opened: (context) => until(harness, (one) => one !== undefined, context),
     });
     held.resolve(afterTrash);
-    self.onLive((context) => afterTrash.free(context));
+    self.onLive((context) => {
+      context.abortSignal?.addEventListener("abort", () => { life.cancel(new Error("the worker's part is over")); }, { once: true });
+      return afterTrash.free(context);
+    });
     self.contribute(HarnessPlugins, [
       afterTrash.extension,
       endingExtension(() => runtime.value.session, main, seal), silenceExtension(() => runtime.value, main, () => harness.value?.durable),

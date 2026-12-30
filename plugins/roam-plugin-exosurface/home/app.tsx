@@ -13,6 +13,7 @@ import styles from "./app.module.css";
 import { ExoApp, IsSurface, MyHome, MySurfaces } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { useTrash } from "./trash/trash.tsx";
+import { Trashed } from "./trash/trashed.tsx";
 
 type Focus = NonNullable<AppProps["focus"]>;
 
@@ -27,11 +28,16 @@ const APP = ["app"] as const;
 export function ExoAppView({ path, focus }: AppProps): ReactNode {
   const inView = focus?.kind === "workspace" ? focus.workspace : undefined;
   const parent = path.at(-2)?.workspace;
+  /** The surface last in view: once it is not there any more, Roam itself goes up to the address of its place. */
+  const [last, setLast] = useState<{ readonly session: SessionId; readonly place: WorkspaceId }>();
+  if (inView !== undefined && parent !== undefined && last?.session !== inView) setLast({ session: sessionOf(inView), place: parent });
   return (
     <div className={styles["frame"]}>
       <Sidebar inView={inView} />
       <div className={styles["main"]}>
-        {focus === null ? (
+        {focus === null && last !== undefined && last.place === path.at(-1)?.workspace ? (
+          <WentAway key={last.session} session={last.session} />
+        ) : focus === null ? (
           <OpenHome />
         ) : inView === undefined || parent === undefined ? (
           <AppCannotShow app={ExoApp} target={focus} />
@@ -185,6 +191,17 @@ function OpenHome(): ReactNode {
   return <Problem text={t("failed", (hold.kind === "failed" ? hold.error : hold.why) ?? "")} />;
 }
 
+/** In place of the surface that Roam left as it went away: Trash, when it is there, until it is back; else Home. */
+function WentAway({ session }: { readonly session: SessionId }): ReactNode {
+  const links = useLinks();
+  const isBack = useWorkspace(session, TICKS_ONLY).kind === "ready";
+  const goBack = useEffectEvent(() => { links.replace({ kind: "workspace", workspace: session }); });
+  useEffect(() => {
+    if (isBack) goBack();
+  }, [isBack]);
+  return isBack ? null : <Trashed session={session}><OpenHome /></Trashed>;
+}
+
 function OpenHeldHome({ home }: { readonly home: Held<typeof MyHome> }): ReactNode {
   const { t } = useMessages(messages);
   const links = useLinks();
@@ -247,7 +264,7 @@ function SurfaceInView({ session, parent, focus }: InView): ReactNode {
   // As in its row in the sidebar, and also of a surface that has none there.
   const name = workspace.kind === "ready" ? workspace.held.data.info.name : "";
   // Access ended, or the surface was archived or removed, while it was in view: Roam has no word for that here.
-  if (surface.kind === "unavailable" || workspace.kind === "unavailable") return <Problem text={t("gone")} />;
+  if (surface.kind === "unavailable" || workspace.kind === "unavailable") return <Trashed key={session} session={session}><Problem text={t("gone")} /></Trashed>;
   if (surface.kind === "loading" || workspace.kind === "loading") return null;
   if (surface.kind === "failed") return <Problem text={surface.error} />;
   if (workspace.kind === "failed") return <Problem text={workspace.error} />;

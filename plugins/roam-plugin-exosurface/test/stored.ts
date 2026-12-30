@@ -334,3 +334,15 @@ export function addDeletion(dataDir: string, row: { readonly session: string; re
     database.close();
   }
 }
+
+/** Puts into the store file that what Exo was at on `session` has still to be stopped, as after a Delete. */
+export function addStop(dataDir: string, session: string): void {
+  const database = new DatabaseSync(storeOf(dataDir), { timeout: 10_000 });
+  try {
+    const [table] = Named.parse(database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?").all(`${PREFIX}%.trash-stops`));
+    if (table === undefined) throw new Error("there is no table of what is to be stopped");
+    database.prepare(`INSERT INTO ${quoted(table.name)} (session, deletion, "$v") VALUES (?, ?, 1)`).run(session, session);
+  } finally {
+    database.close();
+  }
+}

@@ -365,6 +365,11 @@ export class RoamWindow {
     return shown;
   }
 
+  /** Waits until the window says, in place of `session`, that it is in Trash until `until`. */
+  async inTrash(session: string, until: string): Promise<void> {
+    await this.#shows(`document.querySelector('[data-exo-trashed="${session}"] [role=status]')?.textContent.includes(${JSON.stringify(`in Trash. It is gone for good on ${until}.`)}) === true`);
+  }
+
   /** Opens Trash in the sidebar unless it is open, and gives what it lists once that is `count` surfaces: name, what is said, and its button. */
   async trash(count: number): Promise<readonly (readonly string[])[]> {
     if (!(await this.browser.evaluate<boolean>(`document.querySelector("[data-exo-trash]")?.ariaExpanded === "true"`))) await this.browser.click("[data-exo-trash]");
