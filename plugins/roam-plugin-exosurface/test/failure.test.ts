@@ -12,6 +12,8 @@ const LATER_S = 1_798_639_200;
 const proxy = (status: number, error: object) => `openai API error (${String(status)}): ${JSON.stringify(error)}`;
 const blocked = (inside: string) => proxy(503, { message: `auth_unavailable: no auth available (providers=codex, model=m-1${inside})`, type: "server_error", code: "internal_server_error" });
 const cooldown = (more: object) => proxy(429, { code: "model_cooldown", last_upstream_error: "usage_limit_reached: The usage limit has been reached", message: "All credentials for model m-1 are cooling down (last upstream error: usage_limit_reached)", model: "m-1", ...more });
+/** The proxy's cooldown as it tells Claude's clients: `after` is what stands behind the model's name. */
+const claude = (after: string, status = 429, type = "rate_limit_error") => `${String(status)} ${JSON.stringify({ type: "error", error: { type, message: `All credentials for model claude-m-1 are cooling down${after}` } })}`;
 const USED_UP = { type: "usage_limit_reached", message: "The usage limit has been reached", plan_type: "plus" };
 const NO_MODEL = { message: "The model m-1 does not exist", code: "model_not_found" };
 const NO_KEY = { message: "Incorrect API key provided", type: "invalid_request_error", code: "invalid_api_key" };
@@ -38,6 +40,10 @@ const READ: readonly (readonly [string, string, Failed | undefined])[] = [
   ["a proxy whose keys cool down for two hours", cooldown({ reset_seconds: 7_200, reset_time: "2h0m0s" }), UNTIL],
   ["a proxy whose keys cool down for moments", cooldown({ reset_seconds: 5, reset_time: "5s" }), { kind: "limit", until: AT + 5_000, lasts: false }],
   ["a proxy whose keys cool down, without a time", cooldown({}), LASTS],
+  ["a proxy whose keys cool down for a minute after the provider was overloaded", cooldown({ last_upstream_error: "server_is_overloaded: Our servers are currently overloaded.", reset_seconds: 60 }), UNREACHABLE],
+  ["a proxy whose keys cool down for a minute after no connection", cooldown({ last_upstream_error: "upstream connect error or disconnect/reset before headers", reset_seconds: 60 }), UNREACHABLE],
+  ["a proxy whose keys cool down for two hours, with a cause nobody knows", cooldown({ last_upstream_error: "Something new", reset_seconds: 7_200 }), UNTIL],
+  ["a proxy whose keys cool down, without a cause or a time", cooldown({ last_upstream_error: undefined }), PASSES],
   ["a proxy that cannot connect, in plain words", proxy(503, { message: "upstream connect error or disconnect/reset before headers" }), UNREACHABLE],
 
   ["responses: a limit with its end", proxy(429, { ...USED_UP, resets_at: LATER_S, resets_in_seconds: 7_190 }), UNTIL],
@@ -61,6 +67,15 @@ const READ: readonly (readonly [string, string, Failed | undefined])[] = [
   ["anthropic: too many requests for now", `429 ${JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "Too many" } })}`, PASSES],
   ["anthropic: a refused key", `401 ${JSON.stringify({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } })}`, REFUSED],
   ["anthropic: overloaded", `529 ${JSON.stringify({ type: "error", error: { type: "overloaded_error", message: "Overloaded" } })}`, UNREACHABLE],
+
+  ["claude over the proxy: keys that cool down, reset after", claude(" (last error: rate_limit_error: This request would exceed your account's rate limit. Please try again later.) (reset after 2h0m0s)"), UNTIL],
+  ["claude over the proxy: keys that cool down, retry after", claude(" via provider claude (last error: rate_limit_error: This request would exceed your account's rate limit. Please try again later.) (retry after 2h0m0s)"), UNTIL],
+  ["claude over the proxy: keys that cool down, without a cause", claude(" (retry after 1h59m60s)"), UNTIL],
+  ["claude over the proxy: keys that cool down for moments", claude(" (retry after 5s)"), { kind: "limit", until: AT + 5_000, lasts: false }],
+  ["claude over the proxy: keys that cool down, without a time", claude(" via provider claude (last error: rate_limit_error: Please try again later.)"), PASSES],
+  ["claude over the proxy: keys that cool down after the provider was overloaded", claude(" (last error: overloaded_error: Overloaded) (retry after 1m0s)"), UNREACHABLE],
+  ["claude over the proxy: keys that cool down, with another status", claude(" (retry after 2h0m0s)", 529, "overloaded_error"), UNTIL],
+  ["claude: a time in ordinary words", `429 ${JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "Slow down (retry after 2h0m0s)" } })}`, PASSES],
 
   ["codex: a limit with its end", "You have hit your ChatGPT usage limit (plus plan). Try again in ~120 min.", UNTIL],
   ["codex: a limit", "You have hit your ChatGPT usage limit.", LASTS],

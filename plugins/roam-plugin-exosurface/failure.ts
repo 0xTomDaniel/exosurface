@@ -9,7 +9,6 @@ export type Failed = { readonly kind: "limit"; readonly until?: number; readonly
 /** What a code says, whichever provider or proxy gave it. `passing`: a limit that ends within moments, unless a time says otherwise. */
 const CODES: ReadonlyMap<string, Failed["kind"] | "passing"> = new Map([
   ["usage_limit_reached", "limit"],
-  ["model_cooldown", "limit"],
   ["insufficient_quota", "limit"],
   ["rate_limit_exceeded", "passing"],
   ["rate_limit_error", "passing"],
@@ -34,7 +33,13 @@ const NO_CONNECTION = /^(?:Connection error\.|fetch failed|terminated)(?::|$)|^R
 /** The proxy's error when it has no key left to ask with; it always gives it as a 503. Why stands in it alone. */
 const NO_KEY_LEFT = "auth_unavailable: ";
 const COOLING_DOWN = /; blocked: [^;]*\bquota cooldown \([1-9]/;
-const LAST_ERROR = /; last upstream error: (?:([a-z][a-z0-9_]*):|(upstream connect error))/;
+const LAST_ERROR = /; last upstream error: (.*)$/s;
+/** How the proxy says that each of its keys cools down, to Claude's clients in these words alone; the label of the time is another by its version. */
+const ALL_COOL_DOWN = /^All credentials for model \S+ are cooling down\b/;
+const LAST_ERROR_THERE = /\(last error: (.*)$/s;
+const TIME_THERE = /^.*\((?:reset|retry) after (?:(\d+)h)?(?:(\d+)m)?(\d+)s\)/s;
+/** The error behind the proxy's own, as it repeats it. */
+const CAUSE = /^(?:([a-z][a-z0-9_]*):|(upstream connect error))/;
 
 /**
  * Longer than Pi goes on asking by itself: 3 times more, after 2, 4 and 8 seconds. A limit that ends before that is over by
@@ -55,7 +60,8 @@ export function failureOf(words: string, at: number): Failed | undefined {
   const status = named ?? bare;
   const [, began, said] = (status === undefined ? WITH_CODE.exec(words) : null) ?? [];
   const error: ProviderError = status === undefined ? { code: began, message: said } : errorIn(rest);
-  if (error.message?.startsWith(NO_KEY_LEFT) === true) return ofProxy(error.message);
+  if (error.message?.startsWith(NO_KEY_LEFT) === true) return ofNoKeyLeft(error.message);
+  if (error.code === "model_cooldown" || ALL_COOL_DOWN.test(error.message ?? "")) return ofCooldown(error, at);
 
   const kind = CODES.get(error.code ?? "") ?? CODES.get(error.type ?? "") ?? (status === undefined ? undefined : ofStatus(Number(status)));
   if (kind === "limit" || kind === "passing") return limit(kind === "limit", endOf(error, at), at);
@@ -63,11 +69,24 @@ export function failureOf(words: string, at: number): Failed | undefined {
 }
 
 /** A key that only cools down makes it a limit, whatever the last one said: the model is there and answers again. */
-function ofProxy(message: string): Failed | undefined {
+function ofNoKeyLeft(message: string): Failed | undefined {
   if (COOLING_DOWN.test(message)) return { kind: "limit", lasts: true };
-  const [, code, connect] = LAST_ERROR.exec(message) ?? [];
-  const kind = connect === undefined ? CODES.get(code ?? "") : "unreachable";
+  const kind = causeIn(LAST_ERROR.exec(message)?.[1]);
   return kind === "limit" || kind === "passing" ? { kind: "limit", lasts: kind === "limit" } : kind && { kind };
+}
+
+/** The proxy lets a key cool down after a passing fault too, for a minute or so: the cause says which it is, and without one it is a limit. */
+function ofCooldown(error: ProviderError, at: number): Failed {
+  const message = error.message ?? "";
+  const kind = causeIn(error.last_upstream_error ?? LAST_ERROR_THERE.exec(message)?.[1]);
+  if (kind !== undefined && kind !== "limit" && kind !== "passing") return { kind };
+  const [there, hours = 0, minutes = 0, seconds = 0] = TIME_THERE.exec(message) ?? [];
+  const told = there === undefined ? undefined : at + ((Number(hours) * 60 + Number(minutes)) * 60 + Number(seconds)) * 1_000;
+  return limit(kind === "limit", endOf(error, at) ?? told, at);
+}
+function causeIn(words = ""): Failed["kind"] | "passing" | undefined {
+  const [, code = "", connect] = CAUSE.exec(words) ?? [];
+  return connect === undefined ? CODES.get(code) : "unreachable";
 }
 
 const limit = (lasts: boolean, until: number | undefined, at: number): Failed =>
@@ -78,6 +97,8 @@ interface ProviderError {
   readonly code?: string | undefined;
   readonly type?: string | undefined;
   readonly message?: string | undefined;
+  /** The proxy's. */
+  readonly last_upstream_error?: string | undefined;
   readonly resets_at?: number | undefined;
   readonly resets_in_seconds?: number | undefined;
   readonly reset_seconds?: number | undefined;
@@ -89,7 +110,7 @@ function errorIn(text: string): ProviderError {
   const error = field(sent, "error") ?? sent;
   const word = (name: string) => { const value = field(error, name); return typeof value === "string" ? value : undefined; };
   const seconds = (name: string) => { const value = field(error, name); return typeof value === "number" && value > 0 ? value : undefined; };
-  return { code: word("code"), type: word("type"), message: word("message"), resets_at: seconds("resets_at"), resets_in_seconds: seconds("resets_in_seconds"), reset_seconds: seconds("reset_seconds") };
+  return { code: word("code"), type: word("type"), message: word("message"), last_upstream_error: word("last_upstream_error"), resets_at: seconds("resets_at"), resets_in_seconds: seconds("resets_in_seconds"), reset_seconds: seconds("reset_seconds") };
 }
 // Cast: whatever an object holds, each field is read as unknown.
 const field = (of: unknown, name: string): unknown => (typeof of === "object" && of !== null ? (of as Readonly<Record<string, unknown>>)[name] : undefined);
