@@ -22,6 +22,7 @@ import type { ServerHost, ServerTx } from "./server-host.ts";
 import { SAYS } from "./report.ts";
 import { WayBack } from "./way-back/server.ts";
 import { StoppedActs } from "./home/trash/stopped-acts.ts";
+import { TrashStore } from "./home/trash/store.ts";
 import { serveTrashedPage } from "./home/trash/trashed-page.ts";
 import { servePlace } from "./surface-place.ts";
 import { type CallersSave, Elsewhere, type RowsSelf, type SaveNow } from "./surface-store.ts";
@@ -38,7 +39,7 @@ const rowsOf = (self: RowsSelf) => {
   /** Every helper whose rows are a session's own: what is named here goes when the session is deleted. */
   const own = {
     cursors: cursorsOf(self),
-    dispatches: dispatchesOf(self),
+    dispatches: dispatchesOf(self, async (session, ctx) => (await (await ctx.get(TrashStore, {})).due({ session }, ctx)) !== null),
     known: knownOf(self),
     pages: openPagesOf(self),
     pauses: pausesOf(self),
