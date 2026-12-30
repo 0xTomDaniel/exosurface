@@ -17,7 +17,7 @@ async function two(t: TestContext, blocks: readonly Insert[]) {
   const bob = await ann.another("Bob");
   /** Both see these lines, and they are saved. */
   const both = async (what: string, words: readonly string[]) => {
-    const now = async () => JSON.stringify({ ann: await seen(ann), bob: await seen(bob), saved: await saved(ann), says: await ann.browser.evaluate("document.querySelector('.foot')?.innerText") });
+    const now = async () => JSON.stringify({ ann: await seen(ann), bob: await seen(bob), saved: await saved(ann), says: await ann.browser.evaluate("document.querySelector('.foot')?.innerText"), bobs: await bob.browser.evaluate(`({ menu: document.querySelector("[role=menu]")?.innerText ?? "closed", says: document.querySelector(".foot")?.innerText })`) });
     for (const see of [() => seen(ann), () => seen(bob), async () => (await saved(ann)).filter((one) => one !== undefined)]) await until(what, async () => same(await see(), words), now);
   };
   return { ann, bob, both, hers: handleOn(ann.browser), ...undoingOn(ann.browser), noErrors: () => { assert.deepEqual(ann.errors(), []); } };
