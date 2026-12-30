@@ -5,20 +5,12 @@ import { arr, int, type JsonValue, lit, map, nullable, obj, oneOf, opt, type Sch
 import type { Start } from "../roam-page-code/built/live-sections.js";
 import type { PartBack as MarkedPart, WrittenSection } from "../roam-page-code/built/live-write.js";
 import type { Message } from "./editor/threads.ts";
+import { NewBlock } from "./exo-blocks.ts";
 import type { SurfaceEdit } from "./surfaces.ts";
 import { whenOf } from "./when.ts";
 
 /** Any JSON. Cast: Pi Roam has no schema of that name, and carries nothing else. */
 const anyJson = unknown() as Schema<JsonValue>;
-/** One block: a `BlockBody` of editor/blocks.ts with its ref, the words of each text it has, and its place. */
-const Written = obj({
-  ref: str(),
-  type: str(),
-  value: map(anyJson),
-  words: map(str()),
-  parent: opt(nullable(str())),
-  before: opt(nullable(str())),
-});
 const Priority = oneOf("high", "medium", "low");
 const revision = int({ min: 0 });
 const path = arr(str());
@@ -80,7 +72,7 @@ export const FoundAndSaid = obj({ ...found, said: Said });
 const answers = opt(str());
 /** What a change comes with beside itself. */
 const change = { answers, /** Why, in a few words for the person. */ why: opt(str()) };
-export const Insert = obj({ revision, blocks: arr(Written, { min: 1 }), ...change });
+export const Insert = obj({ revision, blocks: arr(NewBlock, { min: 1 }), ...change });
 export const Change = obj({
   revision,
   edits: arr(obj({ ref: str(), slot: opt(str()), old: str(), new: str() }), { min: 1 }),
@@ -209,21 +201,16 @@ export const SAYS = {
     "It answers the surface's revision, the blocks in reading order, each with its ref, type, value, parent, words and `priority` where it has one, and in `keep` what is kept among them or around them. " +
     `${PARTS} The same goes for each section in the \`<surface>\` at the end of the request, by its own \`next\` and \`ref\`, no \`ref\` where it is null, and for its index, by the \`next\` beside it and no \`ref\`. One with \`from\` starts at that block, which your act is about: a read without \`after\` gives it from its beginning. \`sectionsLeft\` is how many more there was no room for. \`changed\` in a row of that index: who else changed something there since your last turn, and when. ` +
     "Only a block too long for one answer, or the one your act is about where it is too long for its place in the `<surface>` at the end of the request, is cut inside: `cut` says how far of `of` this piece goes, and the next piece follows; `valueText` is a piece of its value as JSON. " +
-    "In a path \"…\" stands for what was left out; a heading's whole words are in its block. " +
+    "`about` in a `surface-act` names the blocks the person selected: their words are about these. In a path \"…\" stands for what was left out; a heading's whole words are in its block. " +
     "`version` reads the surface as it once was instead: a `surface-changes` names the one its changes were recorded in. Alone it gives every block of it in reading order, with `ref` or `from` that section of it; it never changes, `keep` and `priority` are not in it, and it is no ground for a change, by its `revision` or by `write`: read what is there now first. " +
     "`versions` lists them instead, the newest first, or from the last one of a `day` (2026-07-08) or before it on, and `after` gives the next part: each with the name `version` takes, who made it, when, what it changed since the one before and whose act it was for.",
   search:
     "Finds words on the surface and in what was said here. `matches`: where they stand on the surface as it is saved now, one after the other as you wrote them, in headings and content, folded ones too, upper and lower case alike. Each match has the block's `ref`, the `section` it is in, its heading path, an excerpt and who `wrote` it as it stands, where that is kept; read({from: ref}) gives what stands there, and the `revision` to change it with: a search's is for no change. " +
-    "`said`: what people said here, on the surface and before it in BB, and what you answered there in words or in comments and replies on the surface; also long ago, the newest first, each with who, `at` and an excerpt. `at` is the person's day and time then, by the clock of the machine Pi runs on, and its offset: tell them the day as it stands there, and the offset only when they ask. Each has all the words, anywhere and also inside longer ones; `some`: none has them all, these have the most. Only words as they were said are found: try others, also in the person's other language. tools.pi__context__tools__read({mode: \"items\", entries: [entry], around: 2}) gives what was said around it. A comment of yours has its `thread` in place of `entry`, and `blockGone` when its block is no longer on the surface; one that was taken back is not found. An answer to a question you asked with ask has the `question`; one that was declined is not found. `said` has its own `next`. " +
+    "`said`: what people said here, on the surface and before it in BB, and what you answered there in words or in comments and replies on the surface; also long ago, the newest first, each with who, `at` and an excerpt. `at` is the person's day and time then, by the clock of the machine Pi runs on, and its offset: tell them the day as it stands there. Each has all the words, anywhere and also inside longer ones; `some`: none has them all, these have the most. Only words as they were said are found: try others, also in the person's other language. tools.pi__context__tools__read({mode: \"items\", entries: [entry], around: 2}) gives what was said around it. A comment of yours has its `thread` in place of `entry`, and `blockGone` when its block is no longer on the surface; one that was taken back is not found. An answer to a question you asked with ask has the `question`; one that was declined is not found. `said` has its own `next`. " +
     "`before`: what stands so no more, the last to go first, each text once: those that had the words, and what the block of a match said earlier in any of its texts and values (`slot`), so a time is found by the words of its step. Each has who `wrote` it, who changed or removed it (`gone`), and the `first` and the `last` version that has it, which read({version, ref}) gives; `more`: its place had so many others, in older versions. `by` in place of `at`: it was so by then, and when it was done is not kept; without `who`, who did it is not kept. Only what stood when a version was made is there: words taken away before that are kept nowhere. `unreadable`: some older versions are damaged, so there may be more. It has its own `next` too. " + PARTS,
   insert:
     `Puts new blocks on the surface, all or none, each in the last place under \`parent\` (none: the surface itself) or before its child \`before\`. ${REVISION} ${ANSWERS} ${WHY} ` +
-    "A block has a new ref (1 to 80 letters, digits, - or _), a type, a value, and in `words` each text it has by slot, \"\" for its main words; an empty text is \"\". " +
-    'Types: text, value {as: "plain" | "caption" | "bullet"}, {as: "heading", level: 1 to 5} or {as: "callout", tone?, titled?: true with a "title" slot}. ' +
-    'group, value {as: "stack" | "card" | "tab", or "toggle" with open}, and {as: "columns" | "tabs" | "divider"} without words. ' +
-    'input, its label the main words, value {holds: "words"} with what is typed in the slot "value", {holds: "number", value, unit}, {holds: "time", value}, {holds: "check", value} or {holds: "choice", many, picked} holding option blocks, value {sends}. ' +
-    'button, its label the main words, value {action, sends: the refs of the inputs whose values it offers, look: "default" | "primary" | "borderless"}. ' +
-    'items, value {show, fields} with the slots "names" and "field:<id>", holding item blocks, value {fields}. diagram, value {}, its Mermaid source in the slot "source".',
+    "A block has a new ref (1 to 80 letters, digits, - or _), and in `words` every slot its kind has and no other, \"\" where it is empty. What a block holds comes after it, with its ref as `parent`.",
   change: `Replaces exact words in blocks that are there, all or none: \`old\` must occur once in the text \`slot\` ("" when left out) of \`ref\`. For a text without words \`old\` is "", and \`new\` its first words. In a \`surface-changes\`, \`how: "taken back"\` is a change of yours that a person undid, \`before\` what you had made and \`act\` what it was for: do not make it again unless they ask. ${REVISION} ${ANSWERS} ${WHY}`,
   remove: `Removes blocks with all they hold, all or none; a person can put them back, with their comments. A line that asked you for something goes this way once you have done it. ${REFUSED} ${REVISION} ${ANSWERS} ${WHY}`,
   move: `Moves blocks, each with all it holds and a heading with its section, all or none: to the last place under \`parent\` (none: the surface itself) or before its child \`before\`. Ref, words and comments stay, so never remove and insert instead. ${REFUSED} ${REVISION} ${ANSWERS} ${WHY}`,
@@ -244,5 +231,5 @@ export const SAYS = {
  * shows and only names the call that gives them.
  */
 export const GUIDE =
-  `${ANSWER} search({words}): what was said. Make the smallest change that helps. When a finished change needs nothing, change nothing. Show, do not tell: table, timeline. ` +
+  `${ANSWER} search({words}): what was said. Make the smallest change that helps. When a finished change needs nothing, change nothing. ` +
   "Keep the person's words unless asked. read({ref}): section, read({}): index. Refused? Read.";

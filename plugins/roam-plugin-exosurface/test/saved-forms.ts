@@ -43,7 +43,7 @@ export async function addForms(): Promise<readonly string[]> {
 
 const short = (name: string) => name.slice(surfacesPlugin.name.length + 1);
 
-/** In the place of the runtime, the harness and the settings a session's worker has, which the worker facet's objects wait for: nothing here uses them. */
+/** In the place of what a session's worker has, which the worker facet's objects wait for: nothing here uses it. */
 const worker = defineFacet((host) => {
   host.serve(WorkerRuntime, { compose: () => ({}) as never });
   host.serve(SessionHarness, { compose: () => undefined });

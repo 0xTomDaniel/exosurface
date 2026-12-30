@@ -1,0 +1,7 @@
+/* The live line, doing-line.tsx, in the colors of page.css. Its row is there also without it. On a narrow page a long line takes a second row, upward over the surface. It stands above the shadow of the circle under it. */
+@scope (.exo-editor){
+/* The row lies over the end of the surface and takes none of its room: a tap there is still one on the surface, also on a blank one. */
+.foot{margin-top:-34px}
+.asking .doing{position:relative;z-index:1;flex:none;width:min(600px,calc(100% - 24px));height:34px}
+.doing p{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);box-sizing:border-box;width:max-content;max-width:100%;margin:0;padding:2px 12px;border-radius:13px;background:var(--bg);box-shadow:0 1px 8px var(--sh);color:var(--pi);font-size:13px;font-weight:600;line-height:20px;text-align:center;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
+}

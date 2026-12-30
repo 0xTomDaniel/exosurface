@@ -24,6 +24,7 @@ import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/
 import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
 import { Browser, DESKTOP, type OpenedPage, type PagePerson, type TestServer, owner, person, targetPath, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceDocument } from "../document-contract.ts";
+import type { NewBlock } from "../exo-blocks.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import { pageOf, serverOf } from "../test/lean-server.ts";
 import { closing, limited } from "./limits.ts";
@@ -37,12 +38,12 @@ type RoamCtx = Parameters<Parameters<OpenedPage["server"]["host"]["root"]>[0]>[0
 
 export const TOOLS = "exosurface__surfaces__tools";
 
-const input = (ref: string, label: string) => ({ ref, type: "input", value: { holds: "words" }, words: { "": label, value: "" } });
+const input = (ref: string, label: string): NewBlock => ({ ref, type: "input", value: { holds: "words" }, words: { "": label, value: "" } });
 const BUTTON = "Work it out";
 /** The longest `controls` waits: well under the 120 s of a test, so that the test itself says what was there instead. */
 const CONTROLS_MS = 30_000;
 /** The estimate as Exo draws it: three fields, a button that sends two of them, and the total. */
-export const BLOCKS = [
+export const BLOCKS: readonly NewBlock[] = [
   { ref: "title", type: "text", value: { as: "heading", level: 1 }, words: { "": "Estimate" } },
   input("quantity", "Quantity"),
   input("price", "Unit price"),
@@ -85,6 +86,8 @@ export function exo({ messages }: ModelRequest): Answer {
   return { run: `return await tools.${TOOLS}__insert({ revision: 0, blocks: ${JSON.stringify(BLOCKS)} });` };
 }
 
+/** In the page: what the field labelled `label` holds. */
+const heldBy = (label: string) => `((field) => field?.value ?? field?.innerText ?? "")(person.field(${JSON.stringify(label)}))`;
 /** In the page: whether the field labelled `label` takes letters, which it does once its own text is open. */
 export const takesLetters = (label: string): string =>
   `((one) => one !== undefined && one.disabled !== true && one.readOnly !== true && one.getAttribute('aria-readonly') !== 'true' && one.contentEditable !== 'false')(person.field(${JSON.stringify(label)}))`;
@@ -235,6 +238,8 @@ export interface Estimate {
   received(count: number): Promise<void>;
   /** What the field labelled `label` holds on the open page. */
   field(label: string): Promise<string>;
+  /** Waits for the field labelled `label` to hold `text` on the open page, which has kept letters of its own a moment after they are saved. */
+  fieldHolds(label: string, text: string): Promise<void>;
   /** From the next press on nothing the server answers reaches the open page: its receipt is lost on the way. */
   loseReceipts(): Promise<void>;
   /** From now on no press reaches the server from the open page, until it is loaded anew. */
@@ -468,8 +473,9 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
       }),
       field: (label) => wait(`the field "${label}"`, async () => {
         await opened.browser.wait(`person.field(${JSON.stringify(label)})`);
-        return opened.browser.evaluate<string>(`((field) => field?.value ?? field?.innerText ?? "")(person.field(${JSON.stringify(label)}))`);
+        return opened.browser.evaluate<string>(heldBy(label));
       }),
+      fieldHolds: (label, text) => wait(`the field "${label}" to hold ${JSON.stringify(text)}`, () => opened.browser.wait(`${heldBy(label)} === ${JSON.stringify(text)}`)),
       loseReceipts: () => wait("the page to lose receipts", () => opened.browser.evaluate("window.loseReceipts()")),
       losePresses: () => wait("the page to lose its presses", () => opened.browser.evaluate("window.losePresses()")),
       loseAgain: () => wait("the page's connection to break", () => opened.browser.evaluate("window.loseAgain()")),

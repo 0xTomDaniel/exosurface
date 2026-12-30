@@ -207,11 +207,11 @@ void it("shared-page#acceptance-removed-list, -put-back: Removed shows a block's
   }
 });
 
-void it("words not sent on a line that someone removes are in Removed to be read and copied, and are in their box again once it is back", { skip }, async () => {
+void it("words not sent on a line that someone removes are in Removed to be read and copied, and are in the field again once it is back and its draft is pressed", { skip }, async () => {
   const { quietly, hers, close } = await open();
   try {
     await hers.click("Comment on Tea at five");
-    await hers.boxIs("New comment");
+    await hers.boxIs("Comment on “Tea at five”");
     await hers.type("Green or black?");
     assert.ok((await quietly.act({ do: "remove", ref: "tea" })).ok);
     await hers.click("Removed 1");
@@ -222,7 +222,8 @@ void it("words not sent on a line that someone removes are in Removed to be read
     await hers.wait(`!document.querySelector(".gone") && document.activeElement?.textContent === "Removed 1"`);
     await hers.click("Removed 1");
     await hers.click("Put back: Tea at five");
-    await hers.wait(`document.querySelector(".thread textarea")?.value === "Green or black?"`);
+    await hers.click("Unsent comment on Tea at five");
+    assert.deepEqual(await hers.box(), { pill: "Comment on “Tea at five”", words: "Green or black?", focused: true });
   } finally {
     await close();
   }
@@ -234,7 +235,7 @@ void it("a removed line is listed with the comment and the unsent words of a lin
     await comments.add("one", "tea", "With milk?");
     await hers.marked("tea", "1 new 1");
     await hers.click("Comment on Dinner at eight");
-    await hers.boxIs("New comment");
+    await hers.boxIs("Comment on “Dinner at eight”");
     await hers.type("Which place?");
     for (const ref of ["tea", "dinner"]) assert.ok((await quietly.act({ do: "join", ref, into: "museum" })).ok);
     assert.ok((await quietly.act({ do: "remove", ref: "museum" })).ok);

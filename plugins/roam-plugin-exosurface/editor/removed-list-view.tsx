@@ -4,7 +4,7 @@ import { type SessionId } from "@earendil-works/pi-roam/v1";
 import { useHeld, useMe, usePageSlot } from "@earendil-works/pi-roam/v1/web";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { SurfaceThreads } from "../surface-threads-contract.ts";
-import { shownWords, UnsentSlot } from "../unsent-comments.ts";
+import { repliesOn, shownWords, UnsentSlot } from "../unsent-comments.ts";
 import type { Ref } from "./blocks.ts";
 import { BarButton } from "./exo-more.tsx";
 import { Bubble } from "./comments.tsx";
@@ -32,7 +32,7 @@ export function RemovedList({ session, removed, standing, onPutBack, answers }: 
   const person = me?.kind === "person" ? me.person : null;
   const data = hold.kind === "ready" ? hold.held.data : undefined;
   const entries = useMemo(
-    () => (data === undefined || person === null ? [] : removedEntries({ removed, standing, threads: threadsFrom(data, person), drafts: shownWords(unsent, data.joined) })),
+    () => (data === undefined || person === null ? [] : removedEntries({ removed, standing, threads: threadsFrom(data, person), drafts: shownWords(unsent, data.joined), replies: repliesOn(unsent, data.joined) })),
     [data, person, removed, standing, unsent],
   );
   return entries.length === 0 ? null : <Listed entries={entries} person={person} onPutBack={onPutBack} answers={answers} />;

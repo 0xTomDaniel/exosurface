@@ -61,18 +61,18 @@ void it("shared-page#acceptance-comment-opens, -comment-unread: Exo's comment op
     const before = await focused();
     await exoSays("dinner", "Fish is in.");
     await hers.shows("Cat: Fish?", "Exo: Fish is in.New");
-    assert.deepEqual([await hers.under(), (await hers.box())?.focused, await focused()], [{ after: "dinner", about: ["dinner"] }, false, before]);
+    assert.deepEqual([await hers.under(), await hers.box(), await focused()], [{ after: "dinner", about: ["dinner"] }, null, before]);
     await sleep(1300); // Longer than what is on the screen takes to be read.
     assert.equal(await hers.marks("dinner"), "2 new 1");
     await hers.clickLine("line-3");
-    await hers.boxIs(null);
+    await hers.shows();
     await sleep(700);
     assert.deepEqual([await hers.marks("dinner"), await focused()], ["2 new 1", "line-3"]);
     await exoSays("lunch", "Soup it is.");
     await hers.shows("Cat: Soup?", "Exo: Soup it is.New");
     // Her line stayed where it was, so they opened partly above the screen.
     await hers.browser.evaluate(`document.querySelector(".thread .msg").scrollIntoView()`);
-    await hers.clickBox();
+    await hers.click("Reply");
     await hers.marked("lunch", "2");
     assert.equal(await hers.marks("dinner"), "2 new 1");
   } finally {
@@ -105,7 +105,7 @@ for (const [page, lines] of [["a long page", 40], ["a page too short to scroll",
     for (let n = 0; n < 4; n++) {
       await sleep(1000);
       await hers.type("b");
-      assert.equal(await hers.box(), null, "not while she types");
+      assert.deepEqual(await hers.texts(), [], "not while she types");
     }
     await hers.shows("Cat: Fish?", "Exo: Fish is in.New");
     assert.deepEqual([await focused(), Math.abs((await hers.top("line-3")) - top) < 2, await hers.marks("dinner")], ["line-3", true, "2 new 1"]);

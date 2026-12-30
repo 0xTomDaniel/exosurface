@@ -25,7 +25,7 @@ void it("shared-page#acceptance-comment-receipt: Seen when Exo begins, Done with
       await receipt(hers, "Done in under a minute");
       // What Exo did comes later than the comments and moves the box down (#664): pressed before, the press would miss it.
       await hers.wait(`document.querySelector(".thread")?.innerText.includes("Exo changed 1 block")`);
-      await hers.clickBox();
+      await hers.click("Reply");
       await hers.type("Thanks, ask again");
       await hers.enter();
       await hers.shows("You: Please change it", "Exo: It is 60 now.", "You: Thanks, ask again", "Exo: Two fit.New");
@@ -54,13 +54,13 @@ void it("rule: a comment that failed says why, also after a reload, and Try agai
       await hers.click("Comments on Taxi 80");
       await receipt(hers, failed);
       trip.does.breaks = false;
-      await hers.clickBox();
+      await hers.click("Reply");
       await hers.type("Not sent yet");
       const free = trip.model.hold();
       await hers.browser.evaluate(`(() => { const again = document.querySelector(".thread .failed button"); again.click(); again.click(); })()`);
       await receipt(hers, "Seen");
       await hers.shows("You: Please change it");
-      assert.deepEqual(await hers.box(), { hint: "Reply", words: "Not sent yet", focused: true });
+      assert.deepEqual(await hers.box(), { pill: "Reply to “Please change it”", words: "Not sent yet", focused: true });
       free();
       await receipt(hers, "Done in under a minute");
       await hers.shows("You: Please change it", "Exo: It is 60 now.New");

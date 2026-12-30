@@ -38,8 +38,10 @@ const refsIn = (request: ModelRequest) => viewOf(request)?.sections.map(({ block
 type Says = (cause: string, block: string, text: string, ...answers: (Answer | (() => Promise<Answer>))[]) => Promise<void>;
 /** A request about the whole surface. */
 type Asks = (cause: string, ...answers: (Answer | (() => Promise<Answer>))[]) => Promise<void>;
+/** A request about these blocks, which the person selected. */
+type AsksAbout = (cause: string, about: string[], text: string, ...answers: (Answer | (() => Promise<Answer>))[]) => Promise<void>;
 /** A person who comments, asks and finishes changes on it; each waits until Exo's turn for it is over. */
-async function talking(use: (at: { server: TestServer; session: SessionId; requests: readonly ModelRequest[]; model: ScriptedModel; comment: Says; asks: Asks; finishes: (cause: string, block: string) => Promise<void>; restart: () => Promise<void>; mine: Awaited<ReturnType<typeof clientOf>> }) => Promise<void>) {
+async function talking(use: (at: { server: TestServer; session: SessionId; requests: readonly ModelRequest[]; model: ScriptedModel; comment: Says; asks: Asks; request: AsksAbout; finishes: (cause: string, block: string) => Promise<void>; restart: () => Promise<void>; mine: Awaited<ReturnType<typeof clientOf>> }) => Promise<void>) {
   const next: (Answer | (() => Promise<Answer>))[] = [];
   const model = await scriptedModel(() => { const one = next.shift() ?? { say: "" }; return typeof one === "function" ? one() : one; });
   try {
@@ -61,6 +63,7 @@ async function talking(use: (at: { server: TestServer; session: SessionId; reque
         server, session, requests: model.requests, model, mine,
         comment: (cause, block, text, ...answers) => during(cause, ({ comment }) => comment({ page, cause, message: cause, text, on: { block, thread: cause } }, context), answers),
         asks: (cause, ...answers) => during(cause, ({ request }) => request({ page, cause, text: `About ${cause}`, ref: null }, context), answers),
+        request: (cause, about, text, ...answers) => during(cause, ({ request }) => request({ page, cause, text, ref: null, about }, context), answers),
         finishes: async (cause, block) => {
           const { revision } = await mine.read();
           await during(cause, ({ look }) => look({ page, cause, at: revision, finished: [block] }, context));
@@ -114,6 +117,28 @@ void it("each request ends with the surface as it stands at that step, begins as
     const kept = saved(server, session);
     assert.match(kept, /About three/);
     assert.doesNotMatch(kept, new RegExp(`${MARK}|surface-start|<surface>|<now>|\\\\"index\\\\"`));
+  }));
+
+void it("shared-page#acceptance-ask-on-block: each request of a turn about selected blocks ends with the sections of all of them, as they stand then, and none is saved", () =>
+  talking(async ({ server, session, requests, request, mine }) => {
+    assert.ok((await mine.act(insert("tram", plain, { "": "Tram tickets" }, null, "days"), insert("food", heading, { "": "Food" }), insert("lunch", plain, { "": "Lunch LUNCHWORDS" }))).ok);
+    const step = async (): Promise<Answer> => {
+      assert.ok((await mine.act({ do: "text", ref: "limit", old: "Limit 0", new: "Limit 1" })).ok);
+      return { run: "return 1;" };
+    };
+    await request("three", ["limit", "tram", "lunch"], "Shorten these", step, { run: `const { revision } = await tools.${TOOLS}__read({}); await tools.${TOOLS}__remove({ revision, refs: ["lunch"] });` }, { say: "" });
+    assert.deepEqual(requests.map((one) => viewOf(one)?.sections.map(({ blocks }) => blocks.map(({ words }) => words[""]))), [
+      [["Budget", "Limit 0", "Tram tickets"], ["Food", "Lunch LUNCHWORDS"]],
+      [["Budget", "Limit 1", "Tram tickets"], ["Food", "Lunch LUNCHWORDS"]],
+      // Exo removed the one selected there.
+      [["Budget", "Limit 1", "Tram tickets"]],
+    ]);
+    const kept = saved(server, session);
+    assert.match(kept, /Shorten these/);
+    assert.doesNotMatch(kept, /LUNCHWORDS/);
+    // They are no part of the next one's.
+    await request("one", ["belem"], "And this", { say: "" });
+    assert.deepEqual(viewOf(requests.at(-1) ?? { messages: [] })?.sections.map(({ blocks }) => blocks.map(({ ref }) => ref)), [["days", "belem"]]);
   }));
 
 /** A turn of the session's own chat, or of a build before #740 with `act`. */
@@ -197,6 +222,35 @@ void it("shared-page#acceptance-view-last-worked: asked about the whole surface,
     await restart();
     assert.deepEqual(await seen("after a restart"), [[BUDGET]]);
     assert.doesNotMatch(requests.at(-1)?.view ?? "", /Sintra/);
+  }));
+
+const FOOD = ["food", "lunch"];
+const NOTES = ["notes", "visa"];
+/** Two sections more, after Budget and Days. */
+const twoMore = async (mine: Awaited<ReturnType<typeof clientOf>>) => {
+  assert.ok((await mine.act(insert("food", heading, { "": "Food" }), insert("lunch", plain, { "": "Lunch" }), insert("notes", heading, { "": "Notes" }), insert("visa", plain, { "": "Visa" }))).ok);
+};
+
+void it("shared-page#acceptance-ask-on-block: the view keeps the sections of all selected blocks while Exo changes any of them, and goes to another one that Exo changes", () =>
+  talking(async ({ requests, request, mine }) => {
+    await twoMore(mine);
+    await request("three", ["limit", "belem", "lunch"], "Shorten these", changes("limit", "Limit 0", "Limit"), reads("notes"), changes("lunch", "Lunch", "Eat"), changes("visa", "Visa", "Passport"), reads("days"), changes("belem", "Belem", "Alfama"), DONE);
+    const all = [BUDGET, DAYS, FOOD];
+    // Back at one of the selected, the turn is about all of them again.
+    assert.deepEqual(requests.map(refsIn), [all, all, all, all, [NOTES], [NOTES], all]);
+  }));
+
+void it("shared-page#acceptance-view-last-worked: after a request about selected blocks that Exo answered in words, a question about the whole surface has the sections of all of them", () =>
+  talking(async ({ requests, request, asks, comment, mine }) => {
+    await twoMore(mine);
+    await comment("change", "visa", "Shorter, please", changes("visa", "Visa", "Pass"), DONE);
+    await request("two", ["limit", "lunch"], "Is it enough?", { say: "Yes, it is" }, { say: "Yes, it is" });
+    assert.ok((await mine.act({ do: "remove", ref: "limit" })).ok);
+    await asks("everything");
+    assert.deepEqual(refsIn(requests.at(-1) ?? { messages: [] }), [FOOD], "of those that are still there");
+    await request("again", ["belem", "lunch"], "And these?", { say: "Yes, they are" }, { say: "Yes, they are" });
+    await asks("everything else");
+    assert.deepEqual(refsIn(requests.at(-1) ?? { messages: [] }), [DAYS, FOOD]);
   }));
 
 /** Who changed each marked section since Exo's last turn, by its heading's ref, as the index of the view says. */

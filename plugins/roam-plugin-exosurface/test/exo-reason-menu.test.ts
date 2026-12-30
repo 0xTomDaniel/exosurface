@@ -5,6 +5,7 @@ import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { SurfaceActs } from "../contract.ts";
 import { NARROW } from "../demo/surface-page.ts";
+import type { NewBlock } from "../exo-blocks.ts";
 import { insert, plain } from "./every-kind.ts";
 import { handleOn } from "./moving-hands.ts";
 import { oneServer, skip } from "./one-server.ts";
@@ -17,7 +18,7 @@ void it("the menu of a block Exo added says so, with the reason when it gave one
   const surface = await openSurface([insert("first", plain, { "": "Friday" })], NARROW);
   try {
     const acts = await (await surface.page.server.client(exoOf(surface.session), context)).get(SurfaceActs, { session: surface.session }, context);
-    const block = (ref: string, words: string) => ({ ref, type: "text", value: { as: "plain" }, words: { "": words } });
+    const block = (ref: string, words: string): NewBlock => ({ ref, type: "text", value: { as: "plain" }, words: { "": words } });
     const bob = await clientOf(surface.page.server, await personAt(surface.page.server, "Bob"), surface.session, context, "his page");
     assert.ok((await bob.act(insert("mine", plain, { "": "Pack bags" }))).ok);
     const now = async () => (await surface.exo.read()).revision;

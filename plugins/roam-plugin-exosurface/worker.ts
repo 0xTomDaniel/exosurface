@@ -1,5 +1,5 @@
 // The plugin on a session's worker: Exo's surface tools. Each asks the session's live document on the server, which decides.
-import { agentTool, contribute, defineFacet, invalid, type SessionId, type Static, uuidv7 } from "@earendil-works/pi-roam/v1";
+import { agentTool, type Context, contribute, defineFacet, invalid, type SessionId, type Static, until, uuidv7 } from "@earendil-works/pi-roam/v1";
 import { conversationId } from "@earendil-works/pi-roam/v1/harness";
 import { chord, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import { answered, defineTool, HarnessPlugins, SessionHarness, SessionSettings, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";
@@ -8,10 +8,12 @@ import { SURFACE_TOOLS, SurfaceActs, SurfaceToolsKind } from "./contract.ts";
 import { serveEarlierChatOnWorker } from "./earlier-chat/worker.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
 import { endingExtension, keepSeal, roundIn, sealTask } from "./ending.ts";
+import { serveActivity } from "./exo-activity.ts";
 import { Change, Comment, FoundAndSaid, GUIDE, Insert, listed, LookOrList, Mark, Move, ReadingOrListing, Remove, Replied, Reply, Revised, SAID_LETTERS, SAYS, Search, Value, Write } from "./exo-form.ts";
-import { keptFromExo } from "./home/stays/exo.ts";
+import { isSurface, keptFromExo } from "./home/stays/exo.ts";
 import { seeingModels, serveAsking } from "./naming/worker.ts";
 import { surfacesPlugin } from "./plugin.ts";
+import { showingThings } from "./presenting.ts";
 import { cursorIn, saidWith } from "./said.ts";
 import { present } from "./present.ts";
 import { Asked, ExoSettings, SAYS as SETTINGS_SAYS, Told } from "./settings/contract.ts";
@@ -26,11 +28,14 @@ export default defineFacet((host) => {
   serveConversation(host);
   serveEarlierChatOnWorker(host);
   serveAsking(host);
+  serveActivity(host);
   // A registry is read from an object, so the tools come from one of their own.
   contribute(host, surfacesPlugin.id("tools"), (self) => {
     const runtime = self.registry(WorkerRuntime);
     const settings = self.registry(SessionSettings);
     const main = () => { const now = settings.value; return now?.known === true ? conversationId(now.main) : undefined; };
+    /** `main`, waited for: what is told for the whole conversation is in its first request too. */
+    const mainOnceKnown = async (context: Context) => { await until(settings, (now) => now !== undefined, context); return main(); };
     const seal = sealTask(() => runtime.value.session);
     /** A tool that changes the surface or its threads. Not for subagents: Exo's turn, which a change names, is not known in theirs. */
     const changing = <Asked extends typeof Insert | typeof Change | typeof Remove | typeof Move | typeof Value | typeof Write | typeof Mark | typeof Reply | typeof Comment, Told extends typeof Revised | typeof Replied>(
@@ -60,6 +65,7 @@ export default defineFacet((host) => {
     self.contribute(HarnessPlugins, [
       endingExtension(() => runtime.value.session, main, seal), silenceExtension(() => runtime.value, main, () => harness.value?.durable),
       keptFromExo(() => runtime.value.session), seeingModels, saidSteady, present(surfacesPlugin.id("now"), { ...viewNow(() => runtime.value.session, main) }),
+      showingThings((context) => isSurface(runtime.value.session, context), mainOnceKnown),
     ]);
     switchedTools(self, SurfaceToolsKind, [
       defineTool({

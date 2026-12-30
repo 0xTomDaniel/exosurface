@@ -1,5 +1,6 @@
 // The menu of a block's handle: its frame, the form of what stands in it, and the list of those who put something in it.
 // It opens under the button it belongs to; arrows, Enter, Escape or a press. What an item does is its owner's.
+import { askItems, askSeveral } from "./asking-blocks.ts";
 import type { Ref } from "./blocks.ts";
 import { commentItems } from "./comment-places.ts";
 import { saidOfAdded } from "./exo-reason.ts";
@@ -39,6 +40,8 @@ export interface MenuPage {
   readonly notDone: (why: NotDone) => void;
   /** Opens a new comment on the block. */
   readonly comment: (ref: Ref) => void;
+  /** Opens Exo's field for a request about the selected blocks. */
+  readonly ask: () => void;
   /** Selects the blocks from one to the other. */
   readonly select: (one: Ref, other: Ref) => void;
   /** Chooses the block; the handles tapped then choose more. */
@@ -48,13 +51,13 @@ export interface MenuPage {
 export type MenuPart = (block: MenuBlock, page: MenuPage) => readonly MenuItem[];
 
 /** What the menu holds, from the top. A new part is a line here. */
-const PARTS: readonly MenuPart[] = [commentItems, keepItems, priorityItems, turnItems, duplicateItems, selectItems, moveItems, deleteItems];
+const PARTS: readonly MenuPart[] = [commentItems, askItems, keepItems, priorityItems, turnItems, duplicateItems, selectItems, moveItems, deleteItems];
 export const menuOf = (block: MenuBlock, page: MenuPage): Menu => ({ ...saidOfAdded(block), items: PARTS.flatMap((part) => part(block, page)) });
 
 /** What one part offers for the chosen blocks, which stand beside each other, in reading order: one act for all of them. */
 export type SeveralPart = (chosen: readonly MenuBlock[], page: MenuPage) => readonly MenuItem[];
 /** The same for several chosen blocks. A new part is a line here. */
-const SEVERAL_PARTS: readonly SeveralPart[] = [keepSeveral, prioritySeveral, turnSeveral, duplicateSeveral, moveSeveral, deleteSeveral];
+const SEVERAL_PARTS: readonly SeveralPart[] = [askSeveral, keepSeveral, prioritySeveral, turnSeveral, duplicateSeveral, moveSeveral, deleteSeveral];
 export const itemsOfSeveral: SeveralPart = (chosen, page) => SEVERAL_PARTS.flatMap((part) => part(chosen, page));
 
 export interface BlockMenu {
