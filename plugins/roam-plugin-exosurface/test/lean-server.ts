@@ -15,7 +15,7 @@ import { signedIn } from "./browsers.ts";
  * one or adds to what one declares: Pi Roam would report that in `errors`, on the server or in the page. So some stay that
  * Exosurface does not use either (`backup`, `mcp`, `ports`, `radius`, `shell-env`, `transcript`), and `subagents`, which a test has Exo use.
  */
-const LEFT_OUT: readonly string[] = [
+export const LEFT_OUT: readonly string[] = [
   // Screens of Pi Roam's own, beside Exo's.
   "canvas", "coding", "debug", "home", "html-widgets", "layout", "markdown-documents", "onboarding", "search",
   // What an agent of Pi Roam's is given to work with; Exo works on its surface.

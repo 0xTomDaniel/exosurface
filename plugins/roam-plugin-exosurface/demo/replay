@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Exo with a real model on a made-up surface: `demo/replay agenda --model PROVIDER/MODEL --count FILE --keep FOLDER --ticket KEY`.
+# It asks what a person asked, keeps pictures, blocks, Exo's calls and each request in FOLDER, and says of each check whether it
+# holds. All it takes, and what stops it: demo/replay.ts. It costs requests: each is counted in FILE, over all runs.
+# Needs `just setup`, a headless Chromium (demo/chromium.ts) and the model's provider in ~/.pi/agent/models.json.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+PATH="$(just pinned-path)" # the Node mise.toml pins (justfile)
+echo "replay: node $(node --version)" >&2 # stdout is the demo's result
+node ../roam-page-code/build.ts
+exec demo/in-own-root node --disable-warning=ExperimentalWarning --import ./demo/chromium.ts --import @earendil-works/pi-roam/v1/testing/register \
+  demo/replay.ts "$@"

@@ -16,11 +16,12 @@ import {
 import { AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { builtInPlugin, type KindServer, kindServer, type PagePerson, pluginFacet, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs, SurfacePlace, SurfaceReport } from "../contract.ts";
+import type { NewBlock } from "../exo-blocks.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import facet from "../server.ts";
 
 const by: Source = { kind: "plugin", plugin: surfacesPlugin.name };
-const BUTTON = { ref: "go", type: "button", value: { action: "work_out", sends: [], look: "primary" }, words: { "": "Work it out" } };
+const BUTTON: NewBlock = { ref: "go", type: "button", value: { action: "work_out", sends: [], look: "primary" }, words: { "": "Work it out" } };
 
 let kind: KindServer<typeof AgentKind>;
 let real: Awaited<ReturnType<typeof pluginFacet>>;

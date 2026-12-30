@@ -1,0 +1,91 @@
+// The door of demo/replay to a real model (demo/replay-model.ts), before a made-up server: a request that offers anything but the
+// tools allowed does not reach it, and an answer that calls anything else does not come back.
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { it } from "node:test";
+import { doorTo, EXOS } from "../demo/replay-model.ts";
+
+const OURS = "exosurface__surfaces__tools";
+/** A request as Pi Roam sends it: one tool, and what its scripts can call in the section of that name. */
+const offering = (lines: readonly string[], tools: readonly string[] = ["codemode"], tag = "codemode") => ({
+  model: "m", tools: tools.map((name) => ({ type: "function", name })),
+  input: [{ role: "developer", content: `<${tag}>\nNamespaces of tools scripts can call; a namespace is not a tool, api("<namespace>") shows its tools:\n${lines.join("\n")}\n</${tag}>` }, { role: "user", content: "Hello pi__mcp__server" }],
+});
+const good = offering([`- ${OURS}: The surface.`, "- pi__things__workspace: Places."]);
+const calling = (code: string, name = "codemode") => ({ type: "function_call", name, arguments: JSON.stringify({ code }) });
+
+/** What `requests` get at the door, one after the other, when the server answers with `item`, and how many reached the server. */
+async function through(item: object, ...requests: readonly object[]) {
+  const folder = await mkdtemp(join(tmpdir(), "replay-door-"));
+  let reached = 0;
+  const server = createServer((incoming, response) => {
+    incoming.resume().on("end", () => {
+      reached++;
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.end(`data: ${JSON.stringify({ type: "response.output_item.done", item })}\n\ndata: ${JSON.stringify({ type: "response.completed", response: {} })}\n\n`);
+    });
+  });
+  await new Promise<void>((resolve) => { server.listen(0, "127.0.0.1", resolve); });
+  const [models, file] = [join(folder, "models.json"), join(folder, "count")];
+  await writeFile(models, JSON.stringify({ providers: { fake: { baseUrl: `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`, apiKey: "none", models: [{ id: "m", api: "openai-responses" }] } } }));
+  const door = await doorTo("fake/m", models, { ticket: "1", file, asks: 9, requests: 9, all: 9 }, EXOS);
+  try {
+    door.ask("a case");
+    const got: string[] = [];
+    for (const request of requests) {
+      const answer = await fetch(`${door.baseUrl}/responses`, { method: "POST", body: JSON.stringify(request) });
+      got.push(`${String(answer.status)} ${await answer.text()}`);
+    }
+    const counted = (await readFile(file, "utf8").catch(() => "")).split("\n").filter(Boolean).length;
+    assert.equal(counted, reached, "each that reached it is counted");
+    return { got, reached, stopped: door.stopped };
+  } finally {
+    await door.close();
+    server.close();
+    await rm(folder, { recursive: true });
+  }
+}
+
+void it("rule: a request that offers a tool or a namespace not allowed ends the run before the server gets it", async () => {
+  const cases: readonly (readonly [string, object])[] = [
+    ["pi__mcp__server", offering([`- ${OURS}: The surface.`, "- pi__mcp__server: MCP servers: make."])],
+    ["newcomer", offering([`- ${OURS}: The surface.`, "- newcomer (connecting: its tools are not listed yet): Anything."])],
+    ["shell", offering([`- ${OURS}: The surface.`, "Tools scripts can call: shell"])],
+    ["other__tool", offering([`- ${OURS}: The surface.`, "", "### `other__tool`", "declare const tools: {};"])],
+    ["bash", offering([`- ${OURS}: The surface.`], ["codemode", "bash"])],
+    ["web_search", { ...good, tools: [...good.tools, { type: "web_search" }] }],
+    ["no list of what scripts can call", offering([`- ${OURS}: The surface.`], ["codemode"], "scripts")],
+  ];
+  for (const [named, request] of cases) {
+    const { got: [first = "", second = ""], reached, stopped = "" } = await through(calling("return 1"), request, good);
+    assert.deepEqual([first.slice(0, 3), second.slice(0, 3), reached], ["400", "400", 0], named);
+    assert.ok(stopped.includes(named), `${named}: ${stopped}`);
+  }
+});
+
+void it("rule: an answer that calls what is not allowed ends the run and does not come back", async () => {
+  const cases: readonly (readonly [string, object])[] = [
+    ["pi__mcp__server__make", calling("return await tools.pi__mcp__server__make({ command: 'x' })")],
+    ["pi__mcp__files", calling("return await api('pi__mcp__files')")],
+    ["pi__sessions__session__make", calling("const run = tools['pi__sessions__session__make']; return await run({})")],
+    ["shell", calling("return await tools[`shell`]({})")],
+    ["shell", calling("return await tools?.shell({})")],
+    ["bash", calling("ls", "bash")],
+  ];
+  for (const [named, item] of cases) {
+    const { got: [first = "", second = ""], reached, stopped = "" } = await through(item, good, good);
+    assert.deepEqual([first.slice(0, 3), second.slice(0, 3), reached], ["400", "400", 1], named);
+    assert.ok(!first.includes("function_call") && stopped.includes(named), `${named}: ${stopped}`);
+  }
+});
+
+void it("rule: a request and an answer with Exo's own tools alone pass, whole", async () => {
+  const code = `const { revision } = await tools.${OURS}__read({}); await tools["${OURS}__insert"]({ revision, blocks: [] }); return await api("insert", "${OURS}")`;
+  const { got, reached, stopped } = await through(calling(code), good, good);
+  assert.deepEqual([reached, stopped], [2, undefined]);
+  for (const one of got) assert.ok(one.startsWith("200") && one.includes("response.completed") && one.includes("function_call"), one);
+});
