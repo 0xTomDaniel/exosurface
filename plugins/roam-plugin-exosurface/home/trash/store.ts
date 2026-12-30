@@ -13,8 +13,10 @@
 // What Exo was at stays stopped after Restore (#777). Its acts end as the surface goes to Trash (`StoppedActs`). Pi Roam's own
 // turn and queue can only be stopped once a worker runs again, so a row in `Stops`, saved with the week's begin, has that worker
 // do so first (`worker.ts`). It is a table of its own, as it outlives the record: that goes with the restore, by whomever.
-import { arr, BACKGROUND_CONTEXT, bool, type Context, EpochMs, evolveTable, epochNow, epochPlus, eq, forbidden, invalid, json, lit, method, NO_TIME, nul, nullable, obj, opt, PersonId, PI_WORKSPACE, queries, query, reportError, SessionId, sleep, type Static, str, type Tx, union, until as untilIs, uuidv7, withTicks, Workspace, WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { callerKey, ServerRuntime, SessionAccess } from "@earendil-works/pi-roam/v1/server";
+// Pi Roam starts no worker as it restores, and shows Exo at work for as long as none says otherwise. So each such row is followed
+// from here until its surface is live, whoever restored it, and a worker is started then (`stopOnceLive`).
+import { arr, BACKGROUND_CONTEXT, bool, type Context, EpochMs, evolveTable, epochNow, epochPlus, eq, forbidden, invalid, json, lit, method, NO_TIME, nul, nullable, obj, opt, PersonId, PI_WORKSPACE, queries, query, reportError, SessionId, sleep, type Static, str, type Tx, union, until as untilIs, uuidv7, withCancel, withTicks, Workspace, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { callerKey, Gives, ServerRuntime, SessionAccess } from "@earendil-works/pi-roam/v1/server";
 import { surfacesPlugin } from "../../plugin.ts";
 import type { ServerCtx, ServerHost } from "../../server-host.ts";
 import { PlaceStore } from "../store.ts";
@@ -172,7 +174,9 @@ export function serveTrashStore(host: ServerHost): void {
       // Archived already: no act comes after these.
       await stopActs(session, ctx);
       const isDue = await hadWorker(session, ctx);
-      return change(record, { step: "inForce", stamp, until }, ctx, (tx) => { if (isDue) tx.put(stops, { session, deletion }); });
+      const isOurs = await change(record, { step: "inForce", stamp, until }, ctx, (tx) => { if (isDue) tx.put(stops, { session, deletion }); });
+      if (isDue) follow(session);
+      return isOurs;
     };
     /** Waits until no worker runs that was there before the archive: one that never saw it would go on as if nothing had been. */
     const workerEnded = async (session: SessionId, ctx: Context) => {
@@ -184,9 +188,46 @@ export function serveTrashStore(host: ServerHost): void {
       }
     };
     const isDue = (session: SessionId, ctx: Context) => self.tx(async (tx) => (await tx.get(stops, { session })) !== undefined, ctx);
-    /** Has a worker stop what is due now, so that nothing shows Exo at work. Not waited for: any later start of one does it too. */
-    const stopSoon = (session: SessionId) => {
-      root(async (asServer) => { if (await isDue(session, asServer)) await (await asServer.get(ExoConversation, { session })).free({}, asServer); }, BACKGROUND_CONTEXT).catch(() => undefined);
+    /** Waits until Pi Roam has the surface live again, by whomever; false after `LOOK_MS`, as one that is gone for good never is. */
+    const liveAgain = async (session: SessionId, ctx: Context) => {
+      const { context, cancel } = withCancel(ctx);
+      try {
+        return await runtime.value.host.root(async (asServer) => {
+          // What is archived gives nobody anything, its server neither, until it is restored.
+          const { answers } = await asServer.get(Gives, { workspace: session, callerKey: callerKey({ kind: "server" }) });
+          return Promise.race([untilIs(answers, (given) => given[session] !== undefined, asServer).then(() => true), sleep(LOOK_MS, asServer).then(() => false)]);
+        }, context);
+      } finally {
+        cancel();
+      }
+    };
+    /** Has a worker stop what is due as soon as the surface is live again, so that nothing shows Exo at work; ends when nothing is due. */
+    const stopOnceLive = async (session: SessionId, ctx: Context) => {
+      for (let wait = AGAIN_MS; ; wait = Math.min(2 * wait, LOOK_MS)) {
+        try {
+          do if (!(await isDue(session, ctx))) return;
+          while (!(await liveAgain(session, ctx)));
+          await lookAt(session, ctx);
+          // With a record it was not restored: it is in Trash.
+          const isBack = (await recorded(session, ctx)) === undefined;
+          if (isBack) await root(async (asServer) => { await (await asServer.get(ExoConversation, { session })).free({}, asServer); }, ctx);
+          if (!(await isDue(session, ctx))) return;
+        } catch {
+          ctx.abortSignal?.throwIfAborted();
+        }
+        await sleep(wait, ctx);
+      }
+    };
+    /** Those followed, one after another for a surface: one that ends has not seen the next deletion. */
+    const followed = new Map<SessionId, Promise<void>>();
+    const life = Promise.withResolvers<Context>();
+    const follow = (session: SessionId) => {
+      const mine = (followed.get(session) ?? Promise.resolve())
+        .then(async () => stopOnceLive(session, await life.promise))
+        // The server stops: all that is due is followed again when it is back.
+        .catch(() => undefined)
+        .finally(() => { if (followed.get(session) === mine) followed.delete(session); });
+      followed.set(session, mine);
     };
 
     /**
@@ -217,7 +258,6 @@ export function serveTrashStore(host: ServerHost): void {
         }
       }
       await change(record, "drop", ctx);
-      if (!record.wasArchived) stopSoon(record.session);
       return "live";
     };
 
@@ -298,6 +338,15 @@ export function serveTrashStore(host: ServerHost): void {
       return found;
     };
     self.onLive(async (ctx: ServerCtx) => {
+      life.resolve(ctx);
+      const due = await self.tx(async (tx) => {
+        const all: SessionId[] = [];
+        for await (const { session } of tx.rows(stops, query(Stops))) all.push(session);
+        return all;
+      }, ctx);
+      due.forEach(follow);
+    });
+    self.onLive(async (ctx: ServerCtx) => {
       for (let again = AGAIN_MS; ; ) {
         let isTold = true;
         for (const { session } of await everyOne(ctx)) isTold = (await lookAt(session, ctx)) && isTold;
@@ -333,6 +382,7 @@ export function serveTrashStore(host: ServerHost): void {
               if (isDue) tx.put(stops, { session, deletion: record.deletion });
               return Promise.resolve(null);
             }, ctx);
+            if (isDue) follow(session);
             return { deletion: record.deletion, until };
           }
           const readers = await readersOf(session, ctx);
