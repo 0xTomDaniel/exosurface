@@ -191,7 +191,7 @@ export const threadWritten = (before: readonly Message[], others: readonly Messa
 const PARTS =
   "An answer holds one part of what is long: while `next` is not null there is more, so ask the same again with `after` set to it. `changed`: the surface changed since the first part, so what you read of it may be old; `revision` stays the first part's.";
 const REVISION = "`revision` is that of the answer that gave you the blocks you name here, the `<surface>` at the end of the request, a read or your own change, not of your latest answer and never of a search; the lowest when they are several, 0 on an empty surface.";
-const ANSWERS = "`answers`: with several acts in your turn, the `act` in the `surface-act` of the one this is for; the first that is not over when left out.";
+const ANSWERS = "`answers`: the `act` of the `surface-act` this is for. Needed while more than one act of your turn is open; another may join while you work.";
 const WHY = "`why`: a few words for the person, at most 100 letters, when the reason is not plain from the change itself.";
 const REFUSED = "One that is kept, gone or changed by someone since is refused, and then nothing is changed: read it anew, with read({from: ref}), for its words and a new `revision`.";
 /** What Exo is told of each tool. */

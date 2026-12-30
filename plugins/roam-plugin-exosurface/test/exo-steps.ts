@@ -13,7 +13,7 @@ import { storedAct } from "./stored.ts";
 import { clientOf, personAt, startServer } from "./support.ts";
 
 /** What a person can do for Exo to hear of. */
-export const KINDS = ["look", "comment", "request", "press"] as const;
+export const KINDS = ["look", "comment", "request", "selection", "press"] as const;
 export type Kind = (typeof KINDS)[number];
 
 /** Exo reads the surface: a step that changes nothing. */
@@ -70,6 +70,7 @@ export async function exoInSteps() {
         },
         comment: (cause) => comment({ ...by(cause), message: `m ${cause}`, text: `About ${cause}`, on: { block: "lunch", thread: `t ${cause}` } }, context),
         request: (cause) => request({ ...by(cause), text: `Please do ${cause}`, ref: "tram" }, context),
+        selection: (cause) => request({ ...by(cause), text: `Please do ${cause}`, ref: null, about: ["museum", "dinner"] }, context),
         press: (cause) => press({ ...by(cause), ref: "go" }, context),
       };
       const has = async (cause: string) => {

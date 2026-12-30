@@ -91,7 +91,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
         if (caller.kind === "worker" && ref !== undefined) cursors?.read(session, ref);
       };
       /** Those of a turn's acts that are not over. One that is alone is not looked up. */
-      const openOf = async (causes: readonly CauseId[] = [], ctx: Parameters<typeof surfaces.save>[2]): Promise<readonly Pick<Dispatch, "cause" | "kind" | "ref">[]> => {
+      const openOf = async (causes: readonly CauseId[] = [], ctx: Parameters<typeof surfaces.save>[2]): Promise<readonly Pick<Dispatch, "cause" | "kind" | "ref" | "about">[]> => {
         if (causes.length < 2) return [];
         const open = await surfaces.save({ session }, () => mayEdit.value, ctx, (tx, { dispatches }) => dispatches.openOf(tx, session, causes));
         return open.ok ? open.value : [];
@@ -543,8 +543,8 @@ function actNamed(named: string, causes: readonly CauseId[]): CauseId {
   throw invalid("args", `Nothing was changed: ${JSON.stringify(named)} is no act of this turn. \`answers\` is the \`act\` in a \`surface-act\` of this turn${causes.length === 0 ? ", which has none: leave it out" : `: ${causes.join(", ")}`}.`);
 }
 /** Why a change that names no act is refused, with all that Exo needs to send it again. */
-const severalOpen = (open: readonly Pick<Dispatch, "cause" | "kind" | "ref">[]): string =>
-  `Nothing was changed: several acts of this turn are open. Send it again with the one it is for in \`answers\`: ${open.map(({ cause, kind, ref }) => `${JSON.stringify(cause)} (${kind}, ${ref ?? "the whole surface"})`).join(", ")}.`;
+const severalOpen = (open: readonly Pick<Dispatch, "cause" | "kind" | "ref" | "about">[]): string =>
+  `Nothing was changed: several acts of this turn are open. Send it again with the one it is for in \`answers\`: ${open.map(({ cause, kind, ref, about }) => `${JSON.stringify(cause)} (${kind}, ${about?.join(" and ") ?? ref ?? "the whole surface"})`).join(", ")}.`;
 
 /** What was read, or the reason alone as the error Exo gets. */
 function answered<T extends { readonly ok: true } | { readonly ok: false; readonly reason: string }>(told: T): Found<T> {

@@ -93,7 +93,8 @@ void it("roam-page-turns#acceptance-queued-pages, acceptance-answer-here: takes 
     assert.match((dataIn(words, "surface") as { answer: string }).answer, /sees only the surface.*end the turn without any words/);
     assert.doesNotMatch(actIn(words), /sees only the surface/, "never as the person's own words");
   }
-  assert.deepEqual(turns.map(sectionsIn), [[["costs", "costs", "budget"]], [["days", "days", "itinerary", "go"]], [["costs", "costs", "budget"]]]);
+  // The second comment joined the round of the first: Exo is shown what both are about.
+  assert.deepEqual(turns.map(sectionsIn), [[["costs", "costs", "budget"]], [["costs", "costs", "budget"], ["days", "days", "itinerary", "go"]], [["costs", "costs", "budget"]]]);
   assert.ok(turns[0]?.includes(`<sender kind="person" person="${ann.person}"`) && turns[0].includes("Too <much>"), turns[0]);
   const { messages, undelivered } = await kept();
   assert.deepEqual(messages.filter((line) => line.startsWith("t-budget")), [

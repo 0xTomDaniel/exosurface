@@ -10,7 +10,7 @@ let exo: Awaited<ReturnType<typeof exoInSteps>>;
 before(async () => { exo = await exoInSteps(); });
 after(() => exo.close());
 
-void it("roam-page-turns#acceptance-queued-pages: an edit, a comment, a request and a press sent while Exo is between two steps are each in its next request, and end as acts of their own", async () => {
+void it("roam-page-turns#acceptance-queued-pages: an edit, a comment, a request, one about selected blocks and a press sent while Exo is between two steps are each in its next request, and end as acts of their own", async () => {
   const next: Partial<Record<Kind, unknown>> = {};
   const last: Partial<Record<Kind, unknown>> = {};
   for (const kind of KINDS) {
@@ -30,7 +30,7 @@ void it("roam-page-turns#acceptance-queued-pages: an edit, a comment, a request 
   assert.deepEqual(next, each(["first", "second"]), "the acts in the request after the step");
 });
 
-void it("roam-page-turns#acceptance-queued-pages: an edit, a comment, a request and a press sent during Exo's last answer each begin a round of their own, once", async () => {
+void it("roam-page-turns#acceptance-queued-pages: an edit, a comment, a request, one about selected blocks and a press sent during Exo's last answer each begin a round of their own, once", async () => {
   const seen: Partial<Record<Kind, unknown>> = {};
   for (const kind of KINDS) {
     const surface = await exo.surface();
@@ -61,19 +61,41 @@ const responses = async ({ document }: Surface, ref: string) => {
   return Object.fromEntries(told.responses.map(({ cause, blocks, comments }) => [cause, [...blocks.map((block) => block.ref), ...comments.map(({ text }) => text)]]));
 };
 
-void it("roam-page-turns#acceptance-at-work: an act that joins Exo's round is shown as at work while Exo works on it", async () => {
+void it("roam-page-turns#acceptance-at-work: a comment and then a finished change, made between two steps, are both in Exo's next request, once each and in that order; Exo is shown at work on them, and each ends by itself", async () => {
   const surface = await exo.surface();
   await surface.act("request", "first");
   const one = await surface.step();
   await surface.act("comment", "second");
+  await surface.act("look", "third");
   one.answer(reads);
   const two = await surface.step();
-  await surface.report.hears("Exo at work on both", () => surface.states()["first"] === "taken" && surface.states()["second"] === "taken");
-  two.answer(ends);
-  await surface.ended("first", "second");
+  assert.deepEqual(two.acts, ["first", "second", "third"]);
+  await surface.report.hears("Exo at work on all three", () => ["first", "second", "third"].every((cause) => surface.states()[cause] === "taken"));
+  two.answer(replies("t second", "Answer to second"));
+  (await surface.step()).answer(changes("tram", "one", "for first", "first"));
+  (await surface.step()).answer(ends);
+  assert.deepEqual(await surface.ended("first", "second", "third"), { first: "done", second: "answered", third: "nothingToAdd" });
 });
 
-void it("shared-page#acceptance-steer: a reply that joins after Exo answered its thread is not answered by that answer", async () => {
+void it("shared-page#acceptance-steer: a correction made while Exo is at a draft of several lines is in the finished draft with all that was asked for first, and its comment has its own response", async () => {
+  const surface = await exo.surface();
+  await surface.act("request", "first");
+  (await surface.step()).answer(changes("museum", "one", "drafted", "first"));
+  const two = await surface.step();
+  await surface.act("comment", "second"); // On lunch, which is not drafted yet.
+  two.answer(changes("tram", "one", "drafted", "first"));
+  const three = await surface.step();
+  assert.deepEqual(three.acts, ["first", "second"]);
+  three.answer(changes("lunch", "one", "corrected", "second"));
+  (await surface.step()).answer(changes("dinner", "one", "drafted", "first"));
+  (await surface.step()).answer(ends);
+  assert.deepEqual(await surface.ended("first", "second"), { first: "done", second: "done" });
+  const words = Object.fromEntries((await surface.page.read()).blocks.map((block) => [block.ref, block.words[""]]));
+  assert.deepEqual(["museum", "lunch", "tram", "dinner"].map((ref) => words[ref]), ["museum drafted", "lunch corrected", "tram drafted", "dinner drafted"]);
+  assert.deepEqual(await responses(surface, "lunch"), { second: ["lunch"] });
+});
+
+void it("rule: a reply that joins after Exo answered its thread is not answered by that answer", async () => {
   const surface = await exo.surface();
   await surface.act("comment", "first");
   (await surface.step()).answer(replies("t first", "Answer to first"));
@@ -123,6 +145,31 @@ void it("shared-page#acceptance-two-responses: a change that names no act while 
   await surface.page.act({ do: "undo", rounds: response.rounds, refs: response.blocks.map(({ ref }) => ref), cause: response.cause });
   const words = Object.fromEntries((await surface.page.read()).blocks.map((block) => [block.ref, block.words[""]]));
   assert.deepEqual([words["museum"], words["dinner"]], ["museum one", "dinner for second"]);
+});
+
+void it("shared-page#acceptance-two-responses: a request about two selected blocks that joins Exo's round is one act, with one end and one undo, and no comment", async () => {
+  const surface = await exo.surface();
+  await surface.act("comment", "first");
+  (await surface.step()).answer(changes("tram", "one", "for first"));
+  const two = await surface.step();
+  await surface.act("selection", "second");
+  two.answer(reads);
+  const joined = await surface.step();
+  assert.deepEqual(joined.acts, ["first", "second"]);
+  joined.answer(changes("museum", "one", "for second"));
+  const refused = await surface.step();
+  assert.match(refused.words.findLast((one) => one.includes("Nothing was changed")) ?? "", /request, museum and dinner/);
+  refused.answer(changes("museum", "one", "for second", "second"));
+  (await surface.step()).answer(changes("dinner", "one", "for second", "second"));
+  (await surface.step()).answer(ends);
+  assert.deepEqual(await surface.ended("first", "second"), { first: "done", second: "done" });
+  const { responses: told = [] } = await surface.page.round();
+  assert.deepEqual(told.map(({ cause, blocks, comments }) => [cause, blocks.map(({ ref }) => ref), comments]), [["first", ["tram"], []], ["second", ["museum", "dinner"], []]]);
+  const response = told[1];
+  assert.ok(response);
+  await surface.page.act({ do: "undo", rounds: response.rounds, refs: response.blocks.map(({ ref }) => ref), cause: response.cause });
+  const words = Object.fromEntries((await surface.page.read()).blocks.map((block) => [block.ref, block.words[""]]));
+  assert.deepEqual([words["museum"], words["dinner"], words["tram"]], ["museum one", "dinner one", "tram for first"]);
 });
 
 void it("keeps Exo's words for the act they were for when Exo then changes the surface for one that joined", async () => {

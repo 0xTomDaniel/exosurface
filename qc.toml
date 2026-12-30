@@ -676,6 +676,12 @@ browser = true
 covers = ["plugins/roam-plugin-exosurface/dispatch.ts", "plugins/roam-plugin-exosurface/acts.ts", "plugins/roam-plugin-exosurface/worker.ts", "plugins/roam-plugin-exosurface/view-now.ts", "plugins/roam-plugin-exosurface/present.ts", "plugins/roam-plugin-exosurface/threads-store.ts", "plugins/roam-plugin-exosurface/surface-comments.tsx", "plugins/roam-plugin-exosurface/surface-view.tsx"]
 tests = ["plugins/roam-plugin-exosurface/test/queue.test.ts", "plugins/roam-plugin-exosurface/test/comment.test.ts"]
 
+# Nothing of it is on a screen, so the demo is the test of that name.
+[demo."roam-page-turns#acceptance-at-work"]
+command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 ROAM_TEST_ARGS="--test-name-pattern=^roam-page-turns.acceptance-at-work test/steering.test.ts" pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true test'
+covers = ["plugins/roam-plugin-exosurface/dispatch.ts", "plugins/roam-plugin-exosurface/acts.ts", "plugins/roam-plugin-exosurface/turns.ts", "plugins/roam-plugin-exosurface/ending.ts"]
+tests = ["plugins/roam-plugin-exosurface/test/steering.test.ts"]
+
 [demo."roam-page-turns#acceptance-answer-here"]
 command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/surface" answers'
 browser = true
@@ -1343,6 +1349,12 @@ command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR
 browser = true
 covers = ["plugins/roam-plugin-exosurface/editor/playing.ts", "plugins/roam-plugin-exosurface/editor/live-page.ts"]
 tests = ["plugins/roam-plugin-exosurface/test/words-play.test.ts"]
+
+[demo."shared-page#acceptance-steer"]
+command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/surface-turns" steer'
+browser = true
+covers = ["plugins/roam-plugin-exosurface/dispatch.ts", "plugins/roam-plugin-exosurface/acts.ts", "plugins/roam-plugin-exosurface/turns.ts", "plugins/roam-plugin-exosurface/ending.ts", "plugins/roam-plugin-exosurface/surface-comments.tsx", "plugins/roam-plugin-exosurface/surface-view.tsx"]
+tests = ["plugins/roam-plugin-exosurface/test/steering.test.ts"]
 
 [demo."shared-page#acceptance-two-responses"]
 command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/surface" responses'

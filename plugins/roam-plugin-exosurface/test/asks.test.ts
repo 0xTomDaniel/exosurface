@@ -613,6 +613,7 @@ void it("rule: a no to what another act asked, or a turn that began by itself, s
   const [start, asks, three] = [held(runs("true")), held(runs("touch booking.txt")), held()];
   roam.plays(session, start.waits, asks.waits, three.waits);
   await window.press("Book it");
+  await click("Comments on Hotel: two");
   await sends("And this?");
   await told("Sent");
   start.go();
