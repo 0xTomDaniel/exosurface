@@ -92,10 +92,10 @@ export const runs = (command: string): Answer => ({ run: `return await tools.bas
 export const asksSignIn = (server: string): Answer => ({ run: `return await tools.pi__mcp__server__ask_sign_in({ server: ${JSON.stringify(server)}, why: "To look for you" });` });
 /** Exo takes back what it asked. */
 export const takesBack = (request: string): Answer => ({ run: `return await tools.pi__things__workspace__withdraw({ request: ${JSON.stringify(request)} });` });
-/** Exo writes `now` in the block `ref`. */
-export const writes = (ref: string, now: string): Answer => ({ run: `const { revision, section } = await tools.${TOOLS}__read({ ref: "${ref}" });
+/** Exo writes `now` in the block `ref`, for the act `answers` when it names one. */
+export const writes = (ref: string, now: string, answers?: string): Answer => ({ run: `const { revision, section } = await tools.${TOOLS}__read({ ref: "${ref}" });
 const old = section.blocks.find((one) => one.ref === "${ref}").words[""];
-return await tools.${TOOLS}__change({ revision, edits: [{ ref: "${ref}", old, new: ${JSON.stringify(now)} }] });` });
+return await tools.${TOOLS}__change({ revision, edits: [{ ref: "${ref}", old, new: ${JSON.stringify(now)} }]${answers === undefined ? "" : `, answers: ${JSON.stringify(answers)}`} });` });
 
 /** The words of Exo's bar. */
 const SAYS = `document.querySelector(".exo-bar [role=status]")?.textContent`;

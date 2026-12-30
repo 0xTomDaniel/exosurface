@@ -16,6 +16,7 @@ import { line } from "./folding-hands.ts";
 import { wholeServer } from "./lean-server.ts";
 import { skip } from "./one-server.ts";
 import { makeSession, placeAndSession, put, RoamWindow, setModel, setStartApp } from "./support/roam-window.ts";
+import { storedActs } from "./stored.ts";
 import { clientOf, exoOf } from "./support.ts";
 import { versionsOn } from "./versions-hands.ts";
 import { done, versionsPage } from "./versions-page.ts";
@@ -103,10 +104,12 @@ async function surface() {
   const session = await made();
   return { session, ...(await seenBy(roam.tom, session)) };
 }
+/** The acts of `session` that were sent, the oldest first. */
+const actsOf = (session: SessionId) => storedActs(roam?.server.dataDir ?? "", session).map(({ cause }) => cause);
 /** What Exo does only once it is let. */
-function held(answer: Answer) {
+function held(answer?: Answer) {
   const { promise, resolve } = Promise.withResolvers<Answer>();
-  return { waits: promise, go: () => { resolve(answer); } };
+  return { waits: promise, go: (now = answer) => { if (now !== undefined) resolve(now); } };
 }
 /** Every line of the bar from the next load on, as it is drawn: a line of no words is one too. */
 const LINES_OF_BAR = `(() => { const said = window.barSaid = []; const look = () => { const bar = document.querySelector(".exo-bar"); if (!bar) return; const now = bar.querySelector("[role=status]")?.textContent ?? ""; if (said.at(-1) !== now) said.push(now); }; new MutationObserver(look).observe(document, { subtree: true, childList: true, characterData: true }); })()`;
@@ -159,12 +162,14 @@ for (const [what, asks, answers] of [
 void it("rule: the bar says what a command that waits asks, to a screen reader too and after a reload; the sheet has it whole, and says that the next act waits", { skip }, async () => {
   const { session, window, browser, says, open, press, closed, sheet, reload } = await surface();
   const command = `touch ${"a-long-made-up-name-".repeat(6)}end.txt`;
-  roam?.plays(session, runs(command), writes("hotel", "Hotel: booked"));
+  const books = held();
+  roam?.plays(session, runs(command), books.waits);
   await window.press("Book it");
   const words = `Exo asks you: Run: ${command}`;
   await says(words);
   await window.press("Find a table");
   await says(`${words} · 1 more request waits its turn.`);
+  books.go(writes("hotel", "Hotel: booked", actsOf(session)[0]));
   const names = async () => ((await browser.call("Accessibility.getFullAXTree")) as { nodes: readonly { role?: { value: string }; name?: { value: string } }[] }).nodes.flatMap(({ role, name }) => (role?.value === "button" ? [name?.value] : []));
   assert.ok((await names()).includes(`${words} · 1 more request waits its turn.`), "the button says what it asks");
   await reload();
@@ -573,12 +578,13 @@ void it("rule: a no to what another act asked, or a turn that began by itself, s
   assert.ok(roam);
   const { session, window, browser, click, sends, answers, told, toldAlone, says, rests } = await commenting();
   const RUN = "Run: touch booking.txt";
-  const first = held(runs("touch booking.txt"));
-  roam.plays(session, first.waits, { say: "" }, writes("hotel", "Hotel: one"));
+  const [first, one] = [held(runs("touch booking.txt")), held()];
+  roam.plays(session, first.waits, one.waits);
   await window.press("Book it");
   await click("Comment on Hotel: none yet");
   await sends("Which one?");
   await told("Sent");
+  one.go(writes("hotel", "Hotel: one", actsOf(session).at(-1)));
   first.go();
   await says(`Exo asks you: ${RUN} · 1 more request waits its turn.`);
   await answers("No", "Hotel: one");
@@ -590,13 +596,28 @@ void it("rule: a no to what another act asked, or a turn that began by itself, s
   await says("Exo asks you: Sign in to boats");
   await rests();
   const itself = held(runs("touch booking.txt"));
-  roam.plays(session, itself.waits, { say: "" }, writes("hotel", "Hotel: two"));
+  roam.plays(session, itself.waits, writes("hotel", "Hotel: two"));
   await answers("Sign in", "Hotel: one");
   await sends("Another?");
   await told("Sent");
   itself.go();
   await says(`Exo asks you: ${RUN}`);
   await answers("No", "Hotel: two");
+  await toldAlone("Done in under a minute");
+  await rests();
+
+  // It joins the turn before the question: which of the two asked is not known.
+  const [start, asks, three] = [held(runs("true")), held(runs("touch booking.txt")), held()];
+  roam.plays(session, start.waits, asks.waits, three.waits);
+  await window.press("Book it");
+  await sends("And this?");
+  await told("Sent");
+  start.go();
+  await told("Seen");
+  three.go(writes("hotel", "Hotel: three", actsOf(session).at(-1)));
+  asks.go();
+  await says(`Exo asks you: ${RUN}`);
+  await answers("No", "Hotel: three");
   await toldAlone("Done in under a minute");
   assert.deepEqual([browser.errors, roam.server.errors], [[], []]);
 });

@@ -23,7 +23,7 @@ after(() => turns.close());
 
 const comments = (ref: string, text: string, answers?: string) => `return await tools.${TOOLS}__comment(${JSON.stringify({ ref, text, answers })});`;
 const replies = (thread: string, text: string) => `return await tools.${TOOLS}__reply(${JSON.stringify({ thread, text })});`;
-const changes = (ref: string, old: string, to: string) => `const { revision } = await tools.${TOOLS}__read({}); return await tools.${TOOLS}__change({ revision, edits: [${JSON.stringify({ ref, old, new: to })}] });`;
+const changes = (ref: string, old: string, to: string, answers?: string) => `const { revision } = await tools.${TOOLS}__read({}); return await tools.${TOOLS}__change({ revision, edits: [${JSON.stringify({ ref, old, new: to })}]${answers === undefined ? "" : `, answers: ${JSON.stringify(answers)}`} });`;
 
 /** Exo marks lines, all in one call. */
 const marks = (...its: readonly object[]) => `const { revision } = await tools.${TOOLS}__read({}); return await tools.${TOOLS}__mark(${JSON.stringify({ marks: its }).replace("{", "{ revision, ")});`;
@@ -46,7 +46,7 @@ async function trip(name: string) {
       assert.ok(told.ok);
       return told;
     },
-    /** Someone comments while Exo works: it has the comment in its next round, with the others that came. */
+    /** Someone comments while Exo works: it has the comment at its next step, with the others that came. */
     meanwhile: async (cause: string, text: string, block: string) => {
       const { comment } = await acts();
       assert.deepEqual(await comment({ cause, page: "a page", message: `m ${cause}`, text, on: { block, thread: `t ${cause}` } }, context), { ok: true });
@@ -114,7 +114,7 @@ void it("acceptance: a round tells and takes back every response of its own, als
     await meanwhile("far", "Is it far?", "tram");
     await meanwhile("thanks", "Good", "bags");
     return "return {};";
-  }, { say: "" }, changes("museum", "nine", "ten"), comments("bags", "Take water.", "far"), replies("t thanks", "You are welcome."));
+  }, changes("museum", "nine", "ten", "ten"), comments("bags", "Take water.", "far"), replies("t thanks", "You are welcome."));
   const asked = ["Hello", "Ten is better", "Is it far?", "Good"];
   await written(...asked, "Take water.", "You are welcome.");
   const told = await round();

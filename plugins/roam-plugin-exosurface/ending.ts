@@ -57,8 +57,8 @@ type CheckpointOf<Name extends keyof typeof KEPT> = Static<(typeof KEPT)[Name]["
 
 /** What Exo's turns end with, for every conversation of `session`. */
 export function endingExtension(session: () => SessionId, seal: ReturnType<typeof sealTask>): Extension {
-  /** The newest round whose begin the server has kept. */
-  let begun: number | undefined;
+  /** The newest round whose begin the server has kept, with the number of its acts: one that goes on after its end may get more. */
+  let begun: string | undefined;
   /** What is told outside a task, one after the other. */
   let telling: Promise<unknown> = Promise.resolve();
 
@@ -122,9 +122,10 @@ export function endingExtension(session: () => SessionId, seal: ReturnType<typeo
         // Told at each request until it is kept. Exo waits for none of it, and the end counts without it.
         beforeRequest: async (_request, api, context) => {
           const { round, causes } = await roundOf(api, context);
-          if (round === undefined || causes.length === 0 || begun === round) return undefined;
+          const now = `${String(round)} ${String(causes.length)}`;
+          if (round === undefined || causes.length === 0 || begun === now) return undefined;
           telling = telling.then(async () => {
-            if (begun !== round && (await tell(session(), (acts, ctx) => acts.began({ causes }, ctx), context))?.kept === true) begun = round;
+            if (begun !== now && (await tell(session(), (acts, ctx) => acts.began({ causes }, ctx), context))?.kept === true) begun = now;
           }).catch(untold("begin", context));
           return undefined;
         },
@@ -302,7 +303,7 @@ async function causesIn(api: Pick<HookApi, "entries">, first: EntryId, last: Ent
   return causes;
 }
 
-/** The round under way: its name, the acts it answers, and whether Exo was sent back in it already. */
+/** The round under way: its name, the acts it answers, and whether Exo was sent back in it already since the newest of them came. */
 async function roundOf(api: HookApi, context: Context): Promise<{ round?: number; causes: CauseId[]; told: boolean }> {
   const round = (await api.snapshot(LiveDoc, api.conversationId, context))?.run?.first;
   const causes: CauseId[] = [];
@@ -311,7 +312,7 @@ async function roundOf(api: HookApi, context: Context): Promise<{ round?: number
   for await (const entry of entriesOf((next) => api.entries({ minEntryId: round, order: "ascending" }, 100, next, context))) {
     const cause = causeOf(entry);
     if (cause !== undefined) causes.push(cause);
-    told ||= isCorrection(entry);
+    told = cause === undefined && (told || isCorrection(entry));
   }
   return { round, causes, told };
 }

@@ -85,7 +85,7 @@ export type Failed = "broke" | "undelivered" | "noAccess" | "notStarted";
 const became = {
   /** Exo began the turn that answers it. */
   begun: bool(),
-  /** Exo changed the surface and named this act for it: the one Exo said, else its turn's first open one (acts.ts). */
+  /** Exo changed the surface and named this act for it: the one Exo said, else its turn's only open one (acts.ts). */
   changed: bool(),
   endedAt: opt(EpochMs),
   end: opt(str<End>()),
@@ -174,6 +174,11 @@ const lineIn = (data: string): string | null => {
 };
 /** An act Exo changed the surface for: whose it was, and the line and thread it was about. */
 export type Changer = Pick<Dispatch, "cause" | "kind" | "name" | "ref" | "thread" | "savedAt">;
+/** What the rows of Exo's words outside the surface (turns.ts) need of an act. */
+export interface KeptAct {
+  readonly act: OpenAct;
+  readonly changed: boolean;
+}
 type Act = Pick<Dispatch, "session" | "cause" | "kind" | "person" | "name">;
 /** `again`: the words `text` begins with, when the person asks once more what they asked before. */
 export type Asked = Pick<Dispatch, "ref" | "thread" | "text" | "said"> & { readonly again?: string };
@@ -289,10 +294,10 @@ export function dispatchesOf(self: RowStore) {
   };
   return {
     kept,
-    /** An act as Exo is told it, for a cause that was kept. */
-    actOf: async (tx: Tx, session: SessionId, cause: CauseId): Promise<OpenAct | undefined> => {
+    /** An act as Exo is told it, for a cause that was kept, and whether Exo `changed` the surface for it. */
+    actOf: async (tx: Tx, session: SessionId, cause: CauseId): Promise<KeptAct | undefined> => {
       const row = await tx.get(rows, { session, cause });
-      return row && { kind: row.kind, ref: row.ref, ...(row.thread !== undefined && { thread: row.thread }) };
+      return row && { act: { kind: row.kind, ref: row.ref, ...(row.thread !== undefined && { thread: row.thread }) }, changed: row.changed };
     },
     /** The acts Exo changed the surface for, or that `commented` names, the oldest first: of `causes`, else every one of the session. */
     changedFor: async (tx: Tx, session: SessionId, commented: ReadonlySet<string>, causes?: readonly CauseId[]): Promise<Changer[]> => {
@@ -340,8 +345,8 @@ export function dispatchesOf(self: RowStore) {
     goOn: async (tx: Tx, session: SessionId): Promise<void> => {
       if ((await accepted(tx, session)).length > 0) tx.start(watching, { session }, { key: session });
     },
-    /** The first of a turn's acts that is not over: a change that names none is for it. */
-    firstOpen: async (tx: Tx, session: SessionId, causes: readonly CauseId[]): Promise<CauseId | undefined> => (await openOf(tx, session, causes))[0]?.cause,
+    /** Those of a turn's acts that are not over, in the order Exo got them. */
+    openOf,
     /** Refuses what Exo does for an act that is over, in the save that would keep it: a turn whose worker died at every start may be taken up again after its act was told as failed and tried again. */
     stillOn: async (tx: Tx, session: SessionId, cause: CauseId): Promise<void> => {
       if ((await tx.get(rows, { session, cause }))?.endedAt !== undefined) throw invalid("args", "Nothing was changed: this turn is over. End it now, without any words.");
@@ -472,7 +477,7 @@ async function start(
     const control = await root.get(SessionControl, { session });
     const entry = { kind: ActEntry.kind, data: { cause } satisfies Static<typeof ActData> };
     const author = kind === "edit" ? ({ kind: "plugin", plugin: surfacesPlugin.name, name: "Exosurface" } as const) : ({ kind: "person", person, name } as const);
-    await control.send({ text, author, entry, requestId: cause, whenBusy: "followUp" }, root);
+    await control.send({ text, author, entry, requestId: cause, whenBusy: "steer" }, root);
   }, context);
 }
 
@@ -596,7 +601,7 @@ function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: Session
       const next = await acts.next();
       if (next === undefined || next === wentOn) return false; // Asked twice for one, Pi Roam starts nothing.
       const author = { kind: "plugin", plugin: surfacesPlugin.name, name: "Exosurface" } as const;
-      await to.send({ text: GO_ON, author, requestId: `go on: ${next}`, whenBusy: "followUp" }, root);
+      await to.send({ text: GO_ON, author, requestId: `go on: ${next}`, whenBusy: "steer" }, root);
       wentOn = next;
       return true;
     };

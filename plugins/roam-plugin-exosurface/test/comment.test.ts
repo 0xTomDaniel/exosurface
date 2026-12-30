@@ -244,9 +244,9 @@ void it("sends Exo back once for the comment it answered outside, names that one
   assert.deepEqual(undelivered, []);
 });
 
-void it("keeps the words when the comment has no answer after the correction either", async () => {
+void it("keeps the words for the comment that has no answer after the correction either, and for no other", async () => {
   const { undelivered } = await oneOfTwo(onDays, () => ({ say: "Outside again." }));
-  assert.deepEqual(undelivered.map(({ causes, text }) => ({ causes, text })), [{ causes: ["one", "two"], text: "Outside again." }]);
+  assert.deepEqual(undelivered.map(({ causes, text }) => ({ causes, text })), [{ causes: ["two"], text: "Outside again." }]);
 });
 
 void it("does not take a reply to a comment for the answer of a press in the same turn", async () => {
