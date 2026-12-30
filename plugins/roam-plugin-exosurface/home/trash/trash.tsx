@@ -1,13 +1,13 @@
 // Trash in Exo's sidebar: Delete in a row's menu, what is said right after it with Undo, and the list of what is in Trash.
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, Menu, MoreHorizIcon, useAction, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import "../../editor/button.css";
 import { type InTrash, Trash } from "./contract.ts";
 import { messages } from "./messages.ts";
 import styles from "./trash.module.css";
 
-const SURFACES = ["surfaces"] as const;
+const SURFACES = ["surfaces", "silent"] as const;
 const BUTTON = `exo-button ${styles["button"] ?? ""}`;
 
 /** The day and the time `until` is, where the person is. */
@@ -29,6 +29,7 @@ export function useTrash(): TrashHere {
   /** The deletion that the message is about: it goes with that deletion. */
   const [last, setLast] = useState<string>();
   const [isOver, setOver] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
   if (held === undefined) return { menu: () => null, part: hold.kind === "failed" ? <Said text={t("trashFailed", hold.error)} /> : null };
   const surfaces = held.data.surfaces;
   const deleted = surfaces.find(({ deletion, late }) => deletion === last && !late);
@@ -37,7 +38,11 @@ export function useTrash(): TrashHere {
     void deleting.run(async (ctx) => { setLast((await held.plain.delete({ session }, ctx)).deletion); });
   };
   const restore = ({ session, deletion }: InTrash) => {
-    void restoring.run(async (ctx) => { setOver((await held.plain.restore({ session, deletion }, ctx)) === "over"); });
+    void restoring.run(async (ctx) => {
+      setOver((await held.plain.restore({ session, deletion }, ctx)) === "over");
+      // The button that was pressed goes with its row.
+      if (isLeftBy(document.activeElement)) button.current?.focus();
+    });
   };
   return {
     menu: ({ session, name }) => <RowMenu disabled={deleting.pending} name={name} remove={() => { remove(session); }} />,
@@ -45,21 +50,38 @@ export function useTrash(): TrashHere {
       <>
         <div role="status">
           {deleted !== undefined && (
-            <div className={styles["said"]} data-exo-deleted={deleted.session}>
-              {t("deleted", deleted.name, inWords(deleted.until))}
-              <button className={BUTTON} data-exo-undo="" disabled={restoring.pending} onClick={() => { restore(deleted); }} type="button">
-                {t("undo")}
-              </button>
-            </div>
+            <Deleted key={deleted.deletion} disabled={restoring.pending} surface={deleted} undo={() => { restore(deleted); }} />
           )}
         </div>
         {deleting.error !== undefined && <Said text={t("notDeleted", deleting.error)} />}
         {restoring.error !== undefined && <Said text={t("notRestored", restoring.error)} />}
         {isOver && <Said text={t("over")} />}
-        <TrashList disabled={restoring.pending} opened={(ctx) => held.plain.refresh({}, ctx)} restore={restore} surfaces={surfaces} />
+        <TrashList button={button} disabled={restoring.pending} opened={(ctx) => held.plain.refresh({}, ctx)} restore={restore} silent={held.data.silent} surfaces={surfaces} />
       </>
     ),
   };
+}
+
+/** Whether the keyboard is nowhere now but in this sidebar: what somebody types elsewhere is not interrupted. */
+const isLeftBy = (focused: Element | null) => focused === null || focused === document.body || focused.closest("[data-exo-sidebar]") !== null;
+
+/** What was just deleted, in sight and with the keyboard on Undo: the row they pressed Delete in is gone. */
+function Deleted({ surface, disabled, undo }: { readonly surface: InTrash; readonly disabled: boolean; readonly undo: () => void }): ReactNode {
+  const { t } = useMessages(messages);
+  const message = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (isLeftBy(document.activeElement)) button.current?.focus({ preventScroll: true });
+    message.current?.scrollIntoView({ block: "nearest" });
+  }, []);
+  return (
+    <div className={styles["said"]} data-exo-deleted={surface.session} ref={message}>
+      {t("deleted", surface.name, inWords(surface.until))}
+      <button className={BUTTON} data-exo-undo="" disabled={disabled} onClick={undo} ref={button} type="button">
+        {t("undo")}
+      </button>
+    </div>
+  );
 }
 
 function RowMenu({ name, disabled, remove }: { readonly name: string; readonly disabled: boolean; readonly remove: () => void }): ReactNode {
@@ -84,7 +106,7 @@ function RowMenu({ name, disabled, remove }: { readonly name: string; readonly d
 
 type Refresh = (ctx: Parameters<Parameters<ReturnType<typeof useAction>["run"]>[0]>[0]) => Promise<unknown>;
 
-function TrashList({ surfaces, disabled, opened, restore }: { readonly surfaces: readonly InTrash[]; readonly disabled: boolean; readonly opened: Refresh; readonly restore: (surface: InTrash) => void }): ReactNode {
+function TrashList({ button, surfaces, silent, disabled, opened, restore }: { readonly button: RefObject<HTMLButtonElement | null>; readonly surfaces: readonly InTrash[]; readonly silent: boolean; readonly disabled: boolean; readonly opened: Refresh; readonly restore: (surface: InTrash) => void }): ReactNode {
   const { t } = useMessages(messages);
   const list = useId();
   const looking = useAction();
@@ -95,12 +117,13 @@ function TrashList({ surfaces, disabled, opened, restore }: { readonly surfaces:
   };
   return (
     <div className={styles["trash"]}>
-      <button aria-controls={list} aria-expanded={isOpen} className={BUTTON} data-exo-trash="" onClick={toggle} type="button">
+      <button aria-controls={list} aria-expanded={isOpen} className={BUTTON} data-exo-trash="" onClick={toggle} ref={button} type="button">
         {t("trash")}
       </button>
       {looking.error !== undefined && <Said text={t("trashFailed", looking.error)} />}
       <ul className={styles["list"]} hidden={!isOpen} id={list}>
-        {surfaces.length === 0 && <li>{t("empty")}</li>}
+        {silent && <li>{t("silent")}</li>}
+        {surfaces.length === 0 && !silent && <li>{t("empty")}</li>}
         {surfaces.map((surface) => (
           <li data-exo-in-trash={surface.session} key={surface.deletion}>
             <strong>{surface.name}</strong>

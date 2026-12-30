@@ -10,7 +10,7 @@ export const messages = surfacesPlugin.messages({
     deleted: (name: string, until: string) => `“${name}” is in Trash. It is gone for good on ${until}. Its files stay on the machine Exo works on.`,
     undo: "Undo",
     until: (until: string) => `Gone for good on ${until}. Its files stay on the machine Exo works on.`,
-    trashed: (until: string) => `This surface is in Trash. It is gone for good on ${until}. Until then, whoever deleted it can restore it.`,
+    trashed: (until: string) => `This surface is in Trash. It is gone for good on ${until}. Until then, anyone who may delete it can restore it from Trash.`,
     late: "Its week is over. Exo could not delete it yet and tries again.",
     restore: "Restore",
     restoreNamed: (name: string) => `Restore ${name}`,
@@ -19,6 +19,7 @@ export const messages = surfacesPlugin.messages({
     over: "This surface can't be restored any more.",
     mayNot: "Pi Roam does not let you delete this.",
     already: "This surface is in Trash already.",
+    silent: "Pi Roam does not say what you can restore. Some surfaces may be missing here.",
     trashFailed: (reason: string) => `Exo could not show Trash. ${reason}`,
   },
 }, "trash");

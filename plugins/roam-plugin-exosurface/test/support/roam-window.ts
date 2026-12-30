@@ -377,6 +377,12 @@ export class RoamWindow {
     return this.browser.evaluate(`[...document.querySelectorAll("[data-exo-in-trash]")].map((row) => [...row.children].map((part) => part.innerText))`);
   }
 
+  /** Presses Restore in the row of `session` in Trash, which is open, with the mouse, and waits until it is not listed any more. */
+  async restore(session: string): Promise<void> {
+    await this.browser.click(`[data-exo-in-trash="${session}"] [data-exo-restore]`);
+    await this.#shows(`document.querySelector('[data-exo-in-trash="${session}"]') === null`);
+  }
+
   /** Presses New surface in the sidebar, with the mouse. */
   newSurface(): Promise<void> {
     return this.browser.click("[data-exo-new-surface]");

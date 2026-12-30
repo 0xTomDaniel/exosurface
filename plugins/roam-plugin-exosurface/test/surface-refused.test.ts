@@ -254,7 +254,7 @@ void describe("a surface that cannot be opened", () => {
     // Pi Roam reports each start that fails.
     const before = server.errors.length;
     await back();
-    await refusedOn(window, "Home", ...LISTED, `${REFUSED} ${UNTOUCHED} ${NEWER}`);
+    await refusedOn(window, "Home", ...LISTED, "Trash", `${REFUSED} ${UNTOUCHED} ${NEWER}`);
     assert.deepEqual(server.errors.slice(before), [], "no page tries to start a store that is refused for good");
     // As a page does that does not know of it yet.
     const known = await childrenOf(server, place);
@@ -278,7 +278,7 @@ void describe("a surface that cannot be opened", () => {
     {
       form: "halfway", what: "rule: surfaces that a version stopped changing halfway are not said to be untouched",
       words: /^waiting for exosurface\.surfaces\.surface-store: .*: version 1 is recorded migrating, but has no data step to resume$/,
-      list: LISTED, surface: REFUSED, home: null,
+      list: [...LISTED, "Trash"], surface: REFUSED, home: null,
     },
   ] as const)
     void it(what, { skip }, async () => {

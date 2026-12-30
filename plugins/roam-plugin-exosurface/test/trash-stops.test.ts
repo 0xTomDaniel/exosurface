@@ -10,6 +10,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, type SessionId, until } from "@earendil-works/pi-roam/v1";
 import { owner, person, type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { type Answer, type ScriptedModel, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
+import { limited } from "../demo/limits.ts";
 import { Trash } from "../home/trash/contract.ts";
 import { ownPlacesOf, storedAct, storedActs } from "./stored.ts";
 import { copyStoppingBefore, ITS_LINES, makeSession, moving, placeAndSession, putItinerary, RoamWindow, setModel, setStartApp, startRoam } from "./support/roam-window.ts";
@@ -82,13 +83,14 @@ async function atWork(name: string) {
 }
 /** Opens the surface and finds all of it there, Exo at rest, and both comments stopped, each with Try again. */
 async function findsBothStopped(window: RoamWindow, plan: SessionId) {
-  await window.open(`/at/w/${plan}`);
-  await window.inView(plan);
-  await window.says(...ITS_LINES);
-  await window.marked();
+  // Pi Roam's own waits have no limit: a red says what it waited for.
+  const soon = <T>(what: string, work: () => Promise<T>) => limited(what, work, window);
+  await soon("Plan in view", async () => { await window.open(`/at/w/${plan}`); await window.inView(plan); });
+  await soon("the lines of Plan", () => window.says(...ITS_LINES));
+  await soon("no row marked as working", () => window.marked());
   for (const [line, words] of Object.entries(COMMENTS)) {
-    await window.openComments(line);
-    await window.browser.wait(`document.querySelector(".thread")?.innerText.includes(${JSON.stringify(words)}) && document.querySelector(".thread .failed")?.textContent === ${JSON.stringify(STOPPED)}`);
+    await soon(`the comments on ${line}`, () => window.openComments(line));
+    await soon(`the comment on ${line} shown as stopped`, () => window.browser.wait(`document.querySelector(".thread")?.innerText.includes(${JSON.stringify(words)}) && document.querySelector(".thread .failed")?.textContent === ${JSON.stringify(STOPPED)}`));
   }
 }
 
@@ -117,7 +119,7 @@ void it("roam-home#acceptance-trash-exo-working: after Undo in the middle of Exo
 });
 
 void it("roam-home#acceptance-trash-exo-working: a server that stops just after Restore, before anything of Exo's work is stopped, starts none of it when it is on again", async () => {
-  const copy = await copyStoppingBefore("home/trash/store.ts", "      if (!record.wasArchived) stopSoon(record.session);");
+  const copy = await copyStoppingBefore("home/trash/store.ts", "          if (isBack) await root(");
   try {
     const { mia, window, plan, asked } = await atWork("Nia");
     await window.deleteSurface(plan);
@@ -154,6 +156,22 @@ void it("rule: a surface restored in Pi Roam's own Archive, with no Trash looked
   await eventually("Exo at work again", () => asked().length > 1);
   const [, told = ""] = lastTold(asked());
   assert.ok(told.includes(COMMENTS.Museum) && !told.includes(COMMENTS["Leave at nine"]), told);
+  await again.close();
+});
+
+void it("rule: a surface restored in Pi Roam's own Archive shows Exo at work no more, though nobody opens it or Trash and no worker was left of before", async () => {
+  const { mia, window, place, plan, asked } = await atWork("Ida");
+  await window.deleteSurface(plan);
+  await window.close();
+  // As the surface went, a new worker began to start for whoever watched Exo's turn. Restored while that is under way, it would do.
+  await eventually("no worker of the surface, and none that starts", async () => (await server.workers(context))[plan] === undefined);
+  await moving(server, mia, place, (move, ctx) => move.archiveWorkspace({ workspace: plan, archived: false }, ctx));
+  await eventually("the old work to be stopped", () => !ownPlacesOf(server.dataDir, plan).includes("trash-stops"));
+  const again = await RoamWindow.signedIn(server, mia);
+  await again.open();
+  await limited("Home and Plan in the sidebar", () => again.listing("Home", "Plan"));
+  await limited("no row marked as working", () => again.marked());
+  assert.equal(asked().length, 1, "the one of before Delete");
   await again.close();
 });
 
