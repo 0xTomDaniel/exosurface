@@ -2,7 +2,7 @@
 // the surface and a restart of the server start nothing, until a person asks. In Exo's app in Chromium on Pi Roam's offline
 // test server; only the model is scripted.
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, it } from "node:test";
@@ -173,6 +173,41 @@ void it("rule: a surface restored in Pi Roam's own Archive shows Exo at work no 
   await limited("no row marked as working", () => again.marked());
   assert.equal(asked().length, 1, "the one of before Delete");
   await again.close();
+});
+
+void it("rule: a turn that is called off just before our hook holds it is over, and the stop with it", async () => {
+  const copy = await copyStoppingBefore("home/trash/worker.ts");
+  try {
+    // The order that is rare, for certain: nothing is stopped until Pi Roam has taken the old turn up, and that comes to the hook called off.
+    const file = join(copy.dir, "roam-plugin-exosurface/home/trash/worker.ts");
+    let code = await readFile(file, "utf8");
+    for (const [from, to] of [
+      ["if (open !== undefined) await stopAll(", "if (open !== undefined) await takenUp.promise; if (open !== undefined) await stopAll("],
+      ["beforeRequest: (_request, _api, context) => waits(context)", `beforeRequest: async (_request, _api, context) => {
+        takenUp.resolve(undefined);
+        while (!context.abortSignal.aborted) await new Promise((done) => setTimeout(done, 5));
+        return waits(context);
+      }`],
+    ] as const) {
+      assert.equal(code.split(from).length, 2, from);
+      code = code.replace(from, () => to);
+    }
+    await writeFile(file, `${code}\nconst takenUp = Promise.withResolvers();\n`);
+    const { mia, window, place, plan, asked } = await atWork("Ola");
+    await window.deleteSurface(plan);
+    await window.close();
+    await restarted(copy.dir);
+    await moving(server, mia, place, (move, ctx) => move.archiveWorkspace({ workspace: plan, archived: false }, ctx));
+    // Pi Roam takes a turn up after 10 s, though its worker is not ready.
+    await eventually("the old work to be stopped", () => !ownPlacesOf(server.dataDir, plan).includes("trash-stops"));
+    await restarted();
+    const again = await RoamWindow.signedIn(server, mia);
+    await findsBothStopped(again, plan);
+    assert.equal(asked().length, 1, "the one of before Delete");
+    await again.close();
+  } finally {
+    await copy.remove();
+  }
 });
 
 void it("rule: a turn that is over before it is saved that Pi Roam took its act holds nothing back: the act behind it reaches Exo, and the first is asked once", async () => {

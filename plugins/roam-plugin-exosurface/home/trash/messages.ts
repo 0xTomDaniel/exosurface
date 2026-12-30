@@ -18,6 +18,7 @@ export const messages = surfacesPlugin.messages({
     notRestored: (reason: string) => `Exo could not restore this surface. ${reason}`,
     over: "This surface can't be restored any more.",
     mayNot: "Pi Roam does not let you delete this.",
+    mayNotRestore: "Pi Roam does not let you restore this.",
     already: "This surface is in Trash already.",
     silent: "Pi Roam does not say what you can restore. Some surfaces may be missing here.",
     trashFailed: (reason: string) => `Exo could not show Trash. ${reason}`,
