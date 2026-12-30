@@ -16,13 +16,15 @@ export interface ModelRequest {
   readonly view?: string;
   readonly tools?: readonly unknown[];
 }
-/** What the script answers: closing words, a script for Roam's code mode to run, or a refusal of the request. */
-export type Answer = ({ readonly say: string } | { readonly run: string } | { readonly refuse: string }) & {
+/** What the script answers: closing words, a script for Roam's code mode to run, a refusal of the request, or that the model is away for now. */
+export type Answer = ({ readonly say: string } | { readonly run: string } | { readonly refuse: string } | { readonly away: string }) & {
   /** How many tokens the model server says the request and its answer took; nothing said when left out. */
   readonly used?: number;
 };
+/** The first part of an answer, a thinking summary or words of its own, and the rest once that is there. */
+export type InParts = ({ readonly thinks: string } | { readonly writes: string }) & { readonly rest: Promise<Answer | InParts> };
 /** What the model answers to a request; a promise keeps the request open until it settles. */
-export type Script = (request: ModelRequest) => Answer | Promise<Answer>;
+export type Script = (request: ModelRequest) => Answer | InParts | Promise<Answer | InParts>;
 export interface ScriptedModel {
   readonly baseUrl: string;
   /** Every request that offered tools, a session's turn, oldest first. */
@@ -60,13 +62,20 @@ export async function scriptedModel(answer: Script, aside: Script = () => ({ say
     });
   });
   const respond = async (request: ModelRequest, turn: boolean, response: ServerResponse) => {
-    const given: Answer = await (turn ? answer : aside)(request);
-    if ("refuse" in given) {
-      response.writeHead(400, { "content-type": "application/json" });
-      response.end(JSON.stringify({ error: { message: given.refuse } }));
+    let given = await (turn ? answer : aside)(request);
+    calls += 1;
+    const chunk = (choice: object, used?: number) =>
+      `data: ${JSON.stringify({ id: `answer_${String(calls)}`, object: "chat.completion.chunk", created: 0, model: "scripted", choices: [{ index: 0, ...choice }], ...(used === undefined ? {} : { usage: { prompt_tokens: used - 1, completion_tokens: 1, total_tokens: used } }) })}\n\n`;
+    while ("rest" in given) {
+      if (!response.headersSent) response.writeHead(200, { "content-type": "text/event-stream" });
+      response.write(chunk({ delta: { role: "assistant", ...("thinks" in given ? { reasoning_content: given.thinks } : { content: given.writes }) }, finish_reason: null }));
+      given = await given.rest;
+    }
+    if ("refuse" in given || "away" in given) {
+      response.writeHead("refuse" in given ? 400 : 503, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: { message: "refuse" in given ? given.refuse : given.away } }));
       return;
     }
-    calls += 1;
     const delta =
       "say" in given
         ? { role: "assistant", content: given.say }
@@ -81,9 +90,7 @@ export async function scriptedModel(answer: Script, aside: Script = () => ({ say
               },
             ],
           };
-    const chunk = (choice: object, used?: number) =>
-      `data: ${JSON.stringify({ id: `answer_${String(calls)}`, object: "chat.completion.chunk", created: 0, model: "scripted", choices: [{ index: 0, ...choice }], ...(used === undefined ? {} : { usage: { prompt_tokens: used - 1, completion_tokens: 1, total_tokens: used } }) })}\n\n`;
-    response.writeHead(200, { "content-type": "text/event-stream" });
+    if (!response.headersSent) response.writeHead(200, { "content-type": "text/event-stream" });
     response.end(
       chunk({ delta, finish_reason: null }) +
         chunk({ delta: {}, finish_reason: "say" in given ? "stop" : "tool_calls" }, given.used) +

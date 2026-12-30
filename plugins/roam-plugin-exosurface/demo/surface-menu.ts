@@ -14,7 +14,7 @@ const line = (ref: string, words: string, body: BlockBody = plain) => insert(ref
 const BLOCKS = [line("day", "Monday", heading), line("bags", "Pack bags"), line("taxi", "Taxi", { type: "input", text: true, value: { holds: "number", value: 80, unit: "$" } }), line("train", "Book the train")];
 const todo: BlockBody = { type: "input", text: true, value: { holds: "check", value: false } };
 const LIST = [line("call", "Call the bank", todo), line("shoes", "Buy shoes", todo), line("milk", "Milk", todo), line("tyres", "Check the tyres", todo), line("after", "After the list")];
-const NEW_BOX = `((box) => box?.placeholder === "New comment" && box.value === "" && document.activeElement === box)(document.querySelector(".thread textarea"))`;
+const NEW_BOX = `((box) => document.querySelector(".asking .pill")?.textContent.startsWith("Comment on") && box?.value === "" && document.activeElement === box)(document.querySelector(".asking .box:not([hidden]) textarea"))`;
 const comments = (ref: string, count: string) => `(document.querySelector('.b[data-id="${ref}"] .marks .bub')?.firstChild.textContent ?? "") === "${count}"`;
 
 export async function menu(pictures: string): Promise<void> {

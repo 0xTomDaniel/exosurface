@@ -680,7 +680,7 @@ void it("a pause of four seconds ends a step, and a comment and any field beside
   assert.deepEqual(await ann.browser.evaluate("window.left.filter((one, n) => n >= 0)"), [false], "left to the browser");
   await both("nothing of the surface goes", ["Pack two big bags"]);
   await ann.browser.evaluate(`document.querySelector('[aria-label="Comment on Pack two big bags"]').click()`);
-  const box = "document.querySelector('.thread textarea')";
+  const box = "document.querySelector('.asking .box:not([hidden]) textarea')";
   await ann.browser.wait(`${box} !== null && document.activeElement === ${box}`);
   await ann.type("Which?");
   await undo();

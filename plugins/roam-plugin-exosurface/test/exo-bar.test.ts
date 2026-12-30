@@ -51,7 +51,7 @@ void it("rule: New replies counts what others wrote and she has not read, and ea
   await says(USUAL);
   // What opened by itself is closed.
   await hers.clickLine("line-5");
-  await hers.boxIs(null);
+  await hers.shows();
   await hers.click("6 new replies");
   await isSeen("Is this one three?");
   await news("4 new replies");
@@ -63,12 +63,12 @@ void it("rule: New replies counts what others wrote and she has not read, and ea
   await isSeen("How many fit?");
   // Read, before the next one comes: until then the button says 2 of these.
   await news(null);
-  await hers.clickBox();
+  await hers.click("Reply");
   await (await commenter(trip.server, trip.session, trip.bob)).add("four", "first", "And this one?");
   await news("2 new replies");
   await hers.click("2 new replies");
   await isSeen("And this one?");
-  assert.equal((await hers.box())?.focused, false, "what she types goes in no other thread");
+  assert.equal(await hers.box(), null, "what she types goes in no other thread");
   await news(null);
   assert.deepEqual([hers.errors(), trip.server.errors], [[], []]);
 });
@@ -93,12 +93,12 @@ void it("rule: on a narrow phone a second press where New replies was, once she 
   await press();
   await isSeen("Is this twenty?");
   assert.equal(await browser.evaluate(`document.activeElement.closest(".b")?.dataset.id`), "line-18", "her cursor stays in its line");
-  await hers.clickBox();
+  await hers.click("Reply");
   await press();
   await isSeen("Is this twenty?");
-  assert.equal((await hers.box())?.focused, true, "her cursor stays in the box");
+  assert.equal((await hers.box())?.focused, true, "her cursor stays in the field");
   await hers.clickLine("line-18");
-  await hers.boxIs(null);
+  await hers.shows();
 
   await bobs.add("keys", "line-21", "Is this one?");
   await news("2 new replies");

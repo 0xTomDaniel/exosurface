@@ -8,6 +8,7 @@ import { SURFACE_TOOLS, SurfaceActs, SurfaceToolsKind } from "./contract.ts";
 import { serveEarlierChatOnWorker } from "./earlier-chat/worker.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
 import { endingExtension, keepSeal, roundIn, sealTask } from "./ending.ts";
+import { serveActivity } from "./exo-activity.ts";
 import { Change, Comment, FoundAndSaid, GUIDE, Insert, listed, LookOrList, Mark, Move, ReadingOrListing, Remove, Replied, Reply, Revised, SAID_LETTERS, SAYS, Search, Value, Write } from "./exo-form.ts";
 import { isSurface, keptFromExo } from "./home/stays/exo.ts";
 import { seeingModels, serveAsking } from "./naming/worker.ts";
@@ -25,6 +26,7 @@ export default defineFacet((host) => {
   serveConversation(host);
   serveEarlierChatOnWorker(host);
   serveAsking(host);
+  serveActivity(host);
   // A registry is read from an object, so the tools come from one of their own.
   contribute(host, surfacesPlugin.id("tools"), (self) => {
     const runtime = self.registry(WorkerRuntime);

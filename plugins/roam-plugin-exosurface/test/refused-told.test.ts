@@ -83,9 +83,9 @@ type Open = Awaited<ReturnType<typeof open>>;
 type Screen = Open["screen"];
 
 const saysNo = (screen: Screen) => screen.wait(`document.querySelector(".foot [role=alert]")?.textContent.includes("You do not have the right")`);
-/** The words of a comment are back: in the box, or behind the line's button when no comments are open. */
+/** The words of a comment are back: in the field, or behind the line's button when it is closed. */
 const comesBack = (words: string) => (screen: Screen) =>
-  screen.wait(`document.querySelector(".thread textarea")?.value === ${JSON.stringify(words)} || document.querySelector('button[aria-label="Unsent comment on Taxi"]') !== null`);
+  screen.wait(`document.querySelector(".asking .box:not([hidden]) textarea")?.value === ${JSON.stringify(words)} || document.querySelector('button[aria-label="Unsent comment on Taxi"]') !== null`);
 const comments = async (screen: Screen, words: string) => {
   await screen.type(words);
   await screen.enter();
@@ -132,7 +132,7 @@ const ACTS: readonly Act[] = [
     does: async (screen) => {
       await screen.click("Comments on Taxi");
       await screen.browser.evaluate(`document.querySelector(".thread .failed button").click()`);
-      await screen.clickBox();
+      await screen.click("Reply");
       await comments(screen, "Or early?");
     },
     refused: comesBack("Or early?"),

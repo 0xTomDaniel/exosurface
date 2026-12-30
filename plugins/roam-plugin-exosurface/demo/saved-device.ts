@@ -323,21 +323,15 @@ async function opened(build: string, own: Own) {
       return { shown: await hers.browser.evaluate<readonly string[]>(SHOWN), saved: saved.map(({ words }) => words) };
     },
     offered: () => hers.browser.evaluate<readonly string[]>(OFFERED),
-    /** What stands in the input at the circle, opened from the line `ref`. */
-    asking: async (ref: string) => {
-      await hers.clickLine(ref);
-      await hers.click("Ask Exo");
-      await hers.wait(`document.activeElement === ${ASKING}`);
-      const words = await hers.browser.evaluate<string>(`${ASKING}.value`);
-      await hers.escape();
-      return words;
-    },
-    /** What stands in the box for a new comment on the line `ref`. */
+    /** What stands in the field for the unsent new comment on the line `ref`. */
     commenting: async (ref: string) => {
-      await hers.clickLine(ref);
-      await hers.commentHere();
-      await hers.boxIs("New comment");
-      return (await hers.box())?.words;
+      const draft = `document.querySelector('.b[data-id="${ref}"] .marks .dr')`;
+      await hers.wait(draft);
+      await hers.browser.evaluate(`${draft}.click()`);
+      await hers.wait(`document.activeElement === ${ASKING}`);
+      const field = await hers.box();
+      await hers.escape();
+      return field?.pill?.startsWith("Comment on") ? field.words : undefined;
     },
     /** What Exo was asked, each act by its own words, once all has arrived and Exo has nothing left to do. */
     asked: async () => {

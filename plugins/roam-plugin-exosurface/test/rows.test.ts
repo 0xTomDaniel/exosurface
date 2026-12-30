@@ -49,13 +49,30 @@ async function intoCell({ browser, part }: Pick<Hands, "browser" | "part">, ref:
   // The place for a step's detail shows once the person is in the step.
   await browser.evaluate(`${part(ref, ".txt")}.focus(); ${cell}.focus(); getSelection().selectAllChildren(${cell}); getSelection().collapseToEnd()`);
 }
-const BOX = `document.querySelector(".thread textarea")`;
-/** Opens the comments of a row by its mark. */
+const BOX = `document.querySelector(".asking .box:not([hidden]) textarea")`;
+/** Opens the field for a comment on a row, by its mark. */
 async function commentOn({ browser, part }: Pick<Hands, "browser" | "part">, ref: string): Promise<void> {
-  const mark = part(ref, ".cm, .bub");
+  const mark = part(ref, ":is(.cm, .bub)");
   await browser.wait(`${mark}?.ariaLabel?.startsWith("Comment")`);
   await browser.evaluate(`${mark}.click()`);
   await browser.wait(`document.activeElement === ${BOX}`);
+}
+/** Comments on a row that has none, and leaves the comments open. */
+async function discuss(one: Pick<Hands, "browser" | "part" | "type" | "press">, ref: string, words = "Is it this one?"): Promise<void> {
+  await commentOn(one, ref);
+  await one.type(words);
+  await one.press("Enter");
+  await one.browser.wait(`document.querySelector(".thread .msg") !== null && ${BOX} === null`);
+}
+/** Opens the field for a reply in the only open thread. */
+async function reply({ browser }: Pick<Hands, "browser">): Promise<void> {
+  await browser.evaluate(`document.querySelector(".thread .answer").click()`);
+  await browser.wait(`document.activeElement === ${BOX}`);
+}
+/** Closes the open comments by their button. */
+async function shut({ browser }: Pick<Hands, "browser">): Promise<void> {
+  await browser.evaluate(`document.querySelector(".thread .shut").click()`);
+  await browser.wait(`document.querySelector(".thread") === null`);
 }
 /** Waits until the open comments are between a row, outlined, and the next one; null: the row is the last. */
 const rightUnder = ({ browser }: Pick<Hands, "browser">, ref: string, next: string | null) => browser.wait(`(() => {
@@ -70,10 +87,8 @@ void it("acceptance-item: the second of four steps dragged below the third shows
   const { ann, bob, hers, both, noErrors } = await two(t, DAY);
   await hers.drag("train", { below: "door" });
   await both("day", ["pack", "door", "train", "go"]);
-  await commentOn(ann, "train");
+  await discuss(ann, "train", "Which one?");
   await rightUnder(ann, "train", "go");
-  await ann.typeEach("Which one?");
-  await ann.press("Enter");
   const counted = (one: Pick<Hands, "browser">) => one.browser.wait(`[...document.querySelectorAll(".sheet .bub")].map((one) => one.closest(".b").dataset.id + " " + one.firstChild.data).join() === "train 1"`);
   for (const one of [ann, bob]) await counted(one);
   await hers.drag("train", { above: "pack" });
@@ -213,7 +228,7 @@ void it("acceptance-item: the menu of a row has Comment and Duplicate and no Tur
   await ann.saved((now) => { assert.deepEqual([now.get(copy)?.words, now.get(copy)?.value], [{ "": "Flights", "cell:who": "Ann" }, { fields: { cost: { number: 1200, unit: "$", as: "$1,200" } } }]); });
   await hers.press(copy);
   await hers.choose("Comment");
-  await ann.browser.wait(`document.activeElement === document.querySelector(".thread textarea")`);
+  await ann.browser.wait(`document.activeElement === ${BOX}`);
   assert.deepEqual(await ann.browser.evaluate(`[...document.querySelectorAll(".about")].map((one) => one.dataset.id)`), [copy]);
   noErrors();
 });
@@ -236,13 +251,17 @@ for (const [what, blocks] of [["a table's row", table("a")], ["a bar", amounts("
     const { ann, noErrors } = await two(t, blocks);
     const rows = () => ann.browser.evaluate<number>(`document.querySelector('[data-id="a"] > .viz').querySelectorAll("*").length`);
     await ann.browser.wait(`document.querySelectorAll('[data-id="a"] .b .cm').length === 3`);
+    for (const ref of ["a-1", "a-3"]) {
+      await discuss(ann, ref);
+      await shut(ann);
+    }
     const before = await rows();
-    await commentOn(ann, "a-1");
+    const count = async (ref: string) => { await ann.browser.evaluate(`${ann.part(ref, ".bub")}.click()`); };
+    await count("a-1");
     await rightUnder(ann, "a-1", "a-2");
-    await commentOn(ann, "a-3");
+    await count("a-3");
     await rightUnder(ann, "a-3", null);
-    await ann.press("Escape");
-    await ann.browser.wait(`${BOX} === null`);
+    await shut(ann);
     assert.equal(await rows(), before);
     noErrors();
   });
@@ -252,7 +271,8 @@ void it("acceptance-item: a reply being written keeps its words, cursor and comp
     await t.test(parent, async (inner) => {
       const { ann, both, noErrors } = await two(inner, blocks);
       const { browser, exo } = ann;
-      await commentOn(ann, second);
+      await discuss(ann, second);
+      await reply(ann);
       await ann.typeEach("Which one");
       await browser.evaluate(`window.lost = []; for (const what of ["blur", "compositionend"]) ${BOX}.addEventListener(what, () => lost.push(what)); ${BOX}.setSelectionRange(5, 5)`);
       await browser.call("Input.imeSetComposition", { text: " x", selectionStart: 2, selectionEnd: 2 });
@@ -266,7 +286,7 @@ void it("acceptance-item: a reply being written keeps its words, cursor and comp
       await act(rowOf(parent, "new", "New", {}, { [cell]: "" }), { do: "move", ref: "new", parent, before: first }, { do: "remove", ref: third });
       await both(parent, [second, "new", first]);
       await rightUnder(ann, second, "new");
-      assert.deepEqual(await browser.evaluate("lost"), [], "the box never lost the focus");
+      assert.deepEqual(await browser.evaluate("lost"), [], "the field never lost the focus");
       await ann.type(" y");
       assert.deepEqual(await browser.evaluate(`[document.activeElement === ${BOX}, ${BOX}.value, ${BOX}.selectionStart]`), [true, "Which y one", 7]);
       noErrors();
@@ -276,7 +296,8 @@ void it("acceptance-item: a reply being written keeps its words, cursor and comp
 
 void it("acceptance-item: Exo's words in a row come as if typed under a reply being written, which stays right under the row and keeps its words and cursor", { skip }, async (t) => {
   const { ann, noErrors } = await two(t, table("a"));
-  await commentOn(ann, "a-1");
+  await discuss(ann, "a-1");
+  await reply(ann);
   await ann.typeEach("Which one");
   await ann.browser.evaluate(`${BOX}.setSelectionRange(5, 5)`);
   const words = "The tram goes up the hill to the castle every ten minutes. ".repeat(6).trim();
@@ -293,7 +314,8 @@ void it("acceptance-item: open comments stay under their row when another person
   const { ann, bob, his, both, noErrors } = await two(t, table("a"));
   assert.ok((await ann.exo.act({ do: "priority", ref: "a-1", priority: "low" }, { do: "priority", ref: "a-3", priority: "high" })).ok);
   await priorityOn(bob.browser).says("a-3", "High");
-  await commentOn(ann, "a-1");
+  await discuss(ann, "a-1");
+  await reply(ann);
   await ann.typeEach("Which one");
   await his.press("a-2");
   await his.choose(SORT);
@@ -303,7 +325,7 @@ void it("acceptance-item: open comments stay under their row when another person
   noErrors();
 });
 
-void it("acceptance-undo: Ctrl+Z in a reply under a row takes back the reply's own letters alone, in a cell of its table the cell's, and a row moved goes back with its comments under it", { skip }, async (t) => {
+void it("acceptance-undo: Ctrl+Z in a comment on a row takes back the comment's own letters alone, in a cell of its table the cell's, and a row moved goes back with its comments under it", { skip }, async (t) => {
   const { ann, hers, both, revision, noErrors } = await two(t, table("a"));
   const { undo } = undoingOn(ann.browser);
   await intoCell(ann, "a-1", "who");
@@ -320,14 +342,16 @@ void it("acceptance-undo: Ctrl+Z in a reply under a row takes back the reply's o
   await cellSays(ann, "a-1", "who", "Ann and Bob");
   assert.equal(await revision(), before);
 
-  // Going on in a cell closes the comments, as going on in a line does.
+  // A press in a cell closes the field, as one in a line does.
+  await ann.browser.evaluate(`${ann.part("a-1", '[data-slot="cell:who"]')}.click()`);
   await intoCell(ann, "a-1", "who");
   await ann.browser.wait(`${BOX} === null`);
   await undo();
   await cellSays(ann, "a-1", "who", "Ann");
   await ann.saved((now) => { assert.equal(now.get("a-1")?.words["cell:who"], "Ann"); });
 
-  await commentOn(ann, "a-1");
+  await discuss(ann, "a-1");
+  await reply(ann);
   await hers.drag("a-1", { below: "a-2" });
   await both("a", ["a-2", "a-1", "a-3"]);
   await rightUnder(ann, "a-1", "a-3");
@@ -343,37 +367,33 @@ void it("acceptance-item: open comments leave a wide table's columns as they are
   const { ann, noErrors } = await two(t, wideTable("w"));
   const { browser } = ann;
   const widths = () => browser.evaluate<string>(`[...document.querySelectorAll('[data-id="w"] th')].map((one) => one.getBoundingClientRect().width.toFixed(1)).join()`);
+  await discuss(ann, "w-1", "A comment that is longer than the table is wide on a phone, so that it has to go on in another line");
+  await shut(ann);
   for (const size of [DESKTOP, NARROW]) {
     await browser.size(size);
-    await browser.wait(`document.querySelector('[data-id="w-1"] .cm')`);
+    await browser.wait(`document.querySelector('[data-id="w-1"] .bub')`);
     const before = await widths();
-    await commentOn(ann, "w-1");
+    await browser.evaluate(`${ann.part("w-1", ".bub")}.click()`);
     await rightUnder(ann, "w-1", "w-2");
-    await ann.type("A comment that is longer than the table is wide on a phone, so that it has to go on in another line");
     assert.equal(await widths(), before, `at ${String(size.width)}`);
     const scrolled = await browser.evaluate<number>(`((one) => { one.scrollLeft = 1000; return one.scrollLeft; })(document.querySelector('[data-id="w"] .scroll'))`);
     if (size === NARROW) assert.ok(scrolled > 100, `scrolled by ${String(scrolled)}`);
     const [seen, table] = await browser.evaluate<readonly DOMRect[]>(`[".thread", '[data-id="w"] .scroll'].map((one) => document.querySelector(one).getBoundingClientRect().toJSON())`);
     assert.ok(seen && table && seen.left >= table.left && seen.right <= table.right && seen.width > size.width / 2, `all in view at ${String(size.width)}: ${JSON.stringify([seen, table])}`);
     assert.ok(await browser.evaluate<number>("document.documentElement.scrollWidth - innerWidth") <= 0, "nothing wider than the page");
-    // Nothing unsent: the row would have a mark for it.
-    await browser.evaluate(`${BOX}.select()`);
-    await ann.press("Backspace");
-    await ann.press("Escape");
-    await browser.wait(`${BOX} === null`);
+    await shut(ann);
   }
   noErrors();
 });
 
 void it("acceptance-item: open comments are named after their row, Tab goes there from it, and the keys that move a row move nothing from there", { skip }, async (t) => {
   const { ann, both, revision, noErrors } = await two(t, [line("top", "Before"), ...table("a")]);
-  await commentOn(ann, "a-1");
+  await discuss(ann, "a-1");
+  await reply(ann);
   await both("a", ["a-1", "a-2", "a-3"]);
-  assert.equal(await ann.browser.evaluate(`${BOX}.closest("section").ariaLabel`), "Comments on Flights");
+  assert.equal(await ann.browser.evaluate(`document.querySelector(".thread").ariaLabel`), "Comments on Flights");
   const before = await revision();
   await ann.browser.call("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowUp", code: "ArrowUp", windowsVirtualKeyCode: 38, modifiers: 10 });
-  await ann.browser.evaluate(`${ann.part("a-1", ".val")}.focus({ preventScroll: true })`);
-  await commentOn(ann, "a-1");
   await ann.browser.evaluate(`document.querySelector(".thread .shut").focus()`);
   await ann.browser.call("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, modifiers: 8 });
   assert.equal(await ann.browser.evaluate(`document.activeElement.closest("[data-id]").dataset.id`), "a-1", "Shift and Tab go back to the row");
@@ -383,7 +403,7 @@ void it("acceptance-item: open comments are named after their row, Tab goes ther
 
 void it("acceptance-item: with comments open a row is dropped above and below them, never in them", { skip }, async (t) => {
   const { ann, hers, both, noErrors } = await two(t, table("a"));
-  await commentOn(ann, "a-1");
+  await discuss(ann, "a-1");
   await rightUnder(ann, "a-1", "a-2");
   await hers.lift("a-3", { above: "a-2" });
   const [mark, comments] = await ann.browser.evaluate<readonly DOMRect[]>(`[".dropmark", ".thread"].map((one) => document.querySelector(one).getBoundingClientRect().toJSON())`);
