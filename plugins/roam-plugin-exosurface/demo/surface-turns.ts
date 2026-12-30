@@ -430,6 +430,7 @@ async function returnTogether(): Promise<void> {
     await limited("the surface to open again", () => browser.open(address), page.page);
     const lines = await brokenDown();
     await page.savedAs({ note: "Leave it at the back door" });
+    await page.fieldHolds(NOTE, "Leave it at the back door");
     const note = await page.field(NOTE);
     console.log(`Exo has finished; the reopened surface shows ${NOTE}: ${note}, and ${lines.filter((line) => BREAKDOWN.includes(line)).join(" | ")}`);
     assert.equal(note, "Leave it at the back door");

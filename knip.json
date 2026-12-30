@@ -109,6 +109,7 @@
         "demo/letters-page/web.tsx",
         "demo/surface.ts",
         "demo/journal-steps.ts",
+        "demo/replay.ts",
         "demo/section.ts",
         "demo/parts.ts",
         "demo/section-retained.ts",

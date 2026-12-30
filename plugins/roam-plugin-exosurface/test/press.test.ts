@@ -18,7 +18,7 @@ void it("roam-page-turns#acceptance-answer: starts one turn of Exo's from one pr
     const ann = await personAt(server, "Ann");
     const session = await startSession(server, ann, model);
     const drawing = await (await server.client(exoOf(session), context)).get(SurfaceActs, { session }, context);
-    await drawing.insert({ id: randomUUID(), round: 0, asked: { revision: 0, blocks: BLOCKS } }, context);
+    await drawing.insert({ id: randomUUID(), round: 0, asked: { revision: 0, blocks: [...BLOCKS] } }, context);
     const hers = await clientOf(server, ann, session);
     const type = async (ref: string, words: string) => { await (await (await hers.text(ref, "value")).typist()).type(words); };
     const words = async () => Object.fromEntries((await hers.read()).blocks.map((block) => [block.ref, block.words]));
