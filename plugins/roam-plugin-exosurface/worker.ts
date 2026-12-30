@@ -4,6 +4,7 @@ import { conversationId } from "@earendil-works/pi-roam/v1/harness";
 import { chord, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import { answered, defineTool, HarnessPlugins, SessionSettings, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";
 import { serveConversation } from "./asked-again.ts";
+import { askedOnce } from "./asked-once.ts";
 import { SURFACE_TOOLS, SurfaceActs, SurfaceToolsKind } from "./contract.ts";
 import { serveEarlierChatOnWorker } from "./earlier-chat/worker.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
@@ -57,7 +58,7 @@ export default defineFacet((host) => {
           );
         },
       });
-    self.contribute(HarnessPlugins, [endingExtension(() => runtime.value.session, seal), keptFromExo(() => runtime.value.session), seeingModels, saidSteady, present(surfacesPlugin.id("now"), { ...viewNow(() => runtime.value.session, main) }), showingThings((context) => isSurface(runtime.value.session, context), mainOnceKnown)]);
+    self.contribute(HarnessPlugins, [endingExtension(() => runtime.value.session, seal), keptFromExo(() => runtime.value.session), seeingModels, askedOnce(self), saidSteady, present(surfacesPlugin.id("now"), { ...viewNow(() => runtime.value.session, main) }), showingThings((context) => isSurface(runtime.value.session, context), mainOnceKnown)]);
     switchedTools(self, SurfaceToolsKind, [
       defineTool({
         name: agentTool(SurfaceToolsKind.name, "read"),

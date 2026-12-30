@@ -16,8 +16,14 @@ export interface ModelRequest {
   readonly view?: string;
   readonly tools?: readonly unknown[];
 }
+/** A refusal of the request. `status`: 400 when left out; `error`: what stands beside the message in the error, as its code. */
+export interface Refusal {
+  readonly refuse: string;
+  readonly status?: number;
+  readonly error?: Readonly<Record<string, unknown>>;
+}
 /** What the script answers: closing words, a script for Roam's code mode to run, or a refusal of the request. */
-export type Answer = ({ readonly say: string } | { readonly run: string } | { readonly refuse: string }) & {
+export type Answer = ({ readonly say: string } | { readonly run: string } | Refusal) & {
   /** How many tokens the model server says the request and its answer took; nothing said when left out. */
   readonly used?: number;
 };
@@ -62,8 +68,8 @@ export async function scriptedModel(answer: Script, aside: Script = () => ({ say
   const respond = async (request: ModelRequest, turn: boolean, response: ServerResponse) => {
     const given: Answer = await (turn ? answer : aside)(request);
     if ("refuse" in given) {
-      response.writeHead(400, { "content-type": "application/json" });
-      response.end(JSON.stringify({ error: { message: given.refuse } }));
+      response.writeHead(given.status ?? 400, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: { message: given.refuse, ...given.error } }));
       return;
     }
     calls += 1;
