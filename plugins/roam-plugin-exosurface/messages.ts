@@ -115,6 +115,7 @@ export const messages = surfacesPlugin.messages({
     doingLooksOf: (name: string) => `Looking at ${name}’s change`,
     doingShortens: "Shortening what it remembers of the work here",
     doingRetries: "Its model did not answer. Trying again",
+    doingWaits: "Waiting for its model",
     doingThinks: "Thinking",
     doingAnswers: "Writing an answer",
     /** `where`: the words of the block or section it is about, `what`: other words that go with it; undefined: none that may stand here. */
