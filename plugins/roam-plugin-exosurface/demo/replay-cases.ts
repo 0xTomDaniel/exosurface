@@ -4,7 +4,7 @@ import { drawing, type Insert, insert, rowOf } from "../test/every-kind.ts";
 import type { clientOf } from "../test/support.ts";
 
 type Block = Awaited<ReturnType<Awaited<ReturnType<typeof clientOf>>["read"]>>["blocks"][number];
-interface Act {
+interface Asks {
   /** When it comes: once Exo is done with what came before, once it has changed the surface for the act before, or so many milliseconds after that was sent. */
   readonly after: "rest" | "changed" | number;
   /** What the person asks: at Exo's circle about the whole surface, or with `on` in a comment on that block, the next one there in the same thread. */
@@ -13,12 +13,18 @@ interface Act {
   /** The blocks selected when the person asks at the circle: the words are about them, and stand nowhere on the surface. */
   readonly about?: readonly string[];
 }
+/** An edit the person finishes, asking nothing: these are the words of that line then, a new one at the end where `ref` is not on the surface. */
+interface Finishes {
+  readonly after: Asks["after"];
+  readonly finishes: { readonly ref: string; readonly words: string };
+}
+type Act = Asks | Finishes;
 /** What there was once Exo was done. */
 export interface Done {
   readonly blocks: readonly Block[];
   /** The blocks as they were before each act but the first. */
   readonly earlier: readonly (readonly Block[])[];
-  /** How each act ended, null for one that did not, and what Exo did for it, null for nothing. */
+  /** How each act ended, null for one that did not, and what Exo did for it, null for nothing. `ask`: its words, for a finished edit those of the line. */
   readonly acts: readonly { readonly cause: string; readonly ask: string; readonly end: string | null; readonly response: { readonly blocks: readonly { readonly ref: string }[]; readonly comments: readonly { readonly text: string }[] } | null }[];
   /** What went to the model and what it answered, in order. */
   readonly exchanges: readonly { readonly request: unknown; readonly output: readonly unknown[] }[];

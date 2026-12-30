@@ -24,7 +24,8 @@ import { SurfaceActs, SurfaceReport } from "../contract.ts";
 import { SurfaceDocument } from "../document-contract.ts";
 import { LEFT_OUT } from "../test/lean-server.ts";
 import { storedAct } from "../test/stored.ts";
-import { opened } from "../test/support.ts";
+import { insert, plain } from "../test/every-kind.ts";
+import { clientOf, opened } from "../test/support.ts";
 import { SurfaceThreads } from "../surface-threads-contract.ts";
 import { chooseModel } from "../test/support/roam-window.ts";
 import { requireChromium } from "./chromium.ts";
@@ -129,12 +130,13 @@ async function played(called: string, { surface, acts, checks, zone }: Case, doo
         if (!round.ok) throw new Error("Exo's round cannot be read");
         const { responses, ...whole } = round;
         for (const cause of news) {
-          const { ask, on } = acts[open.indexOf(cause)] ?? {};
+          const act = acts[open.indexOf(cause)];
+          const [ask, on] = act === undefined ? [""] : "finishes" in act ? [act.finishes.words, act.finishes.ref] : [act.ask, act.on];
           const near = on === undefined ? undefined : await document.responses({ ref: on }, context);
           const end = actOf(cause)?.["end"];
           // The round names the acts it was for only when they were several.
           const response = [...(responses ?? []), ...(near?.ok === true ? near.responses : [])].find((one) => one.cause === cause) ?? (news.length === 1 && end === "done" ? whole : undefined);
-          ended.push({ cause, ask: ask ?? "", end: typeof end === "string" ? end : null, response: response ?? null });
+          ended.push({ cause, ask, end: typeof end === "string" ? end : null, response: response ?? null });
         }
         json("acts.json", ended);
       };
@@ -144,7 +146,20 @@ async function played(called: string, { surface, acts, checks, zone }: Case, doo
         json("calls.json", callsOf([...sent, ...door.exchanges]));
         json("requests.json", [...sent, ...door.exchanges]);
       };
-      for (const [at, { after, ask, on, about }] of acts.entries()) {
+      /** Sends what the person asks. As the circle does it, the words of a request stand on the surface too, but those about selected blocks. */
+      const asks = (at: number, cause: string, { ask, on, about }: Extract<typeof acts[number], { ask: string }>) => on === undefined
+        ? person.request({ cause, page: "a page", text: ask, ref: null, ...(about === undefined ? { line: { ref: `asked-${String(at + 1)}`, parent: null, before: null } } : { about: [...about] }) }, context)
+        : person.comment({ cause, page: "a page", message: `asked-${String(at + 1)}`, text: ask, on: { thread: `on-${on}`, ...(!acts.slice(0, at).some((one) => "on" in one && one.on === on) && { block: on }) } }, context);
+      const hands = await clientOf(server, as, page.session);
+      /** Saves the line as the person leaves it and has Exo look at it, as the page does once a change is finished. */
+      const finishes = async (cause: string, { finishes: { ref, words } }: Extract<typeof acts[number], { finishes: object }>) => {
+        const there = (await hands.read()).blocks.find((one) => one.ref === ref);
+        const saved = await hands.act(there === undefined ? insert(ref, plain, { "": words }) : { do: "text", ref, old: there.words[""] ?? "", new: words });
+        if (!saved.ok) throw new Error(saved.say);
+        return person.look({ cause, page: "a page", at: saved.revision, finished: [ref] }, context);
+      };
+      for (const [at, act] of acts.entries()) {
+        const { after } = act;
         try { await (after === "rest" ? rest() : after === "changed" ? changed() : sleep(after)); } finally { if (at > 0) keep(); }
         if (at > 0) {
           const { blocks } = await page.exo.read();
@@ -157,10 +172,7 @@ async function played(called: string, { surface, acts, checks, zone }: Case, doo
         }
         door.ask(called);
         const cause = `ask-${String(at + 1)}`;
-        // As the circle does it, the words of a request stand on the surface too, but those about selected blocks.
-        const told = on === undefined
-          ? await person.request({ cause, page: "a page", text: ask, ref: null, ...(about === undefined ? { line: { ref: `asked-${String(at + 1)}`, parent: null, before: null } } : { about: [...about] }) }, context)
-          : await person.comment({ cause, page: "a page", message: `asked-${String(at + 1)}`, text: ask, on: { thread: `on-${on}`, ...(!acts.slice(0, at).some((one) => one.on === on) && { block: on }) } }, context);
+        const told = "finishes" in act ? await finishes(cause, act) : await asks(at, cause, act);
         if (!told.ok) throw new Error(told.say);
         open.push(cause);
       }
