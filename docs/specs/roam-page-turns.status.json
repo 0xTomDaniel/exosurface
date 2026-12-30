@@ -197,6 +197,38 @@
         "plugins/roam-plugin-exosurface/test/queue.test.ts"
       ]
     },
+    "acceptance-failure-limit": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-failure-limit-untimed": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-failure-other-model": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-failure-missing-model": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-failure-unreachable": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-failure-key": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-failure-details": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-failure-no-right": {
+      "status": "planned",
+      "pr": null
+    },
     "acceptance-runtime": {
       "status": "built",
       "pr": 581,
