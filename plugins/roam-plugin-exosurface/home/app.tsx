@@ -1,6 +1,6 @@
 // Exo's app: the sidebar, and beside it Home on its way or the surface the address names.
-import { BACKGROUND_CONTEXT, DefaultApp, reportError, type SessionId, sessionOf, uuidv7, type WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { AppCannotShow, type AppProps, ErrorLine, type Held, HomeIcon, homePath, useAction, useHeld, useLinks, useMe, useMessages, useWorkspace } from "@earendil-works/pi-roam/v1/web";
+import { BACKGROUND_CONTEXT, DefaultApp, obj, opt, reportError, SessionId, sessionOf, type Static, uuidv7, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { AppCannotShow, type AppProps, ErrorLine, type Held, HomeIcon, homePath, plugin, useAction, useHeld, useLinks, useMe, useMessages, usePageSlot, useScreenId, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { firstOffered, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { SessionMark, useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
@@ -28,15 +28,17 @@ const APP = ["app"] as const;
 export function ExoAppView({ path, focus }: AppProps): ReactNode {
   const inView = focus?.kind === "workspace" ? focus.workspace : undefined;
   const parent = path.at(-2)?.workspace;
-  /** The surface last in view: once it is not there any more, Roam itself goes up to the address of its place. */
-  const [last, setLast] = useState<{ readonly session: SessionId; readonly place: WorkspaceId }>();
-  if (inView !== undefined && parent !== undefined && last?.session !== inView) setLast({ session: sessionOf(inView), place: parent });
+  const screen = useScreenId();
+  /** The surface last in view: once it is not there any more, Roam itself goes up to the address of its place, on the same screen. */
+  const [last, setLast] = useState<Left & { readonly screen: string }>();
+  if (inView !== undefined && parent !== undefined && (last?.session !== inView || last.screen !== screen)) setLast({ session: sessionOf(inView), place: parent, screen });
+  const place = focus === null ? path.at(-1)?.workspace : undefined;
   return (
     <div className={styles["frame"]}>
       <Sidebar inView={inView} />
       <div className={styles["main"]}>
-        {focus === null && last !== undefined && last.place === path.at(-1)?.workspace ? (
-          <WentAway key={last.session} session={last.session} />
+        {place !== undefined ? (
+          <AtPlace key={screen} left={last?.screen === screen && last.place === place ? last : undefined} place={place} screen={screen} />
         ) : focus === null ? (
           <OpenHome />
         ) : inView === undefined || parent === undefined ? (
@@ -189,6 +191,29 @@ function OpenHome(): ReactNode {
   if (hold.kind === "ready") return <OpenHeldHome home={hold.held} />;
   if (hold.kind === "loading") return <p className={styles["notice"]}>{t("opening")}</p>;
   return <Problem text={t("failed", (hold.kind === "failed" ? hold.error : hold.why) ?? "")} />;
+}
+
+/** A surface that went away while it was in view, and the place Roam then went up to. */
+const Left = obj({ session: SessionId, place: WorkspaceId });
+type Left = Readonly<Static<typeof Left>>;
+/** By screen, Roam's name of one step in one tab's history: it is the same after a reload and at Back, and another in any other tab. */
+const LeftSlot = plugin("exosurface.surfaces").pageSlot<{ readonly left?: Left }>("left-surface", {
+  initial: {},
+  stored: { version: 1, schema: obj({ left: opt(Left) }), evict: "last" },
+});
+
+/** At a place there is no surface to show: Home, unless Roam came here as the surface on this very screen went away. */
+function AtPlace({ place, screen, left }: { readonly place: WorkspaceId; readonly screen: string; readonly left: Left | undefined }): ReactNode {
+  const isKnown = useMe() !== undefined;
+  const [kept, setKept] = usePageSlot(LeftSlot, screen);
+  const [session, of] = [left?.session, left?.place];
+  useEffect(() => {
+    if (isKnown && session !== undefined && of !== undefined) setKept({ left: { session, place: of } });
+  }, [isKnown, session, of, setKept]);
+  // What a browser keeps, it keeps for a person: before that is known nobody can tell.
+  if (left === undefined && !isKnown) return null;
+  const was = left ?? (kept.left?.place === place ? kept.left : undefined);
+  return was === undefined ? <OpenHome /> : <WentAway key={was.session} session={was.session} />;
 }
 
 /** In place of the surface that Roam left as it went away: Trash, when it is there, until it is back; else Home. */

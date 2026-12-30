@@ -78,11 +78,14 @@ runDemo(async () => {
   const said = await step("in another window she deletes the surface", () => window.deleteSurface(plan));
   console.log(`      Exo says there: ${said}`);
   await letGo(page.browser);
-  await step("the page that has it open says so, with the late words to copy, and has nothing to write in", async () => {
+  const saysSo = async () => {
     await page.inTrash(plan, /gone for good on (.+?)\. Its files/u.exec(said)?.[1] ?? assert.fail(said));
     await page.browser.wait(`[...document.querySelectorAll("[data-exo-trashed] .refused .said")].map((one) => one.textContent).join("") === ${JSON.stringify(LATE)}`);
     assert.equal(await page.browser.evaluate(`document.querySelectorAll(".sheet, [data-exo-trashed] :is(input, textarea, [contenteditable])").length`), 0);
-  });
+  };
+  await step("the page that has it open says so, with the late words to copy, and has nothing to write in", saysSo);
+  await page.browser.reload();
+  await step("reloaded, it says the same", saysSo);
   console.log((await page.browser.text("[data-exo-trashed]")).replace(/^/gmu, "      | "));
   await picture(page, "trash-open-page");
   for (const criterion of ["open-page", "late-words"]) console.log(`roam-home#acceptance-trash-${criterion}: ok`);

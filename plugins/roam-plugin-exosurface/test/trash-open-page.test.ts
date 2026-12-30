@@ -44,6 +44,8 @@ async function planOf(name: string) {
 /** Until when it is in Trash, as the window that deleted it says it. */
 const untilIn = (said: string) => /gone for good on (.+?)\. Its files/u.exec(said)?.[1] ?? assert.fail(said);
 const LATE = `[...document.querySelectorAll("[data-exo-trashed] .refused .said")].map((one) => one.textContent)`;
+/** Both late words are there; what was typed comes in one piece or more, as it was sent. */
+const ALL_LATE = `${LATE}.join("|").replace(/\\|(?=[b-f])/gu, "") === "Is it open on Monday?|abcdef"`;
 const FIELDS = `[...document.querySelectorAll("[data-exo-trashed]")].flatMap((one) => [...one.querySelectorAll("input, textarea, [contenteditable]")]).length + document.querySelectorAll(".exo-editor .sheet").length`;
 
 void it("roam-home#acceptance-trash-open-page: every page that has the surface open says that it is in Trash and until when, also of someone it is shared with, and takes no writing; after Restore it is there again", async () => {
@@ -72,7 +74,7 @@ void it("roam-home#acceptance-trash-open-page: every page that has the surface o
 });
 
 void it("roam-home#acceptance-trash-late-words: words that had not reached the surface stay on the page to read and copy, marked as not saved; they change nothing, after Restore neither, until the person sends them", async () => {
-  const { other, plan, page } = await planOf("Nia");
+  const { other, home, plan, page } = await planOf("Nia");
   await holdBack(page.browser);
   await page.browser.click(`.exo-editor .sheet .b .txt`);
   await page.type("abcdef");
@@ -80,9 +82,23 @@ void it("roam-home#acceptance-trash-late-words: words that had not reached the s
   const until = untilIn(await other.deleteSurface(plan));
   await letGo(page.browser);
   await page.inTrash(plan, until);
-  // What was typed comes in one piece or more, as it was sent.
-  await page.browser.wait(`${LATE}.join("|").replace(/\\|(?=[b-f])/gu, "") === "Is it open on Monday?|abcdef"`);
+  await page.browser.wait(ALL_LATE);
   assert.match(await page.browser.text("[data-exo-trashed]"), /These words are not on the surface\./u);
+
+  // She reloads the tab. At Home, a reload stays there, and the same address opened anew, as in a new tab, is Home. Back shows it again.
+  const { address } = await page.read();
+  await page.browser.reload();
+  await page.inTrash(plan, until);
+  await page.browser.wait(ALL_LATE);
+  await page.choose(home);
+  await page.inView(home);
+  await page.browser.reload();
+  await page.inView(home);
+  await page.open(address);
+  await page.inView(home);
+  await page.browser.evaluate("history.go(-2)");
+  await page.inTrash(plan, until);
+  await page.browser.wait(ALL_LATE);
 
   await other.undoDelete("Home", "Plan");
   await page.inView(plan);
