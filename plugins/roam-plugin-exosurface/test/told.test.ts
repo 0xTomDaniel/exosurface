@@ -31,7 +31,7 @@ void it("tells Exo, with its surface tools, to answer there, to make the small c
       const last = model.requests[1]?.messages.at(-1);
       assert.equal(last?.role, "tool");
       const told = wordsOf(last);
-      for (const rule of [/answer on the surface/i, /smallest change/i, /needs nothing, change nothing/i, /read\(\{ref\}\)/, /search\(\{words\}\)/, /insert/, /change/]) assert.match(told, rule);
+      for (const rule of [/sees only the surface, never the Chat/, /Answer in its blocks, a comment also with reply, or with reply alone if a sentence or two says it all/, /end the turn without words/, /smallest change/i, /needs nothing, change nothing/i, /read\(\{ref\}\)/, /search\(\{words\}\)/, /insert/, /change/]) assert.match(told, rule);
       assert.doesNotMatch(told, /whole surface/i);
     } finally {
       await server.close(context);

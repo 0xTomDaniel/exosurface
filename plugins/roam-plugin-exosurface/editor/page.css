@@ -65,7 +65,7 @@ button.main{background:var(--pi);border-color:var(--pi);color:var(--on);font-wei
 .b[data-type=view]>.ln>.txt{font-size:18px;font-weight:650}
 .viz .exo-canvas{padding:0;overflow:visible}
 /* What a bullet holds stands under its words. */
-.b[data-type=bullet]>.viz:empty{display:none}
+.b[data-type=bullet]>.viz:not(:has(.held)){display:none}
 .b[data-type=bullet]>.viz{padding:2px 0 4px 22px;font-size:inherit;line-height:inherit}
 .viz .held{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
 .viz .stack{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}

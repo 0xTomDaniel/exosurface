@@ -298,6 +298,7 @@ async function pressable(viewport: Viewport, does: (page: { readonly surface: Su
   const as = (type: "text" | "input", value: object) => ({ type, text: true, value }) as Parameters<typeof insert>[1];
   const surface = await openSurface([
     line("one", "Pack bags"), insert("heading", as("text", { as: "heading", level: 2 }), { "": "The day" }), insert("bullet", as("text", { as: "bullet" }), { "": "Milk" }),
+    insert("full", as("text", { as: "bullet" }), { "": "Bread" }), insert("held", plain, { "": "Rye" }, "full"), insert("held2", plain, { "": "or wheat" }, "full"),
     insert("todo", as("input", { holds: "check", value: false }), { "": "Book it" }), insert("time", as("input", { holds: "time", value: "09:30" }), { "": "Leave" }), line("empty", ""),
     insert("columns", { type: "group", text: false, value: { as: "columns" } }, {}), insert("left", { type: "group", text: true, value: { as: "stack" } }, { "": "" }, "columns"), insert("in", plain, { "": "In a column" }, "left"), insert("in2", plain, { "": "and below" }, "left"),
     insert("right", { type: "group", text: true, value: { as: "stack" } }, { "": "" }, "columns"), insert("beside", plain, { "": "Beside" }, "right"), line("last", "last"),

@@ -175,7 +175,7 @@ const PLAIN: BlockBody = { type: "text", text: true, value: { as: "plain" } };
 const FIRST_WAIT_MS = 500;
 const LONGEST_WAIT_MS = 30_000;
 /** Where a press is not for a line: a control, a drawing or the comments. */
-const NO_LINE = "button, a, input, textarea, select, label, [role=button], .viz, .marks, .thread";
+const NO_LINE = "button, a, input, textarea, select, label, [role=button], .b:not([data-type=bullet]) > .viz, .marks, .thread";
 /** What an open text says and what the server tells of the change come one after the other, by no more than this. */
 const TOGETHER_MS = 50;
 /** Before a line the person was about to begin is tried again. */
