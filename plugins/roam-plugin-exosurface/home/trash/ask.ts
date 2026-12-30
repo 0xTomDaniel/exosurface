@@ -3,7 +3,7 @@
 // The number of a deletion is Pi Roam's own archive stamp, `archivedAt`: no two archives have the same. Pi Roam tells it to
 // people and agents alone, so it is read as the person who deleted, with nobody signed in; once Pi Roam refuses them (they lost
 // their role, or are gone from the Pi), and only then, as the Pi's owner.
-import { ArchivedList, type ArchivedRow, type Context, type EpochMs, isChordError, type PersonId, type SessionId, sleep, type Static, ThingPlace, until, withCancel, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { ArchivedList, type ArchivedRow, type Context, type EpochMs, isChordError, type PersonId, type SessionId, sleep, type Static, ThingPlace, until, withCancel, withTicks, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { type ServerRuntime, thingIdFor, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { ServerCtx } from "../../server-host.ts";
@@ -77,6 +77,28 @@ export async function standing({ session, person, place, began, wasArchived }: A
     if (row !== undefined && (wasArchived || row.archivedAt >= began)) return row;
     if (left === 1) throw new Error("Pi Roam says it is archived and does not list it");
     await sleep(READ_MS, ctx);
+  }
+}
+
+/** Whether Pi Roam lets `person` restore `session`, which is archived in `place`: it gives them Move there, and their own archive list has it. An error: no answer. */
+export const mayRestore = ({ session, place }: Pick<Asked, "session" | "place">, person: PersonId, root: Root, ctx: Context): Promise<boolean> =>
+  root(async (theirs) => {
+    const above = await unlessRefused(theirs.get(Workspace, { workspace: place }));
+    if (above === undefined || withTicks(above, "move") === undefined) return false;
+    for (let left = READS; ; left--) {
+      if ((await archivedRow(session, place, theirs)) !== undefined) return true;
+      if (left === 1) return false;
+      await sleep(READ_MS, theirs);
+    }
+  }, ctx, person);
+
+/** What `asked` gives; undefined when Pi Roam refuses it. */
+export async function unlessRefused<T>(asked: Promise<T>): Promise<T | undefined> {
+  try {
+    return await asked;
+  } catch (error) {
+    if (isChordError(error, "forbidden")) return undefined;
+    throw error;
   }
 }
 

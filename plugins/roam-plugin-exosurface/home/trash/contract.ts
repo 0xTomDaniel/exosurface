@@ -17,18 +17,22 @@ export const InTrash = obj({
 });
 export type InTrash = Static<typeof InTrash>;
 
-/** What the signed-in person deleted and can restore. No params: the person comes from the authenticated call. Persons only. */
+/** What Pi Roam lets the signed-in person restore, whoever deleted it. No params: the person comes from the authenticated call. Persons only. */
 export const Trash = surfacesPlugin.remote("trash", {
   version: 1,
   params: {},
   hostAddress: () => Server(),
   admission: obj({}),
   /** The one gone first is first. */
-  state: { surfaces: arr(InTrash) },
+  state: {
+    surfaces: arr(InTrash),
+    /** Pi Roam does not say of every deletion whether they may restore it: those are not listed, but for what is late of their own. */
+    silent: bool(),
+  },
   methods: {
     /** Puts a surface in Trash, as the person: refused as Pi Roam refuses, and for a Home. One that is there already stays as it is. */
     delete: method(obj({ session: SessionId }), obj({ deletion: str(), until: EpochMs })),
-    /** Takes it back, as the person; `over` when that deletion is no longer in force, or its week has passed. */
+    /** Takes it back, as the person; `over` when that deletion is no longer in force, its week has passed, or Pi Roam does not let them. */
     restore: method(obj({ session: SessionId, deletion: str() }), union([lit("restored"), lit("over")])),
     /** Looks now whether what is listed is still in Trash: Pi Roam's own Archive may have restored it. */
     refresh: method(obj({}), nul()),

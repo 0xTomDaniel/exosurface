@@ -50,3 +50,15 @@
   padding: var(--semantic-dimension-space-gap-small);
   overflow-wrap: anywhere;
 }
+
+/* For a finger. */
+@media (pointer: coarse) {
+  .more {
+    min-inline-size: 2.75rem;
+    min-block-size: 2.75rem;
+  }
+
+  .button {
+    min-block-size: 2rem;
+  }
+}

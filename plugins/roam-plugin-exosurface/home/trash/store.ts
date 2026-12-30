@@ -5,7 +5,7 @@
 //   begun      saved before Pi Roam archives, as the person. Stopped here: a surface that is live was never deleted; one
 //              archived right after is this deletion's; any other archive is not ours, and is left alone.
 //   inForce    with the archive's stamp, and the time its week is over. Only this one is ever ended by time.
-//   restoring  saved before Pi Roam restores. From then on the week's end does nothing.
+//   restoring  saved before Pi Roam restores, as whoever pressed it. From then on the week's end does nothing.
 //   ending     saved in one save with the start of the job that deletes for good. From then on Restore is refused.
 // The record goes when the surface is gone, restored by whomever, or archived anew by somebody else.
 //
@@ -13,12 +13,12 @@
 // What Exo was at stays stopped after Restore (#777). Its acts end as the surface goes to Trash (`StoppedActs`). Pi Roam's own
 // turn and queue can only be stopped once a worker runs again, so a row in `Stops`, saved with the week's begin, has that worker
 // do so first (`worker.ts`). It is a table of its own, as it outlives the record: that goes with the restore, by whomever.
-import { arr, BACKGROUND_CONTEXT, bool, type Context, EpochMs, evolveTable, epochNow, epochPlus, eq, forbidden, invalid, isChordError, json, lit, method, NO_TIME, nul, nullable, obj, opt, PersonId, PI_WORKSPACE, queries, query, reportError, SessionId, sleep, type Static, str, type Tx, union, until as untilIs, uuidv7, withTicks, Workspace, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { arr, BACKGROUND_CONTEXT, bool, type Context, EpochMs, evolveTable, epochNow, epochPlus, eq, forbidden, invalid, json, lit, method, NO_TIME, nul, nullable, obj, opt, PersonId, PI_WORKSPACE, queries, query, reportError, SessionId, sleep, type Static, str, type Tx, union, until as untilIs, uuidv7, withTicks, Workspace, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { callerKey, ServerRuntime, SessionAccess } from "@earendil-works/pi-roam/v1/server";
 import { surfacesPlugin } from "../../plugin.ts";
 import type { ServerCtx, ServerHost } from "../../server-host.ts";
 import { PlaceStore } from "../store.ts";
-import { archivedRow, assertNoHome, assertSession, rootOf, type Standing, standing } from "./ask.ts";
+import { archivedRow, assertNoHome, assertSession, mayRestore, rootOf, type Standing, standing, unlessRefused } from "./ask.ts";
 import { ExoConversation } from "../../contract.ts";
 import { TRASH_MS } from "./contract.ts";
 import { messages } from "./messages.ts";
@@ -55,11 +55,13 @@ const COLUMNS = {
   held: str(),
 };
 const DeletionsV1 = surfacesPlugin.table("trash", { version: 1, columns: COLUMNS, key: ["session"], indexes: { by_person: ["person", "session"] } });
-const Deletions = evolveTable(DeletionsV1, (table) =>
+const DeletionsV2 = evolveTable(DeletionsV1, (table) =>
   table
     /** Who had opened it and might read it as it was deleted: their pages are told of Trash. None when it was archived before. */
     .add("readers", opt(json(arr(PersonId), { version: 1 }))));
-const Deletion = obj({ ...COLUMNS, readers: opt(arr(PersonId)) });
+/** `restorer`: who pressed Restore, as whom Pi Roam restores it, also after a stop. None in a record of before this. */
+const Deletions = evolveTable(DeletionsV2, (table) => table.add("restorer", opt(PersonId)));
+const Deletion = obj({ ...COLUMNS, readers: opt(arr(PersonId)), restorer: opt(PersonId) });
 type Deletion = Static<typeof Deletion>;
 /** The surfaces whose worker has still to stop what Exo was at before `deletion`. */
 const Stops = surfacesPlugin.table("trash-stops", { version: 1, columns: { session: SessionId, deletion: str() }, key: ["session"] });
@@ -73,10 +75,10 @@ export const TrashStore = surfacesPlugin.local("trash-store", {
     deletions: queries(Deletion, { ofPerson: obj({ person: PersonId }), of: obj({ session: SessionId }), all: obj({}) }),
     /** Deletes the surface as `person`. */
     delete: method(obj({ person: PersonId, session: SessionId }), obj({ deletion: str(), until: EpochMs })),
-    /** Restores it as `person`, who deleted it. */
+    /** Restores it as `person`, whoever deleted it, when Pi Roam lets them. */
     restore: method(obj({ person: PersonId, session: SessionId, deletion: str() }), union([lit("restored"), lit("over")])),
-    /** Looks at each deletion of `person` now. */
-    look: method(obj({ person: PersonId }), nul()),
+    /** Looks at each deletion of `person` now, and at those of `sessions`. */
+    look: method(obj({ person: PersonId, sessions: arr(SessionId) }), nul()),
     /** What `TrashedWork` tells. */
     due: method(obj({ session: SessionId }), nullable(str())),
     stopped: method(obj({ session: SessionId, deletion: str() }), bool()),
@@ -205,7 +207,7 @@ export function serveTrashStore(host: ServerHost): void {
       if (!record.wasArchived) {
         try {
           await workerEnded(record.session, ctx);
-          await setArchived(record, false, ctx);
+          await setArchived({ ...record, person: record.restorer ?? record.person }, false, ctx);
         } catch (error) {
           // Pi Roam may have done it all the same, and only its answer be lost.
           if (isIts(await stands(record, ctx), record)) {
@@ -347,18 +349,20 @@ export function serveTrashStore(host: ServerHost): void {
         inTurn(session, async () => {
           const ctx = BACKGROUND_CONTEXT;
           const record = await recorded(session, ctx);
-          if (record?.deletion !== deletion || record.person !== person) return "over";
+          if (record?.deletion !== deletion || record.step !== "inForce" || record.until <= epochNow()) return "over";
+          // One that is not archived any more, or anew, is settled below: nothing of it is restored here.
+          if (isIts(await stands(record, ctx), record) && !(await mayRestore(record, person, root, ctx))) return "over";
           const isOurs = await self.tx(async (tx) => {
             const now = await tx.get(rows, { session });
             if (now?.deletion !== deletion || now.step !== "inForce" || now.until <= epochNow()) return false;
-            tx.put(rows, { ...now, step: "restoring" });
+            tx.put(rows, { ...now, step: "restoring", restorer: person });
             return true;
           }, ctx);
           if (!isOurs) return "over";
-          return (await settle({ ...record, step: "restoring" }, ctx)) === "live" ? "restored" : "over";
+          return (await settle({ ...record, step: "restoring", restorer: person }, ctx)) === "live" ? "restored" : "over";
         }),
-      look: async ({ person }, ctx) => {
-        for (const record of await everyOne(ctx)) if (record.person === person) await lookAt(record.session, ctx);
+      look: async ({ person, sessions }, ctx) => {
+        for (const record of await everyOne(ctx)) if (record.person === person || sessions.includes(record.session)) await lookAt(record.session, ctx);
         return null;
       },
       due: ({ session }, ctx) => self.tx(async (tx) => (await tx.get(stops, { session }))?.deletion ?? null, ctx),
@@ -391,15 +395,6 @@ async function findSurface(session: SessionId, ctx: ServerCtx): Promise<{ readon
   const above = await unlessRefused(ctx.get(Workspace, { workspace: place }));
   if (above === undefined || withTicks(above, "move") === undefined) throw mayNot();
   return { place, name: live?.info.value.name ?? row?.name ?? "", stamp: row?.archivedAt ?? NO_TIME };
-}
-
-async function unlessRefused<T>(asked: Promise<T>): Promise<T | undefined> {
-  try {
-    return await asked;
-  } catch (error) {
-    if (isChordError(error, "forbidden")) return undefined;
-    throw error;
-  }
 }
 
 /** Refuses what is no surface, a session directly inside a person's place, and a Home. As the server. */
