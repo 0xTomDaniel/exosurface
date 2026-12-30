@@ -10,12 +10,13 @@ What came from the working prototype of the shared page, as it was at `487f5512b
 | Enter, Backspace, a pick after a slash, a paste of several lines | `editor/writing.ts` | `test/writing.test.ts`, `test/writing-lines.test.ts`, `test/writing-together.test.ts`, `test/writing-paste.test.ts`, `test/writing-kept.test.ts` |
 | how a time and an amount are read | `editor/values.ts` | `test/values.test.ts` |
 | comments: unread counts, which thread opens, unsent words, resolve and reopen | `editor/threads.ts` | `test/threads.test.ts` |
-| the comments' box, rows, messages and receipt words, and their styles | `editor/comments.tsx`, `editor/comments.css` | `test/comments-screen.test.ts`, `demo/surface comments` |
+| the comments' rows, messages and receipt words, and their styles | `editor/comments.tsx`, `editor/comments.css` | `test/comments-screen.test.ts`, `demo/surface comments` |
 | the colors, and the styles of blocks and drawings | `editor/page.css` | `test/surface-view.test.ts` |
 | when a change is finished and what is waited for | `editor/finished-changes.ts` | `test/finished-changes.test.ts` |
 | Exo's status line, Pause and Resume, New replies (drawn in `surface-comments.tsx`), the circle, and the page that does not jump | `editor/exo-status.tsx`, `editor/exo-status.css`, `editor/steady.ts` | `test/exo-bar.test.ts`, `test/live-looks.test.ts`, `test/live-report.test.ts`, `test/finished-change.test.ts` |
 | Exo's words that appear as if typed | `editor/playing.ts` | `test/words-play.test.ts`, `test/words-pace.test.ts`, `demo/surface words` |
 | Exo's cursor and Find Exo | `editor/exo-cursor.ts`, `editor/exo-cursor-live.tsx`, `editor/exo-cursor.css`; where it is: `exo-cursor.ts` | `test/exo-cursor.test.ts`, `demo/surface presence` |
+| the live line above the circle: what Exo is doing | `editor/doing-line.tsx`, `editor/doing-line.css`; what Exo is at: `exo-activity.ts`, `plain-words.ts` | `test/exo-doing.test.ts`, `demo/surface presence` |
 
 New here, with no original: `threads-store.ts`, `surface-threads.ts` and `editor/live-threads.ts` save the comments beside a live surface and tell them live. Proved by `test/comments.test.ts` and `demo/comments`.
 
@@ -23,7 +24,7 @@ Also new here: `editor/title.tsx` and `editor/title.css` are the surface's name 
 
 Also new here: `editor/exo-asks.tsx` is what Exo asks a person, in the status line's place, with its styles in `editor/exo-status.css`. Proved by `test/asks.test.ts` and `demo/asks`.
 
-`editor/asking.tsx`, `editor/asking-line.ts` and `editor/asking-live.tsx` are the circle's input and "@Exo" in a line. Changed there: each block has its own unsent words, and a request from a line that is refused comes back into the circle's input about that line, not into the line: the reason may be that the person may no longer write there, or that the line is gone. Proved by `test/asking.test.ts`.
+`editor/asking.tsx`, `editor/asking-line.ts` and `editor/asking-live.tsx` are Exo's one field, which the circle opens up into, and "@Exo" in a line. In the field a person asks Exo about the whole surface, comments on a block and replies in a thread; a pill names the block, the words answered or the selected blocks that a request is about. `editor/asking-blocks.ts` has Ask Exo in the menus and what is left of those blocks, which `asks` keeps with the unsent request. `editor/asking-drafts.ts` keeps unsent requests about different things apart: one is in the field, the others wait, and the field says so. Each of these has its own unsent words, in the two stores there were: `asks` for the request, `unsent-comments` for the others. What a browser still has in `asks` about a block becomes the unsent new comment on it. An unsent reply keeps the line of its thread beside it, so it is a draft there also when the thread is taken back. A request from a line that is refused comes back as the unsent new comment on that line, not into the line: the reason may be that the person may no longer write there, or that the line is gone. Proved by `test/asking.test.ts` and `test/asking-blocks.test.ts`.
 
 `editor/undoing.ts` is the order of a person's own acts for undo and redo. Changed there: only this person's letters go back, wherever they stand, and what the document refuses is left out with its reason. Proved by `test/undoing.test.ts` and `demo/surface undo`.
 
@@ -32,8 +33,6 @@ Not kept yet: the original's other buttons in that bar.
 The marks of what Exo did last, on the live surface, with the original still on the page above: `editor/exo-marks.ts` says which block carries which mark, from the document's `round()` and what stands now, `editor/exo-marks-drawing.ts` and `editor/exo-marks.css` draw them, and `editor/exo-marks-live.tsx` joins them to the surface. `editor/removed-list.ts`, `editor/removed-list-view.tsx` and `editor/removed-list.css` are the Removed list. Proved by `test/exo-marks.test.ts`, `test/removed-list.test.ts`, `test/exo-marks-live.test.ts`, `test/exo-marks-together.test.ts` and `demo/surface rounds`.
 
 Not here either: whatever of the prototype the table does not name. Mermaid other than steps in lanes shows its source: the package has no renderer for it.
-
-Known limit: sending a new comment and composing the next word before the first is saved keeps the word only where the browser has `moveBefore` (Chrome and Edge from 133, Firefox from 144; not Safari, webkit.org/b/281223). Everywhere else the box does not move.
 
 ## What differs from the original
 

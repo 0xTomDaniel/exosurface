@@ -69,8 +69,8 @@ export async function finalWords(): Promise<void> {
     for (const viewport of [WIDE, NARROW])
       for (const place of ["thread", "foot"] as const) {
         await hers.browser.size(viewport);
-        if (place === "thread" && (await hers.box()) === null) await hers.click("Comments on Taxi 80");
-        if (place === "foot" && (await hers.box()) !== null) await hers.click("Close comments");
+        if (place === "thread" && (await hers.texts()).length === 0) await hers.click("Comments on Taxi 80");
+        if (place === "foot" && (await hers.texts()).length > 0) await hers.click("Close comments");
         await hers.browser.evaluate(`document.querySelector(".thread")?.scrollIntoView({ block: "center" })`);
         await hers.browser.screenshot(join(pictures, `final-words-${place}-${String(viewport.width)}.png`));
       }

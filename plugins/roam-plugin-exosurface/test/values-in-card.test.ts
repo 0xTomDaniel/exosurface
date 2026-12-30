@@ -130,7 +130,7 @@ void it("a line in a card has its comment button when the page opens, and one in
     await press();
     await has("keys");
     await browser.evaluate(`${button("keys")}.click()`);
-    await browser.wait(`document.activeElement === document.querySelector(".thread textarea")`);
+    await browser.wait(`document.activeElement === document.querySelector(".asking .box:not([hidden]) textarea")`);
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();

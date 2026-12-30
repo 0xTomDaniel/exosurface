@@ -90,6 +90,25 @@ export const SurfacePlace = surfacesPlugin.remote("surface-place", {
 
 const by = union([obj({ kind: lit("person"), person: str(), name: str() }), obj({ kind: lit("exo"), session: SessionId })]);
 const Failure = obj({ failed: oneOf("notStarted", "broke", "undelivered"), say: str() });
+/** The kinds of what Exo is at that the live line has words for (editor/doing-line.tsx). `works`: any other. */
+const ACTIVITIES = ["shortens", "retries", "thinks", "answers", "reads", "searches", "changes", "moves", "removes", "inserts", "comments", "replies", "readsFile", "writesFile", "runs", "issue", "pull", "helper", "works"] as const;
+/** `says`: plain words that go with it, checked where they were read: Exo's own headline, the words sought, a file's name, a number. `ref`: the block it is about, whose words the page has. */
+export const Activity = obj({ kind: oneOf(...ACTIVITIES), says: opt(str()), ref: opt(str()) });
+export type Activity = Static<typeof Activity>;
+/**
+ * What Exo is at now, read on the session's worker from Pi Roam's own state of the turn (exo-activity.ts), and saved nowhere. null:
+ * neither a turn nor a compaction goes on. To hold it starts a worker that sleeps: only while Exo works or has something waiting.
+ */
+export const ExoActivity = surfacesPlugin.remote("exo-activity", {
+  version: 1,
+  params: { session: SessionId },
+  hostAddress: ({ session }) => Session({ session }),
+  admission: obj({}),
+  state: { now: nullable(Activity) },
+  ticks: { read: { gives: ["now"] } },
+  // Pi Roam's page would hold it for 30 s more, and the worker awake with it.
+}, { linger: false });
+
 /** What Exo is doing on a surface: `ExoOnSurface` of editor/exo-on-surface.ts, which says what each part means. */
 const Report = obj({
   working: bool(),
@@ -185,9 +204,10 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
     /**
      * Keeps a person's request in their own words, about block `ref` or the whole surface. With `line`, for one about the whole
      * surface, its words stand there too: a new plain line `line.ref` under `parent`, before its child `before` (null: last),
-     * in the same save, or neither is kept.
+     * in the same save, or neither is kept. With `about`, the words are about these blocks, in reading order, and stand nowhere on
+     * the surface: `ref` is null and there is no `line`. While one of them is gone it is refused.
      */
-    request: method(obj({ ...byPerson, ...before, text: str(), ref: nullable(str()), line: opt(obj({ ref: str({ min: 1, max: 200 }), parent: nullable(str()), before: nullable(str()) })) }), Acted),
+    request: method(obj({ ...byPerson, ...before, text: str(), ref: nullable(str()), about: opt(arr(str(), { min: 1 })), line: opt(obj({ ref: str({ min: 1, max: 200 }), parent: nullable(str()), before: nullable(str()) })) }), Acted),
     /**
      * Keeps a person's comment in its thread, and the act for Exo with it: a new thread on `block`, its id made by the page, or
      * a reply in one that is there. `message`: the message's own id, made by the page. Under a new cause, a reply that is there
@@ -209,7 +229,7 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
     bringBack: method(obj({ ...byPerson, version: str({ min: 1 }), ref: opt(str({ min: 1 })) }), union([obj({ ok: lit(true), revision: int(), refs: arr(str()) }), NotActed])),
     read: method(Look, Reading),
     search: method(Search, Found),
-    /** What stands on the surface now, as JSON, for the turn `round` of these acts (`starting` of exo-form.ts): the section Exo works in, else those the acts are about, whole, and the index of all, with who else changed what after `since`, when Exo last answered in the turn before. It says nothing of where Exo reads. */
+    /** What stands on the surface now, as JSON, for the turn `round` of these acts (`starting` of exo-form.ts): the section Exo works in, else those the acts are about, whole, all of them while it works in one of several, and the index of all, with who else changed what after `since`, when Exo last answered in the turn before. It says nothing of where Exo reads. */
     view: method(obj({ round: int(), since: opt(int()), causes: arr(str<CauseId>()) }), obj({ view: str() })),
     /** What Exo wrote in comments and replies with these words and is not taken back, for the rest of its search (said.ts). It says nothing of where Exo reads. */
     said: method(SaidAsked, SaidByExo),

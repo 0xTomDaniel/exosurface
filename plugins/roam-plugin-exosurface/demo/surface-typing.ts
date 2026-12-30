@@ -105,7 +105,10 @@ async function captioned(): Promise<void> {
     await surface.putCaret("ways", 5);
     await surface.typeEach("to get ");
     await surface.browser.evaluate(`document.querySelector('.b[data-id="ways"] .marks .cm').click()`);
-    await surface.wait(`document.querySelector(".thread textarea") !== null`);
+    await surface.wait(`document.querySelector(".asking .box:not([hidden]) textarea") !== null`);
+    await surface.typeEach("Is that so?");
+    await surface.press("Enter");
+    await surface.wait(`document.querySelector(".thread .msg") !== null`);
     await surface.says("ways", "Ways to get there");
     const [chart, isBelow] = await surface.browser.evaluate<readonly [string, boolean]>(`[${surface.part("ways", ".viz")}.textContent, document.querySelector(".thread").getBoundingClientRect().top >= ${surface.part("ways", ".viz")}.getBoundingClientRect().bottom]`);
     assert.deepEqual([chart, isBelow], ["Walk10 minTram5 min", true]);

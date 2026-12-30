@@ -72,6 +72,7 @@ import { menu } from "./surface-menu.ts";
 import { ask } from "./surface-ask.ts";
 import { asked } from "./surface-asked.ts";
 import { circle } from "./surface-circle.ts";
+import { field } from "./surface-field.ts";
 import { outline } from "./surface-outline.ts";
 import { NARROW, openSurface, WIDE } from "./surface-page.ts";
 import { presence } from "./surface-presence.ts";
@@ -122,6 +123,7 @@ async function open(): Promise<void> {
 const [LINE, HEADING] = ["a-line", "a-heading"].map((ref) => `document.querySelector('.b[data-id="${ref}"] .txt').textContent`) as [string, string];
 
 async function comments(): Promise<void> {
+  await field(pictures);
   const running = await commentedServer();
   let { server } = running;
   try {
@@ -132,9 +134,9 @@ async function comments(): Promise<void> {
     try {
       const first = "Which bags? The small ones?";
       await hers.click("Comment on Pack bags");
-      await hers.boxIs("New comment");
-      assert.deepEqual([await hers.box(), await hers.under(), await his.marks("a-line")], [{ hint: "New comment", words: "", focused: true }, { after: "a-columns", about: ["a-line"] }, ""]);
-      console.log("Ann presses Comment on a line in a column: an empty box with the cursor under the whole row, the line outlined, nothing sent");
+      await hers.boxIs("Comment on “Pack bags”");
+      assert.deepEqual([await hers.box(), await hers.under(), await his.marks("a-line")], [{ pill: "Comment on “Pack bags”", words: "", focused: true }, { about: ["a-line"] }, ""]);
+      console.log("Ann presses Comment on a line in a column: Exo's field with the cursor in it and a pill that names the line, the line outlined, nothing sent");
       await hers.type("Which bags?");
       await hers.shiftEnter();
       await hers.type("The small ones?");
@@ -148,7 +150,7 @@ async function comments(): Promise<void> {
       assert.deepEqual(await his.under(), { after: "a-columns", about: ["a-line"] });
       assert.ok(await his.browser.evaluate(`document.querySelector(".thread").getBoundingClientRect().left > document.querySelector('[data-id="a-columns"]').getBoundingClientRect().left`), "set in from the edge");
       console.log(`Bob opens them under the whole row, set in, the line outlined: ${JSON.stringify(await his.texts())}`);
-      await his.clickBox();
+      await his.click("Reply");
       await his.type("Exo, what fits under a seat?");
       await his.enter();
       const all = ["Bob: Exo, what fits under a seat?", "Exo: Two is better."];
@@ -161,13 +163,15 @@ async function comments(): Promise<void> {
       await hers.shows("You: Which bags?\nThe small ones?", "You: And who carries them?");
       assert.equal(await hers.browser.evaluate(`[...document.querySelectorAll(".thread .fold")].map((one) => one.textContent).join("|")`), "2 replies · Exo: Two is better.");
       console.log("Ann asks something else: a thread of its own, and the first one folds to its opening words and the last reply");
+      await hers.click("Reply");
       await hers.type("Not sent yet");
       await hers.click(`Open thread, 2 replies: ${first}`);
-      await hers.boxIs("Reply");
+      await hers.click("Reply");
+      await hers.boxIs("Reply to “Two is better.”");
       assert.equal((await hers.box())?.words, "");
       await hers.click("Reply: And who carries them?");
       assert.equal((await hers.box())?.words, "Not sent yet");
-      console.log("Her unsent words stand in the second thread's box only");
+      console.log("Her unsent words stand in the field for the second thread only");
       for (const [one, viewport] of [[hers, WIDE], [his, NARROW]] as const)
         for (const colors of ["light", "dark"] as const) {
           await one.browser.colorScheme(colors);
@@ -176,19 +180,20 @@ async function comments(): Promise<void> {
       await his.click("Resolve this thread");
       for (const one of [hers, his]) await one.waitFor(`Resolved: ${first}`);
       assert.deepEqual((await his.texts()).map((one) => one.replace(/New$/, "")), [`Resolved · ${first}`, "Ann: And who carries them?"]);
-      console.log(`Bob resolves the first thread; Ann sees ${JSON.stringify(await hers.texts())}, and her box holds ${JSON.stringify((await hers.box())?.words)}`);
+      console.log(`Bob resolves the first thread; Ann sees ${JSON.stringify(await hers.texts())}, and her field holds ${JSON.stringify((await hers.box())?.words)}`);
       await hers.clickLine("a-heading");
       await hers.boxIs(null);
       await hers.marked("a-line", "Draft, 1");
       console.log(`Ann clicks elsewhere; the line shows: ${await hers.marks("a-line")}. Bob's shows: ${await his.marks("a-line")}`);
       await hers.click("Unsent comment on Pack bags");
       await hers.click("Resolve this thread");
-      await hers.boxIs("Reply and reopen");
+      await hers.noted("This thread is resolved.", "Reply and reopen");
       assert.equal((await hers.box())?.words, "Not sent yet");
-      console.log("She resolves the only open thread: the comments stay open, her unsent words in the box");
-      await hers.click("Send comment");
+      console.log("She resolves the only open thread: the comments stay open, her unsent words in the field");
+      await hers.click("Reply and reopen");
       await hers.shows(`Resolved · ${first}`, "You: And who carries them?", "You: Not sent yet");
-      await hers.boxIs("Reply");
+      await hers.boxIs(null);
+      await hers.waitFor("Resolve this thread");
       console.log("She presses Reply and reopen: the thread is open again, her reply below");
       await hers.escape();
       await (await commenter(server, session, await personAt(server, "Cat"))).add("cat", "a-heading", "Which trip?");
@@ -257,6 +262,11 @@ async function exo(): Promise<void> {
       await on.wait(`(${ON_PAGE}) === ${JSON.stringify(`${line} / ${circle}`)}`);
       console.log(`${who}'s page: ${line} / ${circle}`);
     };
+    /** The live line above the circle. */
+    const saysLine = async (who: string, on: Browser, line: string) => {
+      await on.wait(`document.querySelector(".asking .doing p")?.textContent === ${JSON.stringify(line)}`);
+      console.log(`${who}'s page, above the circle: ${line}`);
+    };
     bob = await signedIn(server, await personAt(server, "Bob"));
     await bob.open(await browser.evaluate<string>("location.href"));
     const both = async (line: string, circle: string) => {
@@ -273,9 +283,10 @@ async function exo(): Promise<void> {
     await change("11:30");
     const left = Date.now();
     console.log("Ann changes the museum's time and places the cursor in the next line");
-    await shows("Ann", browser, "Exo is looking at your change…", "Exo is working");
+    await saysLine("Ann", browser, "Looking at your change");
     assert.ok(Date.now() - left < 5000, "within five seconds");
-    await both("Exo is looking at your change…", "Exo is working");
+    await saysLine("Bob", bob, `Looking at ${trip.page.as.name}’s change`);
+    await both("Exo can edit here. A purple edge marks its changes.", "Exo is working");
     answer();
     console.log(`Exo's answer on the open page: ${(await trip.noted()).find((line) => line.startsWith("Travel note")) ?? ""}`);
     await both("Exo looked and changed the surface.", "Exo is at rest");

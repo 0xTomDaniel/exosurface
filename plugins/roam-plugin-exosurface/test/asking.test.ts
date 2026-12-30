@@ -1,4 +1,4 @@
-// Asking Exo at the circle of an open surface, in real browsers on a real Pi Roam server; only the model is scripted.
+// Asking Exo on an open surface, in the field that the circle opens up into and by "@Exo" in a line, in real browsers on a real Pi Roam server; only the model is scripted.
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -27,9 +27,9 @@ if (skip === false) {
   after(() => running.close());
 }
 
-/** The input at the circle: what it is about, its words, and whether the cursor is in it. null: closed. */
-const INPUT = `(() => { const box = document.querySelector(".asking .box"); const words = box?.querySelector("textarea"); return !box || box.hidden ? null : { about: box.querySelector(".what").textContent, words: words.value, focused: document.activeElement === words }; })()`;
-type Input = { readonly about: string; readonly words: string; readonly focused: boolean } | null;
+/** Exo's field: what its pill says the words are, null for a request about the whole surface; its words, and whether the cursor is in it. null: it is the circle. */
+const INPUT = `(() => { const box = document.querySelector(".asking .box"); const words = box?.querySelector("textarea"); return !box || box.hidden ? null : { pill: box.querySelector(".pill")?.textContent ?? null, words: words.value, focused: document.activeElement === words }; })()`;
+type Input = { readonly pill: string | null; readonly words: string; readonly focused: boolean } | null;
 
 /** A surface of two lines, or a new one, open at Ann's and, asked for, at Bob's. */
 async function open(alsoBob = false, isNew = false) {
@@ -45,7 +45,7 @@ async function open(alsoBob = false, isNew = false) {
       const by = { kind: "person", person: ann.person } as const;
       await (await thingsStore(server.host, context)).setRole({ workspace: session, party: { kind: "person", person: bob.person }, role, source: by, by }, context);
     },
-    /** Waits for the input to be so. */
+    /** Waits for the field to be so. */
     input: (wanted: Input) => hers.wait(`JSON.stringify(${INPUT}) === ${JSON.stringify(JSON.stringify(wanted))}`),
     /** What Exo was sent. */
     turns: () => storedTurns(server.dataDir, session),
@@ -58,49 +58,62 @@ async function open(alsoBob = false, isNew = false) {
   };
 }
 
-void it("shared-page#acceptance-ask-opens: with nothing selected the circle opens an input that says it is about the whole surface; pressed again it closes", { skip }, async () => {
+void it("shared-page#acceptance-ask-opens: the circle opens up into a field with the cursor in it, Send and Close inside it and no pill; Close and Ctrl+J make it the circle again", { skip }, async () => {
   const { hers, input, close } = await open();
+  const isCircle = (is: boolean) => hers.wait(`document.querySelector(".asking .go").checkVisibility() === ${String(is)}`);
   try {
-    await hers.browser.evaluate("document.activeElement?.blur()");
     await hers.click("Ask Exo");
-    await input({ about: "About the whole surface", words: "", focused: true });
-    await hers.click("Ask Exo");
+    await input({ pill: null, words: "", focused: true });
+    await isCircle(false);
+    assert.deepEqual(await hers.browser.evaluate(`(() => {
+      const box = document.querySelector(".asking .box"), { right, bottom, left, top } = box.getBoundingClientRect();
+      return [...box.querySelectorAll("button")].map((one) => { const at = one.getBoundingClientRect(); return [one.textContent, at.left > left && at.right < right && at.top > top && at.bottom < bottom]; });
+    })()`), [["Close", true], ["Send", true]]);
+    await hers.click("Close");
     await input(null);
+    await isCircle(true);
+    await hers.wait(`document.activeElement.matches(".asking .go")`);
+    for (const is of [{ pill: null, words: "", focused: true }, null]) {
+      for (const type of ["keyDown", "keyUp"]) await hers.browser.call("Input.dispatchKeyEvent", { type, key: "j", code: "KeyJ", windowsVirtualKeyCode: 74, modifiers: 2 });
+      await input(is);
+    }
   } finally {
     await close();
   }
 });
 
-void it("shared-page#acceptance-circle-draft: each line keeps its own unsent words, after Escape and after a reload, and nothing is posted", { skip }, async () => {
+void it("shared-page#acceptance-circle-draft: a request and a comment keep their own unsent words, after Escape and after a reload, and nothing is posted", { skip }, async () => {
   const { hers, input, turns, close } = await open();
   try {
-    await hers.clickLine("lunch");
     await hers.click("Ask Exo");
-    await input({ about: "About: Lunch at one", words: "", focused: true });
-    await hers.type("Is that late?");
+    await hers.type("Plan the evening");
     await hers.escape();
     await input(null);
-    await hers.clickLine("tea");
-    await hers.click("Ask Exo");
-    await input({ about: "About: Tea at five", words: "", focused: true });
+    await hers.click("Comment on Lunch at one");
+    await input({ pill: "Comment on “Lunch at one”", words: "", focused: true });
+    await hers.type("Is that late?");
     await hers.escape();
-    await hers.reload();
-    await hers.clickLine("lunch");
     await hers.click("Ask Exo");
-    await input({ about: "About: Lunch at one", words: "Is that late?", focused: true });
-    assert.deepEqual([await hers.marks("lunch"), turns()], ["", []]);
+    await input({ pill: null, words: "Plan the evening", focused: true });
+    await hers.reload();
+    await input(null);
+    await hers.click("Ask Exo");
+    await input({ pill: null, words: "Plan the evening", focused: true });
+    await hers.escape();
+    await hers.click("Unsent comment on Lunch at one");
+    await input({ pill: "Comment on “Lunch at one”", words: "Is that late?", focused: true });
+    assert.deepEqual([await hers.marks("tea"), turns()], ["", []]);
   } finally {
     await close();
   }
 });
 
-void it("shared-page#acceptance-ask-on-block: a question from the circle is one comment on the line the cursor was in, for both people, and Exo answers it there; also while Exo is paused", { skip }, async () => {
+void it("rule: a question in a comment is one comment on its line, for both people, and Exo answers it there; also while Exo is paused", { skip }, async () => {
   const { exo, hers, his, input, turns, close } = await open(true);
   try {
     await his.click("Pause Exo");
     await hers.waitFor("Resume Exo");
-    await hers.clickLine("lunch");
-    await hers.click("Ask Exo");
+    await hers.click("Comment on Lunch at one");
     await hers.type("Exo, is that late?");
     await hers.enter();
     await input(null);
@@ -112,44 +125,63 @@ void it("shared-page#acceptance-ask-on-block: a question from the circle is one 
   }
 });
 
-void it("rule: once a question is there, the comments of its line open at it, and neither the cursor nor a comment being written is disturbed", { skip }, async () => {
+void it("rule: once a question is there, the comments of its line open at it, and neither the cursor nor a reply being written is disturbed", { skip }, async () => {
   const { hers, close } = await open();
   try {
-    await hers.clickLine("lunch");
-    await hers.click("Ask Exo");
+    await hers.click("Comment on Lunch at one");
     await hers.type("Is that late?");
     await hers.enter();
     await hers.shows("You: Is that late?");
-    assert.deepEqual(await hers.box(), { hint: "Reply", words: "", focused: false });
+    assert.equal(await hers.box(), null);
+    await hers.wait(`document.activeElement.textContent === "Reply"`);
     await hers.clickLine("tea");
     await hers.browser.evaluate(caretToEnd);
     await hers.type(" @Exo and this?");
     await hers.enter();
     await hers.shows("You: and this?");
     assert.equal(await hers.browser.evaluate("document.activeElement.closest('.b').dataset.id"), "tea");
-    // Leaving a line for the box sends its request too: the box stays as it is.
+    // Leaving a line for the field sends its request too: the field stays as it is.
     await hers.type(" @Exo and that?");
-    await hers.clickBox();
+    await hers.click("Reply");
     await hers.type("Not sent yet");
     await hers.marked("tea", "2");
-    assert.deepEqual(await hers.box(), { hint: "Reply", words: "Not sent yet", focused: true });
+    assert.deepEqual(await hers.box(), { pill: "Reply to “and this?”", words: "Not sent yet", focused: true });
   } finally {
     await close();
   }
 });
 
-void it("rule: a question that is refused, by the page after a reload too, comes back into the input with the reason, and nothing is posted", { skip }, async () => {
+void it("rule: a question that is refused, by the page after a reload too, comes back into the field with the reason, and nothing is posted", { skip }, async () => {
   const { exo, hers, input, turns, close } = await open();
   try {
-    await hers.clickLine("lunch");
-    await hers.click("Ask Exo");
+    await hers.click("Comment on Lunch at one");
     await hers.type("Is that late?");
     await hers.browser.evaluate("globalThis.losesAnswers = true");
     assert.ok((await exo.act({ do: "remove", ref: "lunch" })).ok);
     await hers.enter();
     await hers.reload();
-    await input({ about: "About the whole surface", words: "Is that late?", focused: true });
-    await hers.wait(`document.querySelector(".foot [role=alert]") !== null`);
+    await input({ pill: "Comment on “a removed line”", words: "Is that late?", focused: true });
+    await hers.noted("This line was removed. Your words are still here. Take the line off to ask Exo instead.");
+    assert.deepEqual(turns(), []);
+  } finally {
+    await close();
+  }
+});
+
+void it("rule: a request by @Exo in a line that is refused comes back as the unsent new comment on that line, with the reason", { skip }, async () => {
+  const { his, role, turns, close } = await open(true);
+  try {
+    await his.clickLine("lunch");
+    await his.browser.evaluate(caretToEnd);
+    await his.type(" @Exo is that late?");
+    await his.hold();
+    await his.enter();
+    await role("viewer");
+    await his.release();
+    await his.wait(`JSON.stringify([${INPUT}?.pill, ${INPUT}?.words]) === ${JSON.stringify(JSON.stringify(["Comment on “Lunch at one”", "is that late?"]))}`);
+    await his.wait(`document.querySelector(".foot .status [role=alert]") !== null`);
+    await his.click("Close");
+    await his.marked("lunch", "Draft");
     assert.deepEqual(turns(), []);
   } finally {
     await close();
@@ -159,24 +191,21 @@ void it("rule: a question that is refused, by the page after a reload too, comes
 void it("rule: a question whose answer is lost is sent again after a reload and stands there once", { skip }, async () => {
   const { hers, input, turns, close } = await open();
   try {
-    await hers.clickLine("lunch");
-    await hers.click("Ask Exo");
+    await hers.click("Comment on Lunch at one");
     await hers.type("Is that late?");
     await hers.browser.evaluate("globalThis.losesAnswers = true");
     await hers.enter();
     while (turns().length === 0) await sleep(20);
     await hers.reload();
-    await hers.clickLine("lunch");
-    await hers.click("Ask Exo");
-    await input({ about: "About: Lunch at one", words: "", focused: true });
-    await hers.escape();
+    await hers.marked("lunch", "1");
+    await input(null);
     // One behind it: the page sends them in order.
-    await hers.clickLine("tea");
-    await hers.click("Ask Exo");
+    await hers.click("Comment on Tea at five");
     await hers.type("And this?");
     await hers.enter();
     await hers.marked("tea", "1");
     await hers.marked("lunch", "1");
+    while (turns().length < 2) await sleep(20);
     assert.equal(turns().length, 2);
   } finally {
     await close();
@@ -303,19 +332,18 @@ for (const size of [WIDE, NARROW]) for (const where of ["at the top", "scrolled"
   }
 });
 
-void it("rule: the comments of a question from the circle do not open while the cursor is in another line", { skip }, async () => {
+void it("rule: the comments of a question do not open again once the person has gone on to another line", { skip }, async () => {
   const surface = await open();
   const { hers, close } = surface;
   try {
     await hers.wait(`document.querySelector('.b[data-id="tea"] .txt').contentEditable === "plaintext-only"`);
-    await hers.clickLine("lunch");
-    await hers.click("Ask Exo");
+    await hers.click("Comment on Lunch at one");
     await hers.type("Is that late?");
     await hers.hold();
     await hers.enter();
     await hers.clickLine("tea");
     await taken(surface, "lunch");
-    assert.deepEqual([await hers.box(), await hers.browser.evaluate("document.activeElement.closest('.b').dataset.id")], [null, "tea"]);
+    assert.deepEqual([await hers.box(), await hers.texts(), await hers.browser.evaluate("document.activeElement.closest('.b').dataset.id")], [null, [], "tea"]);
   } finally {
     await close();
   }
@@ -395,16 +423,16 @@ void it("rule: no look starts while a menu is open or a block is dragged, and on
   }
 });
 
-void it("shared-page#acceptance-ask-on-page: a request with the cursor in no block is one line in the part in view, for both people, and Exo is asked once", { skip }, async () => {
+void it("shared-page#acceptance-ask-on-page: a request is one line in the part in view and no comment, also with the cursor in a line, for both people, and Exo is asked once", { skip }, async () => {
   const { exo, hers, his, input, turns, close } = await open(true);
   try {
     const many = Array.from({ length: 60 }, (_, n) => insert(`line${String(n)}`, plain, { "": `Line ${String(n)}` }));
     assert.ok((await exo.act(...many)).ok);
     await hers.wait(`document.querySelector('[data-id="line59"]') !== null`);
-    await hers.browser.evaluate("document.activeElement?.blur()");
+    await hers.clickLine("lunch");
     await hers.click("Ask Exo");
     await hers.type("Plan the evening");
-    await input({ about: "About the whole surface", words: "Plan the evening", focused: true });
+    await input({ pill: null, words: "Plan the evening", focused: true });
     await hers.enter();
     await input(null);
     const line = `[...document.querySelectorAll(".sheet .b .txt")].filter((one) => one.textContent === "Plan the evening")`;
@@ -413,8 +441,31 @@ void it("shared-page#acceptance-ask-on-page: a request with the cursor in no blo
     assert.equal(await hers.browser.evaluate(`(() => { const { top, bottom } = ${line}[0].getBoundingClientRect(); return top >= 0 && bottom <= document.querySelector(".foot").getBoundingClientRect().top; })()`), true);
     const words = (await exo.read()).blocks.map((block) => block.words[""]);
     assert.ok(words.indexOf("Plan the evening") < words.indexOf("Line 59"), "in view, not at the end");
+    assert.equal(await hers.browser.evaluate(`document.querySelectorAll(".tail .bub").length`), 0, "no comment");
     await hers.wait(`document.querySelector(".exo-circle [role=img]").ariaLabel === "Exo is at rest"`);
     assert.equal(turns().length, 1);
+  } finally {
+    await close();
+  }
+});
+
+void it("shared-page#acceptance-ask-on-page: after Send, by key or by press, the circle has the focus; who types in a line before the request is there keeps the cursor", { skip }, async () => {
+  const { hers, input, close } = await open();
+  try {
+    for (const [words, sends] of [["Plan the evening", () => hers.enter()], ["And the morning", () => hers.click("Send")]] as const) {
+      await hers.click("Ask Exo");
+      await hers.type(words);
+      await input({ pill: null, words, focused: true });
+      await hers.hold();
+      await sends();
+      await input(null);
+      await hers.wait(`document.activeElement.matches(".asking .go")`);
+      await hers.clickLine("tea");
+      await hers.release();
+      await hers.wait(`[...document.querySelectorAll(".sheet .b .txt")].some((one) => one.textContent === ${JSON.stringify(words)})`);
+      await hers.type("!");
+      assert.equal(await hers.browser.evaluate(`document.activeElement === document.querySelector('.b[data-id="tea"] .txt') && document.activeElement.textContent.includes("!")`), true);
+    }
   } finally {
     await close();
   }
@@ -439,7 +490,7 @@ void it("rule: a request about the whole surface whose answer is lost stands the
   }
 });
 
-void it("rule: a request whose place on the surface is gone comes back into the input with the reason, and is there once when it is sent again", { skip }, async () => {
+void it("rule: a request whose place on the surface is gone comes back into the field with the reason, and is there once when it is sent again", { skip }, async () => {
   const { exo, hers, input, close } = await open();
   try {
     const many = Array.from({ length: 60 }, (_, n) => insert(`line${String(n)}`, plain, { "": `Line ${String(n)}` }));
@@ -453,7 +504,7 @@ void it("rule: a request whose place on the surface is gone comes back into the 
     assert.ok((await exo.act(...many.map(({ block }) => ({ do: "remove", ref: block.ref }) as const))).ok);
     await hers.enter();
     await hers.reload();
-    await input({ about: "About the whole surface", words: "Plan the evening", focused: true });
+    await input({ pill: null, words: "Plan the evening", focused: true });
     await hers.wait(`[...document.querySelectorAll(".foot [role=alert]")].some((one) => one.textContent.startsWith("The place for your line"))`);
     await hers.enter();
     await hers.wait(`[...document.querySelectorAll(".sheet .b .txt")].filter((one) => one.textContent === "Plan the evening").length === 1`);
@@ -466,13 +517,13 @@ void it("rule: a request whose place on the surface is gone comes back into the 
 /** Longer than the circle is there alone on a new surface (1.2 s). */
 const MET = 1800;
 
-void it("shared-page#acceptance-first-circle: on a new surface the circle is there first, then opens its input by itself, ready to type about the whole surface; once, not again on return", { skip }, async () => {
+void it("shared-page#acceptance-first-circle: on a new surface the circle is there first, then opens up into its field by itself, ready to type about the whole surface; once, not again on return", { skip }, async () => {
   const { exo, hers, input, close } = await open(false, true);
   try {
     assert.deepEqual(await hers.browser.evaluate(`[document.querySelector(".asking .go") !== null, ${INPUT}]`), [true, null]);
-    await input({ about: "About the whole surface", words: "", focused: true });
+    await input({ pill: null, words: "", focused: true });
     await hers.type("Plan");
-    await input({ about: "About the whole surface", words: "Plan", focused: true });
+    await input({ pill: null, words: "Plan", focused: true });
     await hers.escape();
     await hers.wait(`document.activeElement.matches(".sheet .txt")`); // Back in the line it was taken from.
     await hers.reload();
@@ -506,7 +557,7 @@ void it("shared-page#acceptance-first-circle: a refused first request leaves the
   }
 });
 
-void it("shared-page#acceptance-first-typing: a note typed as soon as the circle appears keeps every letter and the cursor, and no input opens", { skip }, async () => {
+void it("shared-page#acceptance-first-typing: a note typed as soon as the circle appears keeps every letter and the cursor, and no field opens", { skip }, async () => {
   const { hers, input, close } = await open(false, true);
   try {
     await hers.wait(`document.activeElement.matches(".sheet .txt")`);
@@ -532,8 +583,7 @@ void it("rule: a question in a thread that came to nothing is not told at the fo
     try {
       const alerts = `[...document.querySelectorAll(".foot [role=alert]")].map((one) => one.textContent)`;
       const free = broken.hold();
-      await hers.clickLine("lunch");
-      await hers.click("Ask Exo");
+      await hers.click("Comment on Lunch at one");
       await hers.type("Is that late?");
       await hers.enter();
       await hers.wait(`document.querySelector(".exo-circle [role=img]").ariaLabel === "Exo is working"`);

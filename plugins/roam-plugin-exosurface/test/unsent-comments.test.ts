@@ -17,7 +17,7 @@ function readBack(value: unknown): unknown {
 }
 
 void it("rule: unsent comments a browser stored are read back with every word, those from before finished changes went along too", () => {
-  for (const good of [{ words: {}, sent: [] }, { words, sent: [sent] }, { words, sent: [sent, { ...sent, cause: "c2", finished: ["tea", "lunch"] }] }]) assert.deepEqual(readBack(good), good);
+  for (const good of [{ words: {}, sent: [] }, { words: { '{"replyTo":"t1"}': "By foot?" }, on: { t1: "tea" }, sent: [] }, { words, sent: [sent] }, { words, sent: [sent, { ...sent, cause: "c2", finished: ["tea", "lunch"] }] }]) assert.deepEqual(readBack(good), good);
 });
 
 void it("rule: a damaged record of unsent comments is refused, so that it cannot break the page", () => {
@@ -27,5 +27,9 @@ void it("rule: a damaged record of unsent comments is refused, so that it cannot
 
 void it("rule: a refused comment gives its words back also when its record was read from the browser again", () => {
   const reread = readBack({ words: {}, sent: [sent] }) as Unsent;
-  assert.deepEqual(takenBack(reread, sent, () => false), { words: { '{"newOn":"lunch"}': "Does one work?" }, sent: [] });
+  assert.deepEqual(takenBack(reread, sent), { words: { '{"newOn":"lunch"}': "Does one work?" }, sent: [] });
+});
+
+void it("rule: the refused reply to a thread that is gone stays a reply, on the line it was sent from", () => {
+  assert.deepEqual(takenBack({ words: {}, sent: [{ ...sent, first: false }] }, { ...sent, first: false }), { words: { '{"replyTo":"t1"}': "Does one work?" }, on: { t1: "lunch" }, sent: [] });
 });

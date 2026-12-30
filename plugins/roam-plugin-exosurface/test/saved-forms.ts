@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, defineFacet, schemaFingerprint } from "@earendil-works/pi-roam/v1";
 import { type KindServer, kindServer, type TestServer } from "@earendil-works/pi-roam/v1/testing";
 import { type Extension, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
-import { HarnessPlugins, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
+import { HarnessPlugins, SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ActData, ActEntry } from "../contract.ts";
 import { SurfaceTextsKind } from "../document-contract.ts";
 import { surfacesPlugin } from "../plugin.ts";
@@ -43,9 +43,10 @@ export async function addForms(): Promise<readonly string[]> {
 
 const short = (name: string) => name.slice(surfacesPlugin.name.length + 1);
 
-/** In the place of the runtime and the settings a session's worker has, which the worker facet's objects wait for: nothing here uses them. */
+/** In the place of what a session's worker has, which the worker facet's objects wait for: nothing here uses it. */
 const worker = defineFacet((host) => {
   host.serve(WorkerRuntime, { compose: () => ({}) as never });
+  host.serve(SessionHarness, { compose: () => undefined });
   host.serve(SessionSettings, { compose: () => undefined });
 });
 

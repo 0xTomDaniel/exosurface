@@ -91,7 +91,7 @@ void it("acceptance-range-menu: the menu says that three are selected; a priorit
     const { revision } = await surface.exo.read();
     await selects("train", "keys", "door");
     assert.equal(await surface.browser.evaluate(`document.querySelector("[role=menu] .dim").textContent`), "3 selected");
-    assert.deepEqual(await hand.items(), [KEEP_ALL, "Priority…", "Turn into…", "Duplicate", "Move up", "Move down", "Delete"]);
+    assert.deepEqual(await hand.items(), ["Ask Exo", KEEP_ALL, "Priority…", "Turn into…", "Duplicate", "Move up", "Move down", "Delete"]);
     await hand.choose("Priority…");
     assert.deepEqual(await hand.items(), PRIORITIES);
     await hand.choose("High");
@@ -196,7 +196,7 @@ void it("acceptance-range-menu: a selection of unlike blocks offers only what al
   }
 });
 
-void it("rule: three selected lines stay selected while the focus goes into Exo's field, by mouse, by Ctrl+J and by finger; Escape there closes the field alone, and a press into a line ends the selection", { skip }, async () => {
+void it("rule: three selected lines stay selected while the focus goes into Exo's field, by mouse, by Ctrl+J and by finger; Escape there, from the words or from Send, closes the field alone, and a press into a line ends the selection", { skip }, async () => {
   const surface = await openSurface(FIVE);
   try {
     const bob = await surface.another("Bob");
@@ -219,15 +219,17 @@ void it("rule: three selected lines stay selected while the focus goes into Exo'
     ] as const) {
       await selects();
       await page.chosen(["train", "door", "keys"]);
-      await opens();
-      await person.wait(`document.activeElement === ${FIELD} && !document.querySelector("[role=menu]")`);
-      // With nothing written it sends nothing, and the field stays.
-      await press(SEND);
-      await page.chosen(["train", "door", "keys"]);
-      await person.browser.evaluate(`${FIELD}.focus()`);
-      await person.press("Escape");
-      await person.wait(`!${FIELD}.checkVisibility()`);
-      await page.chosen(["train", "door", "keys"]);
+      for (const from of [FIELD, SEND]) {
+        await opens();
+        await person.wait(`document.activeElement === ${FIELD} && !document.querySelector("[role=menu]")`);
+        // With nothing written it sends nothing, and the field stays.
+        await press(SEND);
+        await page.chosen(["train", "door", "keys"]);
+        await person.browser.evaluate(`${from}.focus()`);
+        await person.press("Escape");
+        await person.wait(`!${FIELD}.checkVisibility()`);
+        await page.chosen(["train", "door", "keys"]);
+      }
       await press(person.part("go", ".txt"));
       await page.chosen([]);
     }

@@ -303,7 +303,7 @@ void it("a panel that a wider page put away stays away when the page is narrow a
 
 void it("while the foot offers to put back what was cleared, a phone's bar has Put back first, before Resume, and the foot its words alone; a wide page has the button at the foot", { skip }, async (t) => {
   const { ann, browser, press } = await open(t, PHONE);
-  const foot = () => browser.evaluate<string>(`[...document.querySelectorAll(".foot [role=status]")].map((one) => one.innerText.trim()).join()`);
+  const foot = () => browser.evaluate<string>(`[...document.querySelectorAll(".foot [role=status]")].map((one) => one.innerText.trim()).filter(Boolean).join()`);
   await press("More");
   await press("Pause Exo");
   await press("More");
@@ -347,13 +347,16 @@ for (const [name, key] of [["Enter", { key: "Enter", code: "Enter", windowsVirtu
     assert.deepEqual(ann.errors(), []);
   });
 
-/** One press at a place, by hand; to the browser each is the first there: a phone may count a second no other way. `at`: when the mouse made it, in seconds since 1970, however late the browser is told. */
+/** One press at a place, by hand; to the browser each is the first there: a phone may count a second no other way. `at`: when it was made, in seconds since 1970, however late the browser is told. */
 const pressAt = async (browser: Browser, by: "finger" | "mouse", place: { readonly x: number; readonly y: number }, at?: number) => {
+  const time = at !== undefined && { timestamp: at };
   if (by === "finger") {
-    await browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [place] });
-    await browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  } else for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...place, button: "left", clickCount: 1, ...(at !== undefined && { timestamp: at }) });
+    await browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [place], ...time });
+    await browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [], ...time });
+  } else for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...place, button: "left", clickCount: 1, ...time });
 };
+/** Keeps from now on when each press was made, by the browser's own time of it. */
+const HEARS_PRESSES = `void (window.presses = [], window.addEventListener("click", ({ timeStamp }) => { presses.push(timeStamp); }, true))`;
 
 for (const by of ["finger", "mouse"] as const) void it(`the second press of a quick two on Put back is none on Resume, which comes to its place; a press later is: by ${by}`, { skip }, async (t) => {
   const { ann, browser, press } = await open(t, PHONE);
@@ -364,15 +367,19 @@ for (const by of ["finger", "mouse"] as const) void it(`the second press of a qu
   await browser.wait(named("Put the others back"));
   // Where both of them stand.
   const place = await browser.evaluate<{ x: number; y: number }>(`((one) => { const { right, top, height } = one.getBoundingClientRect(); return { x: right - 12, y: top + height / 2 }; })(${named("Put the others back")})`);
+  await browser.evaluate(HEARS_PRESSES);
   await pressAt(browser, by, place);
   await browser.wait(`${named("Resume Exo")}?.contains(document.elementFromPoint(${String(place.x)}, ${String(place.y)}))`);
-  await pressAt(browser, by, place);
+  // 300 ms after the first by the browser's own time of a press: a slow machine makes it no later.
+  await pressAt(browser, by, place, await browser.evaluate<number>(`new Promise((done) => setTimeout(() => { done((performance.timeOrigin + presses[0] + 300) / 1000); }, presses[0] + 300 - performance.now()))`));
   // A resume of hers would be there before a line she writes after it.
   await browser.wait(`document.querySelectorAll(".sheet .b:not(.blank)").length === ${String(LINES.length)}`);
   await ann.putCaret("l0");
   await ann.typeEach("!");
   await ann.saved((now) => { assert.equal(now.get("l0")?.words[""], "Line 0!"); });
   assert.equal(await browser.evaluate(`${named("Resume Exo")} !== undefined`), true, "still paused");
+  const [first = 0, ...later] = await browser.evaluate<readonly number[]>("presses.slice(0, 2)");
+  assert.deepEqual(later.map((at) => Math.round(at - first)), [300]);
   await browser.evaluate("new Promise((done) => setTimeout(done, 600))");
   await press("Resume Exo");
   await browser.wait(`${named("Resume Exo")} === undefined`);
@@ -434,7 +441,7 @@ void it("one who taps on is heard: after Put back a press at 200 ms is none on R
   await press("Clear all but kept");
   await browser.wait(named("Put the others back"));
   const place = await browser.evaluate<{ x: number; y: number }>(`((one) => { const { right, top, height } = one.getBoundingClientRect(); return { x: right - 12, y: top + height / 2 }; })(${named("Put the others back")})`);
-  await browser.evaluate(`void (window.presses = [], window.addEventListener("click", ({ timeStamp }) => { presses.push(timeStamp); }, true))`);
+  await browser.evaluate(HEARS_PRESSES);
   /** Presses Resume where it stands now, that long after Put back by the browser's own time of a press: a slow machine makes it no later. */
   const pressResume = async (ms: number) => {
     const { at, ...now } = await browser.evaluate<{ x: number; y: number; at: number }>(`new Promise((done) => setTimeout(() => {

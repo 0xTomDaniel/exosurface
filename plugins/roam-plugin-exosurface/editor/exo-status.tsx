@@ -1,10 +1,11 @@
-// What Exo is doing, on the open surface: the status line with Pause and Resume above it, and the circle below.
+// Exo on the open surface: the bar above it, with Pause and Resume, which says how Exo stands there, and the circle below. What Exo is
+// doing now is the live line's to say (doing-line.tsx).
 import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useBarPanel } from "./bar-panel.ts";
 import type { CauseState, ExoOnSurface } from "./exo-on-surface.ts";
 import { BarButton, BarButtons } from "./exo-more.tsx";
 
-type Say = (key: "exoPaused" | "exoLooks" | "exoWaits" | "exoNothing" | "exoChanged" | "exoIdle" | "exoPause" | "exoResume" | "exoWorks" | "exoRests" | "exoRestsPaused" | "barWhole") => string;
+type Say = (key: "exoPaused" | "exoWaits" | "exoNothing" | "exoChanged" | "exoIdle" | "exoPause" | "exoResume" | "exoWorks" | "exoRests" | "exoRestsPaused" | "barWhole") => string;
 interface Shown {
   readonly exo: Pick<ExoOnSurface, "working" | "paused" | "causes">;
   /** A look of this page's that Exo's report does not list yet. */
@@ -22,8 +23,9 @@ export const isLooking = ({ exo: { causes }, sending }: Pick<Shown, "exo" | "sen
 
 function lineOf({ exo, sending, waiting, t }: Shown): string {
   if (exo.paused) return t("exoPaused");
-  if (isLooking({ exo, sending })) return t("exoLooks");
   if (waiting) return t("exoWaits");
+  // What became of the look before says nothing of this one.
+  if (isLooking({ exo, sending })) return t("exoIdle");
   // What ended in one round ended at one moment.
   const newest = exo.causes.reduce((latest, { ended = "" }) => (ended > latest ? ended : latest), "");
   const last = exo.causes.filter(({ ended }) => ended !== undefined && ended === newest);
@@ -35,7 +37,7 @@ function lineOf({ exo, sending, waiting, t }: Shown): string {
   return last.length > 0 && last.every(({ kind, state }) => kind === "edit" && state === "nothingToAdd") ? t("exoNothing") : t("exoIdle");
 }
 
-/** `onPause` is absent for a person who may not edit. `said` and else `note` stand in place of what Exo does; the first has two lines. `asks`, what Exo asks the person, stands there before `said`, after `note`; it is given the words that else stand there, for as long as it has none of its own. `children` are other buttons of the bar, each a `BarButton`. */
+/** `onPause` is absent for a person who may not edit. `said` and else `note` stand in place of how Exo stands; the first has two lines. `asks`, what Exo asks the person, stands there before `said`, after `note`; it is given the words that else stand there, for as long as it has none of its own. `children` are other buttons of the bar, each a `BarButton`. */
 export function ExoBar({ onPause, said, note, asks, children, ...shown }: Shown & { readonly asks?: ((words: ReactNode) => ReactNode) | undefined; readonly said?: string | undefined; readonly note?: string | undefined; readonly onPause?: ((paused: boolean) => void) | undefined; readonly children?: ReactNode }) {
   const { exo: { paused }, t } = shown;
   const [bar, setBar] = useState<HTMLElement | null>(null);
@@ -43,7 +45,7 @@ export function ExoBar({ onPause, said, note, asks, children, ...shown }: Shown 
   const words = <Words words={said ?? note ?? lineOf(shown)} isLong={said !== undefined} t={t} />;
   return (
     <div ref={setBar} className="exo-bar">
-      <span className={paused ? "dot" : isLooking(shown) ? "dot busy" : "dot on"} />
+      <span className={paused ? "dot" : "dot on"} />
       {note === undefined && asks ? asks(words) : words}
       <BarButtons bar={bar}>
         {children}
@@ -82,9 +84,9 @@ export function Words({ lead, words, isLong, t }: { readonly lead?: ReactNode; r
   );
 }
 
-/** At work while Exo works, or has yet to pick up what a person asked it. */
-export function ExoCircle({ exo: { working, paused, causes }, t }: Pick<Shown, "exo" | "t">) {
-  const busy = working || causes.some(({ kind, state }) => kind !== "edit" && state === "saved");
+/** At work while Exo works, also on what it remembers, or has yet to pick up what a person asked it. */
+export function ExoCircle({ exo: { working, paused, causes }, shortens, t }: Pick<Shown, "exo" | "t"> & { readonly shortens: boolean }) {
+  const busy = working || shortens || causes.some(({ kind, state }) => kind !== "edit" && state === "saved");
   return (
     <span className="exo-circle">
       <span role="img" aria-label={t(busy ? "exoWorks" : paused ? "exoRestsPaused" : "exoRests")} className={busy ? "busy" : paused ? "off" : ""}>Exo</span>

@@ -171,7 +171,7 @@ void it("rule: words that answer a finished change are at the foot too, once for
   await finishes("line-7");
   await finishes("line-8");
   await pass(10_000);
-  await bar("Exo is looking at your change…");
+  await on.wait('document.querySelector(".asking .doing p")?.textContent === "Looking at your change"');
   // A second act that the same words answer.
   await on.pressBlock("go");
   const { causes } = await report.hears("the look and the press, both kept", (now) => ["edit", "press"].every((kind) => now.causes.some((one) => one.kind === kind && one.ended === undefined)));
@@ -228,6 +228,22 @@ void it("rule: Hide this takes one sentence at the foot away with its answer, on
   await on.click("Hide this"); // Of both acts with the same words, which are said once.
   await told(before + 1);
   await showsAnswer(on, "Take the bus.");
+});
+
+void it("rule: when the last sentence at the foot goes while Exo's field is open, the field stays open and the cursor is in it", { skip }, async () => {
+  const { on, does } = await screen("ann", NARROW);
+  const count = () => on.browser.evaluate<number>(`${ALERTS}.length`);
+  const before = await count();
+  does.says = "Walk there.";
+  await on.pressBlock("go");
+  await on.wait(`${ALERTS}.length === ${String(before + 1)}`);
+  await on.click("Ask Exo");
+  for (let left = before; left >= 0; left--) {
+    await on.click("Hide this");
+    await on.wait(`${ALERTS}.length === ${String(left)}`);
+  }
+  assert.deepEqual(await on.box(), { pill: null, words: "", focused: true });
+  await on.escape();
 });
 
 for (const viewport of [WIDE, NARROW])

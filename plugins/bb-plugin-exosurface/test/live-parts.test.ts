@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {Author} from '../../roam-plugin-exosurface/editor/exo-on-surface.ts';
 import type {Shown} from '../legacy/surface/src/live-document.ts';
-import {contextOf, indexPart, search, searchPart, sectionOf, sectionPart, startPart, type SectionPart} from '../legacy/surface/src/live-sections.ts';
+import {contextOf, indexPart, search, searchPart, sectionOf, sectionPart, startPart, workedIn, type SectionPart} from '../legacy/surface/src/live-sections.ts';
 
 const ann: Author = {kind: 'person', person: 'p1', name: 'Ann'};
 const block = (ref: string, words: Record<string, string>, more: Partial<Shown> = {}): Shown =>
@@ -257,6 +257,17 @@ void test('rule: the index of a start names the newest change of others in each 
   assert.deepEqual(changedIn([{ref: 'c-1', was: {parent: null, before: 'b'}, by: 'Ann', at: at(1)}]), {a: 'Ann day 1', c: 'Ann day 1'}, 'one that went to another section');
   assert.deepEqual(changedIn([{ref: 'x', was: {parent: null, before: 'y'}, by: 'Ann', at: at(1)}, {ref: 'y', was: {parent: null, before: null}, by: 'Ann', at: at(2)}]), {c: 'Ann day 2'}, 'two at the end, both gone');
   assert.deepEqual(changedIn([{ref: 'x', was: {parent: 'gone', before: null}, by: 'Ann', at: at(1)}]), {}, 'a place that is gone');
+});
+
+void test('rule: a turn about one section goes where it last changed something; one about several stays with them all until that is outside of them', () => {
+  const blocks = [line('top', 'Hello'), heading('a', 'Rome'), line('a-1', 'Tram'), heading('b', 'Food', 2), line('b-1', 'Rice'), heading('c', 'Days'), line('c-1', 'Monday'), heading('d', 'Notes'), line('d-1', 'Visa')];
+  const inView = (about: string[], changed: string[]) => startPart({revision: 9, blocks}, workedIn(blocks, about, changed), 18_000).sections.map(({ref}) => ref);
+  assert.deepEqual(inView(['a-1'], ['b-1']), ['b'], 'one: a section inside it too');
+  assert.deepEqual(inView(['a-1', 'c-1'], ['b-1']), ['a', 'c'], 'several: a section inside one of them is none outside');
+  assert.deepEqual(inView(['a-1', 'c-1'], ['top']), [null]);
+  assert.deepEqual(inView(['a-1', 'c-1'], ['d-1', 'c-1']), ['d'], 'one change, in and outside of them');
+  assert.deepEqual(inView(['a-1', 'c-1'], ['gone']), ['a', 'c'], 'what it removed is in none');
+  assert.deepEqual(inView([], ['d-1']), ['d'], 'about the whole surface');
 });
 
 void test('rule: a start with marks keeps to its letters, and its index goes on', () => {

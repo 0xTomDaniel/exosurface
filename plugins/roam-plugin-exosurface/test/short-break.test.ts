@@ -9,7 +9,7 @@ import { oneServer, skip } from "./one-server.ts";
 
 const open = await oneServer();
 const LINES = [insert("lunch", plain, { "": "Lunch one" }), insert("dinner", plain, { "": "Dinner at eight" })];
-const BOX = `document.querySelector(".thread textarea")`;
+const BOX = `document.querySelector(".asking .box:not([hidden]) textarea")`;
 
 /** Loads the page anew with a connection that can be cut and let come back. */
 async function breakable(browser: Browser) {

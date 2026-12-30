@@ -44,7 +44,7 @@ export async function rows(pictures: string): Promise<void> {
     await both("shared-page#acceptance-item: the second step dragged below the third", "day", ["pack", "door", "train", "go"]);
     await surface.browser.wait(`${surface.part("train", ".cm")} !== null`);
     await surface.browser.evaluate(`${surface.part("train", ".cm")}.click()`);
-    await surface.browser.wait(`document.activeElement === document.querySelector(".thread textarea")`);
+    await surface.browser.wait(`document.activeElement === ${FIELD}`);
     await surface.typeEach("Which one?");
     await surface.press("Enter");
     for (const { browser } of [surface, bob]) await browser.wait(`[...document.querySelectorAll(".sheet .bub")].map((one) => one.closest(".b").dataset.id + one.firstChild.data).join() === "train1"`);
@@ -99,7 +99,7 @@ export async function rows(pictures: string): Promise<void> {
   console.log("ok: steps, rows and the lines of a card moved, written in and commented on by two people");
 }
 
-const REPLY = `document.querySelector(".thread textarea")`;
+const FIELD = `document.querySelector(".asking .box:not([hidden]) textarea")`;
 /** The comments of a step, a table's row, a bar and an amount, open at one width, and a reply being written while Bob moves the rows. */
 async function talks(viewport: typeof WIDE, pictures: string): Promise<void> {
   const surface = await openSurface([...BLOCKS.slice(0, 5), ...wideTable("w"), ...BLOCKS.slice(9, 16)], viewport);
@@ -116,31 +116,38 @@ async function talks(viewport: typeof WIDE, pictures: string): Promise<void> {
       })()`);
       console.log(`ok   shared-page#acceptance-item: at ${name} pixels the comments of ${what} are right under it`);
     };
-    const open = async (ref: string) => {
-      await browser.wait(`${surface.part(ref, ".cm, .bub")}?.ariaLabel?.startsWith("Comment")`);
-      await browser.evaluate(`${surface.part(ref, ".cm, .bub")}.click()`);
-      await browser.wait(`document.activeElement === ${REPLY}`);
+    /** Comments on a row that has no comment yet. */
+    const discuss = async (ref: string) => {
+      await browser.wait(`${surface.part(ref, ":is(.cm, .bub)")}?.ariaLabel?.startsWith("Comment")`);
+      await browser.evaluate(`${surface.part(ref, ":is(.cm, .bub)")}.click()`);
+      await browser.wait(`document.activeElement === ${FIELD}`);
+      await surface.typeEach("Which one is it?");
+      await surface.press("Enter");
+      await browser.wait(`document.querySelector(".thread .msg") !== null && ${FIELD} === null`);
     };
     for (const [what, ref, next] of [["a step", "train", "door"], ["a bar", "food", "fun"], ["an amount", "ann", "bob"]] as const) {
-      await open(ref);
+      await discuss(ref);
       await under(what, ref, next);
       if (ref === "train") await browser.screenshot(join(pictures, `rows-comments-step-${name}.png`));
-      await surface.press("Escape");
-      await browser.wait(`${REPLY} === null`);
+      await browser.evaluate(`document.querySelector(".thread .shut").click()`);
+      await browser.wait(`document.querySelector(".thread") === null`);
     }
 
     const widths = () => browser.evaluate<string>(`[...document.querySelectorAll('[data-id="w"] th')].map((one) => Math.round(one.getBoundingClientRect().width)).join(", ")`);
+    await discuss("w-1");
+    await browser.evaluate(`document.querySelector(".thread .shut").click()`);
+    await browser.wait(`document.querySelector(".thread") === null`);
     const before = await widths();
-    await open("w-1");
+    await browser.evaluate(`${surface.part("w-1", ".bub")}.click()`);
     await under("a row of a wide table", "w-1", "w-2");
     assert.equal(await widths(), before);
     console.log(`ok   its columns are as wide as before: ${before}`);
-    await surface.typeEach("Which hotel is it?");
-    await surface.press("Enter");
     await bob.browser.wait(`${bob.part("w-1", ".bub")}?.firstChild.data === "1"`);
+    await browser.evaluate(`document.querySelector(".thread .answer").click()`);
+    await browser.wait(`document.activeElement === ${FIELD}`);
     await surface.typeEach("Is it near");
     const scrolled = await browser.evaluate<number>(`((one) => { one.scrollLeft = 160; return one.scrollLeft; })(document.querySelector('[data-id="w"] .scroll'))`);
-    const [seen, shown] = await browser.evaluate<readonly DOMRect[]>(`[${REPLY}.closest(".thread"), document.querySelector('[data-id="w"] .scroll')].map((one) => one.getBoundingClientRect().toJSON())`);
+    const [seen, shown] = await browser.evaluate<readonly DOMRect[]>(`[document.querySelector(".thread"), document.querySelector('[data-id="w"] .scroll')].map((one) => one.getBoundingClientRect().toJSON())`);
     assert.ok(seen && shown && seen.left >= shown.left && seen.right <= shown.right && (await browser.evaluate<number>("document.documentElement.scrollWidth - innerWidth")) <= 0);
     console.log(`ok   the table scrolled by ${String(scrolled)}: the comments stand from ${String(Math.round(seen.left))} to ${String(Math.round(seen.right))}, in what is seen of it from ${String(Math.round(shown.left))} to ${String(Math.round(shown.right))}, nothing is wider than the page`);
     for (const colors of ["light", "dark"] as const) {
@@ -149,13 +156,13 @@ async function talks(viewport: typeof WIDE, pictures: string): Promise<void> {
     }
     await browser.colorScheme("light");
 
-    await browser.evaluate(`window.left = 0; ${REPLY}.addEventListener("blur", () => { left++; }); ${REPLY}.setSelectionRange(5, 5)`);
+    await browser.evaluate(`window.left = 0; ${FIELD}.addEventListener("blur", () => { left++; }); ${FIELD}.setSelectionRange(5, 5)`);
     await his.drag("w-3", { above: "w-1" });
     await his.drag("w-1", { below: "w-2" });
     await browser.wait(`[...document.querySelectorAll('[data-id="w"] .b')].map((one) => one.dataset.id).join() === "w-3,w-2,w-1"`);
     await under("the row, last now that Bob moved another and then it", "w-1", null);
     await surface.type(" really");
-    const reply = await browser.evaluate(`[document.activeElement === ${REPLY}, left, ${REPLY}.value, ${REPLY}.selectionStart]`);
+    const reply = await browser.evaluate(`[document.activeElement === ${FIELD}, left, ${FIELD}.value, ${FIELD}.selectionStart]`);
     assert.deepEqual(reply, [true, 0, "Is it really near", 12]);
     console.log("ok   Ann's reply kept its words and its cursor, and never lost the focus: Is it really| near");
     await browser.screenshot(join(pictures, `rows-comments-moved-${name}.png`));

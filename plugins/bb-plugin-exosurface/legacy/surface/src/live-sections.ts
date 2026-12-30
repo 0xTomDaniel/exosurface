@@ -466,6 +466,19 @@ function marksOf(sections: Sections, others: readonly OthersChange[]): ReadonlyM
   return marks;
 }
 
+/**
+ * The blocks whose sections a turn about the blocks `about` is given once it has changed `changed`, those of its last change: the
+ * last of them, as it works there. But a turn about several sections stays about all of them until it changes something outside.
+ */
+export function workedIn(blocks: readonly Shown[], about: readonly Ref[], changed: readonly Ref[]): readonly Ref[] {
+  const sections = new Sections(blocks), isThere = (ref: Ref) => sections.homeOf(ref) !== undefined;
+  const last = changed.filter(isThere).slice(-1), homes = new Set(about.filter(isThere).map(ref => sections.homeOf(ref) ?? null));
+  if (last.length === 0) return about;
+  if (homes.size < 2) return last;
+  const within = new Set([...homes].flatMap(home => sections.section(home).blocks.map(({ref}) => ref)));
+  const outside = changed.filter(ref => isThere(ref) && !within.has(ref)).slice(-1);
+  return outside.length > 0 ? outside : [...last, ...about];
+}
 /** The part of a section a turn starts with. `from`: it starts at this block, as the section's first part would not reach it. */
 type StartSection = SectionPart & {from?: Ref; next: string | null};
 /** What a turn starts with. Each section has its own `next`; the one beside `index` goes on with the index. `sectionsLeft`: how many more there was no room for. */
