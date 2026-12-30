@@ -153,20 +153,21 @@ export const refusedIn = (closed: Questions["closed"], { saved, ended }: CauseSt
 /** What is read of an entry of Pi Roam's transcript, which has no type of its own there. */
 const Entries = z.array(z.object({ id: z.number(), kind: z.string(), data: z.unknown(), model: z.array(z.object({ role: z.string(), content: z.unknown() })).optional() }));
 const Calls = z.array(z.object({ type: z.string(), id: z.string().optional() }));
-/** The act whose turn made `toolCall`, by the transcript up to it: what the turn began with. undefined: another input, more than one act, or it is not told here. */
+/** The act whose turn made `toolCall`, by the transcript up to it. undefined: another input, more than one act, also one that came later in the turn, or it is not told here. */
 function askerOf(items: readonly unknown[], toolCall: string): string | undefined {
   const all = Entries.safeParse(items).data?.sort((one, other) => other.id - one.id) ?? [];
+  const callsOf = ({ model }: (typeof all)[number]) => model?.flatMap(({ role, content }) => (role === "assistant" ? Calls.safeParse(content).data ?? [] : [])) ?? [];
   // A call in a script of Exo's is named by the script's own call, then "/".
   const [call] = toolCall.split("/");
-  const at = all.findIndex(({ model }) => model?.some(({ role, content }) => role === "assistant" && Calls.safeParse(content).data?.some(({ id }) => id === call)));
+  const at = all.findIndex((entry) => callsOf(entry).some(({ id }) => id === call));
   if (at < 0) return undefined;
-  const [act, other] = all.slice(at).filter(({ model }) => model?.some(({ role }) => role === "user"));
-  if (act === undefined) return undefined;
-  // Acts that Exo got at once stand side by side, with no word of Exo's between them; one may be past the end of a full page.
-  const between = all.slice(all.indexOf(act), other && all.indexOf(other));
-  const isAlone = between.some(({ model }) => model?.some(({ role }) => role === "assistant")) || (other === undefined && items.length < PAGE);
+  // The turn before ends with words of Exo's that call nothing; that end may be past the end of a full page.
+  const before = all.slice(at);
+  const end = before.findIndex((entry) => entry.model?.some(({ role }) => role === "assistant") === true && !callsOf(entry).some(({ type }) => type === "toolCall"));
+  if (end < 0 && items.length >= PAGE) return undefined;
+  const [act, other] = before.slice(0, end < 0 ? undefined : end).filter(({ model }) => model?.some(({ role }) => role === "user"));
   // Cast: only dispatch.ts writes this kind, always with its cause.
-  return isAlone && act.kind === ActEntry.kind ? (drawnInput(act)?.data as { cause: string } | undefined)?.cause : undefined;
+  return other === undefined && act?.kind === ActEntry.kind ? (drawnInput(act)?.data as { cause: string } | undefined)?.cause : undefined;
 }
 
 /** That `question` got a no, under the receipt of the act `cause`; nothing unless it was that act's, or while that is not known. */

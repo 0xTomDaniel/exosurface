@@ -11,14 +11,16 @@ import { SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { TOOLS } from "../demo/estimate.ts";
-import { follow, words } from "../demo/report-follower.ts";
-import type { Answer } from "../demo/scripted-model.ts";
+import { follow, inWord, words } from "../demo/report-follower.ts";
+import { type Answer, wordsOf } from "../demo/scripted-model.ts";
 import { WayBack } from "../way-back/server.ts";
+import { SurfaceActs } from "../contract.ts";
 import { eventually } from "./rounds.ts";
 import { PACKAGE, pluginsWith } from "./start-server.ts";
-import { storedRows } from "./stored.ts";
+import { storedAct, storedRows } from "./stored.ts";
 import { providerOf } from "./support/compaction.ts";
 import { gone, removeSession, SENDING } from "./removal.ts";
+import { clientOf } from "./support.ts";
 import { inserts, isOver, twoModels } from "./support/two-models.ts";
 
 let roam: Awaited<ReturnType<typeof twoModels>>;
@@ -51,6 +53,67 @@ void it("a turn whose model fails after a change ends well with the start model,
   await surface.ask("b");
   await surface.ends("b");
   assert.deepEqual(surface.asked().slice(4), ["start"]);
+});
+
+/** Exo puts a line at the end for the act `answers`, which it names. */
+const insertsFor = (ref: string, answers: string): Answer => ({
+  run: `const { revision } = await tools.${TOOLS}__read({}); return await tools.${TOOLS}__insert({ revision, answers: "${answers}", blocks: [{ ref: "${ref}", type: "text", value: { as: "plain" }, words: { "": "${ref}" } }] });`,
+});
+/** The act "a" at its second request, whose model has not answered; Tom's comment "b" has come in meanwhile, and Pi Roam has it. */
+async function joinedAt(second: Promise<Answer>) {
+  const surface = await roam.surfaceOn("other");
+  const page = await follow(roam.server, roam.tom, surface.session);
+  const from = roam.model.requests.length;
+  roam.answers["other"] = [inserts("one"), second];
+  await surface.ask("a");
+  await eventually("the second request", () => surface.asked().length === 2);
+  const client = await roam.server.client(roam.tom, context);
+  const { comment } = await client.get(SurfaceActs, { session: surface.session }, context);
+  assert.deepEqual(await comment({ cause: "b", page: "a page", message: "m", text: "And b?", on: { block: "first", thread: "t" } }, context), { ok: true });
+  await eventually("b with Pi Roam", () => typeof storedAct(roam.server.dataDir, surface.session, "b")?.["acceptedAt"] === "number");
+  return {
+    ...surface, page,
+    /** The acts in each request, in the order Exo reads them. */
+    acts: () => roam.model.requests.slice(from).map(({ messages }) => messages.filter(({ role }) => role === "user").flatMap((message) => [...wordsOf(message).matchAll(/<surface-act>\{"act":"([^"]+)"/g)].map(([, act]) => act)).join()),
+    /** All that was ever told of how each act stands, once both have their end. */
+    states: async () => {
+      await page.hears("both ends", ({ causes }) => ["a", "b"].every((cause) => causes.some((one) => one.cause === cause && one.ended !== undefined)));
+      const of = (cause: string) => [...new Set(page.heard.flatMap(({ causes }) => causes.filter((one) => one.cause === cause).map(inWord)))];
+      return { a: of("a"), b: of("b") };
+    },
+    /** What Exo did for each act: the lines it put there and its comments. */
+    responses: async () => {
+      const { responses = [] } = await (await clientOf(roam.server, roam.tom, surface.session)).round();
+      return responses.map(({ cause, blocks, comments }) => [cause, blocks.map(({ ref }) => ref), comments.map(({ text }) => text)]);
+    },
+  };
+}
+
+void it("roam-page-turns#acceptance-queued-pages: a comment that joins while the model fails goes on with the round, once, and each act has its own end and response", async () => {
+  const { promise, resolve } = Promise.withResolvers<Answer>();
+  const surface = await joinedAt(promise);
+  roam.answers["start"] = [insertsFor("two", "b"), { run: `return await tools.${TOOLS}__reply({ thread: "t", text: "And b." });` }, insertsFor("three", "a")];
+  resolve(NO);
+  const { a, b } = await surface.states();
+  assert.deepEqual([a.at(-1), b.at(-1)], ["done", "done"]);
+  assert.ok([...a, ...b].every((state) => !state.startsWith("failed")), JSON.stringify({ a, b }));
+  assert.deepEqual(surface.asked(), ["other", "other", "start", "start", "start", "start"]);
+  assert.deepEqual(surface.acts(), ["a", "a", "a,b", "a,b", "a,b", "a,b"]);
+  assert.deepEqual(await surface.responses(), [["a", ["one", "three"], []], ["b", ["two"], ["And b."]]]);
+  assert.deepEqual(await surface.told(), [{ why: "failed", from: "other", to: "start" }]);
+});
+
+void it("a comment that joins while the model is silent goes on with the round by one press, and words Exo ends with then are kept for that comment alone", async () => {
+  const surface = await joinedAt(new Promise<Answer>(() => undefined));
+  roam.answers["start"] = [{ say: "Outside, for b." }, { say: "Outside again, for b." }];
+  const held = await surface.held();
+  const silent = await until(held.silent, (now) => now !== null, within("the silence", context));
+  assert.deepEqual(await held.goOn({ task: silent?.task ?? 0 }, context), { went: true });
+  const { a, b } = await surface.states();
+  assert.deepEqual([a.at(-1), b.at(-1)], ["done", "failed: undelivered"]);
+  assert.deepEqual(surface.acts(), ["a", "a", "a,b", "a,b"]);
+  assert.deepEqual((await surface.page.hears("the report", () => true)).undelivered.map(({ cause, text }) => [cause, text]), [["b", "Outside again, for b."]]);
+  assert.deepEqual(await surface.told(), [{ why: "silent", from: "other", to: "start" }]);
 });
 
 void it("a surface that says which model it went on with is deleted while someone has it open, and nothing of it is left", async () => {

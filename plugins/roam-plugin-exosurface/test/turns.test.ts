@@ -28,7 +28,7 @@ const facet = defineFacet((host) => {
     return {
       ended: ({ session, ended }, ctx) =>
         self.tx(async (tx) => {
-          await turns.ended(tx, session, ended, () => Promise.resolve({ kind: "press", ref: "go" }));
+          await turns.ended(tx, session, ended, () => Promise.resolve({ act: { kind: "press", ref: "go" }, changed: false }));
           return null;
         }, ctx),
       forget: ({ session, undone }, ctx) =>

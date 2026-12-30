@@ -23,13 +23,13 @@ async function opened() {
   let isOutside = false;
   const exo: Script = ({ messages }) => {
     const from = messages.findLastIndex(({ role }) => role === "assistant" || role === "tool") + 1;
-    const acts = messages.slice(from).flatMap((message) => (dataIn(wordsOf(message), "surface-act") as { kind: string; thread?: string } | null) ?? []);
-    const what = acts.map(({ kind, thread }) => ({ thread, does: does[thread ?? kind] }));
+    const acts = messages.slice(from).flatMap((message) => (dataIn(wordsOf(message), "surface-act") as { act: string; kind: string; thread?: string } | null) ?? []);
+    const what = acts.map(({ act: cause, kind, thread }) => ({ cause, thread, does: does[thread ?? kind] }));
     if (what.some((one) => one.does === "breaks")) return { refuse: "out of order" };
     if (what.length > 0) isOutside = what.some((one) => one.does === "words");
-    const run = what.flatMap(({ thread, does: act }) => [
+    const run = what.flatMap(({ cause, thread, does: act }) => [
       ...(act === "replies" || act === "both" ? [`await tools.${TOOLS}__reply({ thread: "${String(thread)}", text: "Yes" });`] : []),
-      ...(act === "draws" || act === "both" ? [`const { revision } = await tools.${TOOLS}__read({}); await tools.${TOOLS}__insert({ revision, blocks: [{ ref: "advice", type: "text", value: { as: "plain" }, words: { "": "Go by train" } }] });`] : []),
+      ...(act === "draws" || act === "both" ? [`const { revision } = await tools.${TOOLS}__read({}); await tools.${TOOLS}__insert({ revision, blocks: [{ ref: "advice", type: "text", value: { as: "plain" }, words: { "": "Go by train" } }], answers: "${cause}" });`] : []),
     ]);
     if (run.length > 0) return { run: run.join("\n") };
     return { say: isOutside ? "Outside." : "" };
