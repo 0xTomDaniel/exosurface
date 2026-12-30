@@ -362,12 +362,15 @@ export function serveTrashStore(host: ServerHost): void {
         return null;
       },
       due: ({ session }, ctx) => self.tx(async (tx) => (await tx.get(stops, { session }))?.deletion ?? null, ctx),
-      stopped: ({ session, deletion }, ctx) =>
-        self.tx(async (tx) => {
+      stopped: async ({ session, deletion }, ctx) => {
+        // Restored by Pi Roam's own Archive its record goes only at a look, and Exo is held for as long as it is there.
+        await lookAt(session, ctx);
+        return self.tx(async (tx) => {
           if ((await tx.get(rows, { session })) !== undefined) return false;
           if ((await tx.get(stops, { session }))?.deletion === deletion) tx.delete(stops, { session });
           return true;
-        }, ctx),
+        }, ctx);
+      },
       forget: ({ session }, ctx) =>
         self.tx((tx) => {
           tx.delete(rows, { session });

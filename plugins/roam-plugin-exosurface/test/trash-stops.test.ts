@@ -12,7 +12,7 @@ import { owner, person, type TestServer, thingsStore, within } from "@earendil-w
 import { type Answer, type ScriptedModel, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
 import { Trash } from "../home/trash/contract.ts";
 import { ownPlacesOf, storedAct, storedActs } from "./stored.ts";
-import { copyStoppingBefore, ITS_LINES, makeSession, placeAndSession, putItinerary, RoamWindow, setModel, setStartApp, startRoam } from "./support/roam-window.ts";
+import { copyStoppingBefore, ITS_LINES, makeSession, moving, placeAndSession, putItinerary, RoamWindow, setModel, setStartApp, startRoam } from "./support/roam-window.ts";
 
 let server: TestServer;
 let model: ScriptedModel;
@@ -52,10 +52,8 @@ const STOPPED = "Exo stopped before it finished. What it already changed is stil
 /** What each comment is on, and says. */
 const COMMENTS = { Museum: "Is it open on Monday?", "Leave at nine": "Make it ten" };
 
-/** Mia's surface with Exo in the middle of a turn for her first comment, and her second waiting behind it. */
-async function atWork(name: string) {
-  answer = never;
-  const earlier = model.requests.length;
+/** Mia's surface "Plan", open in her window. */
+async function planOf(name: string) {
   const mia = await person(server, { name }, context);
   const window = await RoamWindow.signedIn(server, mia);
   await window.open();
@@ -66,11 +64,21 @@ async function atWork(name: string) {
   await window.choose(plan);
   await window.inView(plan);
   await window.says(...ITS_LINES);
+  return { mia, window, place, plan };
+}
+/** What each request to the model was last told by a person's act. */
+const lastTold = (requests: ScriptedModel["requests"]) => requests.map(({ messages }) => wordsOf(messages.findLast(({ role }) => role === "user") ?? { role: "" }));
+
+/** Mia's surface with Exo in the middle of a turn for her first comment, and her second waiting behind it. */
+async function atWork(name: string) {
+  answer = never;
+  const earlier = model.requests.length;
+  const { mia, window, place, plan } = await planOf(name);
   await window.comment("Museum", COMMENTS.Museum);
   await eventually("Exo's turn", () => model.requests.length === earlier + 1);
   await window.comment("Leave at nine", COMMENTS["Leave at nine"]);
   await eventually("the second to wait behind it", () => storedActs(server.dataDir, plan).filter(({ cause }) => storedAct(server.dataDir, plan, cause)?.["acceptedAt"] != null).length === 2);
-  return { mia, window, plan, asked: () => model.requests.slice(earlier) };
+  return { mia, window, place, plan, asked: () => model.requests.slice(earlier) };
 }
 /** Opens the surface and finds all of it there, Exo at rest, and both comments stopped, each with Try again. */
 async function findsBothStopped(window: RoamWindow, plan: SessionId) {
@@ -126,6 +134,49 @@ void it("roam-home#acceptance-trash-exo-working: a server that stops just after 
     await findsBothStopped(again, plan);
     await eventually("nothing left to stop", () => !ownPlacesOf(server.dataDir, plan).includes("trash-stops"));
     assert.equal(asked().length, 1);
+  } finally {
+    await copy.remove();
+  }
+});
+
+void it("rule: a surface restored in Pi Roam's own Archive, with no Trash looked at, keeps Exo's old work stopped, and what a person then asks reaches Exo within seconds", async () => {
+  const { mia, window, place, plan, asked } = await atWork("Ada");
+  await window.deleteSurface(plan);
+  // Nobody looks at Trash from here on.
+  await window.close();
+  await moving(server, mia, place, (move, ctx) => move.archiveWorkspace({ workspace: plan, archived: false }, ctx));
+  const again = await RoamWindow.signedIn(server, mia);
+  await findsBothStopped(again, plan);
+  assert.equal(asked().length, 1, "the one of before Delete");
+  answer = () => Promise.resolve({ say: "" });
+  await again.openComments("Museum");
+  await again.browser.click(".thread .failed button");
+  await eventually("Exo at work again", () => asked().length > 1);
+  const [, told = ""] = lastTold(asked());
+  assert.ok(told.includes(COMMENTS.Museum) && !told.includes(COMMENTS["Leave at nine"]), told);
+  await again.close();
+});
+
+void it("rule: a turn that is over before it is saved that Pi Roam took its act holds nothing back: the act behind it reaches Exo, and the first is asked once", async () => {
+  const copy = await copyStoppingBefore("dispatch.ts", "        if (passed.dropped === undefined) await firstWords(row, ctx);");
+  try {
+    await restarted(copy.dir);
+    const { window, plan } = await planOf("Eve");
+    const earlier = model.requests.length;
+    const askedFor = (words: string) => lastTold(model.requests.slice(earlier)).filter((told) => told.includes(words)).length;
+    const isOver = (words: string) => storedActs(server.dataDir, plan).some(({ cause }) => { const act = storedAct(server.dataDir, plan, cause); return String(act?.["text"]).includes(words) && act?.["endedAt"] != null; });
+    answer = () => Promise.resolve({ say: "" });
+    await window.comment("Museum", COMMENTS.Museum);
+    await copy.stopped();
+    await eventually("the first turn to be over", () => isOver(COMMENTS.Museum));
+    const once = askedFor(COMMENTS.Museum);
+    await window.comment("Leave at nine", COMMENTS["Leave at nine"]);
+    copy.goOn();
+    await eventually("the second to be answered", () => isOver(COMMENTS["Leave at nine"]));
+    assert.ok(askedFor(COMMENTS["Leave at nine"]) > 0);
+    assert.equal(askedFor(COMMENTS.Museum), once);
+    await window.close();
+    await restarted();
   } finally {
     await copy.remove();
   }

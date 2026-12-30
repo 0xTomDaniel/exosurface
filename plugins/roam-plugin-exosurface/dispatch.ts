@@ -267,7 +267,8 @@ export function dispatchesOf(self: RowStore) {
   };
   /** The sessions with an act on its way to Pi Roam just now. */
   const underWay = new Set<SessionId>();
-  const isOver = (tx: Tx, { session, cause }: Dispatch) => tx.get(rows, { session, cause }).then((row) => row?.endedAt !== undefined);
+  /** Whether `stopAll` called it back. Its end does not tell: a turn can be over before it is saved that Pi Roam took its act. */
+  const isCalledBack = (tx: Tx, { session, cause }: Dispatch) => tx.get(rows, { session, cause }).then((row) => row?.waiting === false);
   const sending = self.job(Sending, {
     run: async ({ session }, ctx) => {
       for (;;) {
@@ -278,12 +279,12 @@ export function dispatchesOf(self: RowStore) {
         const asked = over.length === 0 ? row : { ...row, text: withData(row.text, "surface-over", { acts: over, say: OVER }) };
         const areOver = async (causes: readonly CauseId[]) => (await self.tx((tx) => openOf(tx, session, causes), ctx)).length === 0;
         underWay.add(session);
-        const passed = await unlessDying(runtime.value, session, (own, wakes) => passOn(runtime.value, asked, isBehind ? areOver : undefined, wakes, own), () => self.tx((tx) => isOver(tx, row), ctx), ctx)
+        const passed = await unlessDying(runtime.value, session, (own, wakes) => passOn(runtime.value, asked, isBehind ? areOver : undefined, wakes, own), () => self.tx((tx) => isCalledBack(tx, row), ctx), ctx)
           .finally(() => { underWay.delete(session); });
-        if (passed === "over") continue;
+        if (passed === "called back") continue;
         if (passed.dropped === undefined) await firstWords(row, ctx);
         await self.tx(async (tx) => {
-          if (await isOver(tx, row)) return;
+          if (await isCalledBack(tx, row)) return;
           tx.update(rows, { session, cause: row.cause }, { waiting: false, ...passed });
           const { dropped } = passed;
           if (dropped !== undefined) await end(tx, session, [row], () => dropped);
@@ -372,9 +373,12 @@ export function dispatchesOf(self: RowStore) {
     stopAll: async (session: SessionId, ctx: Context): Promise<void> => {
       await self.tx(async (tx) => {
         const open = (await listed(tx, session)).filter(({ endedAt }) => endedAt === undefined);
-        if (open.length === 0) return;
-        await end(tx, session, open, () => "broke");
-        for (const { cause } of open) tx.update(rows, { session, cause }, { waiting: false });
+        // Also one whose turn is over already and that is still on its way: it would be waited for below.
+        const waiting = query(Dispatches).where((row) => and(eq(row.session, session), eq(row.waiting, true)));
+        const back: CauseId[] = [];
+        for await (const { cause } of tx.rows(rows, waiting)) back.push(cause);
+        if (open.length > 0) await end(tx, session, open, () => "broke");
+        for (const cause of back) tx.update(rows, { session, cause }, { waiting: false });
       }, ctx);
       while (underWay.has(session)) await sleep(SETTLES, ctx);
     },
@@ -572,20 +576,20 @@ function deathsOf({ host, runner }: Pick<ServerRuntime, "host" | "runner">, sess
   return { count: () => deaths, isGone: () => goneSince !== undefined && performance.now() - goneSince > LONGEST_GONE };
 }
 
-/** Passes an act on, until it `isOver` meanwhile, and gives up at the fourth death of the session's worker since it `wakes` it, or once that is gone for too long, as in one turn that is let go: held, it would be started again for ever. */
+/** Passes an act on, until it `isCalledBack`, and gives up at the fourth death of the session's worker since it `wakes` it, or once that is gone for too long, as in one turn that is let go: held, it would be started again for ever. */
 async function unlessDying(
   runtime: Pick<ServerRuntime, "host" | "runner">,
   session: SessionId,
   pass: (ctx: Context, wakes: () => void) => ReturnType<typeof passOn>,
-  isOver: () => Promise<boolean>,
+  isCalledBack: () => Promise<boolean>,
   ctx: Context,
-): Promise<Awaited<ReturnType<typeof passOn>> | "over"> {
+): Promise<Awaited<ReturnType<typeof passOn>> | "called back"> {
   const { context, cancel } = withCancel(ctx);
   let deaths: ReturnType<typeof deathsOf> | undefined;
   const dying = async (): ReturnType<typeof unlessDying> => {
     while (!deaths?.isGone() && (deaths?.count() ?? 0) <= STARTS) {
       await sleep(LOOK_EVERY, context);
-      if (await isOver()) return "over";
+      if (await isCalledBack()) return "called back";
     }
     return { dropped: "notStarted" };
   };
