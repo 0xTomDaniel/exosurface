@@ -87,7 +87,7 @@ void it("a press in Budget starts with all of Budget, its Keep rules and the ind
     assert.deepEqual([budget?.ref, budget?.path, budget?.keep], ["budget", ["Budget"], [{ ref: "limit", keep: "words", by: "person" }]]);
     assert.deepEqual(budget?.blocks[2], { ref: "costs-1", type: "item", value: { fields: { cost: { number: 1200, unit: "$", as: "$1,200" } } }, parent: "costs", words: { "": "Flights", "cell:who": "Ann" } });
     assert.match(words, /▸ Check the costs/);
-    assert.match(start.answer, /sees only the surface.*end the turn without any words/, "told where to answer, before it has answered elsewhere");
+    assert.match(start.answer, /sees only the surface.*end the turn without words/, "told where to answer, before it has answered elsewhere");
     assert.doesNotMatch(actIn(words), /sees only the surface/, "never as the person's own words");
     assert.doesNotMatch(words, /Belem|Lisbon/);
 

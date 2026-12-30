@@ -256,7 +256,6 @@ function PlainColumn(held: Held) {
   const chosen = useContext(Chosen);
   const inExos = useContext(InExos);
   const example = useContext(InExample);
-  const bullet = useContext(Bullet);
   const ids = useChildren(held);
   const { id } = held;
   const ref = refOf(id);
@@ -265,7 +264,7 @@ function PlainColumn(held: Held) {
   if (chosen?.choice.options.some(({ value }) => value === ref)) return <Option {...held} />;
   // A choice looks the same wherever it stands.
   if (ref !== undefined && ids[0] === idOf(ref, "pick")) return <InExos.Provider value={false}>{inExos && !example ? <InnerLine id={id}><Drawn {...held} /></InnerLine> : <Drawn {...held} />}</InExos.Provider>;
-  if (ref !== undefined && ids[0] === idOf(ref, "title") && inExos && !example && !bullet) return <InnerLine id={id}><Drawn {...held} /></InnerLine>;
+  if (ref !== undefined && ids[0] === idOf(ref, "title") && inExos && !example) return <InnerLine id={id}><Drawn {...held} /></InnerLine>;
   if (inExos) {
     const [first, ...rest] = ids;
     return <div className="stack">{first !== undefined && held.buildChild(first)}<Bullet.Provider value={false}>{rest.map((one) => held.buildChild(one))}</Bullet.Provider></div>;
@@ -280,6 +279,14 @@ function Drawn(held: Held) {
   const [choice, setChoice] = useState<Choice>({ picked: [], options: [], chips: false });
   const ref = refOf(held.id) ?? "";
   useLine({ type: bullet ? "bullet" : "view" });
+  // What stands in a bullet is no part of a drawing: each is a block in a frame of its own, as in a card.
+  if (bullet)
+    return (
+      <>
+        {first !== undefined && held.buildChild(first)}
+        <div className="exo-canvas held"><Filled.Provider value={null}><Bullet.Provider value={false}><InExos.Provider value={true}>{rest.map((id) => held.buildChild(id))}</InExos.Provider></Bullet.Provider></Filled.Provider></div>
+      </>
+    );
   const inside = rest.map((id) => <Whole key={id} id={id}>{held.buildChild(id)}</Whole>);
   const picks = first === idOf(ref, "pick");
   return (
@@ -622,7 +629,7 @@ function fill(frame: Frame): void {
     p.track.hidden = p.val.hidden = type !== "amount";
     p.rule.hidden = type !== "divider";
     p.t.hidden = type === "divider" || WHOLE.has(type); // Such a view shows its words itself; here they name the comment button.
-    p.viz.hidden = type !== "view" && !WHOLE.has(type);
+    p.viz.hidden = type !== "view" && type !== "bullet" && !WHOLE.has(type);
     p.t.contentEditable = "plaintext-only";
     frame.locked = false;
     p.t.dataset["ph"] = HINTS[type] ?? "";
