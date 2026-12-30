@@ -10,7 +10,9 @@ import { forgetMade, serveHome } from "./home/server.ts";
 import { forgetName, serveNaming } from "./naming/server.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { serveReport } from "./report.ts";
+import { serveExoSettings } from "./settings/server.ts";
 import { whenRemoved } from "./surface-text.ts";
+import { forgetLines, serveWayBack } from "./way-back/server.ts";
 
 const Switches = switchesValue(SURFACE_TOOLS);
 /** The tools that are off. Version 2 knows `write`, version 3 `mark` and `comment`: each is on where an older version saved the list. */
@@ -21,6 +23,8 @@ export default defineFacet((host, self) => {
   serveToolSwitches(host, SurfaceToolsKind, SURFACE_TOOLS, ToolSwitches);
   serveDispatch(host);
   serveNaming(host);
+  serveWayBack(host);
+  serveExoSettings(host);
   serveReport(host);
   serveEarlierChat(host);
   const { forget } = serveActs(host);
@@ -28,5 +32,6 @@ export default defineFacet((host, self) => {
     await forget(session, ctx);
     await forgetMade(session, ctx);
     await forgetName(session, ctx);
+    await forgetLines(session, ctx);
   });
 });

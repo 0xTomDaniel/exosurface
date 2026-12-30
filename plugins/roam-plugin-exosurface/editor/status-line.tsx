@@ -155,7 +155,7 @@ function Answered({ why, words, hide }: { readonly why: string; readonly words: 
 }
 
 /** The button `gone` is about to go: the focus goes to the answer after it, else to the one before, else to Exo's circle. */
-function focusBeside(gone: HTMLElement): void {
+export function focusBeside(gone: HTMLElement): void {
   const foot = gone.closest(".foot");
   const rows = [...foot?.querySelectorAll(".answered") ?? []];
   const at = rows.findIndex((row) => row.contains(gone));

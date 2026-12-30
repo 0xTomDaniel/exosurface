@@ -10,7 +10,7 @@
 //
 // Only a turn that a person's act on the surface started (dispatch.ts) is judged: a session's own chat, its coding work and
 // its subagents end in words as they should.
-import { bool, type Context, int, isChordError, type JsonValue, lit, nullable, obj, oneOf, reportError, type SessionId, sleep, type Static, union } from "@earendil-works/pi-roam/v1";
+import { bool, type Context, int, isChordError, type JsonValue, lit, nullable, obj, oneOf, reportError, type SessionId, sleep, type Static, union, withCancel } from "@earendil-works/pi-roam/v1";
 import { drawnInput, inputAuthor, inputDraft } from "@earendil-works/pi-roam/v1/harness";
 import {
   type AssistantMessage,
@@ -23,6 +23,7 @@ import {
   type EntryRecord,
   type Extension,
   GenerationTask,
+  type Harness,
   hook,
   type HookApi,
   hookTask,
@@ -34,10 +35,11 @@ import {
   UserEntry,
   type YieldDecision,
 } from "@earendil-works/pi-roam/v1/worker";
-import { ActEntry, Ended, Over, SurfaceActs } from "./contract.ts";
+import { ActEntry, Ended, Over, type Standing, SurfaceActs } from "./contract.ts";
 import { SurfaceDocument } from "./document-contract.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
 import { surfacesPlugin } from "./plugin.ts";
+import { SurfaceModel } from "./way-back/contract.ts";
 
 /** Every correction begins so, and what follows names the acts that are open. */
 const CORRECTION = "Error: the person did not get that answer. Answer only on this surface: put just the answer itself there, nothing about the press, the message or this error. Then end the turn without any words. Not answered yet: ";
@@ -57,7 +59,7 @@ type InputOf<Name extends keyof typeof KEPT> = Static<(typeof KEPT)[Name]["input
 type CheckpointOf<Name extends keyof typeof KEPT> = Static<(typeof KEPT)[Name]["checkpoint"]>;
 
 /** What Exo's turns end with, for every conversation of `session`. */
-export function endingExtension(session: () => SessionId, seal: ReturnType<typeof sealTask>): Extension {
+export function endingExtension(session: () => SessionId, main: () => ConversationId | undefined, seal: ReturnType<typeof sealTask>): Extension {
   /** The newest round whose begin the server has kept, with the number of its acts: one that goes on after its end may get more. */
   let begun: string | undefined;
   /** What is told outside a task, one after the other. */
@@ -141,10 +143,12 @@ export function endingExtension(session: () => SessionId, seal: ReturnType<typeo
           const reason = end.kind === "answered" ? end.cut : end.reason;
           if (reason === undefined || round === undefined) return;
           const causes = await causesIn(api, round, last, context);
-          if (causes.length === 0) return;
+          const mayGoOn = end.kind === "unanswered" && api.conversationId === main();
+          if (causes.length === 0 && !mayGoOn) return;
           const how = howOf(reason);
           telling = telling.then(async () => {
-            while ((await tell(session(), (acts, ctx) => acts.over({ round, causes, how }, ctx), context))?.kept !== true) await sleep(AGAIN_MS, context);
+            if (mayGoOn && (await heard((ctx) => goesOn(session(), end, ctx), context))) return;
+            if (causes.length > 0) while ((await tell(session(), (acts, ctx) => acts.over({ round, causes, how }, ctx), context))?.kept !== true) await sleep(AGAIN_MS, context);
           }).catch(untold("end", context));
         },
         onYield: async (answer, api, context) => {
@@ -165,17 +169,81 @@ const howOf = (reason: string): Over["how"] => (reason === "aborted" || reason =
  * that saw the end may be gone with it untold, as when the server closed. Told again it changes nothing. `kept`: nothing is left to tell.
  */
 export async function tellBroken(session: SessionId, conversation: Conversation, context: ActsCtx): Promise<{ kept: boolean; broke: boolean }> {
+  let failure: Failure | undefined;
   const last = await conversation.commit(async (tx) => {
     const { run, runFailure } = await tx.doc(LiveDoc, conversation.id);
     if (run !== undefined || runFailure?.first === undefined) return undefined;
     const { first: round, reason } = runFailure;
+    failure = { ...runFailure };
     // In the same step: an act that comes after it is of another turn.
     const entries: HookApi["entries"] = (range, limit, next) => tx.scanEntries({ ...range, conversationId: conversation.id }, limit, next);
     return { round, how: howOf(reason), causes: await causesIn({ entries }, round, undefined, context) };
   }, context);
+  if (failure !== undefined && (await goesOn(session, failure, context))) return { kept: false, broke: false };
   const kept = last === undefined || last.causes.length === 0 || (await (await actsOf(session, context)).over(last, context)).kept;
   return { kept, broke: last?.how === "broke" };
 }
+
+/** What a turn ends with when its model is why. */
+const OF_MODEL: ReadonlySet<string> = new Set(["model_error", "no_model"]);
+/** Has the round that ended at `task` go on from there: once, by the id Pi Roam keeps of it. Not when another began since. */
+export const wentOn = (conversation: Conversation, task: number, context: Context): Promise<boolean> =>
+  conversation.commit(async (tx) => {
+    const { run, runFailure } = await tx.doc(LiveDoc, conversation.id);
+    const requestId = `${WENT_ON}:${String(task)}`;
+    if (run !== undefined || runFailure?.taskId !== task || (await tx.submissionByRequest(conversation.id, requestId)) !== undefined) return false;
+    await conversation.admit(tx, { type: "continue", requestId });
+    return true;
+  }, context);
+
+/**
+ * How the request `task` stands: it is `running`; it is the one the last turn `failed` at, which can go on; that turn `wentOn` from it; or it is `over`, and
+ * nothing goes on from it. One that is being ended is waited for.
+ */
+export async function standingOf(durable: Pick<Harness, "commit" | "waitForTask">, conversationId: ConversationId, task: number, context: Context): Promise<Standing> {
+  for (;;) {
+    const now = await durable.commit(async (tx) => {
+      if ((await tx.submissionByRequest(conversationId, `${WENT_ON}:${String(task)}`)) !== undefined) return "wentOn";
+      const { run, runFailure } = await tx.doc(LiveDoc, conversationId);
+      if (run?.taskId === task) return (await tx.task(task as TaskId))?.abortRequested === true ? "ending" : "running";
+      return run === undefined && runFailure?.taskId === task ? "failed" : "over";
+    }, context);
+    if (now !== "ending") return now;
+    await durable.waitForTask(task as TaskId, context);
+  }
+}
+
+/** The round under way and the task of its request, when its model has sent nothing for that; undefined when it sends or has answered, or a tool is at work. */
+export const silentIn = async (tx: Pick<Tx, "doc">, conversationId: ConversationId): Promise<{ readonly round: number; readonly task: TaskId } | undefined> => {
+  const { run, generation, tools } = await tx.doc(LiveDoc, conversationId);
+  return run?.first !== undefined && generation !== undefined && generation.message === undefined && tools === undefined ? { round: run.first, task: run.taskId } : undefined;
+};
+/** Ends that request alone: the round is then Pi Roam's last failed one, with all that waits behind it. */
+export async function endSilent(durable: Pick<Harness, "commit" | "abortTask" | "waitForTask">, conversationId: ConversationId, task: number, ctx: Context): Promise<boolean> {
+  // Pi Roam takes the two one after the other with nothing between. An answer that came before them is kept: the first then calls the second off.
+  const { context, cancel } = withCancel(ctx);
+  const still = durable.commit(async (tx) => {
+    const isSilent = (await silentIn(tx, conversationId))?.task === task && (await tx.task(task as TaskId))?.abortRequested !== true;
+    if (!isSilent) cancel();
+    return isSilent;
+  }, ctx);
+  const ended = durable.abortTask(task as TaskId, context).then(async (how) => {
+    if (how !== "marked") return false;
+    // Marked is not over: only then has Pi Roam the round as one that failed, which can go on.
+    await durable.waitForTask(task as TaskId, ctx);
+    return true;
+  }).catch((error: unknown) => {
+    if (context.abortSignal?.aborted === true && ctx.abortSignal?.aborted !== true) return false;
+    throw error;
+  });
+  return (await Promise.all([still, ended])).every(Boolean);
+}
+
+/** The server's answer to a turn that ended without one: whether it goes on (way-back/). Only of the session's main conversation, and not when Exo or a person began another. */
+const goesOn = async (session: SessionId, { taskId: task, first: round, reason, detail }: Failure, ctx: ActsCtx): Promise<boolean> =>
+  (OF_MODEL.has(reason) || reason === "aborted") && round !== undefined
+    && (await (await ctx.get(SurfaceModel, { session })).failed({ task, round, why: reason === "aborted" ? "ended" : reason === "no_model" ? "none" : "error", detail: detail ?? "" }, ctx)).goesOn;
+interface Failure { readonly taskId: TaskId; readonly first?: EntryId; readonly reason: string; readonly detail?: string }
 
 /** Pi Roam starts the acts behind a turn that was stopped or broke only with another input. */
 const GO_ON = "The turn before this one broke and is over. Answer only what is new here.";
@@ -264,6 +332,7 @@ const HOLDS_MS = 2_000;
 const LONGEST_MS = 60_000;
 const TELL = surfacesPlugin.id("tell");
 const SEAL = surfacesPlugin.id("seal");
+const WENT_ON = surfacesPlugin.id("went-on");
 /** What is told of a turn that is over. */
 type Told = Ended | Over;
 /** A task here that is stopped has nothing to clear away. */
@@ -279,6 +348,17 @@ const untold = (what: "begin" | "end", context: Context) => (error: unknown): vo
 type ActsCtx = Parameters<Parameters<typeof chord>[0]>[0];
 type Acts = Awaited<ReturnType<typeof actsOf>>;
 const actsOf = (session: SessionId, ctx: ActsCtx) => ctx.get(SurfaceActs, { session });
+/** What the server says to `ask`, asked again for as long as it is away. */
+async function heard<T>(ask: (ctx: ActsCtx) => Promise<T>, context: Context): Promise<T> {
+  for (;;) {
+    try {
+      return await chord(ask, context);
+    } catch (error) {
+      if (context.abortSignal?.aborted === true || !isAway(error)) throw error;
+    }
+    await sleep(AGAIN_MS, context);
+  }
+}
 /** The server's answer, not `kept` when it was busy; none when it is away. In both it is to be told again. A refusal throws. */
 async function tell<Told extends { kept: boolean }>(session: SessionId, send: (acts: Acts, ctx: ActsCtx) => Promise<Told>, context: Context): Promise<Told | undefined> {
   try {

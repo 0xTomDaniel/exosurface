@@ -10,6 +10,8 @@ export interface ModelMessage {
 }
 export interface ModelRequest {
   readonly model?: string;
+  /** How much it is to think; nothing said when that is off. */
+  readonly reasoning_effort?: string;
   /** What the thread holds, as it arrived, without the view. */
   readonly messages: readonly ModelMessage[];
   /** The view of the surface, made for this request alone, that was its last message (../view-now.ts); none in a session without one. */
@@ -17,7 +19,7 @@ export interface ModelRequest {
   readonly tools?: readonly unknown[];
 }
 /** What the script answers: closing words, a script for Roam's code mode to run, a refusal of the request, or that the model is away for now. */
-export type Answer = ({ readonly say: string } | { readonly run: string } | { readonly refuse: string } | { readonly away: string }) & {
+export type Answer = ({ readonly say: string } | { readonly run: string } | { readonly refuse: string; /** 400 when left out. */ readonly status?: number } | { readonly away: string }) & {
   /** How many tokens the model server says the request and its answer took; nothing said when left out. */
   readonly used?: number;
 };
@@ -29,6 +31,10 @@ export interface ScriptedModel {
   readonly baseUrl: string;
   /** Every request that offered tools, a session's turn, oldest first. */
   readonly requests: readonly ModelRequest[];
+  /** The ids of the models it says it offers, to who asks for them. */
+  offered: readonly string[];
+  /** How many of them were given up by who asked, before the answer. */
+  givenUp(): number;
   /** From now on every answer waits, so Exo is at work, until the returned function is called. */
   hold(): () => void;
   close(): Promise<void>;
@@ -44,18 +50,25 @@ export function wordsOf({ content }: ModelMessage): string {
 /** `aside` answers a request that offers no tools: one beside a session's turns. */
 export async function scriptedModel(answer: Script, aside: Script = () => ({ say: "Estimate" })): Promise<ScriptedModel> {
   const requests: ModelRequest[] = [];
-  let calls = 0;
+  let calls = 0, givenUp = 0;
   let free = Promise.resolve();
   const server = createServer((incoming, response) => {
+    if (incoming.method === "GET") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ object: "list", data: scripted.offered.map((id) => ({ id, object: "model" })) }));
+      return;
+    }
     const chunks: Buffer[] = [];
     incoming.on("data", (chunk: Buffer) => chunks.push(chunk));
     incoming.on("end", () => {
-      const arrived = JSON.parse(Buffer.concat(chunks).toString("utf8")) as ModelRequest;
+      // A plain question of the plugin's own may come in another form, without messages.
+      const arrived: ModelRequest = { messages: [], ...(JSON.parse(Buffer.concat(chunks).toString("utf8")) as Partial<ModelRequest>) };
       const last = arrived.messages.at(-1);
       const view = last?.role === "user" ? wordsOf(last) : "";
       const request = isView(view) ? { ...arrived, messages: arrived.messages.slice(0, -1), view } : arrived;
       const turn = (request.tools?.length ?? 0) > 0;
       if (turn) requests.push(request);
+      response.on("close", () => { if (turn && !response.writableEnded) givenUp += 1; });
       void free.then(() => {
         void respond(request, turn, response);
       });
@@ -72,7 +85,7 @@ export async function scriptedModel(answer: Script, aside: Script = () => ({ say
       given = await given.rest;
     }
     if ("refuse" in given || "away" in given) {
-      response.writeHead("refuse" in given ? 400 : 503, { "content-type": "application/json" });
+      response.writeHead("refuse" in given ? given.status ?? 400 : 503, { "content-type": "application/json" });
       response.end(JSON.stringify({ error: { message: "refuse" in given ? given.refuse : given.away } }));
       return;
     }
@@ -98,9 +111,11 @@ export async function scriptedModel(answer: Script, aside: Script = () => ({ say
     );
   };
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return {
+  const scripted: ScriptedModel = {
+    offered: [],
     baseUrl: `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/v1`,
     requests,
+    givenUp: () => givenUp,
     hold: () => {
       const { promise, resolve } = Promise.withResolvers<undefined>();
       free = free.then(() => promise);
@@ -116,4 +131,5 @@ export async function scriptedModel(answer: Script, aside: Script = () => ({ say
         server.closeAllConnections();
       }),
   };
+  return scripted;
 }

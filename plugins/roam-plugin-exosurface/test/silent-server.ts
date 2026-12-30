@@ -4,8 +4,10 @@ import { defineFacet } from "@earendil-works/pi-roam/v1";
 import { serveActs } from "../acts.ts";
 import { SurfaceActs } from "../contract.ts";
 import { serveDispatch } from "../dispatch.ts";
+import { serveHome } from "../home/server.ts";
 import { serveNaming } from "../naming/server.ts";
 import { serveReport } from "../report.ts";
+import { serveWayBack } from "../way-back/server.ts";
 
 /** Set in the server's process while there is no answer. */
 export const SILENT = "EXOSURFACE_TEST_SILENT";
@@ -36,6 +38,8 @@ export default defineFacet((host) => {
   serveDispatch(host);
   serveNaming(host);
   serveReport(host);
+  serveHome(host);
+  serveWayBack(host);
   const serve = host.serve.bind(host) as (served: unknown, factory: Factory, options: unknown) => unknown;
   serveActs(having(host, "serve", (served: unknown, factory: Factory, options: unknown) => serve(served, served === SurfaceActs ? silentAboutExo(factory) : factory, options)));
 });

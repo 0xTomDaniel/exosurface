@@ -211,6 +211,39 @@ void test('gate-eslint: files of two projects are reported in listing order, and
     '  src/z.ts @typescript-eslint/no-explicit-any (1 > baseline 0)']);
 });
 
+/** A repository whose `pnpm exec eslint` is a stand-in: `answers`, in JavaScript, is what it does with the `files` it is given. */
+function withEslint(answers: string) {
+  const f = gateFixture();
+  f.write('bin/pnpm', `#!/usr/bin/env node\nconst files = process.argv.filter(one => one.endsWith('.ts'));\n${answers}\n`);
+  chmodSync(join(f.root, 'bin/pnpm'), 0o755);
+  return { ...f, lint: () => run(f.root, lintCommand, ['--files', '--record-initial'], cleanEnv({ PATH: `${join(f.root, 'bin')}:${process.env['PATH'] ?? ''}` })) };
+}
+
+void test('gate-eslint: a project of more than 400 files is linted whole by processes of at most 400, and a finding of each counts', t => {
+  // As ESLint under the gate's heap limit: it answers for as many files as it can hold, and no more.
+  const f = withEslint(`if (files.length > 400) process.exit(1);
+const messages = file => /(000|801)\\.ts$/.test(file) ? [{ ruleId: 'made-up', message: 'found' }] : [];
+console.log(JSON.stringify(files.map(file => ({ filePath: require('node:path').resolve(file), messages: messages(file), errorCount: messages(file).length, warningCount: 0, fatalErrorCount: 0 }))));`); t.after(f.remove);
+  const files = Array.from({ length: 802 }, (_, at) => `src/f${String(at).padStart(3, '0')}.ts`);
+  for (const file of files) f.write(file, '');
+  git(f.root, 'add', '-A');
+  const result = f.lint();
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, files.map(file => `${realpathSync(f.root)}/${file}\n`).join(''));
+  assert.equal(readFileSync(baselineFile(f.root), 'utf8'), '{\n  "version": 1,\n  "gates": {\n    "eslint": {\n      "[\\"src/f000.ts\\",\\"made-up\\"]": 1,\n      "[\\"src/f801.ts\\",\\"made-up\\"]": 1\n    }\n  }\n}\n');
+});
+
+void test('gate-eslint: a process that ends without a report is unanswered, with its exit and what it said; nothing recorded', t => {
+  // What pnpm prints of a tool that was killed.
+  const f = withEslint("console.log('undefined'); console.error('JavaScript heap out of memory'); process.exitCode = 1;"); t.after(f.remove);
+  f.write('src/a.ts', '');
+  git(f.root, 'add', '-A');
+  const result = f.lint();
+  assert.equal(result.status, 1);
+  assert.ok(result.stderr.includes('ESLint unanswered: no report, exit 1: JavaScript heap out of memory\n'), result.stderr);
+  assert.equal(existsSync(baselineFile(f.root)), false);
+});
+
 void test('gate-knip: one added unused export fails the knip gate, naming the gate, its count and its baseline', t => {
   const f = gateFixture(); t.after(f.remove);
   withPackageTools(f);

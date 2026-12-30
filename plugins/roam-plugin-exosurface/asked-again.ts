@@ -1,12 +1,13 @@
 // What Exo's conversation keeps of an act that failed and is asked again, on the session's worker. A person who tries again
 // asks the same words under a new act, and the failed one still stands in the conversation: Exo would read them twice.
 // And how its last turn ended, for a server that was away then, and which turn is under way.
-import { allow, constant, deny, until } from "@earendil-works/pi-roam/v1";
+import { isDeepStrictEqual } from "node:util";
+import { allow, constant, deny, sleep, until, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import { conversationId } from "@earendil-works/pi-roam/v1/harness";
 import type { ContextEdit, Conversation, EntryRecord } from "@earendil-works/pi-roam/v1/worker";
 import { SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ExoConversation, type Repeated } from "./contract.ts";
-import { causeOf, goOn, tellBroken, underWay } from "./ending.ts";
+import { causeOf, endSilent, goOn, standingOf, tellBroken, underWay, wentOn } from "./ending.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerCtx, ServerHost } from "./server-host.ts";
 
@@ -14,6 +15,11 @@ import type { ServerCtx, ServerHost } from "./server-host.ts";
 const ASKED_AGAIN = "(An earlier message stood here. Its turn stopped early. Its words are in a later message.)";
 /** Only what the model is given changes by it: it says nothing itself. */
 export const ASKED_AGAIN_ENTRY = surfacesPlugin.id("asked-again");
+
+/** How soon it looks again whether the conversation has a model that was chosen for it. */
+const AGAIN_MS = 20;
+/** The longest it waits for that. */
+const CHOSEN_MS = 30_000;
 
 export function serveConversation(host: ServerHost): void {
   host.serve(
@@ -43,6 +49,33 @@ export function serveConversation(host: ServerHost): void {
         underWay: async (_asked, ctx) => {
           const own = await opened(ctx);
           return { causes: own === undefined ? [] : await underWay(own.open.durable, own.id, ctx) };
+        },
+        wentOn: async ({ task, model }, ctx) => {
+          const late = AbortSignal.timeout(CHOSEN_MS);
+          const soon = withAbortSignal(late, ctx);
+          try {
+            await until(settings, (now) => now !== undefined && (!now?.known || isDeepStrictEqual(now.conversations.get(now.main)?.model ?? now.model, model)), soon);
+            const conversation = await main(ctx);
+            if (conversation === undefined) return { went: false };
+            for (;;) {
+              const has = await conversation.agent(soon);
+              if (has.model?.provider === model.provider && has.model.modelId === model.model) break;
+              await sleep(AGAIN_MS, soon);
+            }
+            return { went: await wentOn(conversation, task, ctx) };
+          } catch (error) {
+            // Somebody chose another meanwhile, or the model is gone: whoever waits behind this is not held up by it.
+            if (late.aborted && ctx.abortSignal?.aborted !== true) return { went: false };
+            throw error;
+          }
+        },
+        standing: async ({ task }, ctx) => {
+          const own = await opened(ctx);
+          return { is: own === undefined ? "over" : await standingOf(own.open.durable, own.id, task, ctx) };
+        },
+        endSilent: async ({ task }, ctx) => {
+          const own = await opened(ctx);
+          return { ended: own !== undefined && (await endSilent(own.open.durable, own.id, task, ctx)) };
         },
         askedAgain: async ({ cause, acts }, ctx) => {
           const conversation = await main(ctx);

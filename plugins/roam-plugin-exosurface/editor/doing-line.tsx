@@ -76,6 +76,7 @@ function saidOf({ kind, says, ref }: Activity, page: Page | undefined, t: Texts)
     case "issue": return t("doingIssue", says ?? "");
     case "pull": return t("doingPull", says ?? "");
     case "helper": return t("doingHelper");
+    case "sets": return t("doingSets");
     case "works": return t("doingWorks");
   }
 }

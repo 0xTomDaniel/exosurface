@@ -28,6 +28,8 @@ Also new here: `editor/exo-asks.tsx` is what Exo asks a person, in the status li
 
 `editor/undoing.ts` is the order of a person's own acts for undo and redo. Changed there: only this person's letters go back, wherever they stand, and what the document refuses is left out with its reason. Proved by `test/undoing.test.ts` and `demo/surface undo`.
 
+`way-back/lines.tsx` is what the foot says of the surface's model: that another took over, and that it is silent, with the one button for that, and what Exo set for the whole Pi from there (`settings/`, no part of its own on the screen). Proved by `test/model-line.test.ts`, `test/exo-settings.test.ts` and `test/settings-left.test.ts`; what happens behind it by `test/model-goes-on.test.ts` and `test/model-fails.test.ts`.
+
 Not kept yet: the original's other buttons in that bar.
 
 The marks of what Exo did last, on the live surface, with the original still on the page above: `editor/exo-marks.ts` says which block carries which mark, from the document's `round()` and what stands now, `editor/exo-marks-drawing.ts` and `editor/exo-marks.css` draw them, and `editor/exo-marks-live.tsx` joins them to the surface. `editor/removed-list.ts`, `editor/removed-list-view.tsx` and `editor/removed-list.css` are the Removed list. Proved by `test/exo-marks.test.ts`, `test/removed-list.test.ts`, `test/exo-marks-live.test.ts`, `test/exo-marks-together.test.ts` and `demo/surface rounds`.

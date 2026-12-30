@@ -7,6 +7,7 @@ export const messages = surfacesPlugin.messages({
     modelsHidden: "The models Exo uses beside a session's own",
     tickRead: "See Exo's models",
     tickEdit: "Choose Exo's models",
+    start: "The start model: a surface goes on with it when its own model does not work, and stays on it. At first it is this Pi's default model. Exo never takes it away.",
     namer: "Names new surfaces, once, from the first thing written to Exo there. A change holds for the next surface named.",
     shipped: (model: string) => `With no model chosen: ${model}.`,
     yes: "This model names new surfaces now. A surface that may not use it is named by the model it uses itself.",
