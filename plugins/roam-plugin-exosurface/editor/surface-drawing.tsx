@@ -279,8 +279,6 @@ function Drawn(held: Held) {
   const [choice, setChoice] = useState<Choice>({ picked: [], options: [], chips: false });
   const ref = refOf(held.id) ?? "";
   useLine({ type: bullet ? "bullet" : "view" });
-  const inside = rest.map((id) => <Whole key={id} id={id}>{held.buildChild(id)}</Whole>);
-  const picks = first === idOf(ref, "pick");
   // What stands in a bullet is no part of a drawing: each is a block in a frame of its own, as in a card.
   if (bullet)
     return (
@@ -289,6 +287,8 @@ function Drawn(held: Held) {
         <div className="exo-canvas held"><Filled.Provider value={null}><Bullet.Provider value={false}><InExos.Provider value={true}>{rest.map((id) => held.buildChild(id))}</InExos.Provider></Bullet.Provider></Filled.Provider></div>
       </>
     );
+  const inside = rest.map((id) => <Whole key={id} id={id}>{held.buildChild(id)}</Whole>);
+  const picks = first === idOf(ref, "pick");
   return (
     <>
       <Choosing.Provider value={setChoice}>{first !== undefined && held.buildChild(first)}</Choosing.Provider>

@@ -35,6 +35,8 @@ class Step {
   }
   /** All it holds, a message each, oldest first. */
   get words(): readonly string[] { return this.#request.messages.map(wordsOf); }
+  /** The surface as it stands, which each request ends with. */
+  get view(): string { return this.#request.view ?? ""; }
   /** The acts in it, in the order Exo reads them. */
   get acts(): readonly string[] {
     return this.#request.messages.filter(({ role }) => role === "user").flatMap((message) => [...wordsOf(message).matchAll(/<surface-act>\{"act":"([^"]+)"/g)].flatMap(([, act]) => act ?? []));
