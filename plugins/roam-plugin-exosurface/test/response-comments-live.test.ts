@@ -133,6 +133,8 @@ void it("shared-page#acceptance-draft: a thread is resolved, the last open one o
     await anns.type("By foot?");
     await anns.escape();
     await takeBack();
+    // As the thread goes the button below it moves up: a press aimed before that lands on the empty page, which closes the comments.
+    await anns.shows("Bob: Which stop?");
     await anns.click("Reply: Which stop?");
     await anns.escape();
     await anns.click("Resolve this thread");
