@@ -31,6 +31,7 @@ import { closing, limited } from "./limits.ts";
 import { PAGE_WORDS } from "./page-words.ts";
 import { PLUGIN_FOLDER } from "./plugin-folder.ts";
 import { type Answer, type ModelRequest, type Script, type ScriptedModel, scriptedModel, wordsOf } from "./scripted-model.ts";
+import { withoutView } from "./view.ts";
 
 /** What code called at Pi Roam's server or from a client gets. */
 type RoamCtx = Parameters<Parameters<OpenedPage["server"]["host"]["root"]>[0]>[0];
@@ -59,8 +60,8 @@ interface PressRead {
 export const PRESS = /<surface-press>(.*?)<\/surface-press>/s;
 /** The data `tag` in the words Exo got for an act, or null. */
 export const dataIn = (words: string, tag: string): unknown => JSON.parse(new RegExp(`<${tag}>(.*?)</${tag}>`, "s").exec(words)?.[1] ?? "null");
-/** The act itself in the words Exo got for it, without the section and the index that go with it. */
-export const actIn = (words: string): string => words.replace(/<(surface-start|surface-changes)>.*?<\/\1>/gs, "");
+/** The act itself in the words Exo got for it, without the view of the surface that goes with it, which older builds kept as `surface-start`. */
+export const actIn = (words: string): string => withoutView(words).replace(/<(surface-start|surface-changes)>.*?<\/\1>/gs, "");
 
 /** Exo writes `total` on the surface, for the act `answers` when it names one. */
 export function drawTotal(total: string, answers?: string): Answer {
@@ -85,6 +86,8 @@ export function exo({ messages }: ModelRequest): Answer {
   return { run: `return await tools.${TOOLS}__insert({ revision: 0, blocks: ${JSON.stringify(BLOCKS)} });` };
 }
 
+/** In the page: what the field labelled `label` holds. */
+const heldBy = (label: string) => `((field) => field?.value ?? field?.innerText ?? "")(person.field(${JSON.stringify(label)}))`;
 /** In the page: whether the field labelled `label` takes letters, which it does once its own text is open. */
 export const takesLetters = (label: string): string =>
   `((one) => one !== undefined && one.disabled !== true && one.readOnly !== true && one.getAttribute('aria-readonly') !== 'true' && one.contentEditable !== 'false')(person.field(${JSON.stringify(label)}))`;
@@ -235,6 +238,8 @@ export interface Estimate {
   received(count: number): Promise<void>;
   /** What the field labelled `label` holds on the open page. */
   field(label: string): Promise<string>;
+  /** Waits for the field labelled `label` to hold `text` on the open page, which has kept letters of its own a moment after they are saved. */
+  fieldHolds(label: string, text: string): Promise<void>;
   /** From the next press on nothing the server answers reaches the open page: its receipt is lost on the way. */
   loseReceipts(): Promise<void>;
   /** From now on no press reaches the server from the open page, until it is loaded anew. */
@@ -327,11 +332,11 @@ export async function startSession(server: TestServer, as: PagePerson, model: Sc
 
 /**
  * What Exo was asked, from the requests `model` received in its one session: the person's words, oldest first, each when a
- * request first brought them. Pi Roam opens one turn with all it accepted while Exo worked, each act a message of its own.
+ * request first brought them, and behind them the view of the surface that this request had. Pi Roam opens one turn with all it accepted while Exo worked, each act a message of its own.
  */
 export const turnsOf = ({ requests }: ScriptedModel): readonly string[] => {
   const asked = requests.map(({ messages }) => messages.filter(({ role }) => role === "user").map(wordsOf));
-  return asked.flatMap((words, at) => words.slice(asked[at - 1]?.length ?? 0));
+  return asked.flatMap((words, at) => words.slice(asked[at - 1]?.length ?? 0).map((said) => said + (requests[at]?.view ?? "")));
 };
 
 /** Starts it all, has Exo draw the page, and opens the session's surface in the browser. `script`: another Exo than `exo`; `signIn`: who the person is; `drawn`: true in the page once it shows what Exo drew; `on`: the server, which then stays when this closes. */
@@ -468,8 +473,9 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
       }),
       field: (label) => wait(`the field "${label}"`, async () => {
         await opened.browser.wait(`person.field(${JSON.stringify(label)})`);
-        return opened.browser.evaluate<string>(`((field) => field?.value ?? field?.innerText ?? "")(person.field(${JSON.stringify(label)}))`);
+        return opened.browser.evaluate<string>(heldBy(label));
       }),
+      fieldHolds: (label, text) => wait(`the field "${label}" to hold ${JSON.stringify(text)}`, () => opened.browser.wait(`${heldBy(label)} === ${JSON.stringify(text)}`)),
       loseReceipts: () => wait("the page to lose receipts", () => opened.browser.evaluate("window.loseReceipts()")),
       losePresses: () => wait("the page to lose its presses", () => opened.browser.evaluate("window.losePresses()")),
       loseAgain: () => wait("the page's connection to break", () => opened.browser.evaluate("window.loseAgain()")),

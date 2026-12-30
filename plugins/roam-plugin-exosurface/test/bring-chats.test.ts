@@ -2,6 +2,7 @@
 // own steps, on Pi Roam's offline test server with the session's real worker; only the model is scripted, and keeps every request.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { chmodSync, mkdtempSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,17 +14,23 @@ import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
 import { owner, person, type TestServer, within } from "@earendil-works/pi-roam/v1/testing";
 import { z } from "zod";
 import { SurfaceActs, SurfaceReport } from "../contract.ts";
-import { startSession } from "../demo/estimate.ts";
+import { startSession, TOOLS } from "../demo/estimate.ts";
 import { type Answer, type ModelRequest, type Script, type ScriptedModel, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
+import { viewIn } from "../demo/view.ts";
 import { EarlierChat, PART } from "../earlier-chat/contract.ts";
 import { MyHome, MySurfaces } from "../home/contract.ts";
 import { backAgain, bringChats, surfacesOf } from "../import-bb/bring.ts";
 import { type BbChat, chatsIn } from "../import-bb/chats.ts";
 import type { Connection } from "../import-bb/import.ts";
 import { chatFolder, everyKind, longChat, sessionFile, shownKinds } from "./bb-chats.ts";
+import { SAID_LETTERS } from "../exo-form.ts";
 import { insert, plain } from "./every-kind.ts";
+import { SurfaceThreads } from "../surface-threads-contract.ts";
 import { clientOf, opened } from "./support.ts";
 import { startRoam } from "./support/roam-window.ts";
+
+/** What Exo's search on its surface answers of what was said. */
+const Said = z.object({ found: z.array(z.object({ entry: z.number().optional(), thread: z.string().optional(), blockGone: z.literal(true).optional(), who: z.string(), at: z.string(), words: z.string() })), some: z.literal(true).optional(), next: z.string().nullable() });
 
 const folders: string[] = [];
 const folderOf = (chats: Readonly<Record<string, string>>) => {
@@ -192,6 +199,8 @@ void describe("A chat brought from BB", () => {
       if (JSON.stringify(messages).includes("HELPERDONE")) told.resolve(null);
       return next.shift() ?? { say: "" };
     }, (request) => { asides.push(request); return aside(); });
+    // Of the machine Pi runs on: it and its workers start with it, whatever zone this one is in.
+    process.env["TZ"] = "America/Denver";
     server = await startRoam({ everything: true });
     const me = await owner(server, context);
     await startSession(server, me, model);
@@ -381,6 +390,20 @@ void describe("A chat brought from BB", () => {
     assert.doesNotMatch(JSON.stringify([asides, model.requests.at(-1)]), OLD);
   });
 
+  void it("is no turn of Exo's here: the first request marks nothing of what the import wrote, the next what a person changed since", async () => {
+    const session = await placed("marks");
+    // The import writes as the owner (import-bb/import.ts), after all that was said in BB.
+    const mine = await clientOf(server, await owner(server, context), session);
+    assert.ok((await mine.act(insert("trip", { type: "text", text: true, value: { as: "heading", level: 1 } }, { "": "Trip" }), insert("hotel", plain, { "": "Quirinale" }))).ok);
+    assert.deepEqual(kinds(await bring(roam, session, { marks: everyKind() })), ["brought"]);
+    const marked = () => (viewIn(model.requests.at(-1)?.view ?? "")?.index as { readonly ref: string; readonly changed?: object }[]).map(({ ref, changed }) => [ref, changed !== undefined]);
+    await ask(session, "NEWWORDS What stands here?");
+    assert.deepEqual(marked(), [["trip", false]]);
+    assert.ok((await mine.act({ do: "text", ref: "hotel", old: "Quirinale", new: "Another" })).ok);
+    await ask(session, "NEWWORDS And now?");
+    assert.deepEqual(marked(), [["trip", true]]);
+  });
+
   void it("holds with a chat that was compacted or asked again before, and with a compaction after", async () => {
     const session = await placed("trip-7");
     const compact = async () => {
@@ -418,6 +441,162 @@ void describe("A chat brought from BB", () => {
     assert.ok(asides.length > length);
     assert.doesNotMatch(JSON.stringify([asides, model.requests.at(-1)]), OLD);
     assert.match(await ask(session, "The code?", { run: LOOK }, { say: "" }), /door code is 7731/);
+  });
+
+  /** What Exo's own search on its surface finds of what was said, of each of `words` in one turn. */
+  const saidWith = async (session: SessionId, ...words: readonly { readonly words: string; readonly after?: string | undefined }[]) => {
+    const run = `const all = []; for (const asked of ${JSON.stringify(words)}) all.push((await tools.${TOOLS}__search(asked)).said); return JSON.stringify(all);`;
+    const told = await ask(session, `Look ${randomUUID()}`, { run }, { say: "" });
+    return z.array(Said).parse(JSON.parse(told.slice(told.indexOf("["))));
+  };
+  const turns = ({ found }: z.output<typeof Said>) => found.map(({ who, words }) => [who, words]);
+
+  void it("and what was said on the surface are found by Exo's own search there, dated, once the context has neither and the surface no line of it", async () => {
+    const session = await placed("looked-1");
+    const me = await owner(server, context);
+    const page = await clientOf(server, me, session, context, "a page");
+    assert.ok((await page.act(insert("supper", plain, { "": "Supper" }))).ok);
+    const from = Date.now();
+    await ask(session, "The spare key hangs behind the blue barrel.");
+    const { comment } = await roam.get(SurfaceActs, { session }, context);
+    // It breaks, and the person asks it again.
+    next.push({ refuse: "made up" });
+    const said = { page: "a page", message: "m1", text: "Grandma cannot eat walnuts." };
+    assert.deepEqual(await comment({ ...said, cause: "nuts", on: { block: "supper", thread: "nuts" } }, context), { ok: true });
+    await until((await roam.get(SurfaceReport, { session }, context)).exo, ({ working, causes }) => !working && causes.some(({ cause, state }) => cause === "nuts" && typeof state === "object"), within("the failure", context));
+    assert.deepEqual(await comment({ ...said, cause: "nuts again", on: { thread: "nuts" } }, context), { ok: true });
+    await ended(session, "nuts again");
+    assert.ok((await page.act({ do: "remove", ref: "supper" })).ok);
+    await bring(roam, session, { "looked-1": everyKind() });
+    await ask(session, `Long ${"plan ".repeat(25_000)}`);
+    await withTicks(await roam.get(AgentConversation, { session, conversation: (await shown(session)).main }, context), "configure")?.compact({}, context);
+    await ask(session, "Go on.");
+    assert.doesNotMatch(JSON.stringify(model.requests.at(-1)), /barrel|walnuts|7731/);
+
+    const ours = ["sectionsLeft", "surface-start", "TOOLWORDS", "HIDDENWORDS", "SUMMARYWORDS", "asked-again"];
+    const all = await saidWith(session, ...["KEY barrel", "walnuts", "door code", "lisbon stay", "barrel marmalade", "plan barrel key", ...ours].map((words) => ({ words })));
+    const [key, nuts, code, stay, some, more, ...none] = all;
+    assert.ok(key && nuts && code && stay && some && more);
+    assert.deepEqual(turns(key), [[me.name, "The spare key hangs behind the blue barrel."]]);
+    const at = Date.parse(key.found[0]?.at.slice(4) ?? "");
+    assert.ok(at >= from - 60_000 && at <= Date.now(), key.found[0]?.at);
+    assert.deepEqual(turns(nuts), [[me.name, "Grandma cannot eat walnuts."]], "once, though it was asked twice");
+    assert.deepEqual(code.found.map(({ who, at: when, words }) => [who, when, words]), [["Exo", "Tue 2020-11-03 02:06 -07:00", "In the **Hotel Quirinale**, four nights. The door code is 7731."]]);
+    assert.deepEqual(turns(stay), [[me.name, "Where do we stay in Lisbon?"]]);
+    // No turn has both words: those that have one, and it says so.
+    assert.deepEqual([some.some, turns(some)], [true, turns(key)]);
+    assert.deepEqual([more.some, turns(more)], [true, turns(key)], "an older turn with two of the words, not a newer one with one");
+    assert.deepEqual(none.map(turns), ours.map(() => []), "neither the plugin's data behind the words nor what only a tool, a note or a summary says");
+    // What is asked now is not what was said before.
+    next.push({ run: `return JSON.stringify([(await tools.${TOOLS}__search({ words: "zebra" })).said]);` }, { say: "" });
+    assert.match(await ask(session, "Where is the zebra?"), /"found\W+\[\]/);
+  });
+
+  /** A script of Exo's own tools on its surface. */
+  const own = (script: string): Answer => ({ run: script.replaceAll("own.", `tools.${TOOLS}__`) });
+
+  void it("is found with what Exo wrote in comments and replies, each once and none that was refused or taken back; a finished change is nobody's words", async () => {
+    const session = await placed("looked-4");
+    const me = await owner(server, context);
+    const page = await clientOf(server, me, session, context, "a page");
+    assert.ok((await page.act(insert("trip", plain, { "": "A trip" }), insert("food", plain, { "": "Food" }))).ok);
+    const { comment, look } = await roam.get(SurfaceActs, { session }, context);
+    next.push(own(`await own.reply({ thread: "ferry", text: "OWNWORDS The ferry leaves at nine." }); await own.reply({ thread: "nowhere", text: "OWNWORDS refused" }).catch(() => null); await own.comment({ ref: "nowhere", text: "OWNWORDS refused" }).catch(() => null);`), { say: "" });
+    assert.deepEqual(await comment({ page: "a page", cause: "ferry", message: "m1", text: "OWNWORDS when does the ferry to \u0130stanbul leave?", on: { block: "trip", thread: "ferry" } }, context), { ok: true });
+    await ended(session, "ferry");
+    await ask(session, "What about food?", own(`await own.comment({ ref: "food", text: "OWNWORDS Take bread." });`), { say: "" });
+    await ask(session, "And drink?", own(`const { revision } = await own.read({}); await own.change({ revision, edits: [{ ref: "trip", old: "A trip", new: "The trip" }] }); await own.comment({ ref: "trip", text: "OWNWORDS taken back" });`), { say: "" });
+    const { exo } = await roam.get(SurfaceReport, { session }, context);
+    await until(exo, ({ working }) => !working, context);
+    const { rounds, blocks, comments } = await page.round();
+    const isThere = async () => { const [said] = await saidWith(session, { words: "OWNWORDS taken back" }); return said?.some !== true && said?.found.length === 1; };
+    assert.ok((await page.operate("taken", { do: "undo", rounds, refs: blocks.map(({ ref }) => ref), comments: comments.map(({ id }) => id) })).ok);
+    assert.equal(await isThere(), false);
+    assert.ok((await page.operate("put again", { do: "undo", operation: "taken" })).ok);
+    assert.equal(await isThere(), true, "there again with the rest of what Exo did");
+    assert.ok((await page.operate("taken again", { do: "undo", rounds, refs: blocks.map(({ ref }) => ref), comments: comments.map(({ id }) => id) })).ok);
+    assert.ok((await page.act({ do: "remove", ref: "food" }, { do: "text", ref: "trip", old: "trip", new: "FINISHEDWORDS" })).ok);
+    const { revision } = await page.read();
+    assert.deepEqual(await look({ cause: "done", page: "a page", at: revision, finished: ["trip"] }, context), { ok: true });
+    await ended(session, "done");
+
+    const [said, city, finished] = await saidWith(session, { words: "ownwords" }, { words: "ownwords FERRY \u0130stanbul" }, { words: "FINISHEDWORDS" });
+    assert.deepEqual(said?.found.map(({ who, words, thread, blockGone }) => [who, words, thread !== undefined, blockGone]), [
+      ["Exo", "OWNWORDS Take bread.", true, true],
+      ["Exo", "OWNWORDS The ferry leaves at nine.", true, undefined],
+      [me.name, "OWNWORDS when does the ferry to \u0130stanbul leave?", false, undefined],
+    ]);
+    assert.deepEqual([city?.some, city && turns(city), finished?.found], [undefined, [[me.name, "OWNWORDS when does the ferry to \u0130stanbul leave?"]], []]);
+  });
+
+  void it("goes on over turns and comments together: each once, by time, also of one moment, and none that came in between", async () => {
+    const session = await placed("looked-5");
+    assert.ok((await (await clientOf(server, await owner(server, context), session, context, "a page")).act(insert("trip", plain, { "": "A trip" }))).ok);
+    await ask(session, "Write them", own(`for (let n = 0; n < 40; n += 1) await own.comment({ ref: "trip", text: "BOTHWORDS comment " + n });`), { say: "" });
+    const chat = sessionFile();
+    // A turn at the very time of each comment.
+    const { messages } = await roam.get(SurfaceThreads, { session }, context);
+    for (const [n, { at }] of (await until(messages, ({ length }) => length === 40, context)).entries()) chat.add({ type: "message", message: { role: "user", content: [{ type: "text", text: `BOTHWORDS turn ${String(n)}` }], timestamp: at } });
+    await bring(roam, session, { "looked-5": chat.text() });
+    // Each part in a turn of its own, in which Exo writes one more before it looks.
+    const parts: z.output<typeof Said>[] = [];
+    for (let after: string | undefined; parts.length < 9;) {
+      const told = await ask(session, `Part ${String(parts.length)}`, own(`await own.comment({ ref: "trip", text: "BOTHWORDS late" }); return JSON.stringify((await own.search(${JSON.stringify({ words: "BOTHWORDS", after })})).said);`), { say: "" });
+      const part = Said.parse(JSON.parse(told.slice(told.indexOf("{"))));
+      parts.push(part);
+      if (part.next === null) break;
+      after = part.next;
+    }
+    const all = parts.flatMap(({ found }) => found);
+    assert.ok(parts.length > 1 && parts.every((part) => JSON.stringify(part.found).length <= SAID_LETTERS), parts.map((part) => JSON.stringify(part.found).length).join());
+    assert.deepEqual(all.map(({ words }) => words), Array.from({ length: 40 }, (_, n) => [`BOTHWORDS turn ${String(39 - n)}`, `BOTHWORDS comment ${String(39 - n)}`]).flat());
+  });
+
+  void it("is not gone on with in another search, nor in another kind of read", async () => {
+    const session = await placed("looked-6");
+    await ask(session, "Hello?");
+    await bring(roam, session, { "looked-6": longChat(280) });
+    const told = await ask(session, "Go on wrongly", own(`const why = async (of) => { try { return JSON.stringify(await of()); } catch (error) { return error.message; } };
+const { said: { next } } = await own.search({ words: "OLDWORDS question" });
+return JSON.stringify([await why(() => own.search({ words: "OLDWORDS answer", after: next })), await why(() => own.read({ after: next })), await why(() => own.search({ words: "OLDWORDS question", after: "said" })), await why(() => own.search({ words: "OLDWORDS question", after: next }))]);`), { say: "" });
+    const [other, read, torn, same] = z.array(z.string()).parse(JSON.parse(told.slice(told.indexOf("["))));
+    for (const refused of [other, read, torn]) assert.match(refused ?? "", /This `after` belongs to another read\. Read again without `after`\./);
+    assert.match(same ?? "", /OLDWORDS question/);
+  });
+
+  void it("is dated by the clock of the machine Pi runs on, an evening on its own day, each time with the offset of then", async () => {
+    const chat = sessionFile();
+    // In UTC the evening is the next day. Then an hour before and after summer time begins, and the same hour twice as it ends.
+    for (const time of ["2026-07-09T00:30Z", "2026-03-08T08:30Z", "2026-03-08T09:30Z", "2026-11-01T07:30Z", "2026-11-01T08:30Z"])
+      chat.add({ type: "message", message: { role: "user", content: [{ type: "text", text: `CLOCKWORDS ${time}` }], timestamp: Date.parse(time) } });
+    const session = await placed("looked-3");
+    await bring(roam, session, { "looked-3": chat.text() });
+    const [said] = await saidWith(session, { words: "CLOCKWORDS" });
+    assert.deepEqual(said?.found.map(({ words, at }) => [words.slice(11), at]).toReversed(), [
+      ["2026-03-08T08:30Z", "Sun 2026-03-08 01:30 -07:00"],
+      ["2026-03-08T09:30Z", "Sun 2026-03-08 03:30 -06:00"],
+      ["2026-07-09T00:30Z", "Wed 2026-07-08 18:30 -06:00"],
+      ["2026-11-01T07:30Z", "Sun 2026-11-01 01:30 -06:00"],
+      ["2026-11-01T08:30Z", "Sun 2026-11-01 01:30 -07:00"],
+    ]);
+  });
+
+  void it("is found a part at a time, the newest first, each turn once", async () => {
+    const session = await placed("looked-2");
+    await ask(session, "Hello?");
+    await bring(roam, session, { "looked-2": longChat(280) });
+    const all: number[] = [];
+    let [parts, after]: [number, string | undefined] = [0, undefined];
+    do {
+      const [part] = await saidWith(session, { words: "OLDWORDS question marmalade", after });
+      assert.ok(part);
+      const { found, next: on } = part;
+      all.push(...found.map(({ entry = 0 }) => entry));
+      assert.equal(part.some, true, "each part says that no turn has all the words");
+      [parts, after] = [parts + 1, on ?? undefined];
+    } while (after !== undefined && parts < 9);
+    assert.ok(parts > 2, String(parts));
+    assert.deepEqual([all.length, all], [70, [...new Set(all)].toSorted((a, b) => b - a)]);
   });
 
   void it("that a run left just after the change, with something said in the former chat, is put right by the next; said in both, it is told", async () => {

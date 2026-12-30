@@ -56,7 +56,8 @@ const Diagram = kind("diagram", obj({}), '"": its caption, which says what the d
 export const NewBlock = union([Text, Group, Items, Item, Input, Option, Button, Diagram]);
 export type NewBlock = Static<typeof NewBlock>;
 
-type Whole<T> = T extends object ? { -readonly [K in keyof T]-?: Whole<Exclude<T[K], undefined>> } : T;
+/** What may be left out is so by name: as an optional field alone, TypeScript lets a union that differs in it pass. */
+type Whole<T> = T extends object ? { -readonly [K in keyof T]-?: Whole<Exclude<T[K], undefined>> | (undefined extends T[K] ? "left out" : never) } : T;
 type Values<B extends { type: string; value: unknown }> = Whole<{ [T in B["type"]]: Extract<B, { type: T }>["value"] }>;
 type Same<One, Other> = [One, Other] extends [Other, One] ? true : never;
 /** Does not compile while the shape and editor/blocks.ts differ. */

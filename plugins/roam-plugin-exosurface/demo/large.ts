@@ -9,8 +9,9 @@ import { SurfaceActs } from "../contract.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import { insert, plain, table } from "../test/every-kind.ts";
 import { clientOf, exoOf, startServer } from "../test/support.ts";
-import { dataIn, mainOf, startSession, TOOLS, turnsOf } from "./estimate.ts";
+import { mainOf, startSession, TOOLS, turnsOf } from "./estimate.ts";
 import { scriptedModel, wordsOf } from "./scripted-model.ts";
+import { viewIn } from "./view.ts";
 
 /** The letters that fill the scripted model's window: 200,000 tokens (estimate.ts), four letters each. */
 export const WINDOW = 800_000;
@@ -112,7 +113,7 @@ export async function openLarge() {
     const exo = await clientOf(server, exoOf(session), session);
     // In several changes: Pi Roam ends a connection that sends more than one transfer holds.
     for (let from = 0; from < TRIP.length; from += 60) {
-      const drawn = await exo.act(...TRIP.slice(from, from + 60));
+      const drawn = await exo.actIn(0, ...TRIP.slice(from, from + 60));
       if (!drawn.ok) throw new Error(drawn.say);
     }
     const page = await clientOf(server, tom, session);
@@ -155,7 +156,7 @@ export async function openLarge() {
           await sleep(20);
         }
         const words = turnsOf(model)[before] ?? "";
-        return { words, start: dataIn(words, "surface-start") };
+        return { words, start: viewIn(words) as unknown };
       },
       /** Exo follows the index, looks for a date and reads from there on. */
       searched: () => looks<Searched>(SEARCH),

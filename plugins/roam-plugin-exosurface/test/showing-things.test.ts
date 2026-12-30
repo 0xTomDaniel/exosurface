@@ -1,16 +1,20 @@
 // What Exo is told of showing things, read from what the model receives: shared-page#acceptance-answer-timeline, how to choose a
-// form, in every request of a surface's; and #acceptance-answer-renewed, `insert` with every form there is, each of which it takes.
+// form, in every request of a surface's; #acceptance-topic-heading, that a new topic gets a section; and #acceptance-answer-renewed,
+// `insert` with every form there is, each of which it takes.
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, type SessionId, uuidv7, withTicks } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, type SessionId, uuidv7, withAbortSignal, withTicks } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, type TestServer } from "@earendil-works/pi-roam/v1/testing";
+import type { ConversationId } from "@earendil-works/pi-roam/v1/worker";
 import { mainOf, startSession, TOOLS } from "../demo/estimate.ts";
 import { limited } from "../demo/limits.ts";
 import { type Answer, type ModelRequest, type ScriptedModel, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
 import { NewBlock } from "../exo-blocks.ts";
+import { showingThings } from "../presenting.ts";
 import { insert, plain } from "./every-kind.ts";
 import { clientOf, exoOf, startServer } from "./support.ts";
 import { send } from "./support/naming.ts";
+import { copyStoppingBefore, startRoam } from "./support/roam-window.ts";
 
 const HELP = "Look at it with me.";
 let server: TestServer;
@@ -38,6 +42,8 @@ async function requestsOf(count: number, does: () => Promise<unknown>) {
   await limited(`${String(count)} requests`, async () => { while (model.requests.length < from + count) await new Promise((done) => setTimeout(done, 20)); });
   return model.requests.slice(from);
 }
+/** What a request holds beside what the person said. */
+const instructed = ({ messages }: ModelRequest) => messages.filter(({ role }) => role !== "user").map(wordsOf).join("\n");
 const ask = (session: SessionId) => send(server, tom, session, "request", "Show me.");
 const surface = async () => {
   const session = await startSession(server, tom, model);
@@ -45,9 +51,9 @@ const surface = async () => {
   return session;
 };
 /** How often a request tells how to show things. */
-const told = ({ messages }: ModelRequest) => messages.filter(({ role }) => role !== "user").map(wordsOf).join("\n").split("<showing-things>").length - 1;
+const told = (request: ModelRequest) => instructed(request).split("<showing-things>").length - 1;
 
-void it("acceptance-answer-timeline: every request of a surface's Exo tells once how to choose a form; a helper's and those of a session without a surface do not", async () => {
+void it("shared-page#acceptance-answer-timeline: every request of a surface's Exo tells once how to choose a form; a helper's and those of a session without a surface do not", async () => {
   const session = await surface();
   next.push(`return await tools.pi__subagents__tools__spawn({ name: "helper", task: ${JSON.stringify(HELP)}, once: true });`);
   const requests = await requestsOf(3, () => ask(session));
@@ -60,6 +66,45 @@ void it("acceptance-answer-timeline: every request of a surface's Exo tells once
   const client = await server.client(tom, context);
   const [first] = await requestsOf(1, () => client.root(async (ctx) => { await withTicks(await mainOf(chat, ctx), "send")?.submit({ parts: ["Hello."], whenBusy: "followUp", requestId: uuidv7() }, ctx); }, context));
   assert.equal(first && told(first), 0);
+});
+
+void it("shared-page#acceptance-topic-heading: a surface's first request tells Exo to give a new topic a section of its own without asking, and to put what follows up on a topic into its section", async () => {
+  const session = await surface();
+  const [first] = await requestsOf(1, () => ask(session));
+  assert.match(first === undefined ? "" : instructed(first), /new topic gets a section of its own[^.]*without asking[^.]*follows up on a topic goes into its section/);
+});
+
+void it("rule: a session is told while the server never said whether it is a surface, and one it said is none is not, however slow a later answer", async () => {
+  const asks = "return found.some(";
+  const copy = await copyStoppingBefore("home/stays/server.ts", asks);
+  const silent = await startRoam({ plugin: copy.dir });
+  try {
+    const who = await owner(silent, context);
+    const chat = await startSession(silent, who, model);
+    const client = await silent.client(who, context);
+    const say = (words: string) => requestsOf(1, () => client.root(async (ctx) => { await withTicks(await mainOf(chat, ctx), "send")?.submit({ parts: [words], whenBusy: "followUp", requestId: uuidv7() }, ctx); }, context));
+    const heard = [(await say("One.")).map(told)];
+    copy.goOn();
+    heard.push((await say("Two.")).map(told));
+    copy.stopAt(undefined, asks);
+    heard.push((await say("Three.")).map(told));
+    assert.deepEqual(heard, [[1], [0], [0]]);
+  } finally {
+    copy.goOn();
+    await silent.close(context);
+    await copy.remove();
+  }
+});
+
+void it("rule: a request cancelled while the server is asked stays cancelled", async () => {
+  const main = 1 as ConversationId; // Cast: any id does, as the section only compares it.
+  const cancel = new AbortController();
+  const asked = () => { cancel.abort(new Error("cancelled")); return Promise.reject(new Error("no answer")); };
+  const [section] = showingThings(asked, () => Promise.resolve(main)).sections ?? [];
+  assert.ok(section !== undefined);
+  // Cast: of a request the section reads its conversation alone.
+  const request = { conversationId: main } as Parameters<typeof section.render>[0];
+  await assert.rejects(async () => section.render(request, withAbortSignal(cancel.signal, context)), /no answer/);
 });
 
 type Value<Type extends NewBlock["type"]> = Extract<NewBlock, { type: Type }>["value"];
@@ -112,7 +157,7 @@ const fixed = (schema: unknown): unknown[] =>
   typeof schema !== "object" || schema === null ? [] : Object.entries(schema as Record<string, unknown>).flatMap(([key, held]) => (key === "const" ? [held] : key === "enum" ? (held as unknown[]) : fixed(held)));
 const valuesIn = (held: unknown): unknown[] => (typeof held === "object" && held !== null ? Object.values(held as Record<string, unknown>).flatMap(valuesIn) : [held]);
 
-void it("acceptance-answer-renewed: `insert` names every form with every value and slot, whole, and takes each of them", async () => {
+void it("shared-page#acceptance-answer-renewed: `insert` names every form with every value and slot, whole, and takes each of them", async () => {
   const session = await surface();
   const blocks = everyValue();
   next.push(`return await api("insert")`, `const { revision } = await tools.${TOOLS}__read({}); return await tools.${TOOLS}__insert({ revision, blocks: ${JSON.stringify(blocks)} });`);

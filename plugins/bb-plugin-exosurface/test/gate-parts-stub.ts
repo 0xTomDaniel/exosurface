@@ -20,6 +20,7 @@ function run(command: string, argv: string[], cwd: string): void {
 if (tool === 'just' && args[0] === 'pinned-path') console.log(process.env['PATH']);
 else if (tool === 'just' && args.includes('--evaluate')) console.log('check-one check-two');
 else if (tool === 'node' && args[0] === '--version') console.log(process.version);
+else if (tool === 'node' && args[0] === '--run') run(process.execPath, args, inMirror); // the package's script, whose tools are stand-ins again
 else if (tool === 'node' && args.includes('--test')) {
   // Without the modules a package preloads: the mirror holds none.
   run(process.execPath, ['--test-isolation=none', ...args.filter((arg, i) => arg !== '--import' && args[i - 1] !== '--import')], inMirror);
