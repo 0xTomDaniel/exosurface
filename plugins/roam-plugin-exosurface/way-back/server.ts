@@ -80,7 +80,7 @@ export function serveWayBack(host: ServerHost): void {
     const silent = self.writable<Readonly<Record<string, { round: number; task: number }>>>({});
     const last = new Map<SessionId, Promise<unknown>>();
     const inTurn = async <T>(session: SessionId, work: (server: ServerCtx) => Promise<T>, ctx: ServerCtx): Promise<T> => {
-      const run = () => runtime.value.host.root(work, endingAfter(ctx));
+      const run = () => endingAfter(ctx, (own) => runtime.value.host.root(work, own));
       const mine = (last.get(session) ?? Promise.resolve()).then(run, run);
       last.set(session, mine);
       try {
@@ -94,10 +94,17 @@ export function serveWayBack(host: ServerHost): void {
       for await (const row of tx.rows(rows, query(Lines).where((row) => eq(row.session, session)))) all.push(row);
       return all;
     }, ctx);
-    const forget = (session: SessionId, ctx: ServerCtx) => self.tx((tx) => {
-      tx.deleteWhere(rows, (row) => eq(row.session, session));
-      return Promise.resolve(null);
-    }, ctx);
+    const noSilence = (session: SessionId) => {
+      const { [session]: before, ...others } = silent.value;
+      if (before !== undefined) silent.set(others);
+    };
+    const forget = (session: SessionId, ctx: ServerCtx) => {
+      noSilence(session);
+      return self.tx((tx) => {
+        tx.deleteWhere(rows, (row) => eq(row.session, session));
+        return Promise.resolve(null);
+      }, ctx);
+    };
     /** Saves rows of `session` by `save`; false: it was deleted meanwhile, and nothing of it is kept. */
     const saves = async (session: SessionId, save: Parameters<typeof self.tx<void>>[0], ctx: ServerCtx): Promise<boolean> => {
       await self.tx(save, ctx);
@@ -141,9 +148,8 @@ export function serveWayBack(host: ServerHost): void {
       }),
       silent: self.derive([silent], ([now]) => now),
       silence: ({ session, round, task, is }) => {
-        const { [session]: before, ...others } = silent.value;
-        if (is) silent.set({ ...others, [session]: { round, task } });
-        else if (before !== undefined) silent.set(others);
+        if (is) silent.set({ ...silent.value, [session]: { round, task } });
+        else noSilence(session);
         return Promise.resolve(null);
       },
       failed: ({ session, failure: { task, round, why, detail } }, ctx) => inTurn(session, async (server) => {
@@ -284,15 +290,15 @@ function serveSurfaceModel(host: ServerHost): void {
       const runtime = self.registry(ServerRuntime);
       const now = self.derive([back.silent], ([silent]) => silent[session] ?? null);
       // Which models it is about is asked once a silence is told.
-      self.onLive((ctx) => runtime.value.host.root(async (server) => {
+      self.onLive((ctx) => endingAfter(ctx, (own) => runtime.value.host.root(async (server) => {
         for (let task = await until(now, (one) => one !== null, server); ; task = await until(now, (one) => one !== null && one.task !== task?.task, server)) {
           if (task === null) continue;
           const { model } = await agentOf(session, server);
           if (model !== null) names.set({ task: task.task, from: model.model, to: (await instead(session, model, server)).model });
         }
-      }, endingAfter(ctx)));
+      }, own)));
       // A line that says what the surface stays on goes when somebody chooses another.
-      self.onLive((ctx) => runtime.value.host.root(async (server) => {
+      self.onLive((ctx) => endingAfter(ctx, (own) => runtime.value.host.root(async (server) => {
         for (;;) {
           const line = ofModel(await until(shown, (now) => ofModel(now) !== undefined, server));
           if (line === undefined) continue;
@@ -300,7 +306,7 @@ function serveSurfaceModel(host: ServerHost): void {
           await back.hide({ session, id: line.id }, server);
           await until(shown, (now) => ofModel(now)?.id !== line.id, server);
         }
-      }, endingAfter(ctx)));
+      }, own)));
       const byWorker = () => { if (caller.kind !== "worker") throw forbidden("exosurface: only the session's own worker tells this"); };
       const byWriter = () => { if (caller.kind !== "person" || !isYes(mayEdit.value)) throw forbidden("exosurface: only a person who may write here does this"); };
       return {

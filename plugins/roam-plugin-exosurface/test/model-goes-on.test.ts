@@ -13,6 +13,7 @@ import { thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { TOOLS } from "../demo/estimate.ts";
 import { follow, words } from "../demo/report-follower.ts";
 import type { Answer } from "../demo/scripted-model.ts";
+import { WayBack } from "../way-back/server.ts";
 import { eventually } from "./rounds.ts";
 import { PACKAGE, pluginsWith } from "./start-server.ts";
 import { storedRows } from "./stored.ts";
@@ -61,6 +62,15 @@ void it("a surface that says which model it went on with is deleted while someon
   await removeSession(roam.server, surface.session);
   await gone(roam.server, surface.session, SENDING);
   assert.deepEqual(roam.server.errors, []);
+});
+
+void it("a deleted surface is no longer known as one whose model is silent", async () => {
+  const { session } = await roam.surfaceOn("other");
+  const isKnown = () => roam.server.host.root(async (ctx) => (await ctx.get(WayBack, {})).silent.value[session] !== undefined, context);
+  await roam.server.host.root(async (ctx) => (await ctx.get(WayBack, {})).silence({ session, round: 1, task: 1, is: true }, ctx), context);
+  assert.equal(await isKnown(), true);
+  await removeSession(roam.server, session);
+  await eventually("nothing known of its silence", async () => !(await isKnown()));
 });
 
 void it("a model that is no longer in the Pi's list leaves no surface without Exo", async () => {

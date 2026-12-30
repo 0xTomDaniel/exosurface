@@ -12,9 +12,19 @@ export type ServerSelf = Parameters<ReturnType<typeof surfacesPlugin.textServer>
 export type ServerCtx = Parameters<Parameters<ServerSelf["onLive"]>[0]>[0];
 export type ServerTx = Parameters<Parameters<ServerSelf["tx"]>[0]>[0];
 
-/** A context that ends just after an object's own: that may end inside a commit, as when its session is deleted, where Pi Roam lets nothing go. For whatever holds others while the object lives. */
-export function endingAfter({ abortSignal }: Pick<ServerCtx, "abortSignal">): Context {
+/**
+ * Does `work` in a context that ends just after `ctx`: an object's own may end inside a commit, as when its session is deleted,
+ * where Pi Roam lets nothing go. For whatever holds others meanwhile.
+ */
+export async function endingAfter<T>({ abortSignal }: Pick<ServerCtx, "abortSignal">, work: (own: Context) => Promise<T>): Promise<T> {
   const { context, cancel } = withCancel(BACKGROUND_CONTEXT);
-  abortSignal?.addEventListener("abort", () => { queueMicrotask(cancel); }, { once: true });
-  return context;
+  const end = () => { queueMicrotask(cancel); };
+  // One that has ended already tells nobody any more.
+  if (abortSignal?.aborted === true) cancel();
+  abortSignal?.addEventListener("abort", end, { once: true });
+  try {
+    return await work(context);
+  } finally {
+    abortSignal?.removeEventListener("abort", end);
+  }
 }

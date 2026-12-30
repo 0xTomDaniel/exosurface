@@ -49,10 +49,7 @@ export function serveModels(host: ServerHost): void {
       const known = self.derive([canAsk], ([now]) => now);
       const runtime = self.registry(ServerRuntime);
       // As the server: a routine's own context names no caller, and Pi Roam lists models for one only.
-      self.onLive((ctx) => {
-        const own = endingAfter(ctx);
-        return runtime.value.host.root((server) => followCanAsk(namer, (round) => runtime.value.host.root(round, own), server, (now) => { canAsk.set(now); }), own);
-      });
+      self.onLive((ctx) => endingAfter(ctx, (own) => runtime.value.host.root((server) => followCanAsk(namer, (round) => runtime.value.host.root(round, own), server, (now) => { canAsk.set(now); }), own)));
       return {
         namer: () => namer,
         shippedNamer: () => shipped,
