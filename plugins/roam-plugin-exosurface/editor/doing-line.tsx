@@ -84,6 +84,8 @@ function saidOf({ kind, says, ref }: Activity, page: Page | undefined, t: Texts)
 interface Now {
   readonly exo: Pick<ExoOnSurface, "working" | "paused" | "causes">;
   readonly activity: Activity | undefined;
+  /** Its model has sent nothing for too long: `activity` is then what it did before that. */
+  readonly isSilent: boolean;
   /** The open surface, for the words of what Exo is at. */
   readonly on: Page | undefined;
   /** A look of this page's that Exo's report does not list yet. */
@@ -93,8 +95,10 @@ interface Now {
 }
 
 /** Chooses the line's words, here alone; undefined: Exo is idle, and there is no line. `said`: what Exo is at, in words. */
-function wordsOf({ exo, activity, sending, person }: Now, said: string | undefined, t: Texts): string | undefined {
+function wordsOf({ exo, activity, isSilent, sending, person }: Now, said: string | undefined, t: Texts): string | undefined {
   const { working, causes } = exo;
+  // Before all else: also between two tries, or while the work before is made shorter, the turn waits for that.
+  if (working && isSilent) return t("doingWaits");
   // Also beside a turn, which may have to wait for it.
   if (activity?.kind === "shortens") return said;
   /** Another person's name; undefined: it is the reader's own. */

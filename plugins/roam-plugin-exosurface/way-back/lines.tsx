@@ -18,6 +18,12 @@ function newest(lines: readonly Line[]): readonly Line[] {
 /** The most of a server's address or program that is shown. */
 const LONG = 300;
 
+/** Whether the surface's model has sent nothing for too long, as the foot says it. */
+export function useSilence(session: SessionId): boolean {
+  const model = useHeld(SurfaceModel, { session }, ["silent"]);
+  return model.kind === "ready" && model.held.data.silent !== null;
+}
+
 /** Null when there is nothing to say. `mayWrite`: the person may press, and hide a line for everyone; else they hide it for themselves. */
 export function useModelLines(session: SessionId, mayWrite: boolean): ReactNode {
   const { t } = useMessages(messages);

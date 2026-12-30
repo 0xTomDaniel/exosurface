@@ -8,8 +8,8 @@ import type { Folds } from "./folds.ts";
 import { BarButton } from "./exo-more.tsx";
 import "./exo-cursor.css";
 
-/** `cursor` stands beside the lines in the page, `find` in the bar. `held`: the cursor itself, for whoever draws Exo's words. `scrollerOf`: what scrolls the lines in a box; none: the window. `folds`: what the person folded, once the page is there. */
-export function useExoCursor(box: HTMLElement | null, { at, working }: Pick<ExoOnSurface, "at" | "working">, scrollerOf: (box: HTMLElement) => HTMLElement | null | undefined, folds: Folds | undefined): { readonly cursor: ReactNode; readonly find: ReactNode; readonly held: RefObject<ExoCursor | null> } {
+/** `cursor` stands beside the lines in the page, `find` in the bar. `isSilent`: Exo's model has sent nothing for too long. `held`: the cursor itself, for whoever draws Exo's words. `scrollerOf`: what scrolls the lines in a box; none: the window. `folds`: what the person folded, once the page is there. */
+export function useExoCursor(box: HTMLElement | null, { at, working }: Pick<ExoOnSurface, "at" | "working">, isSilent: boolean, scrollerOf: (box: HTMLElement) => HTMLElement | null | undefined, folds: Folds | undefined): { readonly cursor: ReactNode; readonly find: ReactNode; readonly held: RefObject<ExoCursor | null> } {
   const { t } = useMessages(messages);
   const held = useRef<ExoCursor>(null);
   const [cursor, setCursor] = useState<HTMLElement | null>(null);
@@ -26,7 +26,7 @@ export function useExoCursor(box: HTMLElement | null, { at, working }: Pick<ExoO
       opened.close();
     };
   }, [box, cursor, reads, is, scrollerOf]);
-  useEffect(() => { held.current?.show({ at, working }); }, [box, cursor, reads, is, scrollerOf, at, working]);
+  useEffect(() => { held.current?.show({ at, working, isSilent }); }, [box, cursor, reads, is, scrollerOf, at, working, isSilent]);
   return {
     held,
     // The live line tells a screen reader that Exo is at work.
