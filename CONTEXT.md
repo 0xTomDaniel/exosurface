@@ -22,7 +22,7 @@ _Avoid_: A place for the date or the state of the surface (they are Now).
 **Said**: What was said and done, and when: the person's words, their acts and what these changed, Exo's answers. The thread keeps it, and once written it never changes.
 _Avoid_: Snapshot in the thread (a state of the moment is Now).
 
-**Now**: What is true only at one request to the model: Exo's view, the day and the time. It is made new for each request, read last and never kept.
+**Now**: What is true only at one request to the model: Exo's view, the day and the time. It is made new for each request, read last, and never saved.
 _Avoid_: Turn start (it is new at every step of a turn, not only the first).
 
 **View**: What Exo sees of the surface Now: the section worked on now or most recently, in full, and the index of all sections.
