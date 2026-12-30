@@ -1,15 +1,18 @@
 // Exo at work on a long surface that two people have open, for the test and the demo of its cursor: a real Pi Roam server, only the
 // model is scripted, and each of its steps waits until it is let go.
-import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
+import { setTimeout as sleep } from "node:timers/promises";
+import { BACKGROUND_CONTEXT as context, type SessionId, withTicks } from "@earendil-works/pi-roam/v1";
 import { SurfaceActs } from "../contract.ts";
 import type { Browser, TestServer } from "@earendil-works/pi-roam/v1/testing";
-import { startSession, TOOLS } from "../demo/estimate.ts";
-import { type Answer, scriptedModel } from "../demo/scripted-model.ts";
+import { mainOf, startSession, TOOLS } from "../demo/estimate.ts";
+import { PLUGIN_FOLDER } from "../demo/plugin-folder.ts";
+import { type Answer, type InParts, type Script, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
 import { NARROW, WIDE } from "../demo/surface-page.ts";
-import { screenOf } from "./comments/screen.ts";
+import { commenter, screenOf } from "./comments/screen.ts";
 import { drawing, insert, plain, rowOf, table } from "./every-kind.ts";
 import { DOTS } from "./keeping-hands.ts";
-import { clientOf, exoOf, personAt, startServer } from "./support.ts";
+import { wholeServer } from "./lean-server.ts";
+import { clientOf, exoOf, personAt } from "./support.ts";
 
 /** What a person sees of Exo's cursor: the line after whose last letter it stands, whether it is faded, and its words, as in "l2: Exo is reading" or "note, faded: Exo"; null: there is none. */
 const CURSOR = `(() => {
@@ -127,22 +130,46 @@ export async function standsUnderTitle(server: TestServer, session: SessionId, b
 
 /** What Exo writes in the line "note". */
 export const NOTE = "The castle opens at ten; take the tram at nine.";
-/** What Exo does once it is asked, one after the other: it reads the last section, writes a line at its end, and is done. */
-const DOES: readonly Answer[] = [
-  { run: `return await tools.${TOOLS}__read({ ref: "sunday" });` },
-  { run: `const { revision } = await tools.${TOOLS}__read({}); return await tools.${TOOLS}__insert({ revision, blocks: [{ ref: "note", type: "text", value: { as: "plain" }, words: { "": ${JSON.stringify(NOTE)} }, before: null }] });` },
-  { say: "" },
-];
+/** A path and a key that nobody has, in a command that Exo runs, and in the headline of a thought. */
+export const MADE_UP = { path: "/srv/made-up/trip.env", key: "sk-made-up-4f9a1c77e2b0" };
+export const COMMAND = `echo ${MADE_UP.key} ${MADE_UP.path}`;
+/** A thinking summary under that headline, as Exo's model writes them. */
+export const headed = (words: string) => ({ thinks: `**${words}**\n\nThere is more to say about it, in words that no line shows.\n\n` });
+export const PURPOSE = "Comparing three trams to the castle";
+/** What Exo does, each step by its name, in their order. One that thinks or writes is the first part of an answer that the next one goes on with. */
+export type Steps = Readonly<Record<string, Answer | { readonly thinks: string } | { readonly writes: string }>>;
+/** What Exo does once it is asked, one after the other: it reads the last section, runs a command, thinks, first under a headline that may not be shown, writes a line at the end, and is done. */
+const DOES = {
+  reads: { run: `return await tools.${TOOLS}__read({ ref: "sunday" });` },
+  runs: { run: `return await tools.bash({ command: ${JSON.stringify(COMMAND)} });` },
+  slips: headed(`Reading ${MADE_UP.path} with ${MADE_UP.key}`),
+  says: headed(PURPOSE),
+  writes: { run: `const { revision } = await tools.${TOOLS}__read({}); return await tools.${TOOLS}__insert({ revision, blocks: [{ ref: "note", type: "text", value: { as: "plain" }, words: { "": ${JSON.stringify(NOTE)} }, before: null }] });` },
+  ends: { say: "" },
+} as const satisfies Steps;
 
-export async function presence() {
-  const steps = DOES.map((answer) => ({ answer, ...Promise.withResolvers<undefined>() }));
-  let next = 0;
-  const model = await scriptedModel(async () => {
+/** What a person sees above the circle or the field, and hears of it: the line, null when there is none, and what a screen reader was told last. */
+const LINE = `[document.querySelector(".asking .doing p")?.innerText ?? null, document.querySelector(".asking .doing [role=status]").textContent]`;
+/** Waits until the live line says so. */
+export const lineIs = async (one: Pick<Screen, "browser" | "wait">, words: string | null, heard: string) => {
+  await one.wait(`JSON.stringify(${LINE}) === ${JSON.stringify(JSON.stringify([words, heard]))}`).catch(async (error: unknown) => {
+    throw new Error(`the line is ${JSON.stringify(await one.browser.evaluate(LINE))}, not ${JSON.stringify([words, heard])}`, { cause: error });
+  });
+};
+
+/** `does`: what Exo does once it is asked, each step by its name, in their order. `sums`: what the model answers when it is to sum the conversation up. */
+export async function presence(does: Steps = DOES, sums?: Script) {
+  const steps = Object.entries(does).map(([name, answer]) => ({ name, answer, ...Promise.withResolvers<undefined>() }));
+  let next = 0, asked = 0;
+  const take = async (): Promise<Answer | InParts> => {
     const step = steps[next++];
     await step?.promise;
-    return step?.answer ?? { say: "" };
-  });
-  const server = await startServer().catch(async (error: unknown) => { await model.close(); throw error; });
+    const answer = step?.answer ?? { say: "" };
+    return "thinks" in answer || "writes" in answer ? { ...answer, rest: take() } : answer;
+  };
+  const model = await scriptedModel(take, sums);
+  // With Pi Roam's own plugins: Exo runs a command.
+  const server = await wholeServer({ plugins: [PLUGIN_FOLDER] }).catch(async (error: unknown) => { await model.close(); throw error; });
   const screens: Screen[] = [];
   const close = async () => {
     for (const { resolve } of steps) resolve(undefined);
@@ -163,10 +190,44 @@ export async function presence() {
       return one;
     };
     return {
-      server, page, close,
+      server, page, session, close, who: ann,
+      /** Has Exo's conversation compacted, as Pi Roam does by itself once it is long: gives why it failed, if it did. */
+      compacts: async (): Promise<string | undefined> => {
+        const client = await server.client(ann, context);
+        try {
+          await client.root(async (ctx) => {
+            const chat = withTicks(await mainOf(session, ctx), "configure");
+            if (chat === undefined) throw new Error("Ann may not do this");
+            await chat.compact({}, ctx);
+          }, context);
+          return undefined;
+        } catch (error) {
+          return String(error);
+        }
+      },
+      /** All that Exo's model was asked so far. */
+      asked: () => model.requests,
+      /** What Exo's model was asked the `count`th time, once it was. */
+      request: async (count: number) => {
+        for (const until = Date.now() + 20_000; Date.now() < until;) {
+          const request = model.requests[count - 1];
+          if (request !== undefined) return request;
+          await sleep(20);
+        }
+        throw new Error(`Exo's model was not asked ${String(count)} times within 20 s.`);
+      },
+      /** Bob comments on a line from another browser than the one that is open. */
+      asks: async (text: string) => {
+        const id = String(++asked);
+        await (await commenter(server, session, bob)).add(id, "l3", text);
+      },
       ann: await open(ann), bob: await open(bob, NARROW),
-      /** Lets Exo take its next step. */
-      goOn: (step: "reads" | "writes" | "ends") => { steps[["reads", "writes", "ends"].indexOf(step)]?.resolve(undefined); },
+      /** Lets Exo go on up to that step, and take it. */
+      goOn: (step: string) => {
+        const at = steps.findIndex(({ name }) => name === step);
+        if (at < 0) throw new Error(`Exo has no step ${step}`);
+        for (const { resolve } of steps.slice(0, at + 1)) resolve(undefined);
+      },
       /** Bob opens the surface in another window whose clock is an hour ahead. */
       anHourLater: async (viewport = WIDE) => {
         const one = await open(bob, viewport);
@@ -180,4 +241,41 @@ export async function presence() {
     await close();
     throw error;
   }
+}
+
+/** Ann comments on a line. */
+export const asks = async (one: Pick<Screen, "click" | "type" | "enter">) => {
+  await one.click("Comment on Stop 2");
+  await one.type("Exo, when does the castle open?");
+  await one.enter();
+};
+/** The line while Exo's conversation is compacted. */
+export const SHORTENS = "Shortening what it remembers of the work here";
+/** Exo's page in its second turn, so that there is something to make shorter; how each try of that ends is `sums`' to say. */
+export async function afterLong() {
+  const sums = [Promise.withResolvers<Answer>(), Promise.withResolvers<Answer>()] as const;
+  let summed = 0;
+  // Longer than what a compaction leaves as it is, so there is something to sum up.
+  const long = "plan ".repeat(20_000);
+  const trip = await presence({ reads: { run: `return ${JSON.stringify(long)}.length;` }, ends: { say: "" }, again: { run: `return ${JSON.stringify(long)}.length;` }, thinks: headed(PURPOSE), over: { say: "" } }, ({ messages }) => {
+    // A surface is named by such a request too, from its first words.
+    const isSum = messages.some((message) => wordsOf(message).includes(long.slice(0, 5_000)));
+    return (isSum ? sums[summed++]?.promise : undefined) ?? { say: "Estimate" };
+  });
+  const close = async () => {
+    for (const { resolve } of sums) resolve({ say: "Estimate" });
+    await trip.close();
+  };
+  try {
+    await asks(trip.ann);
+    trip.goOn("ends");
+    await lineIs(trip.ann, null, "Exo is at rest");
+    await trip.asks("And when does it close?");
+    trip.goOn("thinks");
+    for (const one of [trip.ann, trip.bob]) await lineIs(one, PURPOSE, "Exo is working");
+  } catch (error) {
+    await close();
+    throw error;
+  }
+  return { trip, sums, close };
 }

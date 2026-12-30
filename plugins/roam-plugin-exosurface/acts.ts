@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { allow, deny, forbidden, invalid, SessionRequests, type SessionId, type Static } from "@earendil-works/pi-roam/v1";
 import { RequestOutcomeOf } from "@earendil-works/pi-roam/v1/server";
 import type { Block, Shown, Surface } from "../roam-page-code/built/live-document.js";
-import { startPart } from "../roam-page-code/built/live-sections.js";
+import { startPart, workedIn } from "../roam-page-code/built/live-sections.js";
 import { writeEdits } from "../roam-page-code/built/live-write.js";
 import { asData, withData } from "./act-data.ts";
 import { SurfaceActs } from "./contract.ts";
@@ -326,17 +326,22 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
             const taken = await surfaces.operate({ ...operation, edits: [] }, () => mayEdit.value, ctx);
             return taken.ok ? { ok: true, revision: taken.revision } : refused(taken);
           }),
-        request: ({ cause, page, text, ref, line, ...before }, ctx) =>
+        request: ({ cause, page, text, ref, about, line, ...before }, ctx) =>
           byCaller(async (by) => {
             const act: Act = { kind: "request", cause, ...by, page };
             const asks: Asks = {
-              refs: ref === null ? [] : [ref],
+              refs: about ?? (ref === null ? [] : [ref]),
               ask: async (now) => {
                 if (text.trim() === "") throw new NoAct("The request is empty. Nothing was sent.");
                 if (ref !== null && !(await now.surface()).blocks.has(ref)) throw new NoAct("This block is no longer on the surface. Nothing was sent.");
-                return { ref, text, said: text };
+                if (about !== undefined) {
+                  const { blocks } = await now.surface();
+                  if (!about.every((one) => blocks.has(one))) throw new NoAct("A block you selected is no longer on the surface. Nothing was sent.");
+                }
+                return { ref, text, said: text, ...(about !== undefined && { about }) };
               },
             };
+            if (about !== undefined && (ref !== null || line !== undefined)) throw invalid("args", "a request with `about` has no ref and no line");
             if (line === undefined) return keepWith(act, before, asks, ctx);
             if (ref !== null) throw invalid("args", "a request with a line is about the whole surface");
             if (text.trim() === "") throw new NoAct("The request is empty. Nothing was sent.");
@@ -411,16 +416,16 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
         view: async ({ round, since, causes }, ctx) => {
           if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo is shown the surface this way");
           // The section in the view follows Exo's work, never a person's clicks (#744, ADR 0011).
-          const workedOn: CallersSave<ReturnType<typeof rowsOf>, readonly string[]> = async (tx, { dispatches, threads, turns }, now) => {
+          const workedOn: CallersSave<ReturnType<typeof rowsOf>, { readonly about: readonly string[]; readonly changed?: readonly string[] }> = async (tx, { dispatches, threads, turns }, now) => {
             const { blocks } = await now.surface();
-            const lastOf = (refs: readonly string[] = []) => refs.filter((ref) => blocks.has(ref)).slice(-1);
+            const thereOf = (refs: readonly string[] = []) => refs.filter((ref) => blocks.has(ref));
             // Where it last changed the surface in this turn. A read does not count: its answer stays in the talk, and the view does not.
-            const worked = lastOf((await now.exoChanged({ round }))?.refs);
-            if (worked.length > 0) return worked;
+            const worked = thereOf((await now.exoChanged({ round }))?.refs);
             const asked = await dispatches.blocksOf(tx, session, causes);
+            if (worked.length > 0) return { about: asked, changed: worked };
             // A comment is about its line, also when that is gone.
             const acts = await Promise.all(causes.map(async (cause) => (await dispatches.actOf(tx, session, cause))?.act));
-            if (asked.length > 0 || acts.some((act) => act?.kind === "comment")) return asked;
+            if (asked.length > 0 || acts.some((act) => act?.kind === "comment")) return { about: asked };
             // Of the whole surface: where it last changed anything in a turn before, or since then answered: at the line of its comment, else in words, at what it was asked about.
             const changed = await now.exoChanged({ before: round });
             const made = (await threads.madeIn(tx, session)).map(({ round, cause, block }) => ({ round, causes: [cause], block })).reverse();
@@ -429,17 +434,18 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
               for (const cause of causes.toReversed()) {
                 const act = (await dispatches.actOf(tx, session, cause))?.act;
                 // A finished change asks nothing.
-                const at = act === undefined || act.kind === "edit" ? null : (block ?? act.ref);
-                const there = at === null ? null : await now.standsAt(at);
-                if (there !== null) return [there];
+                const at = act === undefined || act.kind === "edit" ? [] : block === undefined ? await dispatches.askedOf(tx, session, cause) : [block];
+                const there = (await Promise.all(at.map((ref) => now.standsAt(ref)))).filter((ref) => ref !== null);
+                if (there.length > 0) return { about: there };
               }
-            return lastOf(changed?.refs);
+            return { about: thereOf(changed?.refs).slice(-1) };
           };
-          const about = await surfaces.save({ session }, () => mayRead.value, ctx, async (tx, rows, now) => ({ refs: await workedOn(tx, rows, now), others: since === undefined ? [] : await now.othersChanged(since) }));
-          if (!about.ok) throw invalid("args", about.say);
+          const found = await surfaces.save({ session }, () => mayRead.value, ctx, async (tx, rows, now) => ({ ...(await workedOn(tx, rows, now)), others: since === undefined ? [] : await now.othersChanged(since) }));
+          if (!found.ok) throw invalid("args", found.say);
           const now = await surfaces.read(session, () => mayRead.value, ctx);
           if (!now.ok) throw invalid("args", now.reason);
-          const { refs, others } = about.value;
+          const { about, changed, others } = found.value;
+          const refs = changed === undefined ? about : workedIn(now.blocks, about, changed);
           return { view: asData(starting((letters) => startPart(now, refs, letters, others.map((one) => ({ ...one, at: whenOf(one.at) }))))) };
         },
         said: async ({ words, held, before = Infinity }, ctx) => {

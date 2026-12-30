@@ -12,12 +12,14 @@ after(() => running?.close());
 const openEstimate = (script: Script) => open("light", script, notTheOwner, undefined, running);
 // The first page of a server is slow, as is the first of Exo's turns: the first test finds them there.
 const first = running && (await openEstimate((request): Answer => (isLook(request) ? { say: "" } : exo(request))));
-const LOOKS = "Exo is looking at your change…";
+const LOOKS = "Looking at your change";
 // Longer than the pause after a changed field is left (2.5 s).
 const LEFT = 3500;
 const NOTHING = "Exo looked and had nothing to add.";
 
 const says = ({ page }: Estimate, words: string) => page.browser.wait(`document.querySelector(".exo-bar [role=status]")?.textContent === ${JSON.stringify(words)}`);
+/** The live line above the circle; null: there is none. */
+const line = ({ page }: Estimate, words: string | null) => page.browser.wait(`(document.querySelector(".asking .doing p")?.textContent ?? null) === ${JSON.stringify(words)}`);
 const circle = ({ page }: Estimate, words: string) => page.browser.wait(`document.querySelector(".exo-circle [role=img]")?.ariaLabel === ${JSON.stringify(words)}`);
 /** Changes the quantity and puts the caret in another field. */
 async function changes(estimate: Estimate, words: string): Promise<void> {
@@ -33,16 +35,17 @@ void it("shared-page#acceptance-look-starts, acceptance-look-nothing: says withi
     t.after(free);
     await changes(estimate, "6");
     const left = Date.now();
-    await says(estimate, LOOKS);
+    await line(estimate, LOOKS);
     assert.ok(Date.now() - left < 5000, `${String(Date.now() - left)} ms`);
     await circle(estimate, "Exo is working");
     await estimate.page.browser.reload();
-    await says(estimate, LOOKS);
+    await line(estimate, LOOKS);
     await circle(estimate, "Exo is working");
     const marked = () => estimate.page.browser.evaluate(`[...document.querySelectorAll(".sheet .b.add, .sheet .exo-did, .sheet .went, .sheet .batch")].map((one) => one.textContent)`);
     const before = [await estimate.saved(), await marked()];
     free();
     await says(estimate, NOTHING);
+    await line(estimate, null);
     await circle(estimate, "Exo is at rest");
     assert.deepEqual([await estimate.saved(), await marked()], before, "nothing is changed, and no block has a new mark");
     assert.equal(estimate.turns().length, 2, "one look");

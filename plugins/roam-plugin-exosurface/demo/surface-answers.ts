@@ -83,13 +83,13 @@ export async function answers(pictures: string): Promise<void> {
       check("Exo changed the line and replied in that thread: the receipt says Done with the time", "comment-receipt");
       await his.shows("Ann: Please change it to 60New", "Exo: It is 60 now.New");
       await sleep(1300);
-      assert.deepEqual([await his.marks("taxi"), (await his.box())?.focused], ["2 new 2", false]);
+      assert.deepEqual([await his.marks("taxi"), await his.box()], ["2 new 2", null]);
       check("Bob had nothing open: Exo's comment opened by itself, without the focus, and is unread", "comment-opens");
       await picture("done", hers, WIDE);
       await picture("opened-by-itself", his, NARROW);
       assert.equal(await his.marks("taxi"), "2 new 2");
       await his.clickLine("line-5");
-      await his.boxIs(null);
+      await his.shows();
       await sleep(700);
       assert.equal(await his.marks("taxi"), "2 new 2");
       check("Bob clicks another line: it closes, and the count stays", "comment-unread");
@@ -105,7 +105,7 @@ export async function answers(pictures: string): Promise<void> {
       free();
       await his.marked("bags", "2 new 1");
       await his.type("b");
-      assert.equal(await his.box(), null);
+      assert.deepEqual(await his.texts(), []);
       await hers.marked("bags", "2 new 2");
       await sleep(1000);
       assert.deepEqual(await hers.under(), { after: "taxi", about: ["taxi"] });
@@ -155,7 +155,7 @@ export async function answers(pictures: string): Promise<void> {
       }
       free = trip.model.hold();
       await hers.click("Comments on Line 10");
-      await hers.clickBox();
+      await hers.click("Reply");
       await hers.type("And three?");
       await hers.enter();
       await receipt(hers, "Seen");

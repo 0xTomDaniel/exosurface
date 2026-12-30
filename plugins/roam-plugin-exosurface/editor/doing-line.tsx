@@ -1,0 +1,151 @@
+// The one live line above Exo's circle, or above its open field: what Exo is doing now. It is there from the moment something waits
+// for Exo until Exo is idle, in a row that is always kept free for it, so nothing moves as it comes and goes. What Exo is at comes from
+// the session's worker (../exo-activity.ts); that something waits for it, and whose, from its report.
+import type { SessionId } from "@earendil-works/pi-roam/v1";
+import { useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { type Activity, ExoActivity } from "../contract.ts";
+import { messages } from "../messages.ts";
+import type { Ref } from "./blocks.ts";
+import "./doing-line.css";
+import type { CauseState, ExoOnSurface } from "./exo-on-surface.ts";
+import { isLooking } from "./exo-status.tsx";
+import type { OutlineEntry } from "./folding.ts";
+import type { LivePage } from "./live-page.ts";
+import { withoutMarks } from "./word-marks.ts";
+
+/** So long a line stands at least, to be read; of what came in between only the last is said. */
+const STANDS_MS = 1_000;
+/** The most letters of the surface's own words in the line: two rows of a narrow page hold it whole. */
+const LONGEST = 40;
+
+/**
+ * What Exo is at now; undefined: nothing, or not known. Held from the moment the report says that Exo works or has something waiting,
+ * until nothing goes on any more: to hold it would start a worker that sleeps.
+ */
+export function useActivity(session: SessionId, { working, causes }: Pick<ExoOnSurface, "working" | "causes">): Activity | undefined {
+  const [goesOn, setGoesOn] = useState(false);
+  const isAwaited = working || causes.some(({ state }) => state === "saved" || state === "taken");
+  const hold = useHeld(ExoActivity, isAwaited || goesOn ? { session } : undefined, ["now"]);
+  const now = hold.kind === "ready" ? hold.held.data.now ?? undefined : undefined;
+  if ((now !== undefined) !== goesOn) setGoesOn(now !== undefined);
+  return now;
+}
+
+const useTexts = () => useMessages(messages).t;
+type Texts = ReturnType<typeof useTexts>;
+
+type Page = Pick<LivePage, "lines" | "folds" | "subscribe">;
+const NEVER = () => () => undefined;
+/** The first words of that block as the page shows them. */
+function wordsAt({ lines }: Page, ref: Ref): string | undefined {
+  const said = lines.said(ref);
+  // A block without words says its type there.
+  const first = said === null || said.kind.startsWith(`["${said.words}"`) ? "" : withoutMarks(said.words).trim().split("\n")[0] ?? "";
+  if (first === "") return undefined;
+  return first.length > LONGEST ? `${first.slice(0, LONGEST).trimEnd()}…` : first;
+}
+const refsOf = (entries: readonly OutlineEntry[]): readonly Ref[] => entries.flatMap(({ ref, under }) => [ref, ...refsOf(under)]);
+/** The words of the heading that block stands under, or is. */
+function sectionAt(page: Page, ref: Ref): string | undefined {
+  const order = page.lines.order(), headings = new Set(refsOf(page.folds.outline()));
+  const heading = order.slice(0, order.indexOf(ref) + 1).findLast((one) => headings.has(one));
+  return heading === undefined ? undefined : wordsAt(page, heading);
+}
+
+/** What Exo is at, in words. */
+function saidOf({ kind, says, ref }: Activity, page: Page | undefined, t: Texts): string {
+  const own = () => (page && ref !== undefined ? wordsAt(page, ref) : undefined);
+  const section = () => (page && ref !== undefined ? sectionAt(page, ref) : undefined);
+  switch (kind) {
+    case "shortens": return t("doingShortens");
+    case "retries": return t("doingRetries");
+    case "thinks": return says ?? t("doingThinks");
+    case "answers": return t("doingAnswers");
+    case "reads": return t("doingReads", section());
+    case "searches": return t("doingSearches", says);
+    case "changes": return t("doingChanges", own() ?? section());
+    case "moves": return t("doingMoves", own() ?? section());
+    case "removes": return t("doingRemoves", own() ?? section());
+    case "inserts": return t("doingInserts", section());
+    case "comments": return t("doingComments", section());
+    case "replies": return t("doingReplies");
+    case "readsFile": return t("doingReadsFile", says);
+    case "writesFile": return t("doingWritesFile", says);
+    case "runs": return t("doingRuns");
+    case "issue": return t("doingIssue", says ?? "");
+    case "pull": return t("doingPull", says ?? "");
+    case "helper": return t("doingHelper");
+    case "works": return t("doingWorks");
+  }
+}
+
+interface Now {
+  readonly exo: Pick<ExoOnSurface, "working" | "paused" | "causes">;
+  readonly activity: Activity | undefined;
+  /** The open surface, for the words of what Exo is at. */
+  readonly on: Page | undefined;
+  /** A look of this page's that Exo's report does not list yet. */
+  readonly sending: boolean;
+  /** Who reads it. */
+  readonly person: string | undefined;
+}
+
+/** Chooses the line's words, here alone; undefined: Exo is idle, and there is no line. `said`: what Exo is at, in words. */
+function wordsOf({ exo, activity, sending, person }: Now, said: string | undefined, t: Texts): string | undefined {
+  const { working, causes } = exo;
+  // Also beside a turn, which may have to wait for it.
+  if (activity?.kind === "shortens") return said;
+  /** Another person's name; undefined: it is the reader's own. */
+  const nameIn = (acts: readonly CauseState[]) => {
+    const names = acts.map(({ author }) => (author.kind === "person" && author.person !== person ? author.name : undefined));
+    return names.includes(undefined) ? undefined : names[0];
+  };
+  const looks = () => {
+    const name = sending ? undefined : nameIn(causes.filter(({ kind, state }) => kind === "edit" && (state === "saved" || state === "taken")));
+    return name === undefined ? t("doingLooks") : t("doingLooksOf", name);
+  };
+  if (!working) {
+    const waiting = causes.filter(({ kind, state }) => kind !== "edit" && state === "saved");
+    if (waiting.length === 0) return isLooking({ exo, sending }) ? looks() : undefined;
+    const name = nameIn(waiting);
+    return name === undefined ? t("doingHas") : t("doingHasOf", name);
+  }
+  // Whose change it looks at says more than that it works or thinks.
+  const isLook = causes.every(({ kind, state }) => kind === "edit" || state !== "taken");
+  if (isLook && (activity === undefined || activity.kind === "works" || (activity.kind === "thinks" && activity.says === undefined))) return looks();
+  return said ?? t("doingWorks");
+}
+
+/** `words` once those before them stood long enough. The first come at once, and none stay when there are none. */
+function useSteady(words: string | undefined): string | undefined {
+  const [shown, setShown] = useState<{ readonly words: string | undefined; readonly at: number }>({ words, at: 0 });
+  useEffect(() => {
+    if (words === shown.words) return undefined;
+    const show = () => { setShown({ words, at: performance.now() }); };
+    const left = words === undefined || shown.words === undefined ? 0 : shown.at + STANDS_MS - performance.now();
+    const timer = setTimeout(show, Math.max(0, left));
+    return () => { clearTimeout(timer); };
+  }, [words, shown]);
+  return words === undefined ? undefined : shown.words ?? words;
+}
+
+export function DoingLine(now: Now) {
+  const t = useTexts();
+  const { activity, on } = now;
+  /** The page has its blocks a moment after it is there. */
+  const isDrawn = useSyncExternalStore(on?.subscribe ?? NEVER, () => on !== undefined && on.lines.order().length > 0);
+  // As the block said it when Exo came to it: it may be another, or gone, a moment later.
+  const said = useMemo(() => activity && saidOf(activity, isDrawn ? on : undefined, t), [activity, on, isDrawn, t]);
+  const words = useSteady(wordsOf(now, said, t));
+  const isBusy = words !== undefined;
+  const [wasBusy, setWasBusy] = useState(isBusy);
+  if (isBusy && !wasBusy) setWasBusy(true);
+  return (
+    <div className="doing">
+      {isBusy && <p>{words}</p>}
+      {/* A screen reader is told that Exo starts and that it is done, not each change of the line. */}
+      <span className="vh" role="status">{isBusy ? t("exoWorks") : wasBusy ? t("exoRests") : ""}</span>
+    </div>
+  );
+}

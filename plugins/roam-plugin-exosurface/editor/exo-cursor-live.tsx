@@ -29,7 +29,7 @@ export function useExoCursor(box: HTMLElement | null, { at, working }: Pick<ExoO
   useEffect(() => { held.current?.show({ at, working }); }, [box, cursor, reads, is, scrollerOf, at, working]);
   return {
     held,
-    // The status line tells a screen reader what Exo does.
+    // The live line tells a screen reader that Exo is at work.
     cursor: <div ref={setCursor} className="exo-cursor" aria-hidden="true" hidden><span /></div>,
     // The person's cursor stays in its line.
     find: isOut && <BarButton id="find" name={t("findExo")}><button type="button" className="find" onPointerDown={(event) => { event.preventDefault(); }} onMouseDown={(event) => { event.preventDefault(); }} onClick={() => { held.current?.find(); }}>{t("findExo")}</button></BarButton>,

@@ -505,12 +505,14 @@ async function commenting() {
   return {
     ...his,
     click: (name: string) => click(button(name)),
-    /** Sends `words` from the open comments' box. */
+    /** Sends `words` from Exo's field, open for a comment, or else for a reply in the open thread. */
     sends: async (words: string) => {
-      await browser.wait(`document.querySelector(".thread textarea") !== null`);
-      await browser.evaluate(`document.querySelector(".thread textarea").focus()`);
+      const field = `document.querySelector(".asking .box:not([hidden]) textarea")`;
+      await browser.wait(`${field} !== null || document.querySelector(".thread .answer") !== null`);
+      await browser.evaluate(`void (${field} ?? document.querySelector(".thread .answer").click())`);
+      await browser.wait(`${field} !== null && document.activeElement === ${field}`);
       await browser.call("Input.insertText", { text: words });
-      await click(`document.querySelector('.thread button[aria-label="Send comment"]')`);
+      await click(`document.querySelector(".asking .main")`);
       await browser.wait(`[...document.querySelectorAll(".thread .msg")].some((one) => one.textContent === ${JSON.stringify(`You: ${words}`)})`);
     },
     /** Answers from the bar, which closes the comments, and opens those on `on` again. */
@@ -566,6 +568,7 @@ void it("rule: a comment whose question got a no says so under Seen, and under D
   await rests();
   roam.plays(session, runs("touch booking.txt"));
   await click("Open thread, 1 reply: Book it for me");
+  await click("Reply");
   await sends("And now?");
   await bob.says(`Exo asks you: ${RUN}`);
   await bob.open();

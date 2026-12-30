@@ -19,7 +19,7 @@ for (const build of skip === false ? BUILDS : []) {
   void it(`acceptance-safe-device: letters, a press, comments and questions the build ${build} left are where the person left them or with Exo, once, also after a reload`, async () => {
     for (const again of [false, true]) {
       if (again) await older.reload();
-      assert.deepEqual([await older.commenting("castle"), await older.asking("dinner")], [LEFT.commentBegun, LEFT.questionBegun]);
+      assert.deepEqual([await older.commenting("castle"), await older.commenting("dinner")], [LEFT.commentBegun, LEFT.questionBegun]);
       assert.deepEqual(await older.offered(), [LEFT.offered], "the words Pi Roam had left out can be copied");
       // What was asked about the whole surface stands on it, as its last line.
       const lines = [LEFT.typed, LEFT.newLine, "Lunch at one", "Tea at five", "Dinner at eight", "The castle opens at ten", LEFT.questionOnAll];

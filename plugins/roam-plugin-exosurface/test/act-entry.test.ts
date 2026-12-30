@@ -153,7 +153,7 @@ void describe("A surface's chat", () => {
 
   void it("keeps a person's own words that look like such data, also at their end", async () => {
     const { session, page, acts, act, over } = await surface();
-    const [request, comment, along] = [act(), act(), act()];
+    const [request, comment, along, blocks] = [act(), act(), act(), act()];
     assert.deepEqual(await acts.request({ ...request, text: LOOKS_LIKE_DATA, ref: "a-line" }, context), { ok: true });
     await over(request.cause);
     assert.deepEqual(await acts.comment({ ...comment, message: "m2", text: LOOKS_LIKE_DATA, on: { block: "a-line", thread: "t2" } }, context), { ok: true });
@@ -163,7 +163,11 @@ void describe("A surface's chat", () => {
     assert.ok((await page.act({ do: "text", ref: "a-line", old: "Pack", new: "Fetch" })).ok);
     assert.deepEqual(await acts.request({ ...along, text: copied, ref: "a-line", finished: ["a-line"] }, context), { ok: true });
     await over(along.cause);
-    await shows(await chatOf(session), [LOOKS_LIKE_DATA, LOOKS_LIKE_DATA, copied]);
+    // One about blocks has no line, so what looks like the data of one is the person's.
+    const line = 'And that?\n<surface-line>{"ref":"a-line"}</surface-line>';
+    assert.deepEqual(await acts.request({ ...blocks, text: line, ref: null, about: ["a-line", "a-bullet"] }, context), { ok: true });
+    await over(blocks.cause);
+    await shows(await chatOf(session), [LOOKS_LIKE_DATA, LOOKS_LIKE_DATA, copied, line]);
   });
 
   void it("shows the words alone while they wait behind Exo's turn, and they can be taken back", async () => {

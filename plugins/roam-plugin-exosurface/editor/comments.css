@@ -1,4 +1,4 @@
-/* A block's comments: the discussion under it, its threads and the box to write in. Colors and .dim, .vh, .main come from the surface. Only inside `.exo-editor`, as in
+/* A block's comments: the discussion under it and its threads. Colors and .dim, .vh, .main come from the surface. Only inside `.exo-editor`, as in
    page.css: a host has lists and threads of its own. */
 @scope (.exo-editor){
 .thread .top{display:flex;gap:8px;align-items:center}
@@ -32,7 +32,6 @@
 .th .side .rec{margin:0;align-self:center;flex:none}
 @media (max-width:480px){.th .side{flex-wrap:wrap;justify-content:flex-end}}
 .th .side.did{justify-content:flex-start}
-.thread .in{align-items:flex-end}
 .thread .more{justify-self:start}
 .thread .nw{background:var(--pi);color:var(--on);font-size:11px;font-weight:650;border-radius:8px;padding:1px 7px;margin-left:8px;white-space:nowrap}
 .thread{border:1.5px dashed var(--pi);background:var(--pass);border-radius:9px;padding:10px 12px;margin:6px 0;display:grid;gap:8px;cursor:auto;font-size:15px}
@@ -42,8 +41,6 @@
 .thread p{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
 .thread .y{color:var(--you)}
 .thread .p{color:var(--pi)}
-.thread .in{display:flex;gap:6px}
-.thread textarea{flex:1;min-width:0;resize:none;field-sizing:content;max-height:180px;line-height:1.4;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:5px 9px}
-/* On a phone the box has the whole width, and its buttons are below it. */
-@media (max-width:480px){.thread .in{flex-wrap:wrap;justify-content:flex-end}.thread textarea{flex-basis:100%}}
+/* What the person writes a reply to, as the block is outlined that they comment on. */
+.th.to{outline:2px solid var(--pi);outline-offset:4px;border-radius:9px}
 }

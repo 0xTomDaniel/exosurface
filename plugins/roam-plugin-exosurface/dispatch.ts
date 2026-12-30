@@ -103,9 +103,11 @@ export const ACTS = { acts: queries(Reported, { listed: obj({ session: SessionId
 
 /** The person's bare words, of a request or a comment. */
 const said = opt(str());
+/** The blocks a request is about, when the person selected them. */
+const about = opt(arr(str()));
 
 export const Dispatch = obj({
-  ...members, ...became, said,
+  ...members, ...became, said, about,
   /** The failed acts this one asks again, the oldest first. */
   repeats: opt(arr(Repeated)),
 });
@@ -127,8 +129,9 @@ export const DispatchesV2 = evolveTable(DispatchesV1, (table) =>
     .add("listed", bool({ default: false }))
     .index("by_listed", ["session", "listed", "place", "cause"]));
 export const DispatchesV3 = evolveTable(DispatchesV2, (table) => table.add("said", said));
+const DispatchesV4 = evolveTable(DispatchesV3, (table) => table.add("repeats", opt(json(arr(Repeated), { version: 1 }))));
 /** One row per act of a session. */
-const Dispatches = evolveTable(DispatchesV3, (table) => table.add("repeats", opt(json(arr(Repeated), { version: 1 }))));
+const Dispatches = evolveTable(DispatchesV4, (table) => table.add("about", opt(json(arr(str()), { version: 1 }))));
 
 const FAILED: ReadonlySet<End> = new Set<Failed>(["broke", "undelivered", "noAccess", "notStarted"]);
 export const isFailed = (end: End | undefined): end is Failed => end !== undefined && FAILED.has(end);
@@ -181,7 +184,7 @@ export interface KeptAct {
 }
 type Act = Pick<Dispatch, "session" | "cause" | "kind" | "person" | "name">;
 /** `again`: the words `text` begins with, when the person asks once more what they asked before. */
-export type Asked = Pick<Dispatch, "ref" | "thread" | "text" | "said"> & { readonly again?: string };
+export type Asked = Pick<Dispatch, "ref" | "thread" | "text" | "said" | "about"> & { readonly again?: string };
 /** A failed act as one that asks its words again repeats it. Data holds no "<" (`withData`), so no value in it looks like a tag. */
 const repeated = ({ cause, text }: Dispatch, words: string): Repeated =>
   ({ cause, changes: /\n<surface-changes>.*?<\/surface-changes>/s.exec(text.slice(words.length))?.[0] ?? "" });
@@ -299,10 +302,15 @@ export function dispatchesOf(self: RowStore) {
       const row = await tx.get(rows, { session, cause });
       return row && { act: { kind: row.kind, ref: row.ref, ...(row.thread !== undefined && { thread: row.thread }) }, changed: row.changed };
     },
-    /** The blocks these acts are about, those they say were changed or taken back too; none for the whole surface. */
+    /** The blocks an act asks about by itself, without what goes with it; none for the whole surface. */
+    askedOf: async (tx: Tx, session: SessionId, cause: CauseId): Promise<readonly string[]> => {
+      const row = await tx.get(rows, { session, cause });
+      return row?.about ?? (row === undefined || row.ref === null ? [] : [row.ref]);
+    },
+    /** The blocks these acts are about, those the person selected and those they say were changed or taken back too; none for the whole surface. */
     blocksOf: async (tx: Tx, session: SessionId, causes: readonly CauseId[]): Promise<readonly string[]> => {
       const acts = await Promise.all(causes.map((cause) => tx.get(rows, { session, cause })));
-      return [...new Set(acts.flatMap((row) => (row === undefined ? [] : [...(row.ref === null ? [] : [row.ref]), ...changedIn(row.text)])))];
+      return [...new Set(acts.flatMap((row) => (row === undefined ? [] : [...(row.ref === null ? [] : [row.ref]), ...(row.about ?? []), ...changedIn(row.text)])))];
     },
     /** The acts Exo changed the surface for, or that `commented` names, the oldest first: of `causes`, else every one of the session. */
     changedFor: async (tx: Tx, session: SessionId, commented: ReadonlySet<string>, causes?: readonly CauseId[]): Promise<Changer[]> => {
@@ -473,11 +481,11 @@ const OVER = "These acts are over: the person was told that they failed. Do noth
 /** Asks the session for the act's one turn, as the person who made it; a finished change is no message of theirs, so the plugin sends it. Asked again with the same row, it starts no other. */
 async function start(
   { host }: Pick<ServerRuntime, "host">,
-  { session, cause, kind, person, name, ref, thread, text: words }: Dispatch,
+  { session, cause, kind, person, name, ref, thread, about, text: words }: Dispatch,
   context: Context,
 ): Promise<void> {
   // `act` is what a change of Exo's names it by. A press's words name its button already, and a finished change's its blocks.
-  const text = withData(words, "surface-act", kind === "press" || kind === "edit" ? { act: cause, kind } : { act: cause, kind, ref, thread });
+  const text = withData(words, "surface-act", kind === "press" || kind === "edit" ? { act: cause, kind } : { act: cause, kind, ref, thread, about });
   await host.root(async (root) => {
     const control = await root.get(SessionControl, { session });
     const entry = { kind: ActEntry.kind, data: { cause } satisfies Static<typeof ActData> };
