@@ -12,6 +12,7 @@ import { SurfaceScreen } from "../surface-screen.tsx";
 import styles from "./app.module.css";
 import { ExoApp, IsSurface, MyHome, MySurfaces } from "./contract.ts";
 import { messages } from "./messages.ts";
+import { useTrash } from "./trash/trash.tsx";
 
 type Focus = NonNullable<AppProps["focus"]>;
 
@@ -49,6 +50,7 @@ function Sidebar({ inView }: { readonly inView: WorkspaceId | undefined }): Reac
   const home = hold.kind === "ready" ? hold.held.data.session : null;
   const surfaces = useHeld(MySurfaces, {}, SURFACES);
   const refused = useRefused(MySurfaces, {});
+  const trash = useTrash();
   // Of the surface in view, whose screen holds the same: it costs no other query.
   const closed = useRefused(SurfaceReport, inView === undefined ? undefined : { session: sessionOf(inView) });
   const refresh = surfaces.kind === "ready" ? surfaces.held.plain.refresh : undefined;
@@ -72,22 +74,25 @@ function Sidebar({ inView }: { readonly inView: WorkspaceId | undefined }): Reac
         <SessionMark status={surfaces.kind === "ready" && surfaces.held.data.homeWorking ? "working" : "idle"} />
       </a>
       {surfaces.kind === "ready" &&
-        surfaces.held.data.surfaces?.map(({ session, name, working }) => (
-          <a
-            aria-current={session === inView ? "page" : undefined}
-            className={styles["row"]}
-            data-exo-row={session}
-            href={links.href({ kind: "workspace", workspace: session })}
-            key={session}
-          >
-            {name}
-            <SessionMark status={working ? "working" : "idle"} />
-          </a>
+        surfaces.held.data.surfaces?.map(({ session, name, working, mayDelete }) => (
+          <div className={styles["line"]} key={session}>
+            <a
+              aria-current={session === inView ? "page" : undefined}
+              className={styles["row"]}
+              data-exo-row={session}
+              href={links.href({ kind: "workspace", workspace: session })}
+            >
+              {name}
+              <SessionMark status={working ? "working" : "idle"} />
+            </a>
+            {mayDelete && trash.menu({ session, name })}
+          </div>
         ))}
       {refused && <Refused what="list" why={refused} />}
       {surfaces.kind === "failed" && <Problem text={surfaces.error} />}
       {surfaces.kind === "ready" && surfaces.held.data.failed && <Problem text={t("listFailed")} />}
       <StartAppNote />
+      {trash.part}
     </nav>
   );
 }

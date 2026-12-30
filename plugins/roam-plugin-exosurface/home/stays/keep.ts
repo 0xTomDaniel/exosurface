@@ -6,7 +6,7 @@ import type { ServerCtx, ServerHost } from "../../server-host.ts";
 import { PlaceStore } from "../store.ts";
 import { HOMES_KEPT, HomeKeeperKind, HomesStayKind } from "./contract.ts";
 
-const keyOf = (number: number) => `home-${String(number)}`;
+export const keyOf = (number: number) => `home-${String(number)}`;
 /** The longest until a Home that was archived before the server's start is looked at again. */
 const AWAY_MS = 60_000;
 /** How often in a row keeping a Home may fail before it is reported. */

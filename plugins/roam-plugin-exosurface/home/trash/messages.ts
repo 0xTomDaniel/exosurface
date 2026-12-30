@@ -1,0 +1,23 @@
+// The texts people read of Trash. `until` is a day and time in words.
+import { surfacesPlugin } from "../../plugin.ts";
+
+export const messages = surfacesPlugin.messages({
+  en: {
+    more: (name: string) => `More for ${name}`,
+    delete: "Delete",
+    trash: "Trash",
+    empty: "Nothing is in Trash.",
+    deleted: (name: string, until: string) => `“${name}” is in Trash. It is gone for good on ${until}. Its files stay on this machine.`,
+    undo: "Undo",
+    until: (until: string) => `Gone for good on ${until}. Its files stay on this machine.`,
+    late: "Its week is over. Exo could not delete it yet and tries again.",
+    restore: "Restore",
+    restoreNamed: (name: string) => `Restore ${name}`,
+    notDeleted: (reason: string) => `Exo could not delete this surface. ${reason}`,
+    notRestored: (reason: string) => `Exo could not restore this surface. ${reason}`,
+    over: "This surface can't be restored any more.",
+    mayNot: "Pi Roam does not let you delete this.",
+    already: "This surface is in Trash already.",
+    trashFailed: (reason: string) => `Exo could not show Trash. ${reason}`,
+  },
+}, "trash");

@@ -331,6 +331,40 @@ export class RoamWindow {
     return this.browser.click(`[data-exo-row="${session}"]`);
   }
 
+  /** Opens the menu of `session`'s row, with the mouse, and gives what it offers; undefined when the row, which is there, has none. */
+  async rowMenu(session: string): Promise<readonly string[] | undefined> {
+    const row = `[data-exo-row="${session}"]`;
+    await this.#shows(`document.querySelector('${row}')?.checkVisibility() === true`);
+    if (!(await this.browser.evaluate<boolean>(`document.querySelector('${row} + [data-exo-row-menu]') !== null`))) return undefined;
+    await this.browser.click(`${row} + [data-exo-row-menu]`);
+    await this.#shows(`document.querySelector("[role=menu]")?.checkVisibility() === true`);
+    return this.browser.evaluate(`[...document.querySelectorAll("[role=menuitem]")].map((item) => item.innerText.trim())`);
+  }
+
+  /** Deletes `session` from the menu of its row, with the mouse, and gives what Exo then says of it, but for its button. */
+  async deleteSurface(session: string): Promise<string> {
+    await this.#shows(`document.querySelector('[data-exo-row="${session}"] + [data-exo-row-menu]')?.checkVisibility() === true`);
+    await this.rowMenu(session);
+    await this.browser.click("[data-exo-delete]");
+    await this.#shows(`document.querySelector('[data-exo-deleted="${session}"]')?.checkVisibility() === true && document.querySelector('[data-exo-row="${session}"]') === null`);
+    return this.browser.evaluate(`document.querySelector('[data-exo-deleted="${session}"]').firstChild.textContent`);
+  }
+
+  /** Presses Undo beside what Exo says of a deletion, and gives what the window shows once the rows are `names`. */
+  async undoDelete(...names: readonly string[]): Promise<Shown> {
+    await this.browser.click("[data-exo-undo]");
+    const shown = await this.listing(...names);
+    await this.#shows(`document.querySelector("[data-exo-undo]") === null`);
+    return shown;
+  }
+
+  /** Opens Trash in the sidebar unless it is open, and gives what it lists once that is `count` surfaces: name, what is said, and its button. */
+  async trash(count: number): Promise<readonly (readonly string[])[]> {
+    if (!(await this.browser.evaluate<boolean>(`document.querySelector("[data-exo-trash]")?.ariaExpanded === "true"`))) await this.browser.click("[data-exo-trash]");
+    await this.#shows(`document.querySelectorAll("[data-exo-in-trash]").length === ${String(count)}`);
+    return this.browser.evaluate(`[...document.querySelectorAll("[data-exo-in-trash]")].map((row) => [...row.children].map((part) => part.innerText))`);
+  }
+
   /** Presses New surface in the sidebar, with the mouse. */
   newSurface(): Promise<void> {
     return this.browser.click("[data-exo-new-surface]");

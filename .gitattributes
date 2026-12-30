@@ -37,6 +37,7 @@ plugins/roam-plugin-exosurface/demo/navigation shell
 plugins/roam-plugin-exosurface/demo/new-surface shell
 plugins/roam-plugin-exosurface/demo/working shell
 plugins/roam-plugin-exosurface/demo/home-stays shell
+plugins/roam-plugin-exosurface/demo/trash shell
 plugins/roam-plugin-exosurface/demo/naming shell
 plugins/roam-plugin-exosurface/demo/watched-chromium shell
 plugins/roam-plugin-exosurface/demo/replay shell
