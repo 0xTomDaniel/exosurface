@@ -47,7 +47,7 @@
       "record": "20261230T033547Z-a1bbe422",
       "commit": "2dd13200495b531496c92cfca75c409f3276dc8d",
       "tests": [
-        "plugins/roam-plugin-exosurface/test/exo-cursor.test.ts"
+        "plugins/roam-plugin-exosurface/test/working.test.ts"
       ]
     },
     "acceptance-queued-pages": {
@@ -63,8 +63,8 @@
     "acceptance-at-work": {
       "status": "built",
       "pr": 767,
-      "record": "20261230T033534Z-4b2d1298",
-      "commit": "2dd13200495b531496c92cfca75c409f3276dc8d",
+      "record": "20261230T035048Z-c9b3e52f",
+      "commit": "c38a10d14e0da5ae617cef00d7cdd18efee774b7",
       "tests": [
         "plugins/roam-plugin-exosurface/test/steering.test.ts"
       ]

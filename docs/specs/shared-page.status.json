@@ -162,8 +162,8 @@
     "acceptance-steer": {
       "status": "built",
       "pr": 767,
-      "record": "20261230T033427Z-5c1f25f4",
-      "commit": "2dd13200495b531496c92cfca75c409f3276dc8d",
+      "record": "20261230T035047Z-cffdcc80",
+      "commit": "c38a10d14e0da5ae617cef00d7cdd18efee774b7",
       "tests": [
         "plugins/roam-plugin-exosurface/test/steering.test.ts"
       ]
@@ -1253,8 +1253,13 @@
       "pr": null
     },
     "acceptance-safe-backup": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 600,
+      "record": "20261230T035048Z-5259b61d",
+      "commit": "c38a10d14e0da5ae617cef00d7cdd18efee774b7",
+      "tests": [
+        "plugins/roam-plugin-exosurface/test/backup.test.ts"
+      ]
     },
     "acceptance-range-menu": {
       "status": "built",
