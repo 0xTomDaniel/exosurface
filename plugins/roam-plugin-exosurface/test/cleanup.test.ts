@@ -5,11 +5,13 @@ import { readdirSync, readFileSync } from "node:fs";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { person, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { TOOLS } from "../demo/estimate.ts";
 import { StoreObject } from "../surface-store.ts";
 import { FORGETTING } from "./beside/contract.ts";
 import { insert, plain } from "./every-kind.ts";
 import { comers, filled, gone, pressedSurface, removeSession, SENDING, setArchived } from "./removal.ts";
 import { ownPlacesOf, refuseWords, storedRows } from "./stored.ts";
+import { twoModels } from "./support/two-models.ts";
 import { clientOf, newSurface, personAt, startServer, WITH_CALLER } from "./support.ts";
 
 /** Folders with none of the plugin's own source. */
@@ -26,11 +28,26 @@ const DECLARED = readdirSync(new URL("../", import.meta.url), { withFileTypes: t
   .sort();
 
 void it("rule: a session with a row in every table is deleted while a person types in it: nothing of it is left, also after a restart, and an archived one keeps everything", async () => {
-  let server = await startServer();
+  const roam = await twoModels();
   try {
+    const { server } = roam;
+    /** Has Exo set what new surfaces start with, asked by the Pi's owner on that surface: a line stands there of it. */
+    const sets = async (surface: ReturnType<typeof roam.surfaceAt>, asked: object) => {
+      await clientOf(server, roam.tom, surface.session);
+      (roam.answers["start"] ??= []).push({ run: `await tools.${TOOLS}__settings(${JSON.stringify({ do: "set_default", ...asked })});` });
+      await surface.ask("set");
+      await surface.ends("set");
+      assert.equal((await surface.set()).length, 1);
+    };
+    // New surface takes the default.
+    await sets(await roam.surfaceOn("start"), { model: "start" });
     // Two people: only a person's last New surface is on record.
     const [ann, bea] = [await personAt(server, "Ann"), await personAt(server, "Bea")];
     const [{ session: deleted }, { session: archived, place }] = [await pressedSurface(server, ann), await pressedSurface(server, bea)];
+    await sets(roam.surfaceAt(deleted), { thinking: "low" });
+    await sets(roam.surfaceAt(archived), { thinking: "off" });
+    // From here on no Exo answers: what it does is written by hand below.
+    await roam.offers();
     const { mine, typist } = await filled(server, ann, deleted);
     await filled(server, bea, archived);
     const filledNow = ownPlacesOf(server.dataDir, deleted);
@@ -47,11 +64,11 @@ void it("rule: a session with a row in every table is deleted while a person typ
     await gone(server, deleted, SENDING);
     await assert.rejects(mine.act({ do: "remove", ref: "line" }));
     mine.release();
-    server = await server.restart(context);
-    await gone(server, deleted);
+    await roam.restart();
+    await gone(roam.server, deleted);
     assert.deepEqual(storedRows(server.dataDir, archived), kept);
   } finally {
-    await server.close(context);
+    await roam.close();
   }
 });
 

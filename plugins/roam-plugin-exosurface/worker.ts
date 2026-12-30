@@ -2,7 +2,7 @@
 import { agentTool, type Context, contribute, defineFacet, invalid, type SessionId, type Static, until, uuidv7 } from "@earendil-works/pi-roam/v1";
 import { conversationId } from "@earendil-works/pi-roam/v1/harness";
 import { chord, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
-import { answered, defineTool, HarnessPlugins, SessionSettings, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";
+import { answered, defineTool, HarnessPlugins, SessionHarness, SessionSettings, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";
 import { serveConversation } from "./asked-again.ts";
 import { SURFACE_TOOLS, SurfaceActs, SurfaceToolsKind } from "./contract.ts";
 import { serveEarlierChatOnWorker } from "./earlier-chat/worker.ts";
@@ -16,7 +16,9 @@ import { surfacesPlugin } from "./plugin.ts";
 import { showingThings } from "./presenting.ts";
 import { cursorIn, saidWith } from "./said.ts";
 import { present } from "./present.ts";
+import { Asked, ExoSettings, SAYS as SETTINGS_SAYS, Told } from "./settings/contract.ts";
 import { saidSteady, viewNow } from "./view-now.ts";
+import { silenceExtension } from "./way-back/silence.ts";
 
 type ActsCtx = Parameters<Parameters<typeof chord>[0]>[0];
 const actsOf = (session: SessionId, ctx: ActsCtx) => ctx.get(SurfaceActs, { session });
@@ -59,7 +61,12 @@ export default defineFacet((host) => {
           );
         },
       });
-    self.contribute(HarnessPlugins, [endingExtension(() => runtime.value.session, seal), keptFromExo(() => runtime.value.session), seeingModels, saidSteady, present(surfacesPlugin.id("now"), { ...viewNow(() => runtime.value.session, main) }), showingThings((context) => isSurface(runtime.value.session, context), mainOnceKnown)]);
+    const harness = self.registry(SessionHarness);
+    self.contribute(HarnessPlugins, [
+      endingExtension(() => runtime.value.session, main, seal), silenceExtension(() => runtime.value, main, () => harness.value?.durable),
+      keptFromExo(() => runtime.value.session), seeingModels, saidSteady, present(surfacesPlugin.id("now"), { ...viewNow(() => runtime.value.session, main) }),
+      showingThings((context) => isSurface(runtime.value.session, context), mainOnceKnown),
+    ]);
     switchedTools(self, SurfaceToolsKind, [
       defineTool({
         name: agentTool(SurfaceToolsKind.name, "read"),
@@ -104,10 +111,20 @@ export default defineFacet((host) => {
       changing("comment", Comment, Replied, (acts, change, ctx) => acts.commentByExo(change, ctx)),
     ]);
     switchesTools(self, SurfaceToolsKind, {
-      description: "The surface this session shares with the person: read its sections, search it and what was said here, put blocks on it, change, move and remove them, write whole sections back, keep them, set their priority, begin comments and reply to them.",
+      // Pi Roam cuts it, so `settings` is named early: Exo looks for it here.
+      description: "The surface this session shares with the person: read it, search it and what was said here, change it, begin comments and reply. And `settings`: add or remove models and MCP servers, set the default model.",
       instructions: GUIDE,
       names: SURFACE_TOOLS,
       seed: "Exosurface",
+      // Beside the kind's own tools, not among the switched ones: that list is a saved form.
+      own: () => [defineTool({
+        name: "settings",
+        description: SETTINGS_SAYS,
+        parameters: Asked,
+        structuredOutputSchema: Told,
+        scope: "main",
+        execute: async (asked: Static<typeof Asked>, _api, context) => answered(await chord(async (ctx) => (await ctx.get(ExoSettings, { session: runtime.value.session })).ask(asked, ctx), context)),
+      })],
     });
   });
 });

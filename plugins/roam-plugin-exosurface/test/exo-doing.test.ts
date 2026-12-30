@@ -223,6 +223,8 @@ const KINDS: readonly (readonly [string, Steps[string], string])[] = [
   ["runs", { run: `return await tools.bash({ command: ${JSON.stringify(COMMAND)} });` }, RUNS],
   ["looks at an issue", { run: `return await tools.bash({ command: "gh issue view 713 --no-such-option" });` }, "Checking issue #713"],
   ["looks at a pull request", { run: `return await tools.bash({ command: "gh pr view 42 --no-such-option" });` }, "Checking pull request #42"],
+  ["changes its settings", own("settings", { do: "remove_model", model: MADE_UP.key }), "Changing its settings"],
+  ["looks at its settings", own("settings", { do: "look" }), WORKING],
   ["thinks", { thinks: "Let me see what there is.\n" }, "Thinking"],
   ["thinks on", headed("Weighing the last tram"), "Weighing the last tram"],
   ["thinks of a path", headed(`Reading ${MADE_UP.path}`), "Thinking"],

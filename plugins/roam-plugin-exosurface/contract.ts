@@ -16,7 +16,7 @@ import {
   str,
   union,
 } from "@earendil-works/pi-roam/v1";
-import { switchSchemas, toolSwitches } from "@earendil-works/pi-roam/v1/harness";
+import { ModelChoice, switchSchemas, toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import type { CauseId, CauseState, Undelivered } from "./editor/exo-on-surface.ts";
 import { Change, Comment, Found, Insert, Look, Mark, Move, Reading, Remove, Replied, Reply, Revised, Search, Value, Write } from "./exo-form.ts";
 import { surfacesPlugin } from "./plugin.ts";
@@ -33,6 +33,8 @@ export const ActData = obj({ cause: str<CauseId>() });
 export const Repeated = obj({ cause: str<CauseId>(), changes: str() });
 export type Repeated = Static<typeof Repeated>;
 /** Exo's conversation, on the session's worker, for the server alone. */
+const Standing = oneOf("running", "failed", "wentOn", "over");
+export type Standing = Static<typeof Standing>;
 export const ExoConversation = surfacesPlugin.remote("exo-conversation", {
   version: 1,
   params: { session: SessionId },
@@ -53,6 +55,16 @@ export const ExoConversation = surfacesPlugin.remote("exo-conversation", {
     goOn: method(obj({ next: str<CauseId>() }), obj({ did: oneOf("asked", "busy", "nothing") })),
     /** The acts that the turn under way answers: none without one, or when someone's own words are in it too. It only reads. */
     underWay: method(obj({}), obj({ causes: arr(str<CauseId>()) })),
+    /**
+     * Has the last turn go on where its model failed, or where `endSilent` ended it, as the same round and with what it did
+     * standing, once the conversation has `model`. `task`: the request it ended at. Once for each, also after a worker or a server starts again. `went`: it goes on by this call.
+     * Not when the conversation does not have `model` within half a minute.
+     */
+    wentOn: method(obj({ task: int(), model: ModelChoice }), obj({ went: bool() })),
+    /** How the request `task` stands, before anything is done about it. */
+    standing: method(obj({ task: int() }), obj({ is: Standing })),
+    /** Ends the request `task`, which its model has sent nothing for. False, and nothing ended, when the model sends or has answered, or a tool is at work. */
+    endSilent: method(obj({ task: int() }), obj({ ended: bool() })),
   },
 });
 
@@ -91,7 +103,7 @@ export const SurfacePlace = surfacesPlugin.remote("surface-place", {
 const by = union([obj({ kind: lit("person"), person: str(), name: str() }), obj({ kind: lit("exo"), session: SessionId })]);
 const Failure = obj({ failed: oneOf("notStarted", "broke", "undelivered"), say: str() });
 /** The kinds of what Exo is at that the live line has words for (editor/doing-line.tsx). `works`: any other. */
-const ACTIVITIES = ["shortens", "retries", "thinks", "answers", "reads", "searches", "changes", "moves", "removes", "inserts", "comments", "replies", "readsFile", "writesFile", "runs", "issue", "pull", "helper", "works"] as const;
+const ACTIVITIES = ["shortens", "retries", "thinks", "answers", "reads", "searches", "changes", "moves", "removes", "inserts", "comments", "replies", "readsFile", "writesFile", "runs", "issue", "pull", "helper", "sets", "works"] as const;
 /** `says`: plain words that go with it, checked where they were read: Exo's own headline, the words sought, a file's name, a number. `ref`: the block it is about, whose words the page has. */
 export const Activity = obj({ kind: oneOf(...ACTIVITIES), says: opt(str()), ref: opt(str()) });
 export type Activity = Static<typeof Activity>;

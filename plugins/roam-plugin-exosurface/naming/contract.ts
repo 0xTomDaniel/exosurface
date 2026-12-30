@@ -31,11 +31,7 @@ const Chosen = union([ModelChoice, nul()]);
 const CanAsk = oneOf("yes", "ownOnly", "signIn", "notOffered");
 export type CanAsk = Static<typeof CanAsk>;
 
-/**
- * The models Exo uses beside a session's own, one thing in Pi with a field for each use. A new use is a field, its
- * method and its row in the settings.
- */
-export const ModelsKind = surfacesPlugin.thing("models", {
+const ModelsV1 = surfacesPlugin.thing("models", {
   version: 1,
   state: {
     namer: Chosen,
@@ -51,3 +47,13 @@ export const ModelsKind = surfacesPlugin.thing("models", {
   },
   seed: { name: "Exo's models", input: {} },
 });
+/**
+ * The models Exo uses beside a session's own, one thing in Pi with a field for each use. A new use is a field, its
+ * method and its row in the settings. Version 2 has `start`, the model a surface goes on with when its own does not work; null until it is known.
+ */
+export const ModelsKind = ModelsV1.evolve((kind) =>
+  kind
+    .addState("start", Chosen)
+    .addMethod("setStart", obj({ choice: ModelChoice }), nul())
+    .changeTick("read", { gives: ["namer", "shippedNamer", "namerCanBeAsked", "start"] })
+    .changeTick("edit", { gives: ["read", "setNamer", "setStart"] }));

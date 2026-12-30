@@ -10,6 +10,8 @@ import { serveDispatch } from "../dispatch.ts";
 import { serveNaming } from "../naming/server.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import { serveReport } from "../report.ts";
+import { serveHome } from "../home/server.ts";
+import { serveWayBack } from "../way-back/server.ts";
 import { having } from "./silent-server.ts";
 
 /** Said in the server's process, which is the test's, with the words' `Arrival`. */
@@ -44,6 +46,8 @@ export default defineFacet((host) => {
   serveDispatch(host);
   serveNaming(host);
   serveReport(host);
+  serveWayBack(host);
+  serveHome(host);
   const telling = (factory: Factory): Factory => (params, ...rest) => {
     const acts = factory(params, ...rest);
     return {
