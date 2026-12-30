@@ -34,6 +34,7 @@ import { PLUGIN_FOLDER } from "./plugin-folder.ts";
 import { type Case, CASES, type Check, type Done } from "./replay-cases.ts";
 import { type Door, doorTo, EXOS } from "./replay-model.ts";
 import { NARROW, openSurface, WIDE } from "./surface-page.ts";
+import { unseen } from "./unseen.ts";
 
 /**
  * What this Pi Roam is without: beside what the tests leave out, among it the tools for files, programs and `prompt`, what else reaches
@@ -86,9 +87,14 @@ async function played(called: string, { surface, acts, checks, zone }: Case, doo
     const closePage = closing("the page", () => page.close());
     try {
       const { browser, as } = page.page;
+      const hidden: string[] = [];
       const picture = async (what: string) => {
         await page.upToDate();
-        for (const size of [WIDE, NARROW]) await wholePicture(browser, SHEET, join(folder, `${what}-${String(size.width)}.png`), size);
+        const { blocks } = await page.exo.read();
+        for (const size of [WIDE, NARROW]) {
+          await wholePicture(browser, SHEET, join(folder, `${what}-${String(size.width)}.png`), size);
+          hidden.push(...(await unseen(browser, blocks)).map((ref) => `${ref} ${what} at ${String(size.width)}`));
+        }
       };
       if (surface.length > 0) await picture("before");
       json("before.json", (await page.exo.read()).blocks);
@@ -165,7 +171,7 @@ async function played(called: string, { surface, acts, checks, zone }: Case, doo
       await picture("after");
       const { messages } = await host.get(SurfaceThreads, params, context);
       json("threads.json", messages.value);
-      const found = checks({ blocks, earlier, acts: ended, exchanges: [...sent, ...door.exchanges], said: messages.value.filter(({ author }) => author.kind === "exo").map(({ block, text }) => ({ on: block, text })) });
+      const found = [{ what: "every block on the surface is seen on the page", holds: hidden.length === 0, seen: hidden.join(", ") || "all" }, ...checks({ blocks, earlier, acts: ended, exchanges: [...sent, ...door.exchanges], said: messages.value.filter(({ author }) => author.kind === "exo").map(({ block, text }) => ({ on: block, text })) })];
       json("checks.json", found);
       return found;
     } finally {
