@@ -62,7 +62,6 @@ function serveNames(host: ServerHost): void {
             return true;
           }, ctx);
           if (!mayName) return null;
-          // Pi Roam clears up after a deletion once: a row saved later would stay.
           if (await isGone(session, ctx)) return forget(session, ctx);
           if (by === "exo" && !(await isUnnamed(session, ctx))) return null;
           await runtime.value.host.root(async (server) => {
@@ -88,7 +87,8 @@ async function nameFrom(session: SessionId, words: string, ctx: ServerCtx): Prom
   await naming.rename({ session, name: cleanName(await askForName(session, words, ctx)), by: "exo" }, ctx);
 }
 
-async function isGone(session: SessionId, ctx: ServerCtx): Promise<boolean> {
+/** Whether `session` was deleted for good. Asked after a save that names it: Pi Roam clears up after a deletion once, so a later save would stay. */
+export async function isGone(session: SessionId, ctx: ServerCtx): Promise<boolean> {
   return (await (await ctx.get(Things, {})).archivedOf({ workspaces: [session] }, ctx)).length === 0;
 }
 

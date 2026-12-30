@@ -9,6 +9,8 @@ import { after, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { TOOLS } from "../demo/estimate.ts";
+import { gone, removeSession, SENDING } from "./removal.ts";
+import { storedRows } from "./stored.ts";
 import { twoModels } from "./support/two-models.ts";
 
 const CHILD = fileURLToPath(new URL("./settings-child.ts", import.meta.url));
@@ -94,4 +96,30 @@ void it("what somebody changed by hand meanwhile is theirs: no line says it is E
 void it("a removal that nobody can tell from a person's own has its line, and Exo does not take it back", async () => {
   const { set, models } = await startedOn(removed, "either", (all) => all);
   assert.deepEqual([set, ids(models)], [["modelRemoved other", "default start"], ["start"]]);
+});
+
+void it("a change left half way on a surface that is deleted before anyone could look at it is gone with it, and the next start says nothing of it", async () => {
+  const dataDir = join(folder, "deleted");
+  await cp(added.dataDir, dataDir, { recursive: true, filter: (path) => !path.endsWith(".sock") });
+  const file = join(dataDir, "models.json");
+  // Pi Roam reads a file with a comment, Exo leaves it alone: so what was left is not settled.
+  await writeFile(file, `// by hand\n${await readFile(file, "utf8")}`);
+  const roam = await twoModels({ dataDir });
+  try {
+    await roam.surfaceAt(added.session).ends("a");
+    const lines = () => [...storedRows(dataDir, added.session).keys()].filter((key) => key.startsWith("lines "));
+    assert.equal(lines().length, 1, "it is still open");
+    await removeSession(roam.server, added.session);
+    await gone(roam.server, added.session, SENDING);
+    await writeFile(file, (await readFile(file, "utf8")).replace("// by hand\n", ""));
+    await roam.restart();
+    const other = await roam.surfaceOn("start");
+    roam.answers["start"] = [{ run: `return await tools.${TOOLS}__settings({ do: "set_default", thinking: "off" });` }];
+    await other.ask("b");
+    await other.ends("b");
+    await gone(roam.server, added.session);
+    assert.deepEqual([(await other.set()).map(([what]) => what), roam.server.errors], [["default"], []]);
+  } finally {
+    await roam.close();
+  }
 });

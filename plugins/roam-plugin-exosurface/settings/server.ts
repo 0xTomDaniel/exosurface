@@ -72,7 +72,7 @@ export function serveExoSettings(host: ServerHost): void {
             const back = await ctx.get(WayBack, {});
             const row = { session, id: `set ${uuidv7()}`, what: { do: "set", ...made.changed } } as const;
             // Kept before it is made: a server that dies in between finds it at its next start.
-            await back.changes(row, ctx);
+            if (!(await back.changes(row, ctx))) throw new Refused("this surface was deleted.");
             try {
               await made.write();
             } catch (error) {

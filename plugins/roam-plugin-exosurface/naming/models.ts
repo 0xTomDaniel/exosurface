@@ -1,12 +1,12 @@
 // The setting of Exo's models on the server: which model names surfaces, and whether Exo can ask it.
-import { awaitWithContext, BACKGROUND_CONTEXT, constant, contribute, idOf, method, type NativeWatchable, nul, nullable, obj, reportError, type SessionId, ThingId, ThingsList, union, until, withCancel, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { awaitWithContext, constant, contribute, idOf, method, type NativeWatchable, nul, nullable, obj, reportError, type SessionId, ThingId, ThingsList, union, until, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { builtInKindOf, CompatibleKind, NO_CONFIG, SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
 import { OneThing, ServerRuntime, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { shippedNamer } from "../../roam-page-code/built/shipped-models.js";
 import { surfacesPlugin } from "../plugin.ts";
-import type { ServerCtx, ServerHost } from "../server-host.ts";
+import { endingAfter, type ServerCtx, type ServerHost } from "../server-host.ts";
 import { type CanAsk, ModelsKind } from "./contract.ts";
 
 const Models = surfacesPlugin.thingValue(ModelsKind, "chosen", { version: 1, schema: obj({ namer: union([ModelChoice, nul()]) }), empty: { namer: null } });
@@ -50,9 +50,7 @@ export function serveModels(host: ServerHost): void {
       const runtime = self.registry(ServerRuntime);
       // As the server: a routine's own context names no caller, and Pi Roam lists models for one only.
       self.onLive((ctx) => {
-        // Ended just after `ctx`: that may end inside a commit, where Pi Roam lets nothing go.
-        const { context: own, cancel } = withCancel(BACKGROUND_CONTEXT);
-        ctx.abortSignal?.addEventListener("abort", () => { queueMicrotask(cancel); }, { once: true });
+        const own = endingAfter(ctx);
         return runtime.value.host.root((server) => followCanAsk(namer, (round) => runtime.value.host.root(round, own), server, (now) => { canAsk.set(now); }), own);
       });
       return {

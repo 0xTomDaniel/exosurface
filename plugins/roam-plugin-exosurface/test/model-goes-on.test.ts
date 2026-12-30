@@ -17,6 +17,7 @@ import { eventually } from "./rounds.ts";
 import { PACKAGE, pluginsWith } from "./start-server.ts";
 import { storedRows } from "./stored.ts";
 import { providerOf } from "./support/compaction.ts";
+import { gone, removeSession, SENDING } from "./removal.ts";
 import { inserts, isOver, twoModels } from "./support/two-models.ts";
 
 let roam: Awaited<ReturnType<typeof twoModels>>;
@@ -49,6 +50,17 @@ void it("a turn whose model fails after a change ends well with the start model,
   await surface.ask("b");
   await surface.ends("b");
   assert.deepEqual(surface.asked().slice(4), ["start"]);
+});
+
+void it("a surface that says which model it went on with is deleted while someone has it open, and nothing of it is left", async () => {
+  const surface = await roam.surfaceOn("other");
+  roam.answers["other"] = [{ refuse: "No such model." }];
+  await surface.ask("a");
+  await surface.ends("a");
+  assert.equal((await surface.told()).length, 1);
+  await removeSession(roam.server, surface.session);
+  await gone(roam.server, surface.session, SENDING);
+  assert.deepEqual(roam.server.errors, []);
 });
 
 void it("a model that is no longer in the Pi's list leaves no surface without Exo", async () => {

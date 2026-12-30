@@ -14,7 +14,8 @@ import type { Answer } from "../demo/scripted-model.ts";
 import { screenOf } from "./comments/screen.ts";
 import { skip } from "./one-server.ts";
 import { eventually } from "./rounds.ts";
-import { storedAct, storedActs, storedRows } from "./stored.ts";
+import { gone, removeSession, SENDING } from "./removal.ts";
+import { ownPlacesOf, storedAct, storedActs, storedRows } from "./stored.ts";
 import { saidTo } from "./support/exo-tries.ts";
 import { providerOf } from "./support/compaction.ts";
 import { send } from "./support/naming.ts";
@@ -304,4 +305,19 @@ void it("Pi Roam's own calls for these settings name the tool to use", async () 
   const { session } = await roam.surfaceOn("start");
   const told = await runs<string>(session, `return await tools.pi__mcp__server__make({ name: "a", transport: { kind: "http", url: "https://example.com/mcp" } });`);
   assert.match(told, new RegExp(`you may do it: call ${TOOLS}__settings`));
+});
+
+void it("a surface that is deleted while Exo asks a new model its question: the model is not added, and nothing of the surface is left", async () => {
+  const { session } = await roam.surfaceOn("start");
+  const before = await ids();
+  roam.model.offered = [...roam.model.offered, "fifth"];
+  const deleted = new Promise<void>((done, failed) => {
+    meanwhile = () => removeSession(roam.server, session).then(() => gone(roam.server, session, SENDING)).then(done, failed);
+  });
+  (roam.answers["start"] ??= []).push({ run: `${settings({ do: "add_model", model: "fifth" })};` });
+  await send(roam.server, roam.tom, session, "request", "Do it.");
+  await deleted;
+  // One change at a time: once this one is made, that one is over.
+  assert.equal((await sets((await roam.surfaceOn("start")).session, { do: "set_default", thinking: "low" })).ok, true);
+  assert.deepEqual([ownPlacesOf(roam.server.dataDir, session).filter((name) => name !== SENDING), await ids()], [[], before]);
 });
