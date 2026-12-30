@@ -112,8 +112,26 @@ function projectDirectory(file: string): string {
   return directory;
 }
 
-// Typed ESLint over the maintained TS/JS universe (gate `eslint`), one process after the other, one per project, so
-// each loads its project once and frees it; the report keeps the order of the universe. --files prints each linted
+/** The most files one ESLint process is given: with all 602 of the Pi Roam plugin it ran out of the gate's heap limit of 1536 MB. */
+const MOST_FILES = 400;
+/** The files of one project, in as few even parts as that allows. */
+function parts(project: readonly string[]): string[][] {
+  const size = Math.ceil(project.length / Math.ceil(project.length / MOST_FILES));
+  return Array.from({ length: Math.ceil(project.length / size) }, (_, at) => project.slice(at * size, (at + 1) * size));
+}
+
+/** What an ESLint process printed, as JSON. One that ends without a report, as when it is killed, is unanswered. */
+function printedReport({ stdout, stderr, status }: { readonly stdout: string; readonly stderr: string; readonly status: number }): unknown {
+  try {
+    return JSON.parse(stdout) as unknown;
+  } catch {
+    throw new Error(`ESLint unanswered: no report, exit ${String(status)}: ${stderr}`);
+  }
+}
+
+// Typed ESLint over the maintained TS/JS universe (gate `eslint`), one process after the other, each for files of one
+// project alone, which it loads and frees; a project of more than MOST_FILES gets several and is loaded by each, since
+// one process has to stay under the heap limit. The report keeps the order of the universe. --files prints each linted
 // file on stdout (ESLint's own covered list for check-languages) and the messages on stderr.
 function eslint(): void {
   const reports = new Map<string, LintResult>();
@@ -122,14 +140,14 @@ function eslint(): void {
   let warnings = 0;
   const listing = process.argv.includes("--files");
   const out = (line: string) => { if (listing) console.error(line); else console.log(line); };
-  for (const batch of Map.groupBy(unique, projectDirectory).values()) {
+  for (const batch of [...Map.groupBy(unique, projectDirectory).values()].flatMap(parts)) {
     const result = spawnSync("pnpm", ["exec", "eslint", "--no-warn-ignored", "--format", "json", ...batch], {
       encoding: "utf8", maxBuffer: 32 * 1024 * 1024, timeout: 120000,
     });
     if (result.error !== undefined || result.status === null || result.status > 1) {
       throw new Error(`ESLint batch failed: ${result.error?.message ?? result.stderr}`);
     }
-    const report = lintResults(JSON.parse(result.stdout) as unknown);
+    const report = lintResults(printedReport({ ...result, status: result.status }));
     const expectedBatch = batch.map((file) => path.resolve(file)).sort();
     const actualBatch = report.map((entry) => entry.filePath).sort();
     if (JSON.stringify(expectedBatch) !== JSON.stringify(actualBatch)) {
