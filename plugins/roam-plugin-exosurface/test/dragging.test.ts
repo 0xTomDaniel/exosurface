@@ -101,6 +101,33 @@ void it("the click that the browser makes of a drop below the last line starts n
   noErrors();
 });
 
+void it("Enter on a handle right after a drop opens its menu, however late the page's timers are", { skip }, async (t) => {
+  const { ann, hers, noErrors } = await two(t, [line("one", "Pack bags"), line("two", "Book the train"), line("three", "Lock the door")]);
+  await holdTimers(ann);
+  await hers.drag("three", { above: "one" });
+  await ann.browser.evaluate(`${hers.handle("two")}.focus()`);
+  await ann.press("Enter");
+  assert.ok((await hers.items()).includes("Delete"), "the menu is open");
+  noErrors();
+});
+
+void it("after Escape, the click of letting go starts no new line though a finger came down meanwhile, and the next press takes", { skip }, async (t) => {
+  const { ann, hers, noErrors } = await two(t, [line("one", "Pack bags"), line("two", "Book the train"), line("three", "Lock the door")]);
+  await ann.putCaret("two", 4);
+  await holdTimers(ann);
+  await hers.lift("one", { below: "two" });
+  await ann.press("Escape");
+  const { x, y } = await hers.middle(`document.querySelector('[data-id="three"]')`);
+  await ann.browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  for (const type of ["mouseMoved", "mouseReleased"] as const) await hers.mouse(type, { x, y: y + 60 });
+  assert.equal(await ann.caret(), "two: Book| the train");
+  await ann.browser.call("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+  await hers.press("two");
+  await hers.choose("Delete");
+  assert.deepEqual(await hers.items(), [], "the menu is closed");
+  noErrors();
+});
+
 void it("acceptance-columns and -columns-close: a line dragged to another's right edge stands beside it, and out again both have the full width", { skip }, async (t) => {
   const { hers, his, order, noErrors } = await two(t, [line("one", "Pack bags"), line("two", "Book the train"), line("three", "Lock the door")]);
   await hers.drag("two", { rightOf: "one" });
