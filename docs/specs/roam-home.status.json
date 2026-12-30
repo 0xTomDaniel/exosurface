@@ -126,6 +126,62 @@
       "tests": [
         "plugins/roam-plugin-exosurface/test/title-in-app.test.ts"
       ]
+    },
+    "acceptance-trash-delete": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-trash-undo": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-trash-not-theirs": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-trash-list": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-trash-restore": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-trash-restore-shared": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-trash-open-page": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-trash-late-words": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-trash-exo-working": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-trash-gone": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-trash-gone-off": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-trash-again": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-trash-archived": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-trash-exo": {
+      "status": "planned",
+      "pr": null
     }
   }
 }
