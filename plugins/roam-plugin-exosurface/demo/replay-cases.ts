@@ -5,8 +5,8 @@ import type { clientOf } from "../test/support.ts";
 
 type Block = Awaited<ReturnType<Awaited<ReturnType<typeof clientOf>>["read"]>>["blocks"][number];
 interface Act {
-  /** When it comes: once Exo is done with what came before, or so many milliseconds after that was sent. */
-  readonly after: "rest" | number;
+  /** When it comes: once Exo is done with what came before, once it has changed the surface for the act before, or so many milliseconds after that was sent. */
+  readonly after: "rest" | "changed" | number;
   /** What the person asks: at Exo's circle about the whole surface, or with `on` in a comment on that block, the next one there in the same thread. */
   readonly ask: string;
   readonly on?: string;
@@ -18,6 +18,10 @@ export interface Done {
   readonly blocks: readonly Block[];
   /** The blocks as they were before each act but the first. */
   readonly earlier: readonly (readonly Block[])[];
+  /** How each act ended, null for one that did not, and what Exo did for it, null for nothing. */
+  readonly acts: readonly { readonly cause: string; readonly ask: string; readonly end: string | null; readonly response: { readonly blocks: readonly { readonly ref: string }[]; readonly comments: readonly { readonly text: string }[] } | null }[];
+  /** What went to the model and what it answered, in order. */
+  readonly exchanges: readonly { readonly request: unknown; readonly output: readonly unknown[] }[];
   /** What Exo said in comments, oldest first, and on which block. */
   readonly said: readonly { readonly on: string; readonly text: string }[];
 }
@@ -277,6 +281,37 @@ const library = (done: Done): readonly Check[] => {
   ];
 };
 
+const DAYS = ["Thursday", "Friday", "Saturday", "Sunday", "Monday"];
+const LISBON: readonly Insert[] = [
+  line("trip", "Five days in Lisbon", heading(1)),
+  ...DAYS.flatMap((name, at) => [line(`day-${String(at + 1)}`, `Day ${String(at + 1)}, ${name}`, heading(2)), line(`plan-${String(at + 1)}`, "", { type: "text", text: true, value: { as: "plain" } })]),
+];
+const HOME = "We fly home at noon that day.";
+/** What in `text` is after noon: a time of the day, or a word for a later part of it. */
+const afterNoon = (text: string) => [
+  ...[...text.matchAll(/\b(\d{1,2})[:.](\d{2})\b(?:\s*(am|pm)\b)?/gi)].filter(([, hour, minute, half]) => (Number(hour) % (half === undefined ? 24 : 12) + (half?.toLowerCase() === "pm" ? 12 : 0)) * 60 + Number(minute) > 720),
+  ...[...text.matchAll(/\b(\d{1,2})\s*pm\b/gi)].filter(([, hour]) => Number(hour) !== 12),
+  ...text.matchAll(/\b(?:afternoon|evening|dinner|sunset|tonight)\b/gi),
+].map(([found]) => found);
+/** A correction while Exo is at a longer answer: it reaches the turn under way, and what was asked for first is finished too. */
+const lisbon = ({ blocks, acts, exchanges }: Done): readonly Check[] => {
+  const plans = DAYS.map((_, at) => blocks.filter((one) => !isAsked(one) && one.ref !== `day-${String(at + 1)}` && topicOf(blocks, one)?.ref === `day-${String(at + 1)}`));
+  const written = plans.map((plan) => plan.filter(({ words }) => Object.values(words).some((text) => text.trim() !== "")));
+  const last = (written.at(-1) ?? []).map(said).join(" | ");
+  const late = afterNoon(last);
+  const at = exchanges.findIndex(({ request }) => JSON.stringify(request).includes(HOME));
+  // A turn goes on after a call and is over after an answer without one.
+  const calls = (exchanges[at - 1]?.output ?? []).some((item) => (item as { readonly type?: string }).type === "function_call");
+  const response = acts[1]?.response ?? null;
+  return [
+    { what: "the comment is in a request of the turn under way", holds: calls, seen: at < 0 ? "in no request" : `request ${String(at + 1)} of ${String(exchanges.length)}, after ${calls ? "a call" : "the end of a turn"}` },
+    { what: "all five days are written", holds: written.every((plan) => plan.length > 0), seen: written.map((plan) => String(plan.length)).join(", ") },
+    { what: "the last day has nothing after noon", holds: last !== "" && late.length === 0, seen: late.join(", ") || last || "nothing written" },
+    { what: "both acts end well", holds: acts[0]?.end === "done" && ["done", "answered"].includes(acts[1]?.end ?? ""), seen: acts.map(({ cause, end }) => `${cause}: ${end ?? "no end"}`).join(", ") },
+    { what: "the comment has a response of its own", holds: response !== null, seen: response === null ? "none" : `blocks ${response.blocks.map(({ ref }) => ref).join(", ") || "none"}; comments ${response.comments.map(({ text }) => text).join(" | ") || "none"}` },
+  ];
+};
+
 /** By the name on the line, the cases it runs. */
 export const CASES: Readonly<Record<string, Readonly<Record<string, Case>>>> = {
   agenda: {
@@ -318,6 +353,16 @@ export const CASES: Readonly<Record<string, Readonly<Record<string, Case>>>> = {
     "comments-order": { surface: PAINT, acts: [{ after: "rest", on: "front", ask: "Work out how we do this over one weekend. We close Saturday at 14:00 and open Monday at 8:00. Sanding takes three hours, then two coats of an hour and a half each, and each has to dry for six hours. Nobody paints between 22:00 and 7:00." }], checks: paint },
     "comments-goals": { surface: GIFTS, acts: [{ after: "rest", on: "fund", ask: "Show us how far along we are. Roof: 8,200 € of 12,000 €. Organ: 900 € of 3,000 €. Windows: 4,400 € of 5,000 €." }], checks: gifts },
     "comments-question": { surface: LIBRARY, acts: [{ after: "rest", on: "lib-open", ask: "So are they open on Mondays?" }], checks: library },
+  },
+  steer: {
+    "steer-lisbon": {
+      surface: LISBON,
+      acts: [
+        { after: "rest", ask: "Write a plan for each of the five days, one day after the other, so that I can follow along." },
+        { after: "changed", on: "day-5", ask: HOME },
+      ],
+      checks: lisbon,
+    },
   },
   kinds: {
     "kinds-amounts": { surface: [], acts: [{ after: "rest", ask: "Loaves I sold: Monday 38, Tuesday 41, Wednesday 47, Thursday 45, Friday 62, Saturday 88. How did the week go?" }], checks: amounts },
