@@ -11,10 +11,10 @@ import { type Script, type ScriptedModel, wordsOf } from "../../demo/scripted-mo
 import { send } from "./naming.ts";
 
 const KEPT = "Tool call blocked: Nothing was archived, moved or removed: Exo does none of these from an Exo surface, and a person can, from its row's menu in Pi Roam, though nobody archives or deletes a Home.";
-const SET = "Tool call blocked: Nothing was changed: of an Exo surface's settings Exo changes only the name, and a person can choose its model, folder and view in Pi Roam.";
+const SET = "Tool call blocked: Nothing was changed: of an Exo surface's settings Exo changes only the name and, of its own, the model and thinking. A person can choose the rest in Pi Roam.";
 export const DONE = "went through";
 /** What Exo is told of each call it may not make on a surface. */
-export const REFUSED = { "its own archive": KEPT, "another's archive": KEPT, "another's move": KEPT, "another's removal": KEPT, model: SET, thinking: SET, folder: SET, view: SET, "folder with a name": SET };
+export const REFUSED = { "its own archive": KEPT, "another's archive": KEPT, "another's move": KEPT, "another's removal": KEPT, model: DONE, thinking: DONE, folder: SET, view: SET, "folder with a name": SET };
 
 /** Exo's script: every call, one after the other, whatever became of the one before, then `more`. */
 const tries = (id: string, other: SessionId, pi: WorkspaceId, more: string) => `

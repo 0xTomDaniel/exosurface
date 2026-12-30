@@ -17,7 +17,7 @@ import { DoingLine, useActivity } from "./editor/doing-line.tsx";
 import { useExoCursor } from "./editor/exo-cursor-live.tsx";
 import { BarButton } from "./editor/exo-more.tsx";
 import { askedOf, useQuestions } from "./editor/exo-asks.tsx";
-import { ExoBar, ExoCircle, isLooking } from "./editor/exo-status.tsx";
+import { ExoBar, ExoCircle } from "./editor/exo-status.tsx";
 import { KeptLetters, useKeptText, useLetters } from "./editor/kept-text.tsx";
 import { useCursorBack, useNoField } from "./editor/cursor-back.ts";
 import { useClearing } from "./editor/keeping-bar.tsx";
@@ -34,6 +34,7 @@ import { type BringBack, useVersions } from "./editor/versions.tsx";
 import { Elsewhere, READ_MS, StatusLine, useClearLine, useLate, useNote, useReason, type Wrong } from "./editor/status-line.tsx";
 import { messages } from "./messages.ts";
 import { type OperateCall, type Operation, operateCall, WrittenSince } from "./operate-call.ts";
+import { useModelLines } from "./way-back/lines.tsx";
 import { OwnPage, type OwnPlace } from "./own-page.tsx";
 import { SurfaceComments } from "./surface-comments.tsx";
 import { AGAIN_MS } from "./surface-refused.tsx";
@@ -384,7 +385,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   const activity = useActivity(session, exo);
   const status = { exo, sending: looks.some(({ state }) => state !== "again") };
   // While the page has no delivery, as when it takes the surface back, a look would go nowhere; of a person who may not edit it would be refused.
-  const isLookOpen = delivery === undefined || live.mayEdit !== true || looks.length > 0 || isLooking(status);
+  const isLookOpen = delivery === undefined || live.mayEdit !== true || looks.length > 0;
   useEffect(() => {
     queueMicrotask(() => { looking.current?.follow({ paused, looking: isLookOpen }); });
   }, [page, paused, isLookOpen]);
@@ -402,6 +403,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
     queueMicrotask(() => { page?.follow(live); });
   }, [page, live]);
   useRound(marks, document.plain.round, live.other, mayType, String(exo.working));
+  const ofModel = useModelLines(session, mayType);
   const clearing = useClearing(mayType ? page : undefined, versions.undo !== null);
   useEffect(() => {
     queueMicrotask(() => { page?.allow(mayType); });
@@ -452,7 +454,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
             ended={(end) => { void pressing.overlap(() => { setSaid(whyNot(end)); return Promise.resolve(); }); }}>
             <ExoCircle exo={exo} shortens={activity?.kind === "shortens"} t={t} />
           </AskExo>
-          <StatusLine waits={waiting.some(({ kind }) => kind !== "look")} claiming={place.open === null || opening > 0} problem={live.problem} behind={behind} wrong={wrong}>{clearing.offer}</StatusLine>
+          <StatusLine waits={waiting.some(({ kind }) => kind !== "look")} claiming={place.open === null || opening > 0} problem={live.problem} behind={behind} wrong={wrong}>{clearing.offer || ofModel ? <>{clearing.offer}{ofModel}</> : null}</StatusLine>
         </div>
       </KeptLetters>
     </div>

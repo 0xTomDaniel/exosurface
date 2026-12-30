@@ -11,6 +11,7 @@ import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../contract.ts";
+import { SurfaceDocument } from "../document-contract.ts";
 import { startSession, turnsOf } from "../demo/estimate.ts";
 import { follow, inWord } from "../demo/report-follower.ts";
 import { type Script, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
@@ -24,6 +25,8 @@ import { taken } from "./taken.ts";
 
 const TOOLS = "tools.exosurface__surfaces__tools__";
 const CHANGE = `const { revision } = await ${TOOLS}read({}); await ${TOOLS}change({ revision, edits: [{ ref: "budget", old: "900", new: "900, 42 left" }] });`;
+/** The same for the act `answers`, which it names. */
+const changeFor = (answers: string) => CHANGE.replace("}] });", `}], answers: ${JSON.stringify(answers)} });`);
 const never = () => new Promise<never>(() => undefined);
 
 // One server, and a session of its own for each test.
@@ -359,7 +362,14 @@ void it("lets go of a session that is archived in Exo's turn, and once it is tak
   await setArchived(server, session, pi);
   await isLeftAlone();
   await setArchived(server, session, pi, false);
-  exo = ({ messages }) => (messages.at(-1)?.role === "user" ? { run: CHANGE } : { say: "" });
+  const left = ["one", "two"];
+  // Exo has the second at a step of the turn it goes on with, or in one of its own.
+  exo = ({ messages }) => {
+    const next = left.find((act) => messages.some((message) => wordsOf(message).includes(`{"act":"${act}"`)));
+    if (next === undefined) return { say: "" };
+    left.splice(left.indexOf(next), 1);
+    return { run: changeFor(next) };
+  };
   await press("two");
   const ends = () => ["one", "two"].map((cause) => storedAct(server.dataDir, session, cause)?.["end"]);
   await eventually("both ends", () => ends().every((end) => typeof end === "string"));
@@ -404,7 +414,8 @@ for (const kind of ["press", "comment"] as const) {
     await killForGood(() => !isWatched());
     await open.hears("both ends, and nothing at work", ({ causes }) => causes.map(inWord).join() === "failed: broke,failed: broke");
     // Pi Roam still has "two" waiting, and gives it to Exo in one turn with the next act.
-    exo = ({ messages }) => (messages.at(-1)?.role === "user" ? { run: CHANGE } : { say: "" });
+    const answers = kind === "press" ? CHANGE : `await ${TOOLS}reply({ thread: "t", text: "42 are left." }); ${CHANGE}`;
+    exo = ({ messages }) => (messages.at(-1)?.role === "user" ? { run: answers } : { say: "" });
     await asks("three", { thread: "t" });
     const isDone = (cause: string) => open.hears(`${cause} done`, ({ causes }) => causes.some((one) => one.cause === cause && inWord(one) === "done"));
     await isDone("three");
@@ -421,6 +432,10 @@ for (const kind of ["press", "comment"] as const) {
     assert.match(again, /<surface-act>\{"act":"three"/, "in one turn");
     assert.match(again, /<surface-over>\{"acts":\["two"\],"say":"[^"]*Do nothing for them/);
     if (kind === "press") return; // Both were the same button, and are cleared.
+    const answered = await (await (await server.client(ann, context)).get(SurfaceDocument, { session }, context)).responses({ ref: "budget" }, context);
+    assert.ok(answered.ok, JSON.stringify(answered));
+    assert.deepEqual(answered.responses.map(({ cause, comments }) => [cause, comments.map(({ text }) => text)]), [["three", ["42 are left."]]], "the reply is for the one that is open");
+    exo = ({ messages }) => (messages.at(-1)?.role === "user" ? { run: CHANGE } : { say: "" });
     await press("four");
     await isDone("four");
     await letGo();
@@ -444,7 +459,7 @@ void it("tells a pick that waits behind a turn that is let go as failed too, and
   assert.deepEqual((await page.read()).blocks.find(({ ref }) => ref === "meal")?.value["picked"], ["fish"]);
 });
 
-void it("takes a change that names no act for the first of two open ones in its turn, and tells Exo of none that is over", async () => {
+void it("refuses a change that names no act while several of its turn are open, with each of them, takes it for the one Exo then names, and tells Exo of none that is over", async () => {
   const one = Promise.withResolvers<undefined>();
   exo = () => one.promise.then(() => ({ say: "" }));
   await press("one");
@@ -452,14 +467,24 @@ void it("takes a change that names no act for the first of two open ones in its 
   await press("two");
   await press("three");
   await accepted("three");
-  exo = ({ messages }) => (messages.at(-1)?.role === "user" ? { run: CHANGE } : { say: "" });
+  const refusals: string[] = [];
+  exo = ({ messages }) => {
+    const last = messages.at(-1);
+    if (last?.role === "user") return { run: CHANGE };
+    const words = last === undefined ? "" : wordsOf(last);
+    if (!words.includes("Nothing was changed")) return { say: "" };
+    refusals.push(words);
+    return { run: changeFor("two") };
+  };
   one.resolve(undefined);
   const ends = () => ["one", "two", "three"].map((cause) => storedAct(server.dataDir, session, cause)?.["end"]);
   await eventually("every end", () => ends().every((end) => typeof end === "string"));
   await letGo();
   assert.deepEqual(ends(), ["nothingToAdd", "done", "nothingToAdd"]);
   assert.equal(await budget(), "Budget: 900, 42 left");
-  assert.equal(requests().length, 3, "both in one turn");
+  assert.equal(refusals.length, 1);
+  assert.match(refusals[0] ?? "", /"two\\*" \(press, go\), \\*"three\\*" \(press, go\)/);
+  assert.equal(requests().length, 4, "both in one turn");
   assert.doesNotMatch(turns().join("\n"), /surface-over/);
 });
 

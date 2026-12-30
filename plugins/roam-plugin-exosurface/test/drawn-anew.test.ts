@@ -204,8 +204,9 @@ void it("letters typed while the page is away in a line that is not begun yet, b
   for (const [one, letters] of people) {
     await until("both see it", async () => same((await drawn(one)).slice(above.length), all), async () => JSON.stringify((await drawn(one)).slice(above.length)));
     assert.match(await one.caret(), new RegExp(`: ${letters}\\|$`));
-    await one.typeEach("!");
   }
+  // Only now: hers may be on his page at once.
+  for (const [one] of people) await one.typeEach("!");
   await areSaved(surface, [...before, "from another", "abc!", "def!"]);
   const { blocks } = await surface.exo.read();
   assert.ok((await surface.exo.act(...blocks.slice(-3).map(({ ref }) => ({ do: "remove" as const, ref })))).ok);

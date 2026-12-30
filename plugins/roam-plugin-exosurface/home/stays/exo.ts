@@ -1,28 +1,37 @@
 // What Exo is refused on an Exo surface and a Home, on the session's worker: to archive, move or remove anything, and to change
-// more of a session's settings than its name. Pi Roam gives these tools with the right to write, and no switch for them. The hook
+// more of a session's settings than its name, and its own model and thinking. Pi Roam gives these tools with the right to write, and no switch for them. The hook
 // sees each call Exo is offered before it runs, those from inside code mode and a subagent's too. The server says whether the
 // session is one (`KeptFromExo`).
 import { agentTool, type Context, type SessionId, withAbortSignal, Workspace } from "@earendil-works/pi-roam/v1";
-import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { McpServerKind } from "@earendil-works/pi-roam/v1/mcp";
+import { ModelProvider } from "@earendil-works/pi-roam/v1/providers";
+import { SessionDefaultsKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { chord, defineExtension, type Extension, hook, ToolTask } from "@earendil-works/pi-roam/v1/worker";
+import { SurfaceToolsKind } from "../../contract.ts";
 import { surfacesPlugin } from "../../plugin.ts";
 import { KeptFromExo } from "./contract.ts";
 
 const ENDS: ReadonlySet<string> = new Set([agentTool(SessionWorkspace.name, "archive"), agentTool(Workspace.name, "archive"), agentTool(Workspace.name, "move"), agentTool(Workspace.name, "remove")]);
 const CONFIGURE = agentTool(SessionWorkspace.name, "configure");
-/** What of `configure` passes: which session, its name, and who shares it, for which Pi Roam asks for Admin. A field that is not here is refused. */
+/** What of `configure` passes: which session, its name, and who shares it, for which Pi Roam asks for Admin; of its own session the model and thinking too. A field that is not here is refused. */
 const PASSES: ReadonlySet<string> = new Set(["session", "name", "shared"]);
+const OWN: ReadonlySet<string> = new Set(["model", "thinking"]);
+/** Pi Roam's own ways to what Exo sets by a tool of ours (settings/): refused there for want of Admin, Exo would give up. */
+const BY_OURS: ReadonlySet<string> = new Set([ModelProvider.name, McpServerKind.name, SessionDefaultsKind.name].flatMap((kind) => [agentTool(kind, "make"), agentTool(kind, "config"), agentTool(kind, "configure")]));
 
 const KEPT = "Nothing was archived, moved or removed: Exo does none of these from an Exo surface, and a person can, from its row's menu in Pi Roam, though nobody archives or deletes a Home.";
-const SET = "Nothing was changed: of an Exo surface's settings Exo changes only the name, and a person can choose its model, folder and view in Pi Roam.";
+const SET = "Nothing was changed: of an Exo surface's settings Exo changes only the name and, of its own, the model and thinking. A person can choose the rest in Pi Roam.";
+const USE = `Nothing was done this way, but you may do it: call ${agentTool(SurfaceToolsKind.name, "settings")}({ do: "look" }) first.`;
 const UNKNOWN = "Nothing was done: Pi Roam does not say now whether this is an Exo surface, so try again later, or a person can do it in Pi Roam.";
 /** The longest a call waits for the server's answer. */
 const ANSWER_MS = 2_000;
 
 /** Why Exo may not make this call on a surface; undefined when it may. */
-function refusal(tool: string, asked: Readonly<Record<string, unknown>>): string | undefined {
+function refusal(tool: string, asked: Readonly<Record<string, unknown>>, own: SessionId): string | undefined {
   if (ENDS.has(tool)) return KEPT;
-  return tool === CONFIGURE && Object.entries(asked).some(([field, value]) => value !== undefined && !PASSES.has(field)) ? SET : undefined;
+  if (BY_OURS.has(tool)) return USE;
+  const isOwn = asked["session"] === undefined || asked["session"] === own;
+  return tool === CONFIGURE && Object.entries(asked).some(([field, value]) => value !== undefined && !PASSES.has(field) && !(isOwn && OWN.has(field))) ? SET : undefined;
 }
 
 /** Whether `session` is an Exo surface or a Home, as the server knows it; it throws when the server does not say so in time. */
@@ -35,7 +44,7 @@ export const keptFromExo = (session: () => SessionId): Extension =>
     hooks: [
       hook(ToolTask, {
         beforeTool: async (call, _api, context) => {
-          const why = refusal(call.name, call.arguments);
+          const why = refusal(call.name, call.arguments, session());
           if (why === undefined) return undefined;
           try {
             return (await isSurface(session(), context)) ? { block: why } : undefined;

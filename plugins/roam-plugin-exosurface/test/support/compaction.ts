@@ -28,7 +28,7 @@ export const LONG = "plan ".repeat(20_000);
 
 /** The model of these tests. It answers a turn as `answers` says, and sums a conversation up as SUMMARY. */
 export async function countingModel() {
-  let next: readonly Answer[] = [];
+  let next: readonly (Answer | Promise<Answer>)[] = [];
   const summed: ModelRequest[] = [];
   const model = await scriptedModel(
     () => {
@@ -46,7 +46,7 @@ export async function countingModel() {
     /** The requests to sum a conversation up. */
     summed: summed as readonly ModelRequest[],
     /** What it answers to the next requests of a turn, in order; after them "Noted." */
-    answers: (...answers: readonly Answer[]) => { next = answers; },
+    answers: (...answers: readonly (Answer | Promise<Answer>)[]) => { next = answers; },
   };
 }
 export type CountingModel = Awaited<ReturnType<typeof countingModel>>;
@@ -85,7 +85,9 @@ interface Entry {
 export interface Talk {
   readonly session: SessionId;
   /** Says `words` to Exo and waits until its turn and any compaction beside it are over. Gives the turn's requests and what was to be summed up meanwhile. */
-  say(words: string, ...answers: readonly Answer[]): Promise<{ readonly requests: readonly ModelRequest[]; readonly summed: readonly ModelRequest[] }>;
+  say(words: string, ...answers: readonly (Answer | Promise<Answer>)[]): Promise<{ readonly requests: readonly ModelRequest[]; readonly summed: readonly ModelRequest[] }>;
+  /** Says `words` while Exo is at work: they wait behind its turn. */
+  behind(words: string): Promise<void>;
   /** Every entry of the conversation, oldest first: its history. */
   history(): Promise<readonly Entry[]>;
   /** The compaction entries among them. */
@@ -154,6 +156,7 @@ export async function longTalk(server: TestServer, who: PagePerson, model: Count
       }, within("the end of Exo's turn", context));
       return { requests: model.requests.slice(turns), summed: model.summed.slice(sums) };
     },
+    behind: async (words) => { await main.submit({ parts: [words], whenBusy: "followUp", requestId: uuidv7() }, context); },
     history,
     compactions: async () => (await history()).filter(({ kind }) => kind === "pi.compaction"),
     choose,

@@ -91,11 +91,11 @@ const [CHEAPER, FOR_LESS] = ["Can this be cheaper?", "Yes, with one night less."
 const replying: Script = ({ messages }) => {
   const sent = messages.slice(messages.findLastIndex(({ role }) => role !== "user") + 1).map(wordsOf);
   const runs = sent.flatMap((words) => {
-    const act = dataIn(words, "surface-act") as { readonly ref: string; readonly thread: string } | null;
+    const act = dataIn(words, "surface-act") as { readonly act: string; readonly ref: string; readonly thread: string } | null;
     if (act === null) return [];
     const forLess = actIn(words.replace(/<surface-thread>.*?<\/surface-thread>/s, "")).includes(CHEAPER);
     const reply = `await tools.${TOOLS}__reply({ thread: "${act.thread}", text: "${forLess ? FOR_LESS : `Exo's answer about ${act.ref}`}" });`;
-    return forLess ? [`{ const { revision } = await tools.${TOOLS}__read({}); await tools.${TOOLS}__change({ revision, edits: [{ ref: "${act.ref}", old: "600", new: "500" }] }); }`, reply] : [reply];
+    return forLess ? [`{ const { revision } = await tools.${TOOLS}__read({}); await tools.${TOOLS}__change({ revision, edits: [{ ref: "${act.ref}", old: "600", new: "500" }], answers: "${act.act}" }); }`, reply] : [reply];
   });
   return runs.length === 0 ? { say: "" } : { run: runs.join("\n") };
 };
