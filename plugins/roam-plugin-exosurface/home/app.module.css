@@ -51,6 +51,18 @@
   font-weight: 600;
 }
 
+/* A surface's row and its menu. */
+.line {
+  display: flex;
+  align-items: center;
+}
+
+.line > .row {
+  flex: 1;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
 .icon {
   display: inline-flex;
 }
