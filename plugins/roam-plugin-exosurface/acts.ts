@@ -493,9 +493,10 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           const cause = (await openOf(causes, ctx))[0]?.cause ?? first;
           const told = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, { cursors, dispatches, threads, turns }, now) => {
             if (cause !== undefined) await dispatches.stillOn(tx, session, cause);
-            // It answers the comments that Exo has of its own thread, whichever act of the turn is open first, and is for the first without an answer.
+            // It answers the comments that Exo has of its own thread, whichever act of the turn is open first, and is for the first open one without an answer.
             const its = (await Promise.all((causes ?? []).map(async (one) => ((await dispatches.actOf(tx, session, one))?.act.thread === thread ? [one] : [])))).flat();
-            const answers = (await turns.unanswered(tx, session, round, its, (one) => dispatches.actOf(tx, session, one)))[0] ?? its.at(-1) ?? cause;
+            const open = (await dispatches.openOf(tx, session, its)).map((act) => act.cause);
+            const answers = (await turns.unanswered(tx, session, round, open, (one) => dispatches.actOf(tx, session, one)))[0] ?? open.at(-1) ?? cause;
             const taken = await threads.take(tx, session, { do: "reply", id, at: Date.now(), author: { kind: "exo", session }, thread, message: id, text }, now, madeFor(answers, round));
             if (!taken.ok) throw invalid("args", taken.say);
             await turns.answered(tx, session, round, its);

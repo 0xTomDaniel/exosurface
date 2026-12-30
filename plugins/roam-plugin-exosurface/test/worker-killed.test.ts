@@ -11,6 +11,7 @@ import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../contract.ts";
+import { SurfaceDocument } from "../document-contract.ts";
 import { startSession, turnsOf } from "../demo/estimate.ts";
 import { follow, inWord } from "../demo/report-follower.ts";
 import { type Script, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
@@ -413,7 +414,8 @@ for (const kind of ["press", "comment"] as const) {
     await killForGood(() => !isWatched());
     await open.hears("both ends, and nothing at work", ({ causes }) => causes.map(inWord).join() === "failed: broke,failed: broke");
     // Pi Roam still has "two" waiting, and gives it to Exo in one turn with the next act.
-    exo = ({ messages }) => (messages.at(-1)?.role === "user" ? { run: CHANGE } : { say: "" });
+    const answers = kind === "press" ? CHANGE : `await ${TOOLS}reply({ thread: "t", text: "42 are left." }); ${CHANGE}`;
+    exo = ({ messages }) => (messages.at(-1)?.role === "user" ? { run: answers } : { say: "" });
     await asks("three", { thread: "t" });
     const isDone = (cause: string) => open.hears(`${cause} done`, ({ causes }) => causes.some((one) => one.cause === cause && inWord(one) === "done"));
     await isDone("three");
@@ -430,6 +432,10 @@ for (const kind of ["press", "comment"] as const) {
     assert.match(again, /<surface-act>\{"act":"three"/, "in one turn");
     assert.match(again, /<surface-over>\{"acts":\["two"\],"say":"[^"]*Do nothing for them/);
     if (kind === "press") return; // Both were the same button, and are cleared.
+    const answered = await (await (await server.client(ann, context)).get(SurfaceDocument, { session }, context)).responses({ ref: "budget" }, context);
+    assert.ok(answered.ok, JSON.stringify(answered));
+    assert.deepEqual(answered.responses.map(({ cause, comments }) => [cause, comments.map(({ text }) => text)]), [["three", ["42 are left."]]], "the reply is for the one that is open");
+    exo = ({ messages }) => (messages.at(-1)?.role === "user" ? { run: CHANGE } : { say: "" });
     await press("four");
     await isDone("four");
     await letGo();
