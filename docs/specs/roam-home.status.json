@@ -102,8 +102,8 @@
     "acceptance-name": {
       "status": "built",
       "pr": 612,
-      "record": "20261230T202248Z-02ee8d28",
-      "commit": "79cc36870d6693e5892012fba35a4c7b5c6f7b39",
+      "record": "20261230T215520Z-9992e0e4",
+      "commit": "eb7da0063306de17dae84faa348aebf33e085603",
       "tests": [
         "plugins/roam-plugin-exosurface/test/title-in-app.test.ts",
         "plugins/roam-plugin-exosurface/test/naming.test.ts"
