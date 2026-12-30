@@ -103,9 +103,13 @@ export function openDragger({ box, scroller, frames, blocks, newRef, move }: Dra
         // The browser makes a click of it where the pointer is let go, which after Escape is later.
         const over = new AbortController();
         addEventListener("click", (click) => { click.stopPropagation(); }, { capture: true, signal: over.signal });
-        const isOver = () => { setTimeout(() => { over.abort(); }); };
-        if (!isDown) isOver();
-        else for (const name of ["pointerup", "pointercancel", "pointerdown"]) addEventListener(name, isOver, { capture: true, signal: over.signal });
+        const isUp = () => {
+          setTimeout(() => { over.abort(); });
+          // That click comes before the next press or key, whose own click is the person's. The timer may come later than that.
+          for (const name of ["pointerdown", "keydown"]) addEventListener(name, () => { over.abort(); }, { capture: true, signal: over.signal });
+        };
+        if (!isDown) isUp();
+        else for (const name of ["pointerup", "pointercancel"] as const) addEventListener(name, (up) => { if (up.pointerId === pointerId) isUp(); }, { capture: true, signal: over.signal });
       };
       drag = { end, look: false };
       addEventListener("pointermove", (moved) => {
