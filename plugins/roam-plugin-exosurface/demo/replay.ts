@@ -21,7 +21,9 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { THINKING_LEVELS } from "@earendil-works/pi-roam/v1/harness";
 import { owner, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs, SurfaceReport } from "../contract.ts";
+import { SurfaceDocument } from "../document-contract.ts";
 import { LEFT_OUT } from "../test/lean-server.ts";
+import { storedAct } from "../test/stored.ts";
 import { opened } from "../test/support.ts";
 import { SurfaceThreads } from "../surface-threads-contract.ts";
 import { chooseModel } from "../test/support/roam-window.ts";
@@ -105,6 +107,31 @@ async function played(called: string, { surface, acts, checks, zone }: Case, doo
         while (door.stopped === undefined && !isOver()) await sleep(100);
         if (door.stopped !== undefined) throw new Error(door.stopped);
       }, undefined, ACT_MS);
+      const document = await host.get(SurfaceDocument, params, context);
+      const actOf = (cause: string) => storedAct(server.dataDir, page.session, cause);
+      /** Until Exo changed the surface for the act before, or ended it without. */
+      const changed = () => limited(`Exo to change the surface for ${called}`, async () => {
+        const isSo = (act = actOf(open.at(-1) ?? "")) => Boolean(act?.["changed"]) || typeof act?.["endedAt"] === "number";
+        while (door.stopped === undefined && !isSo()) await sleep(50);
+        if (door.stopped !== undefined) throw new Error(door.stopped);
+      }, undefined, ACT_MS);
+      const ended: Done["acts"][number][] = [];
+      /** Keeps how the acts since the last look ended, and what Exo did for each. */
+      const look = async () => {
+        const news = open.slice(ended.length);
+        const round = await document.round(context);
+        if (!round.ok) throw new Error("Exo's round cannot be read");
+        const { responses, ...whole } = round;
+        for (const cause of news) {
+          const { ask, on } = acts[open.indexOf(cause)] ?? {};
+          const near = on === undefined ? undefined : await document.responses({ ref: on }, context);
+          const end = actOf(cause)?.["end"];
+          // The round names the acts it was for only when they were several.
+          const response = [...(responses ?? []), ...(near?.ok === true ? near.responses : [])].find((one) => one.cause === cause) ?? (news.length === 1 && end === "done" ? whole : undefined);
+          ended.push({ cause, ask: ask ?? "", end: typeof end === "string" ? end : null, response: response ?? null });
+        }
+        json("acts.json", ended);
+      };
       const earlier: Done["earlier"][number][] = [];
       const sent: Door["exchanges"][number][] = [];
       const keep = () => {
@@ -112,12 +139,14 @@ async function played(called: string, { surface, acts, checks, zone }: Case, doo
         json("requests.json", [...sent, ...door.exchanges]);
       };
       for (const [at, { after, ask, on, about }] of acts.entries()) {
-        try { await (after === "rest" ? rest() : sleep(after)); } finally { if (at > 0) keep(); }
+        try { await (after === "rest" ? rest() : after === "changed" ? changed() : sleep(after)); } finally { if (at > 0) keep(); }
         if (at > 0) {
           const { blocks } = await page.exo.read();
           earlier.push(blocks);
           json(`after-${String(at)}.json`, blocks);
-          await picture(`after-${String(at)}`);
+          // The pictures take longer than Exo may still be at it.
+          if (after !== "changed") await picture(`after-${String(at)}`);
+          if (after === "rest") await look();
           sent.push(...door.exchanges);
         }
         door.ask(called);
@@ -132,10 +161,11 @@ async function played(called: string, { surface, acts, checks, zone }: Case, doo
       try { await rest(); } finally { keep(); }
       const { blocks } = await page.exo.read();
       json("after.json", blocks);
+      await look();
       await picture("after");
       const { messages } = await host.get(SurfaceThreads, params, context);
       json("threads.json", messages.value);
-      const found = checks({ blocks, earlier, said: messages.value.filter(({ author }) => author.kind === "exo").map(({ block, text }) => ({ on: block, text })) });
+      const found = checks({ blocks, earlier, acts: ended, exchanges: [...sent, ...door.exchanges], said: messages.value.filter(({ author }) => author.kind === "exo").map(({ block, text }) => ({ on: block, text })) });
       json("checks.json", found);
       return found;
     } finally {
