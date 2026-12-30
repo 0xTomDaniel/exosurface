@@ -265,6 +265,9 @@ export function dispatchesOf(self: RowStore) {
     }
     return over;
   };
+  /** The sessions with an act on its way to Pi Roam just now. */
+  const underWay = new Set<SessionId>();
+  const isOver = (tx: Tx, { session, cause }: Dispatch) => tx.get(rows, { session, cause }).then((row) => row?.endedAt !== undefined);
   const sending = self.job(Sending, {
     run: async ({ session }, ctx) => {
       for (;;) {
@@ -274,9 +277,13 @@ export function dispatchesOf(self: RowStore) {
         const over = await self.tx((tx) => overBefore(tx, row), ctx);
         const asked = over.length === 0 ? row : { ...row, text: withData(row.text, "surface-over", { acts: over, say: OVER }) };
         const areOver = async (causes: readonly CauseId[]) => (await self.tx((tx) => openOf(tx, session, causes), ctx)).length === 0;
-        const passed = await unlessDying(runtime.value, session, (own, wakes) => passOn(runtime.value, asked, isBehind ? areOver : undefined, wakes, own), ctx);
+        underWay.add(session);
+        const passed = await unlessDying(runtime.value, session, (own, wakes) => passOn(runtime.value, asked, isBehind ? areOver : undefined, wakes, own), () => self.tx((tx) => isOver(tx, row), ctx), ctx)
+          .finally(() => { underWay.delete(session); });
+        if (passed === "over") continue;
         if (passed.dropped === undefined) await firstWords(row, ctx);
         await self.tx(async (tx) => {
+          if (await isOver(tx, row)) return;
           tx.update(rows, { session, cause: row.cause }, { waiting: false, ...passed });
           const { dropped } = passed;
           if (dropped !== undefined) await end(tx, session, [row], () => dropped);
@@ -357,6 +364,19 @@ export function dispatchesOf(self: RowStore) {
     /** Has Exo go on with what it was at when nobody watched its session, as after it was archived and taken back. */
     goOn: async (tx: Tx, session: SessionId): Promise<void> => {
       if ((await accepted(tx, session)).length > 0) tx.start(watching, { session }, { key: session });
+    },
+    /**
+     * Ends every act of the session that has no end yet as one that broke, those that wait to be passed on too: they start
+     * nothing any more, and the person can ask again. One on its way to Pi Roam is called back, which is waited for.
+     */
+    stopAll: async (session: SessionId, ctx: Context): Promise<void> => {
+      await self.tx(async (tx) => {
+        const open = (await listed(tx, session)).filter(({ endedAt }) => endedAt === undefined);
+        if (open.length === 0) return;
+        await end(tx, session, open, () => "broke");
+        for (const { cause } of open) tx.update(rows, { session, cause }, { waiting: false });
+      }, ctx);
+      while (underWay.has(session)) await sleep(SETTLES, ctx);
     },
     /** Those of a turn's acts that are not over, in the order Exo got them. */
     openOf,
@@ -454,6 +474,7 @@ async function passOn(
         until((await root.get(Right, { session: row.session, person: row.person })).given, (access) => access !== "no answer", root), ctx);
       if (given === "no") return { dropped: "noAccess" };
       wakes(); // Not before: nobody without the right starts a worker.
+      await runtime.host.root(async (root) => { await (await root.get(ExoConversation, { session: row.session })).free({}, root); }, ctx);
       if (areOver) await stopLeft(runtime, row.session, areOver, ctx);
       // Wakes the session's worker as the stop does, so it stays behind `wakes`, which counts its deaths.
       if (row.repeats !== undefined) await takeBack(runtime, row.session, { cause: row.cause, acts: [...row.repeats] }, ctx);
@@ -511,6 +532,7 @@ const STARTS = 3;
 /** How often the deaths counted so far are looked at. It decides how soon they tell, not how many are seen (`deathsOf`). */
 const LOOK_EVERY = 250;
 const ASK_EVERY = 1_000;
+const SETTLES = 20;
 /** How long a held worker may be gone in one go before the session is let go: Pi Roam lets one that died often rest up to 10 min, and never starts one again whose start threw. */
 const LONGEST_GONE = 90_000;
 
@@ -550,17 +572,21 @@ function deathsOf({ host, runner }: Pick<ServerRuntime, "host" | "runner">, sess
   return { count: () => deaths, isGone: () => goneSince !== undefined && performance.now() - goneSince > LONGEST_GONE };
 }
 
-/** Passes an act on, and gives up at the fourth death of the session's worker since it `wakes` it, or once that is gone for too long, as in one turn that is let go: held, it would be started again for ever. */
+/** Passes an act on, until it `isOver` meanwhile, and gives up at the fourth death of the session's worker since it `wakes` it, or once that is gone for too long, as in one turn that is let go: held, it would be started again for ever. */
 async function unlessDying(
   runtime: Pick<ServerRuntime, "host" | "runner">,
   session: SessionId,
   pass: (ctx: Context, wakes: () => void) => ReturnType<typeof passOn>,
+  isOver: () => Promise<boolean>,
   ctx: Context,
-): ReturnType<typeof passOn> {
+): Promise<Awaited<ReturnType<typeof passOn>> | "over"> {
   const { context, cancel } = withCancel(ctx);
   let deaths: ReturnType<typeof deathsOf> | undefined;
-  const dying = async (): ReturnType<typeof passOn> => {
-    while (!deaths?.isGone() && (deaths?.count() ?? 0) <= STARTS) await sleep(LOOK_EVERY, context);
+  const dying = async (): ReturnType<typeof unlessDying> => {
+    while (!deaths?.isGone() && (deaths?.count() ?? 0) <= STARTS) {
+      await sleep(LOOK_EVERY, context);
+      if (await isOver()) return "over";
+    }
     return { dropped: "notStarted" };
   };
   try {

@@ -10,16 +10,19 @@
 // The record goes when the surface is gone, restored by whomever, or archived anew by somebody else.
 //
 // "Now" is always `epochNow`, the clock of Pi Roam's own stamp.
-// For a later ticket (#777): what a restored surface must still know, that nothing unfinished goes on by itself, is another
-// step after `restoring`, with the record kept.
-import { BACKGROUND_CONTEXT, bool, type Context, EpochMs, epochNow, epochPlus, eq, forbidden, invalid, isChordError, lit, method, NO_TIME, nul, obj, PersonId, PI_WORKSPACE, queries, query, reportError, SessionId, sleep, type Static, str, type Tx, union, uuidv7, withTicks, Workspace, WorkspaceId } from "@earendil-works/pi-roam/v1";
+// What Exo was at stays stopped after Restore (#777). Its acts end as the surface goes to Trash (`StoppedActs`). Pi Roam's own
+// turn and queue can only be stopped once a worker runs again, so a row in `Stops`, saved with the week's begin, has that worker
+// do so first (`worker.ts`). It is a table of its own, as it outlives the record: that goes with the restore, by whomever.
+import { BACKGROUND_CONTEXT, bool, type Context, EpochMs, epochNow, epochPlus, eq, forbidden, invalid, isChordError, lit, method, NO_TIME, nul, nullable, obj, PersonId, PI_WORKSPACE, queries, query, reportError, SessionId, sleep, type Static, str, type Tx, union, uuidv7, withTicks, Workspace, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { surfacesPlugin } from "../../plugin.ts";
 import type { ServerCtx, ServerHost } from "../../server-host.ts";
 import { PlaceStore } from "../store.ts";
 import { archivedRow, assertNoHome, assertSession, rootOf, type Standing, standing } from "./ask.ts";
+import { ExoConversation } from "../../contract.ts";
 import { TRASH_MS } from "./contract.ts";
 import { messages } from "./messages.ts";
+import { StoppedActs } from "./stopped-acts.ts";
 
 /** The longest between two looks: a machine that slept, or whose clock was set, is noticed by then. */
 const LOOK_MS = 60 * 60 * 1000;
@@ -27,6 +30,10 @@ const LOOK_MS = 60 * 60 * 1000;
 const AGAIN_MS = 1000;
 /** An archive this long after `began` or later is not the one a stopped Delete asked for. */
 const ARCHIVE_MS = 10_000;
+
+/** The longest a worker that is ending is waited for, and how often it is looked at. */
+const WORKER_MS = 10_000;
+const READ_MS = 50;
 
 type Step = "begun" | "inForce" | "restoring" | "ending";
 const COLUMNS = {
@@ -50,6 +57,8 @@ const COLUMNS = {
 const Deletions = surfacesPlugin.table("trash", { version: 1, columns: COLUMNS, key: ["session"], indexes: { by_person: ["person", "session"] } });
 const Deletion = obj(COLUMNS);
 type Deletion = Static<typeof Deletion>;
+/** The surfaces whose worker has still to stop what Exo was at before `deletion`. */
+const Stops = surfacesPlugin.table("trash-stops", { version: 1, columns: { session: SessionId, deletion: str() }, key: ["session"] });
 
 const Purge = surfacesPlugin.job("purge", { version: 1, args: obj({ session: SessionId, deletion: str() }), result: obj({}), persist: { resume: "rerun" } });
 
@@ -64,6 +73,9 @@ export const TrashStore = surfacesPlugin.local("trash-store", {
     restore: method(obj({ person: PersonId, session: SessionId, deletion: str() }), union([lit("restored"), lit("over")])),
     /** Looks at each deletion of `person` now. */
     look: method(obj({ person: PersonId }), nul()),
+    /** What `TrashedWork` tells. */
+    due: method(obj({ session: SessionId }), nullable(str())),
+    stopped: method(obj({ session: SessionId, deletion: str() }), bool()),
     /** The surface is gone for good: keeps nothing of it. */
     forget: method(obj({ session: SessionId }), nul()),
   },
@@ -76,6 +88,7 @@ const reasonOf = (error: unknown) => (error instanceof Error ? error.message : S
 export function serveTrashStore(host: ServerHost): void {
   host.serve(TrashStore, (_params, self) => {
     const rows = self.table(Deletions);
+    const stops = self.table(Stops);
     const runtime = self.registry(ServerRuntime);
     const root = rootOf(() => runtime.value.host);
     const everyRow = () => query(Deletions);
@@ -130,6 +143,35 @@ export function serveTrashStore(host: ServerHost): void {
       }, ctx, person);
     };
 
+    /** Whether a worker ever kept anything of the session: else there is no turn and no queue to stop. */
+    const hadWorker = async (session: SessionId, ctx: Context) => {
+      const runner = await runtime.value.runner(ctx);
+      return runner === undefined || (await runner.stored(ctx)).includes(session);
+    };
+    const stopActs = (session: SessionId, ctx: Context) => root(async (asServer) => { await (await asServer.get(StoppedActs, {})).stop({ session }, asServer); }, ctx);
+    /** The week of `record` begins: what Exo was at is over from here on. */
+    const enforce = async (record: Deletion, stamp: EpochMs, until: EpochMs, ctx: Context) => {
+      const { session, deletion } = record;
+      // Archived already: no act comes after these.
+      await stopActs(session, ctx);
+      const isDue = await hadWorker(session, ctx);
+      return change(record, { step: "inForce", stamp, until }, ctx, (tx) => { if (isDue) tx.put(stops, { session, deletion }); });
+    };
+    /** Waits until no worker runs that was there before the archive: one that never saw it would go on as if nothing had been. */
+    const workerEnded = async (session: SessionId, ctx: Context) => {
+      for (const end = performance.now() + WORKER_MS; ; ) {
+        const status = (await runtime.value.runner(ctx))?.state()[session]?.status;
+        if (status !== "running" && status !== "stopping") return;
+        if (performance.now() > end) throw new Error("exosurface: Exo is still at work there");
+        await sleep(READ_MS, ctx);
+      }
+    };
+    const isDue = (session: SessionId, ctx: Context) => self.tx(async (tx) => (await tx.get(stops, { session })) !== undefined, ctx);
+    /** Has a worker stop what is due now, so that nothing shows Exo at work. Not waited for: any later start of one does it too. */
+    const stopSoon = (session: SessionId) => {
+      root(async (asServer) => { if (await isDue(session, asServer)) await (await asServer.get(ExoConversation, { session })).free({}, asServer); }, BACKGROUND_CONTEXT).catch(() => undefined);
+    };
+
     /**
      * Brings a deletion that stopped halfway to one of its ends, and drops one that ended otherwise; gives how the surface then
      * stands. `isOurs`: the archive found is known to be this Delete's. An error: nobody can tell now.
@@ -138,7 +180,7 @@ export function serveTrashStore(host: ServerHost): void {
       const now = await stands(record, ctx);
       if (record.step === "ending") return now;
       if (record.step === "begun" && typeof now === "object" && (isOurs || now.archivedAt < record.began + ARCHIVE_MS))
-        await change(record, { step: "inForce", stamp: now.archivedAt, until: epochPlus(now.archivedAt, TRASH_MS) }, ctx);
+        await enforce(record, now.archivedAt, epochPlus(now.archivedAt, TRASH_MS), ctx);
       else if (!isIts(now, record)) await endedOtherwise(record, now, ctx);
       else if (record.step === "restoring") return bringBack(record, ctx);
       return now;
@@ -147,6 +189,7 @@ export function serveTrashStore(host: ServerHost): void {
     const bringBack = async (record: Deletion, ctx: Context): Promise<"live"> => {
       if (!record.wasArchived) {
         try {
+          await workerEnded(record.session, ctx);
           await setArchived(record, false, ctx);
         } catch (error) {
           // Pi Roam may have done it all the same, and only its answer be lost.
@@ -157,6 +200,7 @@ export function serveTrashStore(host: ServerHost): void {
         }
       }
       await change(record, "drop", ctx);
+      if (!record.wasArchived) stopSoon(record.session);
       return "live";
     };
 
@@ -265,7 +309,13 @@ export function serveTrashStore(host: ServerHost): void {
           const record: Deletion = { session, deletion: uuidv7(), person, place: found.place, name: found.name, step: "begun", wasArchived: found.stamp !== NO_TIME, began, stamp: NO_TIME, until: NO_TIME, held: "" };
           if (record.wasArchived) {
             const until = epochPlus(began, TRASH_MS);
-            await self.tx((tx) => { tx.put(rows, { ...record, step: "inForce", stamp: found.stamp, until }); return Promise.resolve(null); }, ctx);
+            await stopActs(session, ctx);
+            const isDue = await hadWorker(session, ctx);
+            await self.tx((tx) => {
+              tx.put(rows, { ...record, step: "inForce", stamp: found.stamp, until });
+              if (isDue) tx.put(stops, { session, deletion: record.deletion });
+              return Promise.resolve(null);
+            }, ctx);
             return { deletion: record.deletion, until };
           }
           await self.tx((tx) => { tx.put(rows, record); return Promise.resolve(null); }, ctx);
@@ -295,9 +345,17 @@ export function serveTrashStore(host: ServerHost): void {
         for (const record of await everyOne(ctx)) if (record.person === person) await lookAt(record.session, ctx);
         return null;
       },
+      due: ({ session }, ctx) => self.tx(async (tx) => (await tx.get(stops, { session }))?.deletion ?? null, ctx),
+      stopped: ({ session, deletion }, ctx) =>
+        self.tx(async (tx) => {
+          if ((await tx.get(rows, { session })) !== undefined) return false;
+          if ((await tx.get(stops, { session }))?.deletion === deletion) tx.delete(stops, { session });
+          return true;
+        }, ctx),
       forget: ({ session }, ctx) =>
         self.tx((tx) => {
           tx.delete(rows, { session });
+          tx.delete(stops, { session });
           return Promise.resolve(null);
         }, ctx),
     };

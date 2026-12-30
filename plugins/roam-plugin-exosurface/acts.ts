@@ -20,6 +20,8 @@ import { openPagesOf } from "./open-page.ts";
 import { pausesOf } from "./pause.ts";
 import type { ServerHost, ServerTx } from "./server-host.ts";
 import { SAYS } from "./report.ts";
+import { WayBack } from "./way-back/server.ts";
+import { StoppedActs } from "./home/trash/stopped-acts.ts";
 import { servePlace } from "./surface-place.ts";
 import { type CallersSave, Elsewhere, type RowsSelf, type SaveNow } from "./surface-store.ts";
 import { serveSurfaces, type StillOpen, type SurfaceEdit, type Surfaces } from "./surfaces.ts";
@@ -74,12 +76,20 @@ const lastOf = (edits: readonly SurfaceEdit[]) => editedBy(edits.filter((edit) =
 export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
   /** The running store's, for what is kept outside a save of it. */
   let cursors: ReturnType<typeof cursorsOf> | undefined;
+  let dispatches: ReturnType<typeof dispatchesOf> | undefined;
   const surfaces = serveSurfaces(host, (self) => {
     const rows = rowsOf(self);
-    ({ cursors } = rows);
+    ({ cursors, dispatches } = rows);
     return rows;
   }, stillOpen);
   servePlace(host, surfaces);
+  host.serve(StoppedActs, () => ({
+    stop: async ({ session }, ctx) => {
+      await dispatches?.stopAll(session, ctx);
+      await (await ctx.get(WayBack, {})).stop({ session }, ctx);
+      return null;
+    },
+  }));
   serveThreads(host, surfaces, stillOpen);
   host.serve(
     SurfaceActs,

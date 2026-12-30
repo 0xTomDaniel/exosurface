@@ -47,6 +47,8 @@ export const WayBack = surfacesPlugin.local("way-back", {
     failed: method(obj({ session: SessionId, failure: Failure }), bool()),
     silence: method(obj({ session: SessionId, round: int(), task: int(), is: bool() }), nul()),
     goOn: method(obj({ session: SessionId, task: int() }), bool()),
+    /** Lets no turn of the surface go on that had not yet gone on: what Exo was at is stopped. */
+    stop: method(obj({ session: SessionId }), nul()),
     hide: method(obj({ session: SessionId, id: str() }), nul()),
     /** Settles each row that a server which stopped left open. */
     takeUp: method(obj({}), nul()),
@@ -195,6 +197,10 @@ export function serveWayBack(host: ServerHost): void {
         }, ctx)));
         return null;
       },
+      stop: ({ session }, ctx) => self.tx(async (tx) => {
+        for await (const { id, what } of tx.rows(rows, query(Lines).where((row) => eq(row.session, session)))) if (what.do === "wentOn" && what.went === undefined) tx.update(rows, { session, id }, { what: { ...what, went: false } });
+        return null;
+      }, ctx),
       hide: ({ session, id }, ctx) => self.tx(async (tx) => {
         if ((await tx.get(rows, { session, id })) !== undefined) tx.update(rows, { session, id }, { shown: false });
         return null;

@@ -314,6 +314,13 @@ export class RoamWindow {
     await this.enter();
   }
 
+  /** Opens what is said on the line `line` of the surface in view, with the mouse. */
+  async openComments(line: string): Promise<void> {
+    const button = `[aria-label=${JSON.stringify(`Comments on ${line}`)}]`;
+    await this.#shows(`document.querySelector(${JSON.stringify(button)})?.checkVisibility() === true`);
+    await this.browser.click(button);
+  }
+
   /** Presses Enter. */
   async enter(): Promise<void> {
     for (const type of ["keyDown", "keyUp"]) await this.browser.call("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });

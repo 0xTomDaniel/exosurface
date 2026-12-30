@@ -12,6 +12,7 @@ import { owner, type PagePerson, type TestServer, thingsStore, within } from "@e
 import { asleep, laidOut, modelsFile, PRESSED } from "../demo/saved-surface.ts";
 import { type ScriptedModel, scriptedModel } from "../demo/scripted-model.ts";
 import { MyHome } from "../home/contract.ts";
+import { Trash } from "../home/trash/contract.ts";
 import { startServer } from "./start-server.ts";
 import { areArchived, DONE, exoTries, GOES_ON, REFUSED, running, runsWhatIsSaid, saidTo } from "./support/exo-tries.ts";
 import { send } from "./support/naming.ts";
@@ -78,6 +79,21 @@ void it("#670: a subagent Exo makes is refused the same", async () => {
   const by = (code: string) => `return await tools.pi__subagents__tools__spawn({ name: "helper", task: ${JSON.stringify(running(code))}, once: true });`;
   assert.deepEqual(await exoTries({ server, model }, tom, surface, { by }), REFUSED);
   assert.deepEqual(await areArchived(server, surface), [false]);
+});
+
+void it("roam-home#acceptance-trash-exo: Exo brings no surface back from Trash, nor does a subagent of its, and reads that a person can", async () => {
+  const [surface, other] = [await surfaceIn(place, "Asked"), await surfaceIn(place, "Deleted")];
+  const trash = await (await server.client(tom, context)).get(Trash, {}, context);
+  await trash.delete({ session: other }, context);
+  const by = (code: string) => `return await tools.pi__subagents__tools__spawn({ name: "restorer", task: ${JSON.stringify(running(code))}, once: true });`;
+  for (const how of [{}, { by }]) {
+    const told = await exoTries({ server, model }, tom, surface, { other, ...how });
+    assert.equal(told["another's restore"], REFUSED["another's restore"]);
+    assert.match(told["another's restore"] ?? "", /Only a person can: .* from Trash/u);
+  }
+  assert.deepEqual(await areArchived(server, other), [true]);
+  assert.deepEqual((await until(trash.surfaces, () => true, within("what is in Trash", context))).map(({ session }) => session), [other]);
+  trash.release();
 });
 
 void it("#670: a session that is no surface stays as Pi Roam has it", async () => {
