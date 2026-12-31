@@ -1,7 +1,7 @@
 // Homes that stay, on the server: the thing in each Home (`keep.ts`), our switch, and its lock in `pi.json`.
 import { setTimeout as sleep } from "node:timers/promises";
-import { allow, awaitWithContext, bool, constant, type Context, contribute, deny, FilePolicy, nullable, reportError, type SessionId, type Watchable, withAbortSignal, Workspace, type WorkspaceId, type Writable } from "@earendil-works/pi-roam/v1";
-import { type ServerConfig, ServerRuntime, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { allow, awaitWithContext, bool, constant, type Context, contribute, deny, FilePolicy, nullable, reportError, type SessionId, until, type Watchable, withAbortSignal, Workspace, type WorkspaceId, type Writable } from "@earendil-works/pi-roam/v1";
+import { callerKey, Gives, type ServerConfig, ServerRuntime, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { surfacesPlugin } from "../../plugin.ts";
 import type { ServerCtx, ServerHost } from "../../server-host.ts";
 import { StoreObject } from "../../surface-store.ts";
@@ -57,10 +57,23 @@ function serveKeptFromExo(host: ServerHost): void {
     KeptFromExo,
     ({ session }, _principal, _admitted, self) => {
       const held = { info: self.get(Workspace, { workspace: session }).info, places: self.get(PlaceStore, {}).places, heads: self.get(StoreObject, {}).heads };
-      return { isKept: (_args, ctx) => isExos(held, session, ctx) };
+      return {
+        isKept: (_args, ctx) => isExos(held, session, ctx),
+        // Cast: an id that is no session's has no Home either.
+        isHome: async ({ named }, ctx) => {
+          const { items } = await held.places.withHome.page({ home: named as SessionId }, 1, ctx);
+          return items.length > 0 && (await isIn(session, named as SessionId, ctx));
+        },
+      };
     },
     { admit: ({ session }, principal) => constant(principal.kind === "worker" && principal.session === session ? allow({}) : deny("exosurface: only the session's own Exo asks this")) },
   );
+}
+
+/** Whether Exo in `session` has any role on `named`. With none, Pi Roam refuses its rename there, as of any id it may not see. */
+async function isIn(session: SessionId, named: SessionId, ctx: ServerCtx): Promise<boolean> {
+  const { answers } = await ctx.get(Gives, { workspace: named, callerKey: callerKey({ kind: "worker", session }) });
+  return Object.hasOwn(await until(answers, () => true, ctx), named);
 }
 
 /** Whether `session` is a Home, a session directly inside a person's place, or one whose surface was ever written on. */

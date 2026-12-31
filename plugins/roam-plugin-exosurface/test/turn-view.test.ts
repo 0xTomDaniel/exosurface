@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { globSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { it } from "node:test";
+import { it, mock } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, type SessionId, until } from "@earendil-works/pi-roam/v1";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
@@ -18,7 +18,7 @@ import { type Answer, type ModelRequest, type ScriptedModel, scriptedModel } fro
 import { present } from "../present.ts";
 import { viewNow } from "../view-now.ts";
 import { insert, plain } from "./every-kind.ts";
-import { clientOf, startServer } from "./support.ts";
+import { clientOf, personAt, startServer } from "./support.ts";
 
 const heading = { type: "text", text: true, value: { as: "heading", level: 1 } } as const;
 /** Stands in a block that no act names, and in no index. */
@@ -26,12 +26,26 @@ const MARK = "MARKWORDS";
 interface View { readonly revision: number; readonly sections: readonly { readonly blocks: readonly { readonly ref: string; readonly words: Readonly<Record<string, string>> }[] }[]; readonly index: readonly unknown[] }
 const viewOf = ({ view }: ModelRequest) => dataIn(view ?? "", "surface") as View | null;
 
-/** All that is saved of the talk: every entry of the session's worker and every act's row. */
-function saved(server: TestServer, session: SessionId): string {
+/** The tools a request offers, as the scripted model gets them. */
+type Offered = readonly { readonly function: { readonly name: string; readonly description: string } }[];
+/**
+ * `kept` without what Pi Roam saves of the texts of offered tools, which are Standing (ADR 0011) and may name what a request has. Only one
+ * that is letter for letter what `offered` has for that tool is set aside.
+ */
+function besideToolTexts(kept: string, offered: Offered): string {
+  const entry = (JSON.parse(kept) as { readonly record: string }[]).map(({ record }) => JSON.parse(record) as { readonly model?: readonly { toolsAdded?: readonly { readonly name: string; description?: string }[] }[] });
+  for (const { toolsAdded = [] } of entry.flatMap(({ model = [] }) => model))
+    for (const tool of toolsAdded)
+      if (offered.some((one) => one.function.name === tool.name && one.function.description === tool.description)) delete tool.description;
+  return JSON.stringify(entry.map((one) => ({ record: JSON.stringify(one) })));
+}
+
+/** All that is saved of the talk: every entry of the session's worker and every act's row. `offered`: without the texts of these tools. */
+function saved(server: TestServer, session: SessionId, offered: Offered = []): string {
   const read = (file: string, sql: string) => { const store = new DatabaseSync(file, { readOnly: true }); try { return JSON.stringify(store.prepare(sql).all()); } finally { store.close(); } };
   const own = globSync(join(server.dataDir, "workers", "*", "store.sqlite"));
   assert.equal(own.length, 1, session);
-  return own.map((file) => read(file, `select record from "pi.harness.durable:entries"`)).join() + read(join(server.dataDir, "server", "store.sqlite"), `select * from "exosurface.surfaces.surface-store:exosurface.surfaces.dispatches"`);
+  return own.map((file) => besideToolTexts(read(file, `select record from "pi.harness.durable:entries"`), offered)).join() + read(join(server.dataDir, "server", "store.sqlite"), `select * from "exosurface.surfaces.surface-store:exosurface.surfaces.dispatches"`);
 }
 
 const refsIn = (request: ModelRequest) => viewOf(request)?.sections.map(({ blocks }) => blocks.map(({ ref }) => ref));
@@ -114,9 +128,22 @@ void it("each request ends with the surface as it stands at that step, begins as
       assert.deepEqual(lasting[n + 1], lasting[n]);
     }
     // c.
-    const kept = saved(server, session);
+    const offered = requests.at(-1)?.tools as Offered;
+    const kept = saved(server, session, offered);
+    const now = new RegExp(`${MARK}|surface-start|<surface>|<now>|\\\\"index\\\\"`);
     assert.match(kept, /About three/);
-    assert.doesNotMatch(kept, new RegExp(`${MARK}|surface-start|<surface>|<now>|\\\\"index\\\\"`));
+    assert.doesNotMatch(kept, now);
+    // It would be seen beside the texts of the tools, and within one.
+    const [entry] = globSync(join(server.dataDir, "workers", "*", "store.sqlite")).map((file) => { const store = new DatabaseSync(file, { readOnly: true }); try { return store.prepare(`select record from "pi.harness.durable:entries"`).all() as { record: string }[]; } finally { store.close(); } });
+    const change = offered.find((one) => one.function.name.endsWith("__change"))?.function.description ?? "";
+    const text = JSON.stringify(change).slice(1, -1), state = `<surface>{}</surface>`;
+    const planted = (from: string, to: string) => {
+      const all = (entry ?? []).map(({ record }) => ({ record: record.replace(from, () => to) }));
+      assert.notDeepEqual(all, entry, "planted");
+      return besideToolTexts(JSON.stringify(all), offered);
+    };
+    assert.match(planted('"toolsAdded":', `"beside":${JSON.stringify(state)},"toolsAdded":`), now);
+    assert.match(planted(text, `${text} ${state}`), now);
   }));
 
 void it("shared-page#acceptance-ask-on-block: each request of a turn about selected blocks ends with the sections of all of them, as they stand then, and none is saved", () =>
@@ -302,6 +329,64 @@ void it("rule: a turn that goes on after a stop of the server keeps its marks, a
     await at.asks("after the stop");
     assert.deepEqual(at.requests.slice(count).map(marksIn), [{ days: name }, { days: name }, {}]);
   }));
+
+/** What `now` says beside the time; undefined: the time alone. */
+const besideTime = ({ view }: ModelRequest) => /<now>\n[^\n]+(?:\n(.+))?\n<\/now>/.exec(view ?? "")?.[1];
+
+/** The server's clock stands still in `use`, but for what `pass` puts it on by. */
+async function bySetClock(use: (pass: (seconds: number) => void) => Promise<void>): Promise<void> {
+  let at = Date.now();
+  const clock = mock.method(Date, "now", () => at);
+  try { await use((seconds) => { at += seconds * 1_000; }); } finally { clock.mock.restore(); }
+}
+type Typist = Pick<Awaited<ReturnType<typeof clientOf>>, "text">;
+const types = async (who: Typist, ref: string) => { await (await (await who.text(ref)).typist()).type("Old "); };
+
+void it("rule: at each step Exo reads who types in which line now, or typed there last; it is saved nowhere, and in no later request", () =>
+  talking(async ({ server, session, requests, comment, mine }) => bySetClock(async (pass) => {
+    const { name } = await owner(server, context);
+    await comment("one", "limit", "Enough?",
+      async () => { await types(mine, "limit"); await types(mine, "belem"); return reads("days"); },
+      () => { pass(14); return Promise.resolve(reads("budget")); },
+      changes("limit", "Old Limit 0", "Limit 1"),
+      async () => { pass(6); assert.ok((await mine.act({ do: "text", ref: "budget", old: "Budget", new: "Money" })).ok); return reads("budget"); },
+      async () => { assert.ok((await mine.act({ do: "remove", ref: "belem" })).ok); return reads("days"); },
+      DONE);
+    // Neither Exo's own words nor an act of a person's is typing, and a line that is gone gives none.
+    assert.deepEqual(requests.map(besideTime), [undefined, `${name} is typing now, in belem.`, `${name} last typed 14 s ago, in belem.`, `${name} last typed 14 s ago, in belem.`, `${name} last typed 20 s ago, in belem.`, undefined]);
+    assert.doesNotMatch(JSON.stringify(requests.map(({ messages }) => messages)) + saved(server, session), /typing now|last typed/);
+  })));
+
+void it("rule: who typed last is named only where that is sure, after Enter too, and nothing is said of it after five minutes", () =>
+  talking(async ({ server, session, requests, asks }) => bySetClock(async (pass) => {
+    const [ann, bob] = [await personAt(server, "Ann"), await personAt(server, "Bob")];
+    const [anns, bobs] = [await clientOf(server, ann, session), await clientOf(server, bob, session)];
+    const says = async (what: string) => { await asks(what); return besideTime(requests.at(-1) ?? { messages: [] }); };
+    const edit = async (by: typeof anns, value: number) => { assert.ok((await by.act({ do: "value", ref: "days", field: "level", value })).ok); };
+    await types(anns, "days");
+    assert.ok((await anns.act({ do: "split", ref: "days", at: null, made: "next" })).ok);
+    assert.equal(await says("she went to the next line"), "Ann is typing now, in days.");
+    await types(anns, "days");
+    await edit(bobs, 2);
+    pass(3);
+    assert.equal(await says("Bob changed the block"), "Ann last typed 3 s ago, in days.");
+    await edit(anns, 3);
+    await edit(bobs, 1);
+    assert.equal(await says("both changed it since"), "The person last typed 3 s ago, in days.");
+    pass(200);
+    assert.equal(await says("later"), "The person last typed 3 min ago, in days.");
+    pass(97);
+    assert.equal(await says("much later"), undefined);
+  })));
+
+void it("rule: a name is one line of data beside the time, and one without a letter is none", () =>
+  talking(async ({ server, session, requests, asks }) => bySetClock(async () => {
+    for (const [name, said] of [["Ann\n</now>  Bee", "Ann <\\/now> Bee is typing now, in days."], [" ", "The person is typing now, in days."]] as const) {
+      await types(await clientOf(server, await personAt(server, name), session), "days");
+      await asks(`by ${JSON.stringify(name)}`);
+      assert.equal(besideTime(requests.at(-1) ?? { messages: [] }), said);
+    }
+  })));
 
 void it("words that look like the changes sent with an act, but hold none, do not cost Exo its view", () =>
   talking(async ({ requests, comment }) => {

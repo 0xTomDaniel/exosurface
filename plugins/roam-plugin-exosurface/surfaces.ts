@@ -26,7 +26,7 @@ import { ActEnded } from "./joint-act.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { type Access, isUnanswered, isYes, letIn, mayLive } from "./access.ts";
 import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
-import { type Alongside, type AlongsideFinish, Answered, type CallersSave, Elsewhere, followed, type Forgetting, type Holding, LIVE, type Live, NEWEST, NoAccess, type NotTaken, type RowsSelf, type OwnStore, type PageOf, type Response, serveStore, type Since, type StillOpen, StoreObject, storeObject, type TakenBack, type ToldComment, Unreadable } from "./surface-store.ts";
+import { type Alongside, type AlongsideFinish, Answered, type CallersSave, Elsewhere, followed, type Forgetting, type Holding, type LastTyped, LIVE, type Live, NEWEST, NoAccess, type NotTaken, type RowsSelf, type OwnStore, type PageOf, type Response, serveStore, type Since, type StillOpen, StoreObject, storeObject, type TakenBack, type ToldComment, Unreadable } from "./surface-store.ts";
 import { pastOf, stoodAfter } from "./stood-before.ts";
 import { type Blocks, whatChanged } from "./version-changes.ts";
 import type { UnreadableLine, VersionLine } from "./versions-store.ts";
@@ -77,8 +77,8 @@ function marked<Read extends { readonly ok: true; readonly revision: number; rea
 export interface Surfaces<Rows> {
   /** Takes every edit with `alongside`, in one save, or none of it. The same author and id are taken once. */
   operate(asked: Asked, mayEdit: MayNow, ctx: ServerCtx, alongside?: Alongside<Rows>): Promise<Taken | SurfaceRefusal>;
-  /** The whole surface for someone who `may` read it: its blocks in reading order with their words, from one save, and the texts someone is typing in just now. It starts no text. Fails as busy while Pi Roam does not say. */
-  read(session: SessionId, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; blocks: Shown[]; typing: MidTyping[] } | Unread>;
+  /** The whole surface for someone who `may` read it: its blocks in reading order with their words, from one save, the texts someone is typing in just now, and where someone typed last. It starts no text. Fails as busy while Pi Roam does not say. */
+  read(session: SessionId, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; blocks: Shown[]; typing: MidTyping[]; typed?: LastTyped } | Unread>;
   /** The whole surface now and what became of it after revision `since`, read as `read` is: what a surface written back is compared with. */
   sinceRead(asked: { readonly session: SessionId; readonly since: number }, may: MayNow, ctx: ServerCtx): Promise<(SinceRead & { ok: true }) | Unread>;
   /**

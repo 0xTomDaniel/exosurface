@@ -485,7 +485,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           if (!now.ok) throw invalid("args", now.reason);
           const { about, changed, others } = found.value;
           const refs = changed === undefined ? about : workedIn(now.blocks, about, changed);
-          return { view: asData(starting((letters) => startPart(now, refs, letters, others.map((one) => ({ ...one, at: whenOf(one.at) }))))) };
+          return { view: asData(starting((letters) => startPart(now, refs, letters, others.map((one) => ({ ...one, at: whenOf(one.at) }))))), ...(now.typed && { typed: now.typed }) };
         },
         said: async ({ words, held, before = Infinity }, ctx) => {
           // It saves nothing: a save sees the comments and the surface at one moment, and asks for the right before and after.

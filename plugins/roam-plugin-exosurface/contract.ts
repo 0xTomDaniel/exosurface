@@ -196,6 +196,9 @@ const VersionLine = union([obj({ id: str(), revision: int(), unreadable: lit(tru
   did: nullable(obj({ did: oneOf("added", "changed", "removed", "moved", "ticked", "unticked"), many: int({ min: 1 }), words: nullable(str()) })),
   for: nullable(obj({ kind: oneOf("edit", "comment", "request", "choice", "press"), name: str(), words: nullable(str()) })),
 })]);
+/** `typed`: where a person typed last, `ago` milliseconds, or types now; no `by` where it is not sure who. */
+export const Viewed = obj({ view: str(), typed: opt(obj({ ref: str(), by: opt(str()), ago: int(), isNow: bool() })) });
+export type Viewed = Static<typeof Viewed>;
 /** Which of Exo's comments: those from before the time `before` that have at least `held` of `words`. */
 export const SaidAsked = obj({ words: str(), held: int({ min: 1 }), before: opt(int()) });
 export type SaidAsked = Static<typeof SaidAsked>;
@@ -252,7 +255,7 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
     read: method(Look, Reading),
     search: method(Search, Found),
     /** What stands on the surface now, as JSON, for the turn `round` of these acts (`starting` of exo-form.ts): the section Exo works in, else those the acts are about, whole, all of them while it works in one of several, and the index of all, with who else changed what after `since`, when Exo last answered in the turn before. It says nothing of where Exo reads. */
-    view: method(obj({ round: int(), since: opt(int()), causes: arr(str<CauseId>()) }), obj({ view: str() })),
+    view: method(obj({ round: int(), since: opt(int()), causes: arr(str<CauseId>()) }), Viewed),
     /** What Exo wrote in comments and replies with these words and is not taken back, for the rest of its search (said.ts). It says nothing of where Exo reads. */
     said: method(SaidAsked, SaidByExo),
     /** Who answered each of these requests of this session's Exo, in their order; null for one that is not its own, has no answer or is gone. */
