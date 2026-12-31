@@ -1,17 +1,21 @@
 // #833: a surface made before there was any model gets one at its first request, and never another over the one it has. At the calls
 // a page makes, on Pi Roam's offline test server with real session workers; only the models are scripted.
 import assert from "node:assert/strict";
+import { type EventEmitter, once } from "node:events";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, type SessionId, sessionOf, until, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, idOf, type SessionId, sessionOf, ThingsList, until, withTicks, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { makeThing, makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
-import { FIRST_DEFAULTS, SessionDefaultsKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { AgentKind, FIRST_DEFAULTS, SessionDefaultsKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { firstOffered } from "@earendil-works/pi-roam/v1/web/providers";
 import { words } from "../demo/report-follower.ts";
 import { Place } from "../home/contract.ts";
+import { limited } from "../demo/limits.ts";
+import { SETTLES, type Settling } from "./settling-server.ts";
+import { pluginsWith } from "./start-server.ts";
 import { providerOf } from "./support/compaction.ts";
 import { clientOf } from "./support.ts";
 import { chooseModel } from "./support/roam-window.ts";
@@ -106,5 +110,48 @@ void it("of two providers with several models a surface takes the one, with the 
     assert.deepEqual(many.server.errors, []);
   } finally {
     await many.close();
+  }
+});
+
+void it("a model that is chosen while a surface is getting its first stays and answers, also when the server stops just then", async () => {
+  const held = await twoModels({ isChosen: false, folder: await pluginsWith({ "server.ts": "./test/settling-server.ts" }) });
+  try {
+    const choice: ModelChoice = { provider: await providerOf(held.server, "start"), model: "start" as ModelChoice["model"], thinking: "low" };
+    for (const stops of [false, true]) {
+      const surface = await held.surfaceOn(null);
+      const settles = once(process as EventEmitter, SETTLES) as Promise<[Settling]>;
+      await surface.ask("a");
+      // Its row, which names the first model offered, is kept, and nothing is chosen yet.
+      const [{ goOn }] = await limited("the row", () => settles, undefined, 30_000);
+      await (await held.server.client(held.tom, context)).root(async (ctx) => {
+        const { list } = await ctx.get(ThingsList, { workspace: surface.session, kind: AgentKind.name, from: "" });
+        const [row] = (await until(list, ({ rows }) => rows.length > 0, ctx)).rows;
+        const thing = row && idOf(AgentKind, row);
+        assert.ok(thing);
+        await withTicks(await ctx.get(AgentKind.contract, { workspace: surface.session, thing }), "configure")?.setModel({ model: choice }, ctx);
+      }, context);
+      if (stops) await held.restart();
+      goOn();
+      assert.equal(words(await surface.ends("a")).at(-1), "nothingToAdd");
+      await surface.ask("b");
+      await surface.ends("b");
+      assert.deepEqual([surface.asked(), surface.thinking(), await surface.told()], [["start", "start"], ["low", "low"], []], stops ? "after a stop" : "at once");
+    }
+  } finally {
+    await held.close();
+  }
+});
+
+void it("a surface whose first model then fails goes on with the start model, and says so", async () => {
+  const own = await twoModels();
+  try {
+    const surface = await own.surfaceOn(null);
+    own.answers["other"] = [{ refuse: "No such model." }];
+    await surface.ask("a");
+    assert.deepEqual(words(await surface.ends("a")), ["nothingToAdd"]);
+    assert.deepEqual([surface.asked(), await surface.told()], [["other", "start"], [{ why: "failed", from: "other", to: "start" }]]);
+    assert.deepEqual(own.server.errors, []);
+  } finally {
+    await own.close();
   }
 });

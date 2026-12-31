@@ -123,7 +123,8 @@ export function serveWayBack(host: ServerHost): void {
     }, ctx);
     const drop = (session: SessionId, { task }: Went, ctx: ServerCtx) => self.tx((tx) => { tx.delete(rows, { session, id: `model ${String(task)}` }); return Promise.resolve(); }, ctx);
     /** Settles the row `what` by how its request stands, from wherever it was left. A surface's model is chosen only for a turn that can go on now. */
-    const settle = async (session: SessionId, what: Went, server: ServerCtx): Promise<boolean> => {
+    const settle = async (session: SessionId, kept: Went, server: ServerCtx): Promise<boolean> => {
+      let what = kept;
       const conversation = await server.get(ExoConversation, { session });
       const { is } = await conversation.standing({ task: what.task }, server);
       if (is === "running" || is === "over") {
@@ -133,7 +134,11 @@ export function serveWayBack(host: ServerHost): void {
       }
       if (is === "failed") {
         const exo = await agentOf(session, server);
-        if (!isDeepStrictEqual(exo.model, what.to)) await exo.choose(what.to);
+        if (what.from === "" && exo.model !== null) {
+          // It had none when the row was kept, and somebody chose one since: that one stays.
+          what = { ...what, to: exo.model };
+          await put(session, what, false, server);
+        } else if (!isDeepStrictEqual(exo.model, what.to)) await exo.choose(what.to);
       }
       // `wentOn`: sent on by a server that stopped before it could say so here.
       const went = is === "wentOn" || (await conversation.wentOn({ task: what.task, model: what.to }, server)).went;
