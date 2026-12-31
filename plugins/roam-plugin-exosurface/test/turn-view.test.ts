@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { globSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { it } from "node:test";
+import { it, mock } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, type SessionId, until } from "@earendil-works/pi-roam/v1";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
@@ -18,7 +18,7 @@ import { type Answer, type ModelRequest, type ScriptedModel, scriptedModel } fro
 import { present } from "../present.ts";
 import { viewNow } from "../view-now.ts";
 import { insert, plain } from "./every-kind.ts";
-import { clientOf, startServer } from "./support.ts";
+import { clientOf, personAt, startServer } from "./support.ts";
 
 const heading = { type: "text", text: true, value: { as: "heading", level: 1 } } as const;
 /** Stands in a block that no act names, and in no index. */
@@ -301,6 +301,55 @@ void it("rule: a turn that goes on after a stop of the server keeps its marks, a
     free();
     await at.asks("after the stop");
     assert.deepEqual(at.requests.slice(count).map(marksIn), [{ days: name }, { days: name }, {}]);
+  }));
+
+/** What `now` says beside the time; undefined: the time alone. */
+const besideTime = ({ view }: ModelRequest) => /<now>\n[^\n]+(?:\n(.+))?\n<\/now>/.exec(view ?? "")?.[1];
+
+void it("rule: at each step Exo reads who types in which line now, or typed there last; it is saved nowhere, and in no later request", () =>
+  talking(async ({ server, session, requests, comment, mine }) => {
+    const { name } = await owner(server, context);
+    const typed = async (ref: string) => { await (await (await mine.text(ref)).typist()).type("Old "); };
+    await comment("one", "limit", "Enough?",
+      async () => { await typed("limit"); await typed("belem"); return reads("days"); },
+      async () => { await sleep(2_100); return reads("budget"); },
+      changes("limit", "Old Limit 0", "Limit 1"),
+      async () => { assert.ok((await mine.act({ do: "text", ref: "budget", old: "Budget", new: "Money" })).ok); return reads("budget"); },
+      async () => { assert.ok((await mine.act({ do: "remove", ref: "belem" })).ok); return reads("days"); },
+      DONE);
+    const said = requests.map(besideTime);
+    assert.deepEqual([said[0], said[1], said[5]], [undefined, `${name} is typing now, in belem.`, undefined], "before anyone typed, as they type, and with the line gone");
+    // Neither Exo's own words nor an act of a person's is typing.
+    for (const now of said.slice(2, 5)) assert.match(now ?? "", new RegExp(`^${name} last typed [2-9] s ago, in belem\\.$`));
+    assert.doesNotMatch(JSON.stringify(requests.map(({ messages }) => messages)) + saved(server, session), /typing now|last typed/);
+  }));
+
+void it("rule: who typed last is named only where that is sure, after Enter too, and nothing is said of it after five minutes", () =>
+  talking(async ({ server, session, requests, asks }) => {
+    const [ann, bob] = [await personAt(server, "Ann"), await personAt(server, "Bob")];
+    const [anns, bobs] = [await clientOf(server, ann, session), await clientOf(server, bob, session)];
+    const says = async (what: string) => { await asks(what); return besideTime(requests.at(-1) ?? { messages: [] }); };
+    const edit = async (by: typeof anns, value: number) => { assert.ok((await by.act({ do: "value", ref: "days", field: "level", value })).ok); };
+    await (await (await anns.text("days")).typist()).type("Old ");
+    assert.ok((await anns.act({ do: "split", ref: "days", at: null, made: "next" })).ok);
+    assert.equal(await says("she went to the next line"), "Ann is typing now, in days.");
+    await (await (await anns.text("days")).typist()).type("Our ");
+    await edit(bobs, 2);
+    assert.match(await says("Bob changed the block") ?? "", /^Ann (is typing now|last typed \d s ago), in days\.$/);
+    await edit(anns, 3);
+    await edit(bobs, 1);
+    assert.match(await says("both changed it since") ?? "", /^The person (is typing now|last typed \d s ago), in days\.$/);
+    const now = Date.now.bind(Date);
+    let ahead = 0;
+    const clock = mock.method(Date, "now", () => now() + ahead);
+    try {
+      ahead = 200_000;
+      assert.equal(await says("later"), "The person last typed 3 min ago, in days.");
+      ahead = 300_000;
+      assert.equal(await says("much later"), undefined);
+    } finally {
+      clock.mock.restore();
+    }
   }));
 
 void it("words that look like the changes sent with an act, but hold none, do not cost Exo its view", () =>

@@ -2,7 +2,7 @@
 // ../view-now.ts. The one place that knows how it is written.
 
 /** All of the view, behind the words before it, if any. */
-const VIEW = /The state now, [^\n]*\n<now>\n[^\n]*\n<\/now>\n<surface>\n.*?\n<\/surface>/s;
+const VIEW = /The state now, [^\n]*\n<now>\n[^\n]*(?:\n[^\n]+)?\n<\/now>\n<surface>\n.*?\n<\/surface>/s;
 
 /** What Exo is given of the surface at a request. */
 interface Viewed {
