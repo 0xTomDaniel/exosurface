@@ -11,7 +11,7 @@ import { type Script, type ScriptedModel, wordsOf } from "../../demo/scripted-mo
 import { send } from "./naming.ts";
 
 const KEPT = "Tool call blocked: Nothing was archived, restored, moved or removed: Exo does none of these from an Exo surface. Only a person can: from the menu of its row, or from Trash or Pi Roam's Archive once it is there. Nobody archives or deletes a Home.";
-const SET = "Tool call blocked: Nothing was changed: of an Exo surface's settings Exo changes only the name and, of its own, the model and thinking. A person can choose the rest in Pi Roam.";
+const SET = "Tool call blocked: Nothing was changed: of an Exo surface's settings Exo changes only the name and, of its own, the model and thinking. A person can choose the rest in Pi Roam. A Home keeps its name.";
 export const DONE = "went through";
 /** What Exo is told of each call it may not make on a surface. */
 export const REFUSED = { "its own archive": KEPT, "another's archive": KEPT, "another's restore": KEPT, "another's move": KEPT, "another's removal": KEPT, model: DONE, thinking: DONE, folder: SET, view: SET, "folder with a name": SET };

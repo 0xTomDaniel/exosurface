@@ -9,7 +9,7 @@ import { BACKGROUND_CONTEXT as context, type PiRoamPrincipal, type SessionId, ty
 import { owner, person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { HomeKeeperKind, HomesStayKind } from "../home/stays/contract.ts";
 import { areArchived, exoTries, REFUSED as EXO_REFUSED, runsWhatIsSaid } from "../test/support/exo-tries.ts";
-import { agentWithAdmin, archive, ITS_LINES, ITS_VALUES, livesIn, lockIs, makeSession, moving, placeAndSession, putItinerary, remove, RoamWindow, setModel, setStartApp, startRoam, thingOf } from "../test/support/roam-window.ts";
+import { agentWithAdmin, archive, inside, ITS_LINES, ITS_VALUES, livesIn, lockIs, makeSession, moving, placeAndSession, putItinerary, remove, RoamWindow, setModel, setStartApp, startRoam, thingOf } from "../test/support/roam-window.ts";
 import { requireChromium } from "./chromium.ts";
 import { closing, limited, runDemo } from "./limits.ts";
 import { picture } from "./picture.ts";
@@ -22,6 +22,10 @@ const ACTS = ["remove", "archive"] as const;
 /** What is saved on Mia's Home: what Exo drew, and the tick she took off. */
 const WORK = { lines: ITS_LINES, values: { ...ITS_VALUES, Tickets: false } };
 const SAID = { remove: "deletes", archive: "archives" };
+
+/** Exo's script to name a Home, by both of Pi Roam's ways. */
+const renames = (home: SessionId) => `await each("Home's name", () => tools[S + "configure"]({ session: "${home}", name: "By Exo" }));
+await each("Home's name, the other way", () => tools[W + "rename"]({ workspace: "${home}", name: "By Exo" }));`;
 
 const step = <T>(window: RoamWindow | undefined, what: string, work: () => Promise<T>): Promise<T> => limited(what, work, window, STEP_MS);
 const workspaceOf = (session: SessionId) => session as string as WorkspaceId;
@@ -107,11 +111,12 @@ async function homeStays(server: TestServer, model: ScriptedModel): Promise<Test
   await his.open(first.address); // Pi Roam's own view of Plan would keep its worker up, and so hide that Exo is at rest.
   for (const [where, its, other] of [["Home", session, plan], ["Plan", plan, session]] as const) {
     console.log(`Exo itself, asked by Mia on ${where}, with the tools it has there, from a script of its own:`);
-    const told = await step(hers, `Exo to try on ${where}`, () => exoTries({ server, model }, mia, its, { other }));
+    const told = await step(hers, `Exo to try on ${where}`, () => exoTries({ server, model }, mia, its, { other, more: renames(session) }));
     for (const [what, why] of Object.entries(told)) console.log(`  ${what}: ${why}`);
-    assert.deepEqual(told, EXO_REFUSED);
+    assert.deepEqual(told, { ...EXO_REFUSED, "Home's name": EXO_REFUSED.folder, "Home's name, the other way": EXO_REFUSED.folder });
     assert.deepEqual(await areArchived(server, session, plan), [false, false]);
-    console.log("  ok: neither Home nor Plan is archived or gone once Exo's turn is over");
+    assert.equal(await inside(server, mia, home, (held) => Promise.resolve(held.info.value.name)), "Home");
+    console.log("  ok: neither Home nor Plan is archived or gone once Exo's turn is over, and Home is still named so");
   }
   await sameHome(hers);
 

@@ -57,7 +57,14 @@ function serveKeptFromExo(host: ServerHost): void {
     KeptFromExo,
     ({ session }, _principal, _admitted, self) => {
       const held = { info: self.get(Workspace, { workspace: session }).info, places: self.get(PlaceStore, {}).places, heads: self.get(StoreObject, {}).heads };
-      return { isKept: (_args, ctx) => isExos(held, session, ctx) };
+      return {
+        isKept: (_args, ctx) => isExos(held, session, ctx),
+        // Cast: an id that is no session's has no Home either.
+        isHome: async ({ named }, ctx) => {
+          const { items } = await held.places.withHome.page({ home: named as SessionId }, 1, ctx);
+          return items.length > 0;
+        },
+      };
     },
     { admit: ({ session }, principal) => constant(principal.kind === "worker" && principal.session === session ? allow({}) : deny("exosurface: only the session's own Exo asks this")) },
   );

@@ -21,6 +21,8 @@ import { archive, childrenOf, copyStoppingBefore, inside, makeSession, moving, p
 const UNKNOWN = "Tool call blocked: Nothing was done: Pi Roam does not say now whether this is an Exo surface, so try again later, or a person can do it in Pi Roam.";
 /** What Exo is told on a surface when it goes on after what it was refused. */
 const ALL = { ...REFUSED, name: DONE, "a line": DONE };
+/** What Exo is told when it names a Home. */
+const NAMED = REFUSED.folder;
 const workspaceOf = (session: SessionId) => session as string as WorkspaceId;
 
 let server: TestServer;
@@ -70,7 +72,8 @@ void it("#670: Exo is refused the same on a Home, also one moved out of its plac
   assert.equal(await nameOf(written), "Written", "a name that came with a folder is not set");
   assert.deepEqual(await exoTries({ server, model }, tom, home), REFUSED);
   await movedOut(home);
-  assert.deepEqual(await exoTries({ server, model }, tom, home, { more: GOES_ON }), ALL);
+  assert.deepEqual(await exoTries({ server, model }, tom, home, { more: GOES_ON }), { ...ALL, name: NAMED });
+  assert.equal(await nameOf(home), "Home");
   assert.deepEqual(await areArchived(server, written, home), [false, false]);
 });
 
@@ -94,6 +97,47 @@ void it("roam-home#acceptance-trash-exo: Exo brings no surface back from Trash, 
   assert.deepEqual(await areArchived(server, other), [true]);
   assert.deepEqual((await until(trash.surfaces, () => true, within("what is in Trash", context))).map(({ session }) => session), [other]);
   trash.release();
+});
+
+void it("#804: a Home keeps its name whoever's Exo renames it, by both ways and from wherever, a subagent too, and reads why; any other surface it renames by both", async () => {
+  const [surface, other] = [await surfaceIn(place, "Names"), await surfaceIn(place, "Named")];
+  const plain = await surfaceIn(pi, "Coding");
+  const by = { kind: "person", person: tom.person } as const;
+  const things = await thingsStore(server.host, context);
+  for (const session of [surface, plain, home]) await things.setRole({ workspace: pi, party: { kind: "agent", session }, role: "admin", source: by, by }, context);
+  /** Exo in `from` gives each of these the name of the way it is asked to, one after the other. */
+  const names = (from: SessionId, how: Readonly<Record<string, string>>, wrap = (code: string) => code) => {
+    const id = Math.random().toString(36).slice(2, 10);
+    const calls = Object.entries(how).map(([what, call]) => `try { await tools.${call}; told[${JSON.stringify(what)}] = "${DONE}"; } catch (error) { told[${JSON.stringify(what)}] = error.message; }`);
+    return send(server, tom, from, "request", running(wrap(`const told = {}; ${calls.join(" ")} return "TOLD ${id} " + JSON.stringify(told);`)))
+      .then(() => saidTo(model, new RegExp(`TOLD ${id} (\\{.*\\})`)))
+      .then(async (told) => { await asleep(server, from); return JSON.parse(told) as Record<string, string>; });
+  };
+  const configure = (name: string, session?: SessionId) => `pi__sessions__session__configure(${JSON.stringify({ name, session })})`;
+  const rename = (name: string, workspace?: SessionId) => `pi__things__workspace__rename(${JSON.stringify({ name, workspace })})`;
+  const helped = (code: string) => `return await tools.pi__subagents__tools__spawn({ name: "namer", task: ${JSON.stringify(running(code))}, once: true });`;
+
+  const itself = { configure: configure("Theirs", home), rename: rename("Theirs", home) };
+  const told = {
+    "on the Home": await names(home, { configure: configure("Mine"), rename: rename("Mine"), "by its id": rename("Mine", home) }),
+    "its helper": await names(home, { rename: rename("Helped") }, helped),
+    "from a surface": await names(surface, itself),
+    "a helper there": await names(surface, itself, helped),
+    "from a coding session": await names(plain, itself),
+  };
+  const both = { configure: NAMED, rename: NAMED };
+  assert.deepEqual(told, { "on the Home": { ...both, "by its id": NAMED }, "its helper": { rename: NAMED }, "from a surface": both, "a helper there": both, "from a coding session": both });
+  assert.equal(await nameOf(home), "Home");
+
+  // The one that is named counts, not the one Exo is in: from the Home it names another.
+  assert.deepEqual(await names(home, { configure: configure("From Home", other) }), { configure: DONE });
+  assert.equal(await nameOf(other), "From Home");
+  assert.deepEqual(await names(home, { rename: rename("From Home again", other) }), { rename: DONE });
+  assert.equal(await nameOf(other), "From Home again");
+  assert.deepEqual(await names(surface, { configure: configure("By configure") }), { configure: DONE });
+  assert.equal(await nameOf(surface), "By configure");
+  assert.deepEqual(await names(surface, { rename: rename("By rename"), "another's": configure("Another's", other) }), { rename: DONE, "another's": DONE });
+  assert.deepEqual([await nameOf(surface), await nameOf(other)], ["By rename", "Another's"]);
 });
 
 void it("#670: a session that is no surface stays as Pi Roam has it", async () => {
@@ -127,8 +171,8 @@ void it("#670: a surface an older build saved is kept from Exo too, and again af
   }
 });
 
-void it("#670: while the server does not say whether it is a surface, Exo is refused, and reads that", async () => {
-  const copy = await copyStoppingBefore("home/stays/server.ts", "return found.some(");
+void it("#670, #804: while the server does not say whether it is a surface or a Home, Exo is refused, a rename of a Home too, and reads that", async () => {
+  const copy = await copyStoppingBefore("home/stays/server.ts", "return found.some(", "return items.length > 0;");
   const own = await scriptedModel(runsWhatIsSaid);
   const silent = await startRoam({ plugin: copy.dir });
   try {
@@ -136,10 +180,22 @@ void it("#670: while the server does not say whether it is a surface, Exo is ref
     await setModel(silent, who, own.baseUrl);
     const things = await thingsStore(silent.host, context);
     const session = await makeSession(things, things.pi, "Plain", who);
-    await send(silent, who, session, "request", running('try { await tools.pi__sessions__session__archive({}); return "TOLD went through."; } catch (error) { return "TOLD " + error.message; }'));
-    assert.equal(await saidTo(own, /TOLD (.*\.)/), UNKNOWN);
+    const itsHome = await (await silent.client(who, context)).root(async (ctx) => {
+      const opened = await (await ctx.get(MyHome, {})).open({}, ctx);
+      assert.ok(opened.kind === "open");
+      return opened.session;
+    }, context);
+    const calls = {
+      archive: "pi__sessions__session__archive({})",
+      configure: `pi__sessions__session__configure(${JSON.stringify({ name: "Theirs", session: itsHome })})`,
+      rename: `pi__things__workspace__rename(${JSON.stringify({ name: "Theirs", workspace: itsHome })})`,
+    };
+    const each = Object.entries(calls).map(([what, call]) => `try { await tools.${call}; told.${what} = "${DONE}"; } catch (error) { told.${what} = error.message; }`);
+    await send(silent, who, session, "request", running(`const told = {}; ${each.join(" ")} return "TOLD " + JSON.stringify(told);`));
+    assert.deepEqual(JSON.parse(await saidTo(own, /TOLD (\{.*\})/)), { archive: UNKNOWN, configure: UNKNOWN, rename: UNKNOWN });
     await asleep(silent, session);
     assert.deepEqual(await areArchived(silent, session), [false]);
+    assert.equal(await inside(silent, who, workspaceOf(itsHome), (held) => Promise.resolve(held.info.value.name)), "Home");
   } finally {
     copy.goOn();
     await silent.close(context);
