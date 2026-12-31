@@ -308,7 +308,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     writeField(field, words(ref, "value"));
     field.setAttribute("aria-label", withoutMarks(words(ref, "")));
   };
-  /** Lines and fields take letters once their text is open. `only`: nothing changed but the texts of that block. */
+  /** Lines and fields take letters once their text is open. `only`: nothing changed but the texts of that block; each other whose texts did needs a call of its own, or one without it. */
   const allow = (only?: Ref) => {
     draws(() => { drawing.allow({ line: (ref, slot = "") => mayType && typings.has(keyOf(ref, slot)), values: mayType }, only); });
     for (const ref of only === undefined ? fields.keys() : [only]) {

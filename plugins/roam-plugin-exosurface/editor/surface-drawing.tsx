@@ -82,7 +82,11 @@ export interface SurfaceDrawing {
   show(blocks: readonly SurfaceBlock[], beside?: readonly Beside[]): void;
   /** The words of one slot changed, and nothing else. */
   reworded(ref: Ref, slot: string): void;
-  /** What of the page can be changed; a button is pressed all the same. At first all of it. `slot`: of a row's cell. `only`: `line` says something else of that block alone. */
+  /**
+   * What of the page can be changed; a button is pressed all the same. At first all of it. `slot`: of a row's cell.
+   * `only`: `line` says something else of that block alone. Any other of which it does stays as it was, open to letters that go nowhere or shut, until a
+   * call names it or none. When `values` changed all follow, whatever `only` is.
+   */
   allow(changes: { readonly line: (ref: Ref, slot?: string) => boolean; readonly values: boolean }, only?: Ref): void;
   close(): void;
 }
