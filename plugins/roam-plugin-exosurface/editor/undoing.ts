@@ -136,6 +136,32 @@ export class Undoing {
       if (parts.length > 0) this.#add({ parts: parts.toSorted((one, other) => turn(one) - turn(other)), at: Date.now() });
     }
   }
+  /**
+   * `does` is one step, as with `together`, with an act in it that writes or takes the lines `refs`. `refused` is to be called when
+   * that act is refused and the page has the lines `back` as they were before: nothing of the step counts then, and in any
+   * other line what `does` typed is taken back. What the person typed in `refs` since is no step either; in other lines it is one.
+   */
+  trying<T>(refs: readonly Ref[], does: () => T): { readonly result: T; readonly refused: (back: ReadonlySet<Ref>) => void } {
+    const [was, redo, before] = [this.#lettersIn(refs), this.#redo, this.#undo.at(-1)];
+    const result = this.together(does);
+    const step = this.#undo.at(-1);
+    if (step === undefined || step === before) return { result, refused: () => undefined };
+    const own = [...step.parts];
+    const refused = (back: ReadonlySet<Ref>) => {
+      for (const [key, letters] of was) {
+        const known = back.has(placeOf(key).ref) ? this.#known.get(key) : undefined;
+        if (known) known.letters = [...letters];
+      }
+      for (const part of own.toReversed()) if (isTyped(part) && !refs.includes(part.place.ref)) this.#change(part.place, part.is, part.was);
+      // Not after the step itself: an undo of it may be under way, and has taken it out.
+      const since = this.#undo.slice(before === undefined ? 0 : this.#undo.indexOf(before) + 1);
+      for (const one of new Set([step, ...since])) one.parts = one.parts.filter((part) => !own.includes(part) && !(isTyped(part) && refs.includes(part.place.ref)));
+      this.#undo = this.#undo.filter(({ parts }) => parts.length > 0);
+      this.#goesOn = false;
+      if (this.#undo.at(-1) === before) this.#redo = redo;
+    };
+    return { result, refused };
+  }
   #add(step: Step): void {
     this.#undo.push(step);
     if (this.#undo.length > MOST) this.#undo.shift();
@@ -284,7 +310,7 @@ export class Undoing {
         continue;
       }
       // All of a step or none of it.
-      for (const one of turned.reverse()) await (isTyped(one) ? this.#turnTyped(one, !isUndo) : this.#turnAct(one));
+      for (const one of turned.reverse()) if (step.parts.includes(one)) await (isTyped(one) ? this.#turnTyped(one, !isUndo) : this.#turnAct(one));
       if (end === "later") (isUndo ? this.#undo : this.#redo).push(step);
       return;
     }

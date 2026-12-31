@@ -116,6 +116,8 @@ export interface Step {
   readonly cut: string;
   readonly words: string;
   readonly near: string;
+  /** The act took them out of a line and puts them in here: is it refused, that line has them. */
+  readonly again?: true;
 }
 /**
  * A line that an act makes or changes: the words the act leaves in it, and what is typed in it before its shared text has them,
@@ -139,21 +141,27 @@ export class EarlyLine implements SharedText {
   get base(): string {
     return this.#base;
   }
-  /** Takes back all that was typed in it since. */
-  untype(): void {
+  /** Takes back all that was typed in it since. What it answers brings it in again. */
+  untype(): () => void {
+    const [words, steps] = [this.#words, this.#steps];
     this.#words = this.#base;
     this.#steps = [];
+    this.#typed(this.#steps);
+    return () => { [this.#words, this.#steps] = [words, steps]; };
+  }
+  /** Tells anew what is typed in it. */
+  tell(): void {
     this.#typed(this.#steps);
   }
   now(): string {
     return this.#text?.now() ?? this.#words;
   }
-  edit(from: number, to: number, words: string): void {
+  edit(from: number, to: number, words: string, again?: true): void {
     if (this.#text) {
       this.#text.edit(from, to, words);
       return;
     }
-    this.#take(from, to, words);
+    this.#take(from, to, words, again);
     this.#typed(this.#steps);
   }
   /** Its text is open and has what the act left: what was typed since goes in beside what others typed there. */
@@ -180,14 +188,14 @@ export class EarlyLine implements SharedText {
   get #left(): string {
     return this.#text?.now() ?? this.#base;
   }
-  #take(from: number, to: number, words: string): void {
+  #take(from: number, to: number, words: string, again?: true): void {
     const [cut, near] = [this.#words.slice(from, to), this.#words.slice(Math.max(0, from - 24), from)];
     this.#words = this.#words.slice(0, from) + words + this.#words.slice(to);
     const last = this.#steps.at(-1);
     // Inside what was typed last: still one step.
-    if (last && from >= last.from && to <= last.from + last.words.length) {
+    if (last && !last.again && !again && from >= last.from && to <= last.from + last.words.length) {
       const now = { ...last, words: last.words.slice(0, from - last.from) + words + last.words.slice(to - last.from) };
       this.#steps = [...this.#steps.slice(0, -1), ...(now.words === "" && now.cut === "" ? [] : [now])];
-    } else this.#steps = [...this.#steps, { from, cut, words, near }];
+    } else this.#steps = [...this.#steps, { from, cut, words, near, ...(again && { again }) }];
   }
 }
