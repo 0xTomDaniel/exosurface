@@ -8,7 +8,7 @@
 #   install            makes PLACE: Node, pnpm and Pi Roam as this repository pins them, and the commit this clone is at
 #   exocortex          uses the one at EXOCORTEX as it is, or clones EXOCORTEX_FROM, or makes a plain start
 #   start | stop       now, and on macOS at each login too; start prints a sign-in link
-#   link               a new sign-in link, good once, for ten minutes
+#   link               a new sign-in link, good once, for ten minutes. Each step that has used the last one up ends with a new one
 #   model              without MODEL: what your sign-in offers. With it: for new surfaces, and each that has none
 #   backup             switches Pi Roam's own backup to BACKUPS on and waits until all is in it
 #   check              what stands, what is missing and what to do next; ends 1 while something needed is missing
@@ -223,8 +223,9 @@ exo_in() { roam config check > "$A/logs/config-check.txt" 2>&1 || true; grep -qE
 off() { if [[ -n $MAC ]] && label_free "$LABEL"; then launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true; rm -f "$AGENTS/$LABEL.plist"; fi; roam stop >/dev/null 2>&1 || true
   local i; for ((i = 0; i < 10; i++)); do runs || break; sleep 1; done; ! runs || stop_ "it does not stop"; hands_off; echo "stopped"; }
 new_link() { roam start | grep -oE '/_pi-roam/sign-in/owner/[^ ]+' | head -1; }
-as_owner() { # set|state|model|backup   by the owner's own calls; the link is used up
-  local l; l=$(new_link); [[ -n $l ]] || stop_ "Pi Roam gives no sign-in link"
+USED=
+as_owner() { # set|state|model|backup   by the owner's own calls; Pi Roam has one link at a time, and this uses it up: the step ends with a new one
+  local l; l=$(new_link); [[ -n $l ]] || stop_ "Pi Roam gives no sign-in link"; USED=1
   owner_ts > "$A/tmp/owner.ts"
   (cd "$PLUGIN"; IN=$PLUGIN wall app /usr/bin/env "WAY=$1" "PORT=$PORT" "LINK=$l" "MODEL=$MODEL" "THINKING=$THINKING" "$NODE" --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --input-type=module-typescript - < "$A/tmp/owner.ts"); }
 owner_ts() { cat <<'TS'
@@ -232,7 +233,7 @@ import * as roam from "@earendil-works/pi-roam/v1"; import { PLUGIN_SWITCHES, Pl
 import { MySignIns, signInOf } from "@earendil-works/pi-roam/v1/sign-in"; import { AgentKind, SessionDefaultsKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions"; import { BackupKind } from "@earendil-works/pi-roam/v1/backup"; import { builtInModelProviders, CompatibleKind } from "@earendil-works/pi-roam/v1/providers";
 import { ExoApp, MyHome } from "./home/contract.ts";
 const { BACKGROUND_CONTEXT, createHost, DefaultApp, idOf, PI_WORKSPACE, RolePlaces, sleep, ThingsList, until, webSocketLink, withAbortSignal, withTicks } = roam as any;
-const { WAY: way, PORT: port, MODEL: wanted = "", THINKING: thinking } = process.env, context = withAbortSignal(AbortSignal.timeout(way === "backup" ? 900_000 : 120_000), BACKGROUND_CONTEXT), origin = `http://127.0.0.1:${port}`, [path, hash] = process.env["LINK"]!.split("#");
+const { WAY: way, PORT: port, MODEL: wanted = "", THINKING: thinking } = process.env, context = withAbortSignal(AbortSignal.timeout(way === "backup" ? 900_000 : 120_000), BACKGROUND_CONTEXT), origin = `http://127.0.0.1:${port}`, providers = `${origin}/?app=pi.home.app`, [path, hash] = process.env["LINK"]!.split("#");
 const answer = await fetch(origin + path, { method: "POST", headers: { "content-type": "application/json", origin }, body: JSON.stringify({ token: hash }) }); if (!answer.ok) throw new Error(`not signed in: ${answer.status}`);
 const { token } = await answer.json() as any, socket = new WebSocket(`${origin.replace("http", "ws")}/chord`, ["chord", `pi.token.${token}`]);
 await new Promise<void>((yes, no) => { socket.onopen = () => yes(); socket.onerror = () => no(new Error("no connection")); });
@@ -252,13 +253,13 @@ if (way === "set" || way === "state") {
   say("Exo is the Start app", await until(start.app, () => true, context) === ExoApp);
 }
 const defaults = await only(SessionDefaultsKind, "edit"), modelOf = async () => (await until(defaults.defaults, () => true, context) as any).model;
-if (way === "state") { const now = await modelOf(); say(now === null ? "a model for new surfaces: sign in to a provider on Pi Roam's Home, then scripts/exo-setup model" : `model for new surfaces: ${now.model}, thinking ${now.thinking}`, now !== null); }
+if (way === "state") { const now = await modelOf(); say(now === null ? `a model for new surfaces: sign in to a provider at ${providers}, then scripts/exo-setup model` : `model for new surfaces: ${now.model}, thinking ${now.thinking}`, now !== null); }
 if (way === "model") {
   const found = (await Promise.all(([CompatibleKind, ...builtInModelProviders()] as any[]).map(async (Kind) => Promise.all((await until(await things(Kind), () => true, context) as any).rows.map(async (row: any) => {
     const provider = idOf(Kind, row), { models } = await host.get(Kind.contract, { workspace: PI_WORKSPACE, thing: provider }, context) as any; let rows = (await until(models, () => true, context) as any).rows;
     for (let i = 0; i < 10 && rows.length === 0; i++) { await sleep(500, context); rows = (await until(models, () => true, context) as any).rows; } // just started, it may still read them
     return rows.map((m: any) => ({ provider, name: row.name, id: m.model })); }))))).flat(2) as { provider: string; name: string; id: string }[];
-  if (found.length === 0) { console.log("MISSING  no provider is signed in. Open Exo's link, go to Pi Roam's Home and sign in to one; then run this again"); wrong++; }
+  if (found.length === 0) { console.log(`MISSING  no provider is signed in to this Exo. Open the link below, if your browser is not signed in yet, then ${providers}, and sign in to one; then run this again`); wrong++; }
   else if (wanted === "") { console.log("your sign-in offers:"); for (const m of found) console.log(`  ${m.id}   (${m.name})`); console.log("take one: scripts/exo-setup set MODEL=NAME, then scripts/exo-setup model"); }
   else { const one = found.find((m) => m.id === wanted); if (one === undefined) { console.log(`MISSING  your sign-in does not offer ${wanted}`); wrong++; } else {
     const want = { provider: one.provider, model: one.id, thinking }; await defaults.setFields({ model: want }, context); say(`new surfaces start with ${one.id}, thinking ${thinking}`, (await until(defaults.defaults, (d: any) => d.model?.model === one.id, context) as any).model.model === one.id);
@@ -335,8 +336,8 @@ start() {
   installed; [[ -d $EXOCORTEX ]] || stop_ "no Exocortex at $EXOCORTEX yet. First: scripts/exo-setup exocortex"; alone
   if ! runs; then walls; hands; mkdir -p "$A/home/.config/pi" "$B/live"; if [[ -e $EXOCORTEX/AGENTS.md ]]; then ln -sfn "$EXOCORTEX/AGENTS.md" "$A/home/.config/pi/AGENTS.md"; else rm -f "$A/home/.config/pi/AGENTS.md"; fi; config; fi
   on || stop_ "Exo does not start; its log: $A/logs/server.err and $A/data/logs/server.log"
-  as_owner set || stop_ "Exo runs, but is not set up as it should be. Run start again"; link; }
-link() { local l; l=$(new_link); [[ -n $l ]] || stop_ "Pi Roam gives no link"; echo "open this in a browser on this machine, once, within ten minutes:"; echo "http://127.0.0.1:$PORT$l"; }
+  as_owner set || stop_ "Exo runs, but is not set up as it should be. Run start again"; }
+link() { local l; l=$(new_link); [[ -n $l ]] || stop_ "Pi Roam gives no link"; echo "to sign a browser on this machine in, open this in it, once, within ten minutes:"; echo "http://127.0.0.1:$PORT$l"; }
 check() {
   if ! ours || [[ ! -e $ROAM || ! -x $NODE ]]; then no "Exo in $A: scripts/exo-setup install"; return; fi
   ok "installed in $A: $(basename "$(readlink "$A/live")" | cut -c1-12)"
@@ -344,7 +345,7 @@ check() {
   if [[ -d $EXOCORTEX ]]; then ok "Exocortex: $EXOCORTEX"; else no "Exocortex: scripts/exo-setup exocortex"; fi
   if ! runs; then no "Exo does not run: scripts/exo-setup start"
   else
-    if exo_in; then ok "Exo runs, on port $PORT of this machine"; else no "Pi Roam runs, but Exo in it does not: $A/logs/config-check.txt"; fi; as_owner state || MISSING=1; echo "         an earlier sign-in link is used up by this check; a new one: scripts/exo-setup link"; fi
+    if exo_in; then ok "Exo runs at http://127.0.0.1:$PORT"; echo "         a sign-in, yours or a model's, is for this Exo at this address alone, not for another Pi Roam on this machine"; else no "Pi Roam runs, but Exo in it does not: $A/logs/config-check.txt"; fi; as_owner state || MISSING=1; fi
   if [[ -z $MAC ]]; then echo "         Exo only reads, and only a file that is named to it: on Linux there is no wall for its commands. It does not start by itself at login here"
   else
     if [[ -z $WITH_HANDS ]]; then echo "         Exo only reads, as HANDS=no says, and only a file of the Exocortex that is named to it"; elif [[ -S $A/hands/s ]] && loaded "$HANDLABEL"; then ok "Exo's files and commands, behind their wall"; else no "Exo's files and commands: scripts/exo-setup stop, then start"; fi
@@ -357,8 +358,9 @@ case "$STEP" in
   start) start ;;
   stop) installed; alone; off ;;
   link) installed; runs || stop_ "Exo does not run. First: scripts/exo-setup start"; link ;;
-  model) installed; alone; runs || stop_ "Exo does not run. First: scripts/exo-setup start"; as_owner model ;;
-  backup) installed; alone; runs || stop_ "Exo does not run. First: scripts/exo-setup start"; mkdir -p "$B/live"; touch "$A/backup-on"; rm -f "$A/backup-good"; config; echo "waiting until all is in the backup ..."; as_owner backup || stop_ "the backup is on, but not all is in it yet. Run this again"; echo "$B" > "$A/backup-good" ;;
+  model) installed; alone; runs || stop_ "Exo does not run. First: scripts/exo-setup start"; as_owner model || MISSING=1 ;;
+  backup) installed; alone; runs || stop_ "Exo does not run. First: scripts/exo-setup start"; mkdir -p "$B/live"; touch "$A/backup-on"; rm -f "$A/backup-good"; config; echo "waiting until all is in the backup ..."; if as_owner backup; then echo "$B" > "$A/backup-good"; else no "the backup is on, but not all is in it yet: run this again"; fi ;;
   check) check; if [[ $MISSING == 0 ]]; then echo "all that is needed stands"; fi ;;
 esac
+[[ -z $USED ]] || link
 exit "$MISSING"

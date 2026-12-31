@@ -67,7 +67,7 @@ An Exocortex is yours and private. Nothing of it belongs in this repository.
 scripts/exo-setup start
 ```
 
-**You:** open the link it prints, in a browser on this machine. It signs you in as the owner. It works once and not for long: `scripts/exo-setup link` prints a new one. `check` uses it up too, so make a new one after a `check`.
+**You:** open the link it prints, in a browser on this machine. It signs you in as the owner. It works once and for ten minutes, and each new link ends the one before: `scripts/exo-setup link` prints a new one. `check`, `model` and `backup` use the last one up, so each ends with a new one. You need it only while your browser is not signed in.
 
 On Linux, Exo goes on in the background when the command has ended. After a restart of the machine, run `start` again.
 
@@ -81,7 +81,9 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:43620/
 
 ## 5. Sign in to a model
 
-**You:** go to Pi Roam's Home. Under **Pick a model provider** choose yours, or **All model providers** for the rest, and sign in the way it offers, until it says **Connected**. For a server with its own address, take **Compatible endpoint** there, give its address, its API and its key, and then add its model in that provider's settings, by **Add model**.
+**This sign-in belongs to this Exo alone,** at its own address, `http://127.0.0.1:43620` (with your own `PORT`; `check` names it). If you signed in to ChatGPT or another provider in another Pi Roam on this machine, this Exo has nothing of it: sign in here once more.
+
+**You:** in the browser that opened Exo's link, go to Pi Roam's Home at this address: `http://127.0.0.1:43620/?app=pi.home.app`. Under **Pick a model provider** choose yours, or **All model providers** for the rest, and sign in the way it offers, until it says **Connected**. For a server with its own address, take **Compatible endpoint** there, give its address, its API and its key, and then add its model in that provider's settings, by **Add model**. To come back to Exo, open the address without `?app=pi.home.app`.
 
 Then see which models that gives, and choose one:
 
