@@ -160,8 +160,8 @@ void describe("the title of a surface", { skip }, () => {
         await opened.title.shows("Long");
         await surface.says("n79", "Line 79");
         const CIRCLE = `document.querySelector(".exo-circle span").getBoundingClientRect()`;
-        /** Its ring is 5 pixels wide. */
-        const clear = (what: string) => browser.wait(`/* ${what} */ document.activeElement.matches(".sheet .txt") && document.activeElement.getBoundingClientRect().bottom <= ${CIRCLE}.top - 5`);
+        /** Its ring is 5 pixels wide. The page scrolls the line higher, 12 pixels above the whole foot, and a little after the line is drawn: only there has that scrolling ended. */
+        const clear = (what: string) => browser.wait(`/* ${what} */ document.activeElement.matches(".sheet .txt") && (({ bottom }) => bottom <= ${CIRCLE}.top - 5 && bottom <= document.querySelector(".foot").getBoundingClientRect().top - 11)(document.activeElement.getBoundingClientRect())`);
         /** Scrolls until line `ref` stands at the circle's middle, and gives a place in it. */
         const under = (ref: string) => browser.evaluate<{ readonly x: number; readonly y: number }>(`(() => {
           let scroller = document.querySelector(".sheet");
