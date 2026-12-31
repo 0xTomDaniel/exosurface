@@ -31,12 +31,18 @@ export function OwnPage(props: { readonly session: SessionId; readonly children:
   return useMe() === undefined ? null : <Claiming key={props.session} {...props} />;
 }
 
-function Claiming({ session, children }: Parameters<typeof OwnPage>[0]) {
+/** This browser's id, once its person is known. */
+export function useBrowser(): string {
   const host = useHost();
   const [browser] = useState(() => {
     const slot = slotOf(host, BrowserSlot);
     return slot.set((known) => known || uuidv7()) ? slot.read() : KEEPS_NOTHING;
   });
+  return browser;
+}
+
+function Claiming({ session, children }: Parameters<typeof OwnPage>[0]) {
+  const browser = useBrowser();
   const [page, setPage] = useState(uuidv7);
   const place = useHeld(SurfacePlace, { session, browser, page }, ["open", "lost"]);
   const { open, lost } = place.kind === "ready" ? place.held.data : { open: null, lost: null };

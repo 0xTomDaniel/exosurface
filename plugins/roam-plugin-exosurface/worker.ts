@@ -1,7 +1,7 @@
 // The plugin on a session's worker: Exo's surface tools. Each asks the session's live document on the server, which decides.
-import { agentTool, type Context, contribute, defineFacet, invalid, type SessionId, type Static, until, uuidv7 } from "@earendil-works/pi-roam/v1";
+import { agentTool, BACKGROUND_CONTEXT, type Context, contribute, defineFacet, invalid, type SessionId, type Static, until, uuidv7, withCancel } from "@earendil-works/pi-roam/v1";
 import { conversationId } from "@earendil-works/pi-roam/v1/harness";
-import { chord, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
+import { chord, withChordHost, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import { answered, defineTool, HarnessPlugins, SessionHarness, SessionSettings, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";
 import { serveConversation } from "./asked-again.ts";
 import { SURFACE_TOOLS, SurfaceActs, SurfaceToolsKind } from "./contract.ts";
@@ -12,6 +12,7 @@ import { serveActivity } from "./exo-activity.ts";
 import { Change, Comment, FoundAndSaid, GUIDE, Insert, listed, LookOrList, Mark, Move, ReadingOrListing, Remove, Replied, Reply, Revised, SAID_LETTERS, SAYS, Search, Value, Write } from "./exo-form.ts";
 import { isSurface, keptFromExo } from "./home/stays/exo.ts";
 import { seeingModels, serveAsking } from "./naming/worker.ts";
+import { type Held, heldAfterTrash } from "./home/trash/worker.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { showingThings } from "./presenting.ts";
 import { cursorIn, saidWith } from "./said.ts";
@@ -25,7 +26,8 @@ const actsOf = (session: SessionId, ctx: ActsCtx) => ctx.get(SurfaceActs, { sess
 type Acts = Awaited<ReturnType<typeof actsOf>>;
 
 export default defineFacet((host) => {
-  serveConversation(host);
+  const held = Promise.withResolvers<Held>();
+  serveConversation(host, async (context, anew) => (await held.promise).free(context, anew));
   serveEarlierChatOnWorker(host);
   serveAsking(host);
   serveActivity(host);
@@ -62,7 +64,18 @@ export default defineFacet((host) => {
         },
       });
     const harness = self.registry(SessionHarness);
+    // Over with this object, also when new code of the plugin takes its place in the same worker.
+    const life = withCancel(BACKGROUND_CONTEXT);
+    const afterTrash = heldAfterTrash({
+      session: () => runtime.value.session, life: () => withChordHost(runtime.value.host, life.context), opened: (context) => until(harness, (one) => one !== undefined, context),
+    });
+    held.resolve(afterTrash);
+    self.onLive((context) => {
+      context.abortSignal?.addEventListener("abort", () => { life.cancel(new Error("the worker's part is over")); }, { once: true });
+      return afterTrash.free(context);
+    });
     self.contribute(HarnessPlugins, [
+      afterTrash.extension,
       endingExtension(() => runtime.value.session, main, seal), silenceExtension(() => runtime.value, main, () => harness.value?.durable),
       keptFromExo(() => runtime.value.session), seeingModels, saidSteady, present(surfacesPlugin.id("now"), { ...viewNow(() => runtime.value.session, main) }),
       showingThings((context) => isSurface(runtime.value.session, context), mainOnceKnown),

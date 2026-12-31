@@ -320,3 +320,29 @@ export function storedTasks(dataDir: string, surface: string): readonly { readon
     database.close();
   }
 }
+
+/** Puts a deletion that is in force into the store file, as no Delete made it. Restart its server then. */
+export function addDeletion(dataDir: string, row: { readonly session: string; readonly place: string; readonly person: string; readonly stamp: number; readonly until: number }): void {
+  const database = new DatabaseSync(storeOf(dataDir), { timeout: 10_000 });
+  try {
+    const [table] = Named.parse(database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?").all(`${PREFIX}%.trash`));
+    if (table === undefined) throw new Error("there is no table of deletions");
+    const whole = { ...row, deletion: row.session, name: "By hand", step: "inForce", wasArchived: 0, began: row.stamp, held: "", $v: 1 };
+    const columns = Object.keys(whole);
+    database.prepare(`INSERT INTO ${quoted(table.name)} (${columns.map(quoted).join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`).run(...Object.values(whole));
+  } finally {
+    database.close();
+  }
+}
+
+/** Puts into the store file that what Exo was at on `session` has still to be stopped, as after a Delete. */
+export function addStop(dataDir: string, session: string): void {
+  const database = new DatabaseSync(storeOf(dataDir), { timeout: 10_000 });
+  try {
+    const [table] = Named.parse(database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?").all(`${PREFIX}%.trash-stops`));
+    if (table === undefined) throw new Error("there is no table of what is to be stopped");
+    database.prepare(`INSERT INTO ${quoted(table.name)} (session, deletion, "$v") VALUES (?, ?, 1)`).run(session, session);
+  } finally {
+    database.close();
+  }
+}

@@ -7,6 +7,7 @@ import { SURFACE_TOOLS, SurfaceToolsKind } from "./contract.ts";
 import { serveDispatch } from "./dispatch.ts";
 import { serveEarlierChat } from "./earlier-chat/server.ts";
 import { forgetMade, serveHome } from "./home/server.ts";
+import { forgetTrash } from "./home/trash/server.ts";
 import { forgetName, serveNaming } from "./naming/server.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { serveReport } from "./report.ts";
@@ -33,5 +34,6 @@ export default defineFacet((host, self) => {
     await forgetMade(session, ctx);
     await forgetName(session, ctx);
     await forgetLines(session, ctx);
+    await forgetTrash(session, ctx);
   });
 });

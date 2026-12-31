@@ -1,5 +1,5 @@
-// Exo's cursor over the lines: at the end of the words of the block Exo reads or writes, faded at the last one while it rests. It is
-// no part of a block, and moves neither a line nor the person's cursor or page. Look and rules are the prototype's.
+// Exo's cursor over the lines: at the end of the words of the block Exo reads or writes, faded at the last one while it rests
+// or its model is silent. It is no part of a block, and moves neither a line nor the person's cursor or page. Look and rules are the prototype's.
 import type { Ref } from "./blocks.ts";
 import type { ExoOnSurface } from "./exo-on-surface.ts";
 import type { Folds } from "./folds.ts";
@@ -9,7 +9,7 @@ const WRITES_MS = 20_000;
 /** Between the words and the side of their table, in pixels, once Find has scrolled it. */
 const ROOM = 24;
 
-type Seen = Pick<ExoOnSurface, "at" | "working">;
+type Seen = Pick<ExoOnSurface, "at" | "working"> & { /** Exo's model has sent nothing for too long. */ readonly isSilent: boolean };
 export interface ExoCursor {
   show(now: Seen): void;
   /** Exo's words are being drawn in that block: the cursor is at the last letter there. null: they all are. */
@@ -21,7 +21,7 @@ export interface ExoCursor {
 
 /** `cursor`: the element to place, with a span for its words. `scroller`: what scrolls the lines. `out`: told whether it is out of view. `folds`: what the person folded, once the page is there; in a fold there is no cursor, and Find opens it. */
 export function openExoCursor({ box, scroller, cursor, says, out, folds }: { readonly box: HTMLElement; readonly scroller: HTMLElement | Window; readonly cursor: HTMLElement; readonly says: Readonly<Record<"reads" | "is", string>>; readonly out: (isOut: boolean) => void; readonly folds: () => Pick<Folds, "hides" | "open"> | undefined }): ExoCursor {
-  let now: Seen = { at: null, working: false };
+  let now: Seen = { at: null, working: false, isSilent: false };
   let inked: Ref | null = null;
   let frame = 0;
   let later: ReturnType<typeof setTimeout> | undefined;
@@ -37,6 +37,7 @@ export function openExoCursor({ box, scroller, cursor, says, out, folds }: { rea
   const doing = (): "writing" | "reading" | "idle" => {
     clearTimeout(later);
     if (inked !== null) return "writing";
+    if (now.isSilent) return "idle";
     const left = now.at?.doing === "writing" ? Date.parse(now.at.since) + WRITES_MS - Date.now() : 0;
     if (left > 0) later = setTimeout(soon, left);
     return left > 0 ? "writing" : now.working ? "reading" : "idle";

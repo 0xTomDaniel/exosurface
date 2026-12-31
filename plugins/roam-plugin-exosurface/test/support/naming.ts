@@ -46,6 +46,8 @@ export async function tellsOver(folder: string): Promise<void> {
 export async function namingPlugins(): Promise<string> {
   const folder = await pluginsWith({ "web.tsx": "./test/naming/web.tsx" });
   await writeFile(join(folder, PACKAGE, "surface-screen.tsx"), 'export const SurfaceScreen = ({ name }: { readonly name: string }) => <div className="exo-editor"><h1 className="surface-name"><span>{name}</span></h1></div>;\n');
+  // The app's other way to the drawing: what stands in place of a surface that is in Trash. Nothing here is deleted from a page that has it open.
+  await writeFile(join(folder, PACKAGE, "home/trash/trashed.tsx"), 'import type { ReactNode } from "react";\nexport const Trashed = ({ children }: { readonly children: ReactNode }) => children;\n');
   const store = join(folder, PACKAGE, "naming/server.ts");
   const names = await readFile(store, "utf8");
   const saves = "first: async ({ session, words }, ctx) => {";

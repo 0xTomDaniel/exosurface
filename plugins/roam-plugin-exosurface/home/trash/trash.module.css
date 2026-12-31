@@ -1,0 +1,64 @@
+/* Trash in Exo's sidebar. Roam's own tokens, and the look of the surface's own buttons (editor/button.css). */
+.more {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 1.75rem;
+  min-block-size: 1.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.more:hover,
+.more[aria-expanded="true"] {
+  background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.button {
+  align-self: start;
+}
+
+.said {
+  display: flex;
+  flex-direction: column;
+  gap: var(--semantic-dimension-space-gap-x-small);
+  padding: var(--semantic-dimension-space-gap-small);
+  overflow-wrap: anywhere;
+}
+
+.trash {
+  display: flex;
+  flex-direction: column;
+  gap: var(--semantic-dimension-space-gap-small);
+  margin-block-start: auto;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list > li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--semantic-dimension-space-gap-x-small);
+  padding: var(--semantic-dimension-space-gap-small);
+  overflow-wrap: anywhere;
+}
+
+/* For a finger. */
+@media (pointer: coarse) {
+  .more {
+    min-inline-size: 2.75rem;
+    min-block-size: 2.75rem;
+  }
+
+  .button {
+    min-block-size: 2rem;
+  }
+}

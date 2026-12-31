@@ -34,7 +34,7 @@ import { type BringBack, useVersions } from "./editor/versions.tsx";
 import { Elsewhere, READ_MS, StatusLine, useClearLine, useLate, useNote, useReason, type Wrong } from "./editor/status-line.tsx";
 import { messages } from "./messages.ts";
 import { type OperateCall, type Operation, operateCall, WrittenSince } from "./operate-call.ts";
-import { useModelLines } from "./way-back/lines.tsx";
+import { useModelLines, useSilence } from "./way-back/lines.tsx";
 import { OwnPage, type OwnPlace } from "./own-page.tsx";
 import { SurfaceComments } from "./surface-comments.tsx";
 import { AGAIN_MS } from "./surface-refused.tsx";
@@ -241,7 +241,8 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   const [waits, setWaits] = useState(false);
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const [page, setPage] = useState<LivePage>();
-  const presence = useExoCursor(box, exo, scrollerOf, page?.folds);
+  const isSilent = useSilence(session);
+  const presence = useExoCursor(box, exo, isSilent, scrollerOf, page?.folds);
   const { held: exoCursor } = presence;
   const name = useRef<HTMLElement>(null);
   const [foot, setFoot] = useState<HTMLElement | null>(null);
@@ -450,7 +451,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
           <AskExo session={session} at={field} onAt={setField} now={target} send={sendAsk} newId={uuidv7} takeAlong={() => looking.current?.takeAlong() ?? []}
             box={box} page={page} opener={asker} isNew={page !== undefined && mayType && live.revision === 0} asked={(ref) => { looking.current?.asked(ref); }} wordsOf={(ref) => page?.lines.said(ref)?.words ?? ""}
             posted={(block, thread) => { openThread(block, thread); }}
-            line={<DoingLine {...status} activity={activity} on={page} person={me?.kind === "person" ? me.person : undefined} />}
+            line={<DoingLine {...status} activity={activity} isSilent={isSilent} on={page} person={me?.kind === "person" ? me.person : undefined} />}
             ended={(end) => { void pressing.overlap(() => { setSaid(whyNot(end)); return Promise.resolve(); }); }}>
             <ExoCircle exo={exo} shortens={activity?.kind === "shortens"} t={t} />
           </AskExo>

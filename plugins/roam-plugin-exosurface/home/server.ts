@@ -9,6 +9,7 @@ import { canRead, openHome, placeHooks } from "./open-home.ts";
 import { type AsPerson, makeSurface, settleAct } from "./new-surface.ts";
 import { serveHomesStay } from "./stays/server.ts";
 import { PlaceStore, servePlaceStore } from "./store.ts";
+import { serveTrash } from "./trash/server.ts";
 
 const LET_IN = allow({});
 const NOT_A_PERSON = deny("exosurface: only a person has a Home");
@@ -18,6 +19,7 @@ export function serveHome(host: ServerHost): void {
   servePlaceStore(host);
   workspaceServer(host, Place, placeHooks);
   serveHomesStay(host);
+  serveTrash(host);
   serveMyHome(host);
   serveMySurfaces(host);
   serveIsSurface(host);
@@ -124,7 +126,7 @@ function serveMySurfaces(host: ServerHost): void {
         },
         surfaces: self.derive([listed, saved], ([now, { rows: [own] }]) =>
           // Nothing of the person's own place until its Home is recorded: what stands there may be that Home.
-          now?.filter(({ session, place }) => place !== own?.place || (own.home !== undefined && session !== own.home)).map(({ session, name, working }) => ({ session, name, working })) ?? null,
+          now?.filter(({ session, place }) => place !== own?.place || (own.home !== undefined && session !== own.home)).map(({ session, name, working, mayDelete }) => ({ session, name, working, mayDelete })) ?? null,
         ),
         homeWorking: self.derive([listed, saved], ([now, { rows: [own] }]) => now?.some(({ session, working }) => working && session === own?.home) ?? false),
       };

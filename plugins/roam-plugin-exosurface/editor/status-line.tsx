@@ -130,7 +130,7 @@ export function StatusLine({ waits, claiming, problem, behind, wrong, children }
       {late && <div role="status">{t("notSavedYet")}</div>}
       {old && <div role="status">{t("behind")}</div>}
       {!kept && <div role="status">{t("lettersNotKept")}</div>}
-      {offered.map((one) => <Refused key={one.id} {...one} done={() => { dismiss(one.id); }} />)}
+      {offered.map((one) => <NotIn key={one.id} {...one} done={() => { dismiss(one.id); }} />)}
     </div>
   );
 }
@@ -163,7 +163,8 @@ export function focusBeside(gone: HTMLElement): void {
   next?.focus({ preventScroll: true });
 }
 
-function Refused({ words, why, done }: Offered & { readonly done: () => void }) {
+/** Words that are not on the surface, to copy. Without `done` they stay: they stand elsewhere too. */
+export function NotIn({ words, why, done }: Pick<Offered, "words" | "why"> & { readonly done?: () => void }) {
   const { t } = useMessages(messages);
   const said = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState(false);
@@ -181,7 +182,7 @@ function Refused({ words, why, done }: Offered & { readonly done: () => void }) 
       <div>{`${t("notTaken")} ${t(REASONS[why])}`}</div>
       <div className="said" ref={said}>{words}</div>
       <button type="button" className="main" onClick={() => { void copy(); }}>{t(copied ? "copied" : "copy")}</button>
-      <button type="button" onClick={done}>{t("remove")}</button>
+      {done && <button type="button" onClick={done}>{t("remove")}</button>}
     </div>
   );
 }
