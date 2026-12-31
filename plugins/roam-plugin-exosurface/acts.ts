@@ -554,11 +554,10 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
             if (about?.thread.messages.some(({ author }) => author.kind === "person") && !isAsked) throw invalid("args", resolved ? `${NOT_ASKED}; if something in it no longer holds, say so there with reply.` : `${NOT_ASKED}.`);
             const taken = await threads.take(tx, session, { do: resolved ? "resolve" : "reopen", id, at: Date.now(), author: { kind: "exo", session }, thread }, now);
             if (!taken.ok) throw invalid("args", `${taken.say} Nothing was changed.`);
-            // What was asked in the thread itself is answered with this: a reply after it would open the thread again.
-            if (resolved) await turns.answered(tx, session, round, open.flatMap((act) => (act.kind === "comment" && act.thread === thread ? [act.cause] : [])));
-            // For any other act it is something Exo did, and no answer: words it ends with still go back to it.
-            const its = open.find((act) => act.cause === cause);
-            if (its !== undefined && its.kind !== "comment" && about?.thread.resolved !== resolved) dispatches.drew(tx, session, its.cause);
+            // What was asked in the thread itself is answered with this: a reply after it would open the thread again. A finished
+            // change asks nothing, so it is answered as by a comment; words for a request or a press still go back to Exo.
+            const isAnswered = (act: (typeof open)[number]) => (act.kind === "comment" ? resolved && act.thread === thread : act.kind === "edit" && act.cause === cause && about?.thread.resolved !== resolved);
+            await turns.answered(tx, session, round, open.filter(isAnswered).map((act) => act.cause));
             if (about) cursors.put(tx, session, await now.standsAt(about.thread.block), "writing");
           });
           if (!told.ok) throw invalid("args", told.say);
