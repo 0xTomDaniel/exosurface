@@ -714,6 +714,18 @@
         "plugins/roam-plugin-exosurface/test/comments-screen.test.ts"
       ]
     },
+    "acceptance-exo-takes-back": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-exo-resolve-asked": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-exo-resolve-refused": {
+      "status": "planned",
+      "pr": null
+    },
     "acceptance-comment-opens": {
       "status": "built",
       "pr": 601,
