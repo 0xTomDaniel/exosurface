@@ -1,5 +1,6 @@
 // The comments as the server tells them live, in the form the rules of threads.ts take, for one person.
 import type { Ref } from "./blocks.ts";
+import type { Author } from "./exo-on-surface.ts";
 import type { Message, PersonId, ThreadId, Threads, Time } from "./threads.ts";
 
 interface ThreadTime {
@@ -13,7 +14,7 @@ export interface Joined {
 }
 export interface LiveThreads {
   readonly messages: readonly Message[];
-  readonly resolved: readonly ThreadTime[];
+  readonly resolved: readonly (ThreadTime & { readonly by?: Author })[];
   readonly joined: readonly Joined[];
   /** null while it is not known what the person has read: then nothing counts as new to them. */
   readonly mine: { readonly since: Time; readonly upTo: readonly ThreadTime[] } | null;
@@ -37,6 +38,7 @@ export function threadsFrom({ messages, resolved, joined, mine }: LiveThreads, m
   return {
     messages: messages.map((message) => ({ ...message, block: lineOf(message.block) })),
     resolved: times(resolved),
+    resolvers: new Map(resolved.flatMap(({ thread, by }) => (by ? [[thread, by]] : []))),
     readers: new Map([[me, { since: mine?.since ?? Infinity, upTo: times(mine?.upTo ?? []) }]]),
     acts: new Map(),
   };

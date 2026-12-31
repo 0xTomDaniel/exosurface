@@ -24,6 +24,7 @@
 //          rename; the keys between it and the first line. It is pictured at both widths, in light and dark (surface-title.ts).
 //   answers   Exo answers comments in their threads: the receipt, and what opens by itself, waits and stays unread. It prints each check.
 //   begins Exo begins a comment, keeps a line and sets a priority by itself, after a finished change: demo/surface-begins.ts.
+//   resolves  Exo resolves a comment of its own that no longer holds, and a person's only when she asks: demo/surface-resolves.ts. Pictures at both widths.
 //   rounds Exo's latest round, its acts written in the step, is marked on two open pages; each part goes back by one press,
 //          and a removed line also from Removed. Pictures at both widths, in light and dark.
 //   words  Exo writes a paragraph it is asked for: one person sees it come as if typed, one who prefers reduced motion all at once
@@ -80,6 +81,7 @@ import { NARROW, openSurface, WIDE } from "./surface-page.ts";
 import { pause } from "./surface-pause.ts";
 import { presence } from "./surface-presence.ts";
 import { range } from "./surface-range.ts";
+import { resolving } from "./surface-resolves.ts";
 import { responses } from "./surface-responses.ts";
 import { rounds } from "./surface-rounds.ts";
 import { rows } from "./surface-rows.ts";
@@ -181,8 +183,9 @@ async function comments(): Promise<void> {
           await one.browser.screenshot(join(pictures, `comments-${String(viewport.width)}-${colors}.png`));
         }
       await his.click("Resolve this thread");
-      for (const one of [hers, his]) await one.waitFor(`Resolved: ${first}`);
-      assert.deepEqual((await his.texts()).map((one) => one.replace(/New$/, "")), [`Resolved · ${first}`, "Ann: And who carries them?"]);
+      await hers.waitFor(`Resolved by Bob: ${first}`);
+      await his.waitFor(`Resolved by you: ${first}`);
+      assert.deepEqual((await his.texts()).map((one) => one.replace(/New$/, "")), [`Resolved by you · ${first}`, "Ann: And who carries them?"]);
       console.log(`Bob resolves the first thread; Ann sees ${JSON.stringify(await hers.texts())}, and her field holds ${JSON.stringify((await hers.box())?.words)}`);
       await hers.clickLine("a-heading");
       await hers.boxIs(null);
@@ -194,7 +197,7 @@ async function comments(): Promise<void> {
       assert.equal((await hers.box())?.words, "Not sent yet");
       console.log("She resolves the only open thread: the comments stay open, her unsent words in the field");
       await hers.click("Reply and reopen");
-      await hers.shows(`Resolved · ${first}`, "You: And who carries them?", "You: Not sent yet");
+      await hers.shows(`Resolved by Bob · ${first}`, "You: And who carries them?", "You: Not sent yet");
       await hers.boxIs(null);
       await hers.waitFor("Resolve this thread");
       console.log("She presses Reply and reopen: the thread is open again, her reply below");
@@ -218,7 +221,7 @@ async function comments(): Promise<void> {
       hers = await screenOf(server, ann, session, WIDE);
       his = await screenOf(server, bob, session, NARROW);
       await hers.click("Comments on Pack bags");
-      await hers.click(`Resolved: ${first}`);
+      await hers.click(`Resolved by Bob: ${first}`);
       await hers.shows("You: Which bags?\nThe small ones?", ...all, "You: And who carries them?");
       assert.ok(await hers.has("Reopen this thread"));
       console.log(`after a restart Ann opens the resolved thread: ${JSON.stringify(await hers.texts())}`);
@@ -338,7 +341,7 @@ async function exo(): Promise<void> {
   }
 }
 
-const STEPS: Readonly<Record<string, () => Promise<void>>> = { pause: () => pause(pictures), presence: () => presence(pictures), open, comments, exo, values, typing, writing: () => writing(pictures), dragging: () => dragging(pictures), title: () => title(pictures), blank: () => blank(pictures), asked: () => asked(pictures), answers: () => answers(pictures), ask: () => ask(pictures), circle: () => circle(pictures), keep: () => keeping(pictures), looks: () => looks(pictures), menu: () => menu(pictures), range: () => range(pictures), outline: () => outline(pictures), rounds: async () => rounds(pictures), begins: () => begins(pictures), rows: () => rows(pictures), suggestion: () => suggestion(pictures), responses: () => responses(pictures), words: () => words(pictures), undo: () => undoing(pictures), versions: () => versions(pictures) };
+const STEPS: Readonly<Record<string, () => Promise<void>>> = { pause: () => pause(pictures), presence: () => presence(pictures), open, comments, exo, values, typing, writing: () => writing(pictures), dragging: () => dragging(pictures), title: () => title(pictures), blank: () => blank(pictures), asked: () => asked(pictures), answers: () => answers(pictures), ask: () => ask(pictures), circle: () => circle(pictures), keep: () => keeping(pictures), looks: () => looks(pictures), menu: () => menu(pictures), range: () => range(pictures), outline: () => outline(pictures), rounds: async () => rounds(pictures), begins: () => begins(pictures), resolves: () => resolving(pictures), rows: () => rows(pictures), suggestion: () => suggestion(pictures), responses: () => responses(pictures), words: () => words(pictures), undo: () => undoing(pictures), versions: () => versions(pictures) };
 const step = STEPS[process.argv[2] ?? ""];
 if (step === undefined) {
   console.error(`surface: one of ${Object.keys(STEPS).join(", ")}`);

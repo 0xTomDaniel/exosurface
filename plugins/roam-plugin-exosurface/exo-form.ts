@@ -1,6 +1,6 @@
 // The form in which Exo reads and writes blocks. This file alone knows it, so a later snapshot format replaces this file and
 // leaves how a change is saved and how an act is kept. It judges nothing: the live document says what fits, in its own words.
-import { arr, int, type JsonValue, lit, map, nullable, obj, oneOf, opt, type Schema, type Static, str, union, unknown } from "@earendil-works/pi-roam/v1";
+import { arr, bool, int, type JsonValue, lit, map, nullable, obj, oneOf, opt, type Schema, type Static, str, union, unknown } from "@earendil-works/pi-roam/v1";
 // Types alone: the page has this file too (contract.ts), and that one runs on the server only.
 import type { Start } from "../roam-page-code/built/live-sections.js";
 import type { PartBack as MarkedPart, WrittenSection } from "../roam-page-code/built/live-write.js";
@@ -104,7 +104,9 @@ export const Mark = obj({ revision, marks: arr(obj({ ref: str(), keep: opt(nulla
 export const Revised = obj({ revision });
 export const Reply = obj({ thread: str(), text: str() });
 export const Comment = obj({ ref: str(), text: str(), answers });
-/** The thread the words are in. */
+/** `resolved`: false opens it again. */
+export const Resolve = obj({ thread: str(), resolved: bool(), answers });
+/** The thread it was about. */
 export const Replied = obj({ thread: str() });
 
 export const insertEdits = ({ blocks }: Static<typeof Insert>): SurfaceEdit[] =>
@@ -223,6 +225,7 @@ export const SAYS = {
     "Keeps blocks and sets how much they matter, all or none; nothing moves. `keep`: \"words\" keeps a block's words and place, \"value\" its value too, null stops keeping it. Keep only what the person clearly relies on. " +
     `What a person kept is not yours to stop keeping: that is refused. \`priority\`: "high", "medium" or "low", null takes it away. What you leave out stays. ${REVISION} ${ANSWERS} ${WHY}`,
   comment: `Begins a new comment on the block \`ref\`, also a kept one: for what the person should know or decide there, not for a change you can make. It answers a finished change or a request, never a person's comment: use reply in its thread for that. A request about the whole surface names no block: begin it on the block nearest to what was asked, or insert the answer as a block. ${ANSWERS}`,
+  resolve: `Resolves a comment's thread, or opens it again when \`resolved\` is false. Resolved, it folds to one line that names you; nothing written in it is lost, and anyone can open it again. \`thread\` is the one a \`surface-act\`, your own comment or a search gave you. One in which only you have written is yours to resolve once what it says no longer holds. One in which a person has written: only when a person asks for it; in a turn without a person's comment or request it is refused. A reply opens a resolved thread, so say what is to be said before you resolve it. ${ANSWERS}`,
   reply: "Says something in a comment's thread; every comment gets a reply. What a sentence or two answers whole is said here alone. For everything else the answer goes into blocks first, and the reply says in a few words what stands there now. `thread` is the one named in the comment's `surface-act`: with several comments, reply in each one's own.",
 } as const;
 

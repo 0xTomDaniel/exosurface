@@ -130,6 +130,8 @@ export const messages = surfacesPlugin.messages({
     doingInserts: (where?: string) => (where === undefined ? "Writing on the surface" : `Writing in “${where}”`),
     doingComments: (where?: string) => (where === undefined ? "Writing a comment" : `Writing a comment in “${where}”`),
     doingReplies: "Answering a comment",
+    doingResolves: "Resolving a comment",
+    doingReopens: "Opening a comment again",
     doingReadsFile: (what?: string) => (what === undefined ? "Reading a file" : `Reading ${what}`),
     doingWritesFile: (what?: string) => (what === undefined ? "Writing a file" : `Writing ${what}`),
     doingRuns: "Running a command",

@@ -255,6 +255,8 @@ const KINDS: readonly (readonly [string, Steps[string], string])[] = [
   ["inserts", own("insert", { revision: 0, blocks: [{ ref: "l3", type: "text", value: { as: "plain" }, words: { "": "A ref that is taken" }, before: "castle" }] }), "Writing in “Sunday”"],
   ["comments", own("comment", { ref: "castle", text: "A question", answers: "none" }), "Writing a comment in “Sunday”"],
   ["replies", own("reply", { thread: "none", text: "An answer" }), "Answering a comment"],
+  ["resolves", own("resolve", { thread: "none", resolved: true }), "Resolving a comment"],
+  ["reopens", own("resolve", { thread: "none", resolved: false }), "Opening a comment again"],
   ["reads a file", { run: `return await tools.read({ path: "${FOLDER}/budget 2027.csv" });` }, "Reading budget 2027.csv"],
   ["reads a hidden file", { run: `return await tools.read({ path: "${FOLDER}/.env" });` }, "Reading a file"],
   ["reads a file named by a key", { run: `return await tools.read({ path: "${FOLDER}/a.txt" }).catch(() => tools.read({ path: "${FOLDER}/${MADE_UP.key}.txt" }));` }, "Reading a file"],

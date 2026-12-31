@@ -205,6 +205,18 @@ export function addThreadMarks(dataDir: string, surface: string): void {
   }
 }
 
+/** Resolves a thread that is resolved a moment later than it was, in the first table of resolved threads alone, as a build that knows no other does. Restart its server then. */
+export function resolvedAnew(dataDir: string, surface: string, thread: string): void {
+  const database = new DatabaseSync(storeOf(dataDir), { timeout: 10_000 });
+  try {
+    const table = database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?").all(`${PREFIX}%`).map(({ name }) => String(name)).find((name) => short(name) === "thread-resolved");
+    const { changes } = database.prepare(`UPDATE "${String(table)}" SET "at" = "at" + 1000 WHERE session = ? AND thread = ?`).run(surface, thread);
+    if (Number(changes) !== 1) throw new Error(`resolved ${String(changes)} threads anew, not 1`);
+  } finally {
+    database.close();
+  }
+}
+
 /** The rows that hold the versions of `surface`: a version by its id, a part of versions by its number. */
 export function versionRows(dataDir: string, surface: string): readonly { readonly name: string | number; readonly body: string }[] {
   const database = new DatabaseSync(storeOf(dataDir), { readOnly: true });

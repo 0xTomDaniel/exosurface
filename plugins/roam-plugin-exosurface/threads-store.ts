@@ -2,6 +2,7 @@
 // posts it, with what else that save keeps, or not at all. What an act does to the threads is editor/threads.ts's to say.
 import { and, bool, eq, evolveTable, int, json, obj, opt, PersonId, queries, query, SessionId, str } from "@earendil-works/pi-roam/v1";
 import type { Surface } from "../roam-page-code/built/live-document.js";
+import type { Author } from "./editor/exo-on-surface.ts";
 import { type Act, actKey, type Message, propose, type Thread, type Threads, threadsOn, type Write } from "./editor/threads.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerTx } from "./server-host.ts";
@@ -26,6 +27,11 @@ const Messages = evolveTable(MessagesV1, (table) =>
     .add("gone", bool({ default: false })));
 /** The threads that are resolved. */
 const Resolved = surfacesPlugin.table("thread-resolved", { version: 1, columns: { session: SessionId, thread: str(), at: int() }, key: ["session", "thread"] });
+/**
+ * Who resolved a thread, beside `Resolved` and not in it: a build from before this table goes on with a store that has it, and
+ * writes the other alone. So a row counts only while its time is the one there.
+ */
+const Resolvers = surfacesPlugin.table("thread-resolvers", { version: 1, columns: { session: SessionId, thread: str(), at: int(), by: json(ThreadAuthor, { version: 1 }) }, key: ["session", "thread"] });
 /** How far each person has read each thread. */
 const Reads = surfacesPlugin.table("thread-reads", { version: 1, columns: { session: SessionId, person: PersonId, thread: str(), at: int() }, key: ["session", "person", "thread"] });
 /** Who has opened the comments, and the time of the newest message there was then: up to it nothing is new to them. */
@@ -39,6 +45,7 @@ const ofPerson = { of: obj({ session: SessionId, person: PersonId }) };
 export const THREADS = {
   threadMessages: queries(ThreadMessage, ofSession),
   threadsResolved: queries(ThreadTime, ofSession),
+  threadResolvers: queries(obj({ thread: str(), at: int(), by: ThreadAuthor }), ofSession),
   threadReads: queries(ThreadTime, ofPerson),
   threadReaders: queries(obj({ since: int() }), ofPerson),
 };
@@ -70,6 +77,7 @@ const messageOf = ({ id, thread, block, author, text, at }: Message): Message =>
 export function threadsOf(self: RowsSelf) {
   const messages = self.table(Messages);
   const resolved = self.table(Resolved);
+  const resolvers = self.table(Resolvers);
   const reads = self.table(Reads);
   const readers = self.table(Readers);
   const acts = self.table(Acts);
@@ -96,12 +104,15 @@ export function threadsOf(self: RowsSelf) {
       acts: new Map(done === undefined ? [] : [[key, { thread: done.thread, message: done.message ?? null }]]),
     };
   };
-  const put = (tx: ServerTx, session: SessionId, write: Write, made: MadeFor | undefined): void => {
+  const put = (tx: ServerTx, session: SessionId, write: Write, by: Author, made: MadeFor | undefined): void => {
     if (write.write === "message") tx.put(messages, { session, ...write.message, ...made, gone: false });
     else if (write.write === "read") tx.put(reads, { session, person: write.person as PersonId, thread: write.thread, at: write.upTo });
     else if (write.write === "act") tx.put(acts, { session, key: write.key, thread: write.done.thread, ...(write.done.message === null ? {} : { message: write.done.message }) });
-    else if (write.at === null) tx.delete(resolved, { session, thread: write.thread });
-    else tx.put(resolved, { session, thread: write.thread, at: write.at });
+    else if (write.at === null) for (const table of [resolved, resolvers]) tx.delete(table, { session, thread: write.thread });
+    else {
+      tx.put(resolved, { session, thread: write.thread, at: write.at });
+      tx.put(resolvers, { session, thread: write.thread, at: write.at, by });
+    }
   };
   /** Every thread on a block, the oldest first. */
   const threadsAt = async (tx: ServerTx, session: SessionId, block: string): Promise<readonly Thread[]> => {
@@ -133,6 +144,7 @@ export function threadsOf(self: RowsSelf) {
         { of: ({ session }: In) => query(Messages).where((row) => and(eq(row.session, session), eq(row.gone, false))).orderBy((row) => row.at, "asc") },
       ),
       threadsResolved: self.queries(resolved, time, { of: ({ session }: In) => query(Resolved).where((row) => eq(row.session, session)) }),
+      threadResolvers: self.queries(resolvers, { map: ({ thread, at, by }) => ({ thread, at, by }), reads: ["thread", "at", "by"] }, { of: ({ session }: In) => query(Resolvers).where((row) => eq(row.session, session)) }),
       threadReads: self.queries(reads, time, { of: ({ session, person }: Of) => query(Reads).where((row) => and(eq(row.session, session), eq(row.person, person))) }),
       threadReaders: self.queries(
         readers,
@@ -152,7 +164,7 @@ export function threadsOf(self: RowsSelf) {
       if (!answer.ok || answer.repeated) return answer;
       if (act.do === "add" && !(await now.surface()).blocks.has(act.block))
         return { ok: false, code: "gone", say: "This block is no longer on the surface. Your comment was not added." };
-      for (const write of answer.writes) put(tx, session, write, made);
+      for (const write of answer.writes) put(tx, session, write, act.author, made);
       return answer;
     },
     /** A thread whole, and the first message of each other open thread on its block; null: there is no such thread. */
@@ -191,7 +203,7 @@ export function threadsOf(self: RowsSelf) {
     },
     /** Takes away every row of a session's comments. */
     forget: (tx: ServerTx, session: SessionId): void => {
-      for (const table of [messages, resolved, reads, readers, acts]) tx.deleteWhere(table as typeof messages, (row) => eq(row.session, session));
+      for (const table of [messages, resolved, resolvers, reads, readers, acts]) tx.deleteWhere(table as typeof messages, (row) => eq(row.session, session));
     },
   };
 }
