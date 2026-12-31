@@ -12,6 +12,15 @@
 :scope:has(>.exo-bar>.dots) .cleared button{display:none}
 .chosen{background:color-mix(in srgb,var(--you) 14%,transparent);border-radius:5px}
 .chosen>.hd{opacity:1;color:var(--you)}
+/* Words of several lines are selected: a browser ends a selection at the edge of what is edited. */
+.over-lines .txt{-webkit-user-modify:read-only}
+/* The words have the browser's own color, and the margin alone shows their blocks: the handles, and one line down beside them. */
+.over-lines .chosen{background:none}
+.over-lines .chosen::before{content:"";position:absolute;left:-28px;top:0;bottom:0;border-left:3px solid var(--you);pointer-events:none}
+/* Over the gap above a heading. */
+.over-lines .chosen+.chosen::before{top:-14px}
+/* What stands beside a line's words is not selected with them. */
+.over-lines :is(.ln>:not(.txt),.ln>:not(.txt) *,.exo-did,.exo-did *,.went *,.batch *)::selection{background:transparent}
 /* The rectangle of a drag over blocks. */
 .reach{position:fixed;inset:auto;margin:0;padding:0;border:1px solid var(--you);border-radius:3px;background:color-mix(in srgb,var(--you) 8%,transparent);overflow:hidden;pointer-events:none}
 }
