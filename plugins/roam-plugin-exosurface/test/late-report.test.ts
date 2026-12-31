@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, until, uuidv7, withTicks } from "@earendil-works/pi-roam/v1";
+import { SurfaceReport } from "../contract.ts";
 import { mainOf, TOOLS } from "../demo/estimate.ts";
 import { follow } from "../demo/report-follower.ts";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
@@ -10,6 +11,8 @@ import type { Answer } from "../demo/scripted-model.ts";
 import { thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { moving } from "./support/roam-window.ts";
 import { SurfaceThreads } from "../surface-threads-contract.ts";
+import { commenter } from "./comments/screen.ts";
+import { personAt } from "./support.ts";
 import { changes, ends, exoInSteps, type Kind, reads, replies } from "./exo-steps.ts";
 
 let exo: Awaited<ReturnType<typeof exoInSteps>>;
@@ -231,6 +234,35 @@ void it("the surface is archived, as in Trash, while the helper works: Exo is as
   (await surface.step()).answer({ say: "I do not know." });
   const { undelivered } = await report.hears("them kept", ({ undelivered }) => undelivered.length > 0);
   assert.deepEqual(undelivered.map(({ cause, text }) => [cause, text]), [["ask", "I do not know."]]);
+});
+
+void it("who asked may not read the surface any more as the helper reports: the late words do not reach them, and those who may read have them", async () => {
+  const surface = await exo.surface();
+  const bob = await personAt(exo.server, "Bob");
+  await (await commenter(exo.server, surface.session, bob)).add("ask", "lunch", "When does it open?");
+  const { helper, own } = await helped(surface, await surface.step());
+  own.answer(replies("t-ask", "I am having it looked up."));
+  (await surface.step()).answer(ends);
+  await surface.ended("ask");
+  const his = await follow(exo.server, bob, surface.session);
+  await his.hears("the answer", ({ causes }) => causes.some(({ ended }) => ended !== undefined));
+  const by = { kind: "person", person: exo.ann.person } as const;
+  await (await thingsStore(exo.server.host, context)).setRole({ workspace: surface.session, party: { kind: "person", person: bob.person }, role: "none", source: by, by }, context);
+  const reads = async () => (await exo.server.client(bob, context)).get(SurfaceReport, { session: surface.session }, context);
+  await assert.rejects(reads(), /no access/);
+  helper.answer({ refuse: "out of order" });
+  (await surface.step()).answer({ say: "I do not know." });
+  (await surface.step()).answer({ say: "I do not know." });
+  await surface.report.hears("them kept", ({ undelivered }) => undelivered.length > 0);
+  await rests(surface);
+  assert.deepEqual(await left(surface), [["ask", "I do not know."]]);
+  assert.deepEqual(his.heard.flatMap(({ undelivered }) => undelivered), []);
+  await assert.rejects(reads(), /no access/);
+  // Exo goes on for the others.
+  await surface.act("request", "later");
+  (await surface.step()).answer(ends);
+  await surface.ended("later");
+  assert.deepEqual(exo.server.errors, []);
 });
 
 void it("over a restart between the words and their correction they are sent back once, and paused Exo comes to rest", async () => {
