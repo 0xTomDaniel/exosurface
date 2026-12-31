@@ -252,6 +252,12 @@ void it("acceptance-drag-blocks: a move of the pointer over 400 lines runs as mu
   for (const count of [20, 400]) {
     const { ann, hers, mouse, noErrors } = await open(t, Array.from({ length: count }, (_, n) => line(`l${String(n)}`, `Line ${String(n)}`)));
     const { browser } = ann;
+    // On before the page starts: only then does the browser count the turns of a loop too, and not calls alone.
+    const counts = () => browser.call("Profiler.startPreciseCoverage", { callCount: true, detailed: true });
+    await browser.call("Profiler.enable");
+    await counts();
+    await browser.reload();
+    await ann.upToDate();
     await mouse.over(["l2", "l3"]);
     await hers.chosen(["l2", "l3"]);
     // What the browser does for the page is counted by what is asked of it.
@@ -262,18 +268,19 @@ void it("acceptance-drag-blocks: a move of the pointer over 400 lines runs as mu
       // The page's own turns, one a frame, come as often as time goes by.
       window.requestAnimationFrame = () => 0;
     })()`);
-    await browser.call("Profiler.enable");
-    await browser.call("Profiler.startPreciseCoverage", { callCount: true, detailed: true });
     interface Run { readonly result: readonly { readonly url: string; readonly functions: readonly { readonly ranges: readonly { readonly count: number }[] }[] }[] }
     const runs: number[] = [];
     // The same places on the screen, one line further each time; the least of them has nothing else of the page's in it.
     for (let n = 4; n < 12; n++) {
       const to = await mouse.beside(`l${String(n)}`);
       await browser.evaluate("void (window.asked = 0)");
-      await browser.call("Profiler.takePreciseCoverage");
+      // The browser counts no call of a function that it made faster meanwhile. Beginning anew lets go of all it made so; within one
+      // move it does that only to React, whose share (its own file, apart from the plugins') says nothing of the lines and is left out.
+      await counts();
       await handleOn(browser).mouse("mouseMoved", to);
       const { result } = (await browser.call("Profiler.takePreciseCoverage")) as Run;
-      const own = result.filter(({ url }) => url !== "").flatMap(({ functions }) => functions.flatMap(({ ranges }) => ranges.map((range) => range.count)));
+      const own = result.filter(({ url }) => url.includes("/web/plugins.")).flatMap(({ functions }) => functions.flatMap(({ ranges }) => ranges.map((range) => range.count)));
+      assert.ok(own.length > 0, "the page's code is counted");
       runs.push(own.reduce((all, one) => all + one, 0) + (await browser.evaluate<number>("window.asked")));
       await hers.chosen(Array.from({ length: n - 1 }, (_, at) => `l${String(at + 2)}`));
     }

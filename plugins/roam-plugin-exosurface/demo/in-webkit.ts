@@ -80,7 +80,8 @@ async function demoIn([command, step]: (typeof DEMOS)[number]): Promise<Case[]> 
   const name = `${command} ${step}`;
   const held = [...said.matchAll(/^ok \d+ (.*)$/gm)].map(([, check = ""]): Case => ({ what: `${name}: ${check}`, is: "held", why: "" }));
   if (end === undefined && held.length > 0) return held;
-  const error = /^\S*Error\b.*$/m.exec(said)?.[0] ?? "";
+  // With what was found and expected, up to where it was thrown.
+  const error = /^\S*Error\b[^]*?(?=\n\s+at |$(?![^]))/m.exec(said)?.[0] ?? "";
   return [...held, failed(`${name}: what comes after its first ${String(held.length)} checks`, `${error} (it ${end ?? "printed no check"})`)];
 }
 

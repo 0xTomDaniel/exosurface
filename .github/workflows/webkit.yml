@@ -29,7 +29,7 @@ jobs:
     strategy: # TEMPORARY (#787)
       fail-fast: false
       matrix:
-        try: [as it is, a case broken, no WebKit]
+        try: [as it is, a case broken, as it was]
     runs-on: ubuntu-24.04
     timeout-minutes: 70
     steps:
@@ -43,10 +43,44 @@ jobs:
         run: |
           echo "WEBKIT_DRIVER=$RUNNER_TEMP/webkit" >> "$GITHUB_ENV"
           npm install --prefix "$RUNNER_TEMP/webkit" --no-save --ignore-scripts --no-audit --no-fund "playwright-core@$PLAYWRIGHT"
-          [[ "${{ matrix.try }}" == "no WebKit" ]] || node "$RUNNER_TEMP/webkit/node_modules/playwright-core/cli.js" install --with-deps webkit
+          node "$RUNNER_TEMP/webkit/node_modules/playwright-core/cli.js" install --with-deps webkit
       - name: a case broken on purpose # TEMPORARY (#787)
         if: matrix.try == 'a case broken'
-        run: sed -i 's/const LEFT = \["Pack bags", "Go"\]/const LEFT = ["Pack bags", "Planted"]/' plugins/roam-plugin-exosurface/test/drag-over.test.ts
+        run: sed -i 's/saved("a e b c d")/saved("a planted b c d")/' plugins/roam-plugin-exosurface/test/drag-over.test.ts
+      - name: the events of one drag, as it was before the mend # TEMPORARY (#787)
+        if: matrix.try == 'as it was'
+        continue-on-error: true
+        working-directory: plugins/roam-plugin-exosurface
+        run: |
+          git fetch -q --depth 1 origin 55fe3341d11fa91486241116e43509c7dd047eba
+          git show FETCH_HEAD:./editor/dragging-over.ts > editor/dragging-over.ts
+          cat > test/probe.test.ts <<'EOF'
+          import { it } from "node:test";
+          import { WIDE } from "../demo/surface-page.ts";
+          import { dragOverOn } from "./drag-over-hands.ts";
+          import { insert, plain } from "./every-kind.ts";
+          import { oneServer } from "./one-server.ts";
+          const openSurface = await oneServer();
+          for (const [name, more] of Object.entries({
+            "as it was": "",
+            "with mousemove prevented": `addEventListener("mousemove", (e) => { if (e.buttons) e.preventDefault(); }, true)`,
+            "with user-select none": `addEventListener("pointermove", (e) => { if (e.buttons) document.documentElement.style.webkitUserSelect = "none"; }, true)`,
+          })) void it(name, async () => {
+            const ann = await openSurface(["Pack bags", "Book the train", "Lock the door", "Leave the keys", "Go"].map((words, n) => insert("abcde"[n]!, plain, { "": words })), WIDE);
+            const mouse = dragOverOn(ann.browser);
+            await ann.browser.evaluate(`(() => { window.log = [];
+              for (const type of ["pointerdown", "mousedown", "selectstart", "focusin", "focusout", "pointermove", "mousemove", "selectionchange", "pointerup", "mouseup", "click"]) addEventListener(type, (e) => {
+                const line = document.activeElement?.closest("[data-id]")?.dataset.id ?? "none";
+                window.log.push(type + " focus=" + line + " words=" + JSON.stringify(String(getSelection())) + " ranges=" + getSelection().rangeCount);
+              }, true);
+              ${more} })()`);
+            await mouse.over(["b", "d"]);
+            await mouse.letGo();
+            console.log(`EVENTS ${name}\n  ` + (await ann.browser.evaluate<string[]>("window.log")).join("\n  "));
+            await ann.close();
+          });
+          EOF
+          node demo/in-webkit.ts test/probe.test.ts
       - name: what holds in WebKit
         id: tried
         continue-on-error: true
