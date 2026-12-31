@@ -34,7 +34,9 @@ export interface Done {
   /** What went to the model and what it answered, in order. */
   readonly exchanges: readonly { readonly request: unknown; readonly output: readonly unknown[] }[];
   /** What Exo said in comments, oldest first, and on which block. */
-  readonly said: readonly { readonly on: string; readonly text: string }[];
+  readonly said: readonly { readonly on: string; readonly text: string; readonly isReply: boolean }[];
+  /** How many of them there were before each act. */
+  readonly heard: readonly number[];
 }
 /** One thing that must hold, or with `holds` null what Exo did where that is its own judgement; `seen`: what there was that shows it. */
 export interface Check {

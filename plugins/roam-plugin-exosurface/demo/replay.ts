@@ -146,6 +146,9 @@ async function played(called: string, { surface, own = [], remark, acts, checks,
         json("acts.json", ended);
       };
       const earlier: Done["earlier"][number][] = [];
+      const threads = await host.get(SurfaceThreads, params, context);
+      const said = () => threads.messages.value.filter(({ author }) => author.kind === "exo").map(({ id, thread, block, text }) => ({ on: block, text, isReply: id !== thread }));
+      const heard: number[] = [];
       const sent: Door["exchanges"][number][] = [];
       const keep = () => {
         json("calls.json", callsOf([...sent, ...door.exchanges]));
@@ -179,6 +182,7 @@ async function played(called: string, { surface, own = [], remark, acts, checks,
           if (after === "rest") await look();
           sent.push(...door.exchanges);
         }
+        heard.push(said().length);
         door.ask(called);
         const cause = `ask-${String(at + 1)}`;
         const told = "finishes" in act ? await finishes(cause, act) : await asks(at, cause, act);
@@ -190,9 +194,8 @@ async function played(called: string, { surface, own = [], remark, acts, checks,
       json("after.json", blocks);
       await look();
       await picture("after");
-      const { messages } = await host.get(SurfaceThreads, params, context);
-      json("threads.json", messages.value);
-      const found = [{ what: "every block on the surface is seen on the page", holds: hidden.length === 0, seen: hidden.join(", ") || "all" }, ...checks({ blocks, before, earlier, acts: ended, exchanges: [...sent, ...door.exchanges], said: messages.value.filter(({ author }) => author.kind === "exo").map(({ block, text }) => ({ on: block, text })) })];
+      json("threads.json", threads.messages.value);
+      const found = [{ what: "every block on the surface is seen on the page", holds: hidden.length === 0, seen: hidden.join(", ") || "all" }, ...checks({ blocks, before, earlier, acts: ended, exchanges: [...sent, ...door.exchanges], said: said(), heard })];
       json("checks.json", found);
       return found;
     } finally {

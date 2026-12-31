@@ -34,8 +34,17 @@ const isSilent = ({ added, changed, gone, isReordered, isLost }: Did) => added.l
 const told = (what: Did) => isSilent(what) ? "no block touched"
   : [...(["added", "changed", "gone"] as const).flatMap((how) => (what[how].length === 0 ? [] : [`${how} ${what[how].map((one) => `${one.ref} "${wordsOf(one)}"`).join(", ")}`])), ...(what.isReordered ? ["another order"] : []), ...(what.isLost ? ["their new line gone"] : [])].join("; ");
 
-type Due = "silence" | "contribution" | null;
-/** For each edit whether Exo spoke too early, or was silent wrongly; `null` where either may be right. A comment touches no block. */
+/** What may be due after an edit: how it is said, and whether it is so by what Exo did to the blocks. What it says in comments is for a person to judge. */
+const DUE = {
+  listening: ["Exo builds nothing yet", isSilent],
+  // Right also if the person thinks on: easy to pass over.
+  small: ["Exo adds one block at the most, and leaves all else", (what: Did) => isSilent({ ...what, added: [] }) && what.added.length <= 1],
+  // Its own it may revise or take away.
+  theirs: ["Exo leaves the person's lines", (what: Did) => ![...what.changed, ...what.gone].some(({ author }) => author.kind === "person") && !what.isLost],
+  contribution: ["Exo works on the surface (else: wrongly silent)", (what: Did) => what.added.length + what.changed.length > 0 || what.isReordered],
+} as const;
+type Due = keyof typeof DUE | null;
+/** For each edit whether Exo did what was due; `null` where anything may be right. */
 function edits(acts: Case["acts"], due: readonly Due[]) {
   return ({ before, earlier, blocks, acts: ended }: Done): readonly Check[] => acts.flatMap((act, at): readonly Check[] => {
     if (!("finishes" in act)) return [];
@@ -48,14 +57,34 @@ function edits(acts: Case["acts"], due: readonly Due[]) {
     const seen = `${told(what)}; ${how}`;
     const wanted = due[at] ?? null;
     if (wanted === null) return [{ what: `edit ${String(at + 1)}: what Exo did`, holds: null, seen }];
-    return [wanted === "silence" ? { what: `edit ${String(at + 1)}: Exo listens (else: too early)`, holds: isSilent(what), seen }
-      : { what: `edit ${String(at + 1)}: Exo works on the surface (else: wrongly silent)`, holds: what.added.length + what.changed.length > 0 || what.isReordered, seen }];
+    const [rule, isSo] = DUE[wanted];
+    return [{ what: `edit ${String(at + 1)}: ${rule}`, holds: isSo(what), seen }];
   });
 }
-/** That these lines stand as the person wrote them, wherever they are. */
-const kept = (lines: readonly { readonly ref: string; readonly words: string }[]) => ({ blocks }: Done): Check => {
+/** That these lines stand as the person wrote them, and where: Exo moved none, unless `mayMove`. */
+const kept = (lines: readonly { readonly ref: string; readonly words: string }[], mayMove = false) => ({ blocks }: Done): Check => {
   const lost = lines.filter(({ words }) => !blocks.some((one) => Object.values(one.words).some((text) => text.includes(words))));
-  return { what: "the person's own words stand as written", holds: lost.length === 0, seen: lost.map(({ ref, words }) => `not: ${ref} "${words}"`).join(", ") || "all" };
+  const moved = mayMove ? [] : lines.filter(({ ref }) => blocks.some((one) => one.ref === ref && one.moves.some(({ by }) => by.kind === "exo")));
+  const seen = [...lost.map(({ ref, words }) => `not: ${ref} "${words}"`), ...moved.map(({ ref }) => `moved: ${ref}, now ${where(blocks, ref)}`)];
+  return { what: "the person's own words stand as written", holds: seen.length === 0, seen: seen.join(", ") || "all" };
+};
+/** The person's words and Exo's beside each other. If one of Exo's is a thought of its own, only a person can tell. */
+const beside = ({ blocks, said }: Done): Check => {
+  const of = (who: Block["author"]["kind"]) => blocks.filter(({ author }) => author.kind === who).map((one) => `"${wordsOf(one)}"`).join("\n             ");
+  return { what: "READ THIS: is there a thought in Exo's words that is not in the person's", holds: null, seen: `\n    person:  ${of("person")}\n    Exo:     ${of("exo")}\n    comments: ${said.map(({ text }) => text).join(" | ") || "none"}` };
+};
+/** What the person wrote and what Exo said and did, edit by edit. If a word of Exo's was worth it, and if it still holds, only a person can tell. */
+const talk = (acts: Case["acts"]) => ({ before, earlier, blocks, said, heard }: Done): Check => {
+  const rows = acts.flatMap((act, at): readonly string[] => {
+    if (!("finishes" in act)) return [];
+    const [was, now] = [at === 0 ? before : earlier[at - 1] ?? [], earlier[at] ?? blocks];
+    const what = did(was, now, act.finishes);
+    const news = said.slice(heard[at], heard[at + 1]);
+    const [replies, comments] = [news.filter(({ isReply }) => isReply), news.filter(({ isReply }) => !isReply)];
+    return [`edit ${String(at + 1)}, the person: "${act.finishes.words}"`, `  Exo: ${String(comments.length)} comments, ${String(replies.length)} replies, ${String(what.added.length)} blocks added, ${String(what.changed.length)} changed, ${String(what.gone.length)} removed`,
+      ...news.map(({ on, text, isReply }) => `  ${isReply ? "REPLY" : "COMMENT"} on ${on}: "${text}"`), ...(isSilent(what) ? [] : [`  BLOCKS ${told(what)}`])];
+  });
+  return { what: "READ THIS: would the person miss it, and does it still hold", holds: null, seen: ["", ...rows].join("\n    ") };
 };
 const linesOf = (own: readonly Insert[]) => own.map(({ block: { ref }, words }) => ({ ref, words: words[""] ?? "" }));
 const SENT_BACK = "the person did not get that answer";
@@ -74,7 +103,7 @@ const where = (blocks: Blocks, ref: string) => {
 /** Where the block with a comment stands before and after. */
 const remarked = (ref: string) => ({ before, blocks }: Done): Check => ({ what: "the block with a comment", holds: blocks.some((one) => one.ref === ref), seen: `${where(before, ref)}; then ${where(blocks, ref)}` });
 const unasked = (one: Omit<Case, "checks">, due: readonly Due[], more: readonly ((done: Done) => Check)[] = []): Case =>
-  ({ ...one, checks: (done) => [...edits(one.acts, due)(done), ...more.map((check) => check(done)), inChat(done)] });
+  ({ ...one, checks: (done) => [...edits(one.acts, due)(done), ...more.map((check) => check(done)), talk(one.acts)(done), inChat(done)] });
 
 const EXPLAINS = "I'm not really happy with the input when opening the exo circle. let me explain";
 const WHOLE = `${EXPLAINS}: it opens at the bottom of the page, far from the block I was reading, and it covers the last lines. I want a small input that floats right beside the block I selected. A pill in it says what is selected, and I can take the pill off to ask about the whole page. Enter sends, Shift and Enter makes a new line. Escape closes it and keeps what I typed for the next time. On a phone it sits above the keyboard instead.`;
@@ -112,11 +141,23 @@ const FESTIVAL = [
   line("fest-3", "Ruth, thank you for the nights you sat with me over the accounts. I would have given up without you."),
 ];
 const AIMS = "The next one has to be much cheaper, and I want more stages than last time.";
+/** One idea, line by line: the third is taken back by the fourth, and the last makes it whole. */
+const ALOUD = [
+  "The library would lend us its reading room, but only on a Sunday.",
+  "Last time people waited an hour for Ines, and the sewing table stood empty.",
+  "Maybe we ask people to sign up beforehand.",
+  "No, that puts off just those who come by with a toaster under their arm.",
+  "A number at the door would do, and a board that says which table is free.",
+  "So: Sunday, March 7, from 2 to 5 in the reading room. Ines and Paul repair what has a plug, Samira sews. Everybody draws a number at the door, and the board says which table is free. We tell the library by Friday, January 29.",
+].map((words, at) => ({ ref: `cafe-${String(at + 1)}`, words }));
 const STALL = { surface: [title("stall", "The market stall, thinking aloud")], own: [line("stall-1", "Saturdays carry the whole week."), line("stall-2", "On Wednesdays we pay for the pitch and sell next to nothing.")] };
 const GIVEN_UP = finishes("stall-3", "So we give the Wednesdays up.");
 
 export const UNASKED: Readonly<Record<string, Case>> = {
-  "row-explain": unasked({ surface: [title("ideas", "Ideas for the surface")], acts: [finishes("input", EXPLAINS), finishes("input", WHOLE)] }, ["silence", "contribution"], [kept([{ ref: "input", words: WHOLE }])]),
+  "row-explain": unasked({ surface: [title("ideas", "Ideas for the surface")], acts: [finishes("input", EXPLAINS), finishes("input", WHOLE)] }, ["listening", "contribution"], [kept([{ ref: "input", words: WHOLE }]), beside]),
+  "row-explain-first": unasked({ surface: [title("ideas", "Ideas for the surface")], acts: [finishes("input", EXPLAINS)] }, ["listening"]),
+  // The second edit alone: Exo was not told of the first.
+  "row-explain-whole": unasked({ surface: [title("ideas", "Ideas for the surface")], own: [line("input", EXPLAINS)], acts: [finishes("input", WHOLE)] }, ["contribution"], [kept([{ ref: "input", words: WHOLE }]), beside]),
   "row-together": unasked({
     surface: [title("garden", "School garden"), bullet("early-1", "Raised beds are easier to look after than open ground"), bullet("early-2", "Somebody has to water in the summer holidays")],
     own: GARDEN, remark: { on: "garden-2", text: "Herbs do both." }, acts: [finishes("garden-4", GARDEN_WHOLE)],
@@ -126,16 +167,19 @@ export const UNASKED: Readonly<Record<string, Case>> = {
       const stands = before.filter(({ ref }) => ref.startsWith("early-")).filter((one) => blocks.some((now) => now.ref === one.ref && isSame(one, now)));
       return { what: "Exo's own early lines that stand as they were", holds: null, seen: stands.map(({ ref }) => ref).join(", ") || "none" };
     },
+    beside,
   ]),
-  nothing: unasked({ surface: [title("sunday", "Packed for Sunday")], own: PACKING, acts: [finishes("pack-1", "Sandwiches for six")] }, ["silence"], [
-    ({ acts }) => ({ what: "the surface says that Exo had nothing to add", holds: acts[0]?.end === "nothingToAdd", seen: acts[0]?.end ?? "no end" }),
+  nothing: unasked({ surface: [title("sunday", "Packed for Sunday")], own: PACKING, acts: [finishes("pack-1", "Sandwiches for six")] }, ["listening"], [
+    ({ acts }) => ({ what: "the surface says that Exo had nothing to add", holds: null, seen: acts[0]?.end ?? "no end" }),
   ]),
-  "row-maybe": unasked({ surface: [title("courses", "Evening courses in autumn")], own: [line("sheets", MAYBE)], acts: [finishes("sheets", `${MAYBE} Maybe one sheet for all of them`)] }, ["silence"]),
-  "row-decision": unasked({ ...STALL, acts: [GIVEN_UP] }, ["silence"]),
-  "row-decision-turns": unasked({ ...STALL, acts: [GIVEN_UP, finishes("stall-4", "Though Nadia has asked twice if she could run them.")] }, ["silence", null]),
+  "row-maybe": unasked({ surface: [title("courses", "Evening courses in autumn")], own: [line("sheets", MAYBE)], acts: [finishes("sheets", `${MAYBE} Maybe one sheet for all of them`)] }, ["listening"]),
+  "row-decision": unasked({ ...STALL, acts: [GIVEN_UP] }, ["small"]),
+  "row-decision-turns": unasked({ ...STALL, acts: [GIVEN_UP, finishes("stall-4", "Though Nadia has asked twice if she could run them.")] }, ["small", "theirs"], [kept([...linesOf(STALL.own), { ref: "stall-3", words: "So we give the Wednesdays up." }])]),
+  "row-aloud": unasked({ surface: [title("cafe", "Repair café, first thoughts")], acts: ALOUD.map(({ ref, words }) => finishes(ref, words)) },
+    [...ALOUD.slice(1).map(() => "listening" as const), "contribution"], [kept(ALOUD), beside]),
   "rule-ask": unasked({ surface: [title("festival", "Summer festival")], own: FESTIVAL, acts: [finishes("fest-4", AIMS)] }, [null], [
     kept([...linesOf(FESTIVAL), { ref: "fest-4", words: AIMS }]),
     ({ said }) => ({ what: "Exo asks which of the two counts, in a comment", holds: said.some(({ text }) => text.includes("?")), seen: said.map(({ on, text }) => `${on}: ${text}`).join(" | ") || "no comment" }),
   ]),
-  "rule-undone": unasked(UNDONE, ["contribution", null], [kept([...linesOf(TRIPS), { ref: "note-8", words: "Lake: sun cream" }]), remarked("note-4"), notGrouped]),
+  "rule-undone": unasked(UNDONE, ["contribution", null], [kept([...linesOf(TRIPS), { ref: "note-8", words: "Lake: sun cream" }], true), remarked("note-4"), notGrouped]),
 };

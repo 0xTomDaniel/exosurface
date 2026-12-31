@@ -33,6 +33,8 @@ interface Exchange {
   readonly status: number;
   /** The items of the answer: words, calls, reasoning. */
   readonly output: readonly unknown[];
+  /** The model that answered, by the server's word. */
+  readonly model: string | undefined;
   /** The tokens it cost, as the server counts them. */
   readonly usage: unknown;
 }
@@ -173,10 +175,10 @@ export async function doorTo(named: string, models: string, limits: Limits, allo
       }
       // Whole before any of it goes on, so that a call that is not allowed never comes back.
       const text = await answer.text();
-      const { output, usage, failed } = read(text);
+      const { output, usage, failed, model: answered } = read(text);
       // A limit may also be told inside an answer that began well.
       if (failed !== undefined) { stopped ??= `the server broke off: ${failed}`; status = /rate|limit|quota/i.test(failed) ? 429 : 500; }
-      exchanges.push({ request: JSON.parse(body) as unknown, status, output, usage });
+      exchanges.push({ request: JSON.parse(body) as unknown, status, model: answered, output, usage });
       const foreign = notCalled(output, allowed);
       if (foreign !== undefined) { refuse(response, `the model called ${foreign}`); return; }
       response.writeHead(200, { "content-type": answer.headers.get("content-type") ?? "text/event-stream" });
@@ -206,17 +208,18 @@ export async function doorTo(named: string, models: string, limits: Limits, allo
   };
 }
 
-const Event = z.looseObject({ type: z.string(), item: z.unknown().optional(), message: z.string().optional(), response: z.looseObject({ usage: z.unknown().optional(), error: z.looseObject({ code: z.string().nullish(), message: z.string().nullish() }).nullish() }).optional() });
+const Event = z.looseObject({ type: z.string(), item: z.unknown().optional(), message: z.string().optional(), response: z.looseObject({ model: z.string().optional(), usage: z.unknown().optional(), error: z.looseObject({ code: z.string().nullish(), message: z.string().nullish() }).nullish() }).optional() });
 /** The finished items of an answer's stream, what it cost, and why it broke off. */
-function read(stream: string): { output: unknown[]; usage: unknown; failed: string | undefined } {
+function read(stream: string): { output: unknown[]; usage: unknown; failed: string | undefined; model: string | undefined } {
   const output: unknown[] = [];
-  let usage: unknown, failed: string | undefined;
+  let usage: unknown, failed: string | undefined, model: string | undefined;
   for (const line of stream.split("\n")) {
     if (!line.startsWith("data: {")) continue;
     const { type, item, message, response } = Event.parse(JSON.parse(line.slice("data: ".length)));
     if (type === "response.output_item.done") output.push(item);
     usage = response?.usage ?? usage;
+    model = response?.model ?? model;
     if (type === "error" || type === "response.failed") failed = [response?.error?.code, response?.error?.message ?? message].filter(Boolean).join(": ") || type;
   }
-  return { output, usage, failed };
+  return { output, usage, failed, model };
 }
