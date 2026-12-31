@@ -154,6 +154,7 @@ const CALLS: ReadonlyMap<string, (given: Given) => Activity> = new Map<string, (
     return number === undefined ? { kind: "runs" } : saying(what === "pr" ? "pull" : "issue", number);
   }],
   ["pi__subagents__tools__spawn", () => ({ kind: "helper" })],
+  [agentTool(SurfaceToolsKind.name, "resolve"), ({ resolved }) => ({ kind: resolved === false ? "reopens" : "resolves" })],
   // Of the change nothing goes with it: a server's address may be in it.
   [agentTool(SurfaceToolsKind.name, "settings"), ({ do: what }) => ({ kind: what === "look" ? "works" : "sets" })],
 ]);

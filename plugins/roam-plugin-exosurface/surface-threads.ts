@@ -29,7 +29,7 @@ export function serveThreads<Rows extends { readonly threads: ReturnType<typeof 
       if (caller.kind !== "person") throw forbidden("exosurface: only a person's page shows the comments");
       const { person, name } = caller;
       const may = { read: mayLive(self, session, caller, "read"), edit: mayLive(self, session, caller, "edit") };
-      const { gone, threadMessages, threadsResolved, threadReads, threadReaders } = self.get(StoreObject, {});
+      const { gone, threadMessages, threadsResolved, threadResolvers, threadReads, threadReaders } = self.get(StoreObject, {});
       const mine = { session, person };
       // The comments show whatever becomes of this: until it is saved, nothing counts as new to the person.
       self.onLive(async (ctx) => {
@@ -61,7 +61,13 @@ export function serveThreads<Rows extends { readonly threads: ReturnType<typeof 
       const author = { kind: "person", person, name } as const;
       return {
         messages: self.derive([self.liveQuery(threadMessages.of, { session }, ALL)], ([{ rows }]) => rows),
-        resolved: self.derive([self.liveQuery(threadsResolved.of, { session }, ALL)], ([{ rows }]) => rows),
+        resolved: self.derive([self.liveQuery(threadsResolved.of, { session }, ALL), self.liveQuery(threadResolvers.of, { session }, ALL)], ([{ rows }, resolvers]) => {
+          const byThread = new Map(resolvers.rows.map((one) => [one.thread, one]));
+          return rows.map((row) => {
+            const who = byThread.get(row.thread);
+            return who?.at === row.at ? { ...row, by: who.by } : row;
+          });
+        }),
         joined: self.derive([self.liveQuery(gone.of, { session }, ALL)], ([{ rows }]) => rows.flatMap(({ ref, into }) => (into === null ? [] : [{ ref, into }]))),
         mine: self.derive([self.liveQuery(threadReaders.of, mine, { first: 1 }), self.liveQuery(threadReads.of, mine, ALL)], ([reader, reads]) => {
           const since = reader.rows[0]?.since;

@@ -70,6 +70,8 @@ function saidOf({ kind, says, ref }: Activity, page: Page | undefined, t: Texts)
     case "inserts": return t("doingInserts", section());
     case "comments": return t("doingComments", section());
     case "replies": return t("doingReplies");
+    case "resolves": return t("doingResolves");
+    case "reopens": return t("doingReopens");
     case "readsFile": return t("doingReadsFile", says);
     case "writesFile": return t("doingWritesFile", says);
     case "runs": return t("doingRuns");

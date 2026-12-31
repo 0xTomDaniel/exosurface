@@ -134,7 +134,7 @@ void it("shared-page#acceptance-comment-draft-resolve, -comment-reply-reopens, -
     await cat.add("2", "lunch", "Drinks?");
     await hers.marked("lunch", "3 new 1");
     await hers.click("Resolve this thread");
-    await hers.shows("Resolved · Food?", "Cat: Drinks?");
+    await hers.shows("Resolved by you · Food?", "Cat: Drinks?");
     assert.equal(await hers.box(), null);
     await hers.click("Reply: Drinks?");
     await hers.click("Resolve this thread");
@@ -142,9 +142,9 @@ void it("shared-page#acceptance-comment-draft-resolve, -comment-reply-reopens, -
     await hers.shows();
     await hers.marked("lunch", "");
     await hers.click("Comment on Lunch at one, 2 resolved");
-    await hers.shows("Resolved · Food?", "Resolved · Drinks?");
-    await hers.click("Resolved: Food?");
-    await hers.shows("Cat: Food?", "You: Not yet", "Resolved · Drinks?");
+    await hers.shows("Resolved by you · Food?", "Resolved by you · Drinks?");
+    await hers.click("Resolved by you: Food?");
+    await hers.shows("Cat: Food?", "You: Not yet", "Resolved by you · Drinks?");
     assert.ok(await hers.has("Reopen this thread"));
     assert.equal((await hers.box())?.pill, "Comment on “Lunch at one”", "reading an old thread leaves the new comment as it is");
   } finally {

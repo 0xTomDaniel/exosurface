@@ -186,20 +186,13 @@ export function addPastOperations(dataDir: string, surface: string, id: string, 
 export const notesOf = (dataDir: string, surface: string) =>
   [...storedRows(dataDir, surface).keys()].filter((key) => key.startsWith("test-notes ")).map((key) => key.slice("test-notes ".length));
 
-/** Marks the thread someone has read as resolved, and its reader as one who opened the comments, straight into the file: no call of the plugin's does either yet. */
-export function addThreadMarks(dataDir: string, surface: string): void {
+/** Resolves a thread that is resolved a moment later than it was, in the first table of resolved threads alone, as a build that knows no other does. Restart its server then. */
+export function resolvedAnew(dataDir: string, surface: string, thread: string): void {
   const database = new DatabaseSync(storeOf(dataDir), { timeout: 10_000 });
   try {
-    const tables = database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?").all(`${PREFIX}%`).map(({ name }) => String(name));
-    const named = (wanted: string) => String(tables.find((name) => short(name) === wanted));
-    for (const marks of ["thread-resolved", "thread-readers"]) {
-      // Every column as the read mark has it, Pi Roam's own among them.
-      const columns = database.prepare("SELECT name FROM pragma_table_info(?)").all(named(marks)).map(({ name }) => String(name));
-      const made = database
-        .prepare(`INSERT INTO "${named(marks)}" (${columns.map((name) => `"${name}"`).join(", ")}) SELECT ${columns.map((name) => (name === "since" ? '"at"' : `"${name}"`)).join(", ")} FROM "${named("thread-reads")}" WHERE session = ?`)
-        .run(surface);
-      if (Number(made.changes) !== 1) throw new Error(`added ${String(made.changes)} rows to ${marks}, not 1`);
-    }
+    const table = database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?").all(`${PREFIX}%`).map(({ name }) => String(name)).find((name) => short(name) === "thread-resolved");
+    const { changes } = database.prepare(`UPDATE "${String(table)}" SET "at" = "at" + 1000 WHERE session = ? AND thread = ?`).run(surface, thread);
+    if (Number(changes) !== 1) throw new Error(`resolved ${String(changes)} threads anew, not 1`);
   } finally {
     database.close();
   }
