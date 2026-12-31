@@ -1335,6 +1335,50 @@
         "plugins/roam-plugin-exosurface/test/range-move.test.ts"
       ]
     },
+    "acceptance-drag-blocks": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-drag-back": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-drag-delete": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-drag-move": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-drag-scope": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-drag-copy": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-drag-words-move": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-drag-types-again": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-drag-words-delete": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-drag-words-undo": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-drag-words-kept": {
+      "status": "planned",
+      "pr": null
+    },
     "acceptance-view-follows": {
       "status": "built",
       "pr": 755,
