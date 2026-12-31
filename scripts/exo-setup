@@ -252,13 +252,13 @@ if (way === "set" || way === "state") {
   say("Exo is the Start app", await until(start.app, () => true, context) === ExoApp);
 }
 const defaults = await only(SessionDefaultsKind, "edit"), modelOf = async () => (await until(defaults.defaults, () => true, context) as any).model;
-if (way === "state") { const now = await modelOf(); say(now === null ? "a model for new surfaces: sign in to a provider in Pi Roam's settings, then scripts/exo-setup model" : `model for new surfaces: ${now.model}, thinking ${now.thinking}`, now !== null); }
+if (way === "state") { const now = await modelOf(); say(now === null ? "a model for new surfaces: sign in to a provider on Pi Roam's Home, then scripts/exo-setup model" : `model for new surfaces: ${now.model}, thinking ${now.thinking}`, now !== null); }
 if (way === "model") {
   const found = (await Promise.all(([CompatibleKind, ...builtInModelProviders()] as any[]).map(async (Kind) => Promise.all((await until(await things(Kind), () => true, context) as any).rows.map(async (row: any) => {
     const provider = idOf(Kind, row), { models } = await host.get(Kind.contract, { workspace: PI_WORKSPACE, thing: provider }, context) as any; let rows = (await until(models, () => true, context) as any).rows;
     for (let i = 0; i < 10 && rows.length === 0; i++) { await sleep(500, context); rows = (await until(models, () => true, context) as any).rows; } // just started, it may still read them
     return rows.map((m: any) => ({ provider, name: row.name, id: m.model })); }))))).flat(2) as { provider: string; name: string; id: string }[];
-  if (found.length === 0) { console.log("MISSING  no provider is signed in. Open Exo's link, then Pi Roam's settings, and sign in to one; then run this again"); wrong++; }
+  if (found.length === 0) { console.log("MISSING  no provider is signed in. Open Exo's link, go to Pi Roam's Home and sign in to one; then run this again"); wrong++; }
   else if (wanted === "") { console.log("your sign-in offers:"); for (const m of found) console.log(`  ${m.id}   (${m.name})`); console.log("take one: scripts/exo-setup set MODEL=NAME, then scripts/exo-setup model"); }
   else { const one = found.find((m) => m.id === wanted); if (one === undefined) { console.log(`MISSING  your sign-in does not offer ${wanted}`); wrong++; } else {
     const want = { provider: one.provider, model: one.id, thinking }; await defaults.setFields({ model: want }, context); say(`new surfaces start with ${one.id}, thinking ${thinking}`, (await until(defaults.defaults, (d: any) => d.model?.model === one.id, context) as any).model.model === one.id);
@@ -322,14 +322,14 @@ exocortex() {
 
 ## For Exo
 
-- Before you answer about the person, their plans or their past, search `notes/` for it, and say which note you have it from.
+- Before you answer about the person, their plans or their past, read `notes/start-here.md`: it names every note. Then read the ones that fit, and say which note you have it from.
 - What you do not find there you do not know: say so, and ask.
-- When you are asked to remember something, and may write files, put it into the note it belongs to, or into a new one with a plain name. One subject for each note.
+- When you are asked to remember something, and may write files, put it into the note it belongs to, or into a new one with a plain name. One subject for each note. Add each new note to the list in `notes/start-here.md`.
 - Change or remove what the person wrote only when they ask for it.
 - No passwords or keys in here.
 X
     } > "$t/AGENTS.md"
-    printf '# Start here\n\nNotes go into this folder, one file for each subject.\n' > "$t/notes/start-here.md"; mv "$t" "$EXOCORTEX"; ok "a plain start was made in $EXOCORTEX"; fi
+    printf '# Start here\n\nNotes go into this folder, one file for each subject. Every note is named here, with a few words on what is in it, so that Exo finds it:\n\n- `start-here.md`: this list\n' > "$t/notes/start-here.md"; mv "$t" "$EXOCORTEX"; ok "a plain start was made in $EXOCORTEX"; fi
   EXOCORTEX=$(cd "$EXOCORTEX" && pwd -P); echo "next: scripts/exo-setup start"; }
 start() {
   installed; [[ -d $EXOCORTEX ]] || stop_ "no Exocortex at $EXOCORTEX yet. First: scripts/exo-setup exocortex"; alone
@@ -345,11 +345,11 @@ check() {
   if ! runs; then no "Exo does not run: scripts/exo-setup start"
   else
     if exo_in; then ok "Exo runs, on port $PORT of this machine"; else no "Pi Roam runs, but Exo in it does not: $A/logs/config-check.txt"; fi; as_owner state || MISSING=1; echo "         an earlier sign-in link is used up by this check; a new one: scripts/exo-setup link"; fi
-  if [[ -z $MAC ]]; then echo "         Exo only reads: on Linux there is no wall for its commands. It does not start by itself at login here"
+  if [[ -z $MAC ]]; then echo "         Exo only reads, and only a file that is named to it: on Linux there is no wall for its commands. It does not start by itself at login here"
   else
-    if [[ -z $WITH_HANDS ]]; then echo "         Exo only reads, as HANDS=no says"; elif [[ -S $A/hands/s ]] && loaded "$HANDLABEL"; then ok "Exo's files and commands, behind their wall"; else no "Exo's files and commands: scripts/exo-setup stop, then start"; fi
+    if [[ -z $WITH_HANDS ]]; then echo "         Exo only reads, as HANDS=no says, and only a file of the Exocortex that is named to it"; elif [[ -S $A/hands/s ]] && loaded "$HANDLABEL"; then ok "Exo's files and commands, behind their wall"; else no "Exo's files and commands: scripts/exo-setup stop, then start"; fi
     if [[ -e $AGENTS/$LABEL.plist ]]; then ok "starts at login"; else no "start at login: scripts/exo-setup start"; fi; fi
-  if [[ -e $A/backup-on ]]; then ok "backup is on, to $B/live"; else no "backup: scripts/exo-setup backup"; fi; }
+  if [[ -e $A/backup-on && "$(cat "$A/backup-good" 2>/dev/null || true)" == "$B" ]]; then ok "backup is on, to $B/live; all was in it when the step backup last ended"; else no "a backup with all in it: scripts/exo-setup backup"; fi; }
 case "$STEP" in
   look) look ;;
   install) install ;;
@@ -358,7 +358,7 @@ case "$STEP" in
   stop) installed; alone; off ;;
   link) installed; runs || stop_ "Exo does not run. First: scripts/exo-setup start"; link ;;
   model) installed; alone; runs || stop_ "Exo does not run. First: scripts/exo-setup start"; as_owner model ;;
-  backup) installed; alone; runs || stop_ "Exo does not run. First: scripts/exo-setup start"; mkdir -p "$B/live"; touch "$A/backup-on"; config; echo "waiting until all is in the backup ..."; as_owner backup || stop_ "the backup is on, but not all is in it yet. Run this again" ;;
+  backup) installed; alone; runs || stop_ "Exo does not run. First: scripts/exo-setup start"; mkdir -p "$B/live"; touch "$A/backup-on"; rm -f "$A/backup-good"; config; echo "waiting until all is in the backup ..."; as_owner backup || stop_ "the backup is on, but not all is in it yet. Run this again"; echo "$B" > "$A/backup-good" ;;
   check) check; if [[ $MISSING == 0 ]]; then echo "all that is needed stands"; fi ;;
 esac
 exit "$MISSING"

@@ -84,7 +84,7 @@ scripts/exo-setup set MODEL=ONE-FROM-THE-LIST THINKING=low
 scripts/exo-setup model
 ```
 
-**It worked when** you press Exo's circle, ask for something that only your notes say, and the answer comes on the page.
+**It worked when** you press Exo's circle, ask for something that only your notes say, and the answer comes on the page. On Linux, or with `HANDS=no`, name the note in your question, such as `notes/start-here.md`: Exo can't look for it there.
 
 ## 6. Switch the backup on, and check
 
@@ -101,7 +101,10 @@ scripts/exo-setup check
 
 - **On a Mac with `HANDS=yes`** Exo changes files and runs commands behind a wall. The wall keeps them out of Exo's own folder and any other Pi Roam of yours. **It holds nothing else: Exo's commands can read, change and delete everything else that you can**, your Exocortex included.
 - **The running backup is not behind the wall.** Pi Roam writes it by the same way, so Exo's commands could change or delete it. Keep a copy of the backup folder elsewhere.
-- **With `HANDS=no`, and always on Linux,** Exo has no tool to change a file or run a command. It can still read files that you can read.
+- **With `HANDS=no`, and always on Linux,** Exo has no tool to change a file or run a command, nor to list or search files: it reads a file that is named to it. To find things in your Exocortex by itself it needs `HANDS=yes` on a Mac.
+- **What it can read then:** on a Mac with `HANDS=no`, your Exocortex and nothing else of your home folder. On Linux, every file that you can read.
+- **Notes that lie elsewhere than the folder `EXOCORTEX`,** which is the one with your `AGENTS.md`: `AGENTS.md` must say where, with the whole path. That is enough on a Mac with `HANDS=yes`, unless they lie in a folder the wall holds. On Linux it must name the files themselves. On a Mac with `HANDS=no` it is not enough: Exo can't read them anywhere else in your home folder, also not by a link, so put them into `EXOCORTEX`.
+- **Connected services (MCP) are not set up.** The script turns MCP off in this Pi, with or without `HANDS`, so Exo reaches no MCP server.
 - What Exo reads goes to the model provider you signed in to.
 
 ## Later
@@ -142,6 +145,6 @@ On a Mac, also delete Exo's files in `~/Library/LaunchAgents`: `grep -l exosurfa
 ## What was not tried
 
 - **macOS as a whole:** the script, the wall, the start at login and the windows macOS shows were not run on a Mac for this page.
-- **A real model:** no one signed in to a provider, so no answer from Exo was seen.
+- **Signing in to a model:** one real question was answered, on Linux, on Home, from a note named in the question. The provider was an entry in `models.json`, so signing in on Pi Roam's screen was not tried.
 - **The clicks:** they are written from Pi Roam 1.11.0's documentation and code.
 - **Under Later:** a restore, Tailscale and taking it away. Stop, start and the update were run on Linux.
