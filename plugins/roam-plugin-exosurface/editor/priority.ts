@@ -146,7 +146,7 @@ export function openPriorityTags({ menu, blocks, act, revision, mayChange }: Pri
     const before = tail.previousElementSibling;
     if (before && before !== frame.p.rule) tail.after(before);
     tag.className = `pri ${priority}`;
-    tag.textContent = NAMES[priority];
+    if (tag.textContent !== NAMES[priority]) tag.textContent = NAMES[priority];
     tag.disabled = !mayChange();
     // Its name has the words of the line, whatever is typed there.
     tag.setAttribute("aria-label", `Priority ${NAMES[priority]}:`);
