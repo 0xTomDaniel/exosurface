@@ -2,11 +2,12 @@
 # scripts/exo-setup STEP   an Exo of your own on Pi Roam, from this clone, beside any other Pi Roam. docs/setup.md leads through it.
 #   set KEY=VALUE ...  your answers, into ~/.config/exo-setup/settings; without any: shows them. Never a key or a login.
 #        PLACE=~/exosurface-app  PORT=43620  EXOCORTEX=~/Exocortex  EXOCORTEX_FROM= (a git address)  NAME=  TIMEZONE=
+#        BEGIN_FROM= (somebody else's source to begin a new one from: a git address or a folder)  BEGIN_FOLDER= (the folder in it with new-owner.txt)
 #        HANDS=yes (Exo changes files and runs commands, behind a wall; macOS alone) | no (Exo only reads; always so on Linux)
 #        BACKUPS=~/Exosurface-backups  MODEL=  THINKING=low
 #   look               changes nothing: what this machine has and what is missing
 #   install            makes PLACE: Node, pnpm and Pi Roam as this repository pins them, and the commit this clone is at
-#   exocortex          uses the one at EXOCORTEX as it is, or clones EXOCORTEX_FROM, or makes a plain start
+#   exocortex          uses the one at EXOCORTEX as it is, or clones EXOCORTEX_FROM, or takes what BEGIN_FROM's list names, or makes a plain start
 #   start | stop       now, and on macOS at each login too; start prints a sign-in link
 #   link               a new sign-in link, good once, for ten minutes. Each step that has used the last one up ends with a new one
 #   model              without MODEL: what your sign-in offers. With it: for new surfaces, and each that has none
@@ -26,7 +27,10 @@ MARK="exosurface-app, made by scripts/exo-setup"
 MAC=; [[ $(uname) != Darwin ]] || MAC=1
 
 # ---- settings: KEY=VALUE lines, read and never run
-PLACE=$H/exosurface-app PORT=43620 EXOCORTEX=$H/Exocortex EXOCORTEX_FROM='' NAME='' TIMEZONE='' HANDS=yes BACKUPS=$H/Exosurface-backups MODEL='' THINKING=low
+PLACE=$H/exosurface-app PORT=43620 EXOCORTEX=$H/Exocortex EXOCORTEX_FROM='' BEGIN_FROM='' BEGIN_FOLDER='' NAME='' TIMEZONE='' HANDS=yes BACKUPS=$H/Exosurface-backups MODEL='' THINKING=low
+open_address() { case "$1" in -* | *::* | *://*:*@* | http*://*@* | *\?*) return 1 ;; esac; } # a git address with no login in it
+own_path() { case "/$1/" in *//* | */./* | */../* | */.[gG][iI][tT]/* | *[[:cntrl:]]*) return 1 ;; esac; } # a path that stays below where it begins
+one_from() { [[ -z $EXOCORTEX_FROM || -z $BEGIN_FROM ]] || stop_ "EXOCORTEX_FROM is your own Exocortex, BEGIN_FROM is somebody else's to begin a new one from: give one of them, and empty the other"; }
 valid() { # KEY VALUE   takes one setting, or says what is wrong with it, never the value itself
   local k=$1 v=$2
   case "$v" in *[\"\\\'\<\>\&\$\`]* | *$'\n'*) stop_ "$k: no quotes, backslashes or signs like < > & \$ in it, please" ;; esac
@@ -38,22 +42,27 @@ valid() { # KEY VALUE   takes one setting, or says what is wrong with it, never 
     PORT) [[ $v =~ ^[1-9][0-9]{3,4}$ ]] && ((v >= 1024 && v <= 65535 && v != 8799)) || stop_ "PORT is to be a number from 1024 to 65535, and not 8799, Pi Roam's usual one" ;;
     HANDS) [[ $v == yes || $v == no ]] || stop_ "HANDS is to be yes or no" ;;
     EXOCORTEX_FROM) case "$v" in *://*:*@* | http*://*@* | *\?*) stop_ "EXOCORTEX_FROM has a login in it: give the address without it, git asks for the login itself" ;; -*) stop_ "EXOCORTEX_FROM is to be a git address" ;; esac ;;
+    BEGIN_FROM)
+      # shellcheck disable=SC2088 # the two letters as they were written
+      case "$v" in '~/'*) v=$H/${v#??} ;; esac
+      open_address "$v" || stop_ "BEGIN_FROM is to be a folder or a git address without a login in it: git asks for the login itself" ;;
+    BEGIN_FOLDER) v=${v%/}; [[ -z $v ]] || own_path "$v" || stop_ "BEGIN_FOLDER is to be a path in the source, from its top, without .. in it" ;;
     THINKING) case "$v" in off | minimal | low | medium | high | xhigh | max) ;; *) stop_ "THINKING is to be off, minimal, low, medium, high, xhigh or max" ;; esac ;;
     NAME | TIMEZONE | MODEL) ;;
-    *) stop_ "there is no setting of that name. The settings: PLACE PORT EXOCORTEX EXOCORTEX_FROM NAME TIMEZONE HANDS BACKUPS MODEL THINKING" ;;
+    *) stop_ "there is no setting of that name. The settings: PLACE PORT EXOCORTEX EXOCORTEX_FROM BEGIN_FROM BEGIN_FOLDER NAME TIMEZONE HANDS BACKUPS MODEL THINKING" ;;
   esac
   printf -v "$k" %s "$v"
 }
 if [[ -f $SETTINGS ]]; then
   while IFS= read -r l || [[ -n $l ]]; do case "$l" in '' | '#'*) ;; *=*) valid "${l%%=*}" "${l#*=}" ;; *) stop_ "$SETTINGS has a line that is no KEY=VALUE" ;; esac; done < "$SETTINGS"
 fi
-settings() { local k; for k in PLACE PORT EXOCORTEX EXOCORTEX_FROM NAME TIMEZONE HANDS BACKUPS MODEL THINKING; do echo "$k=${!k}"; done; }
+settings() { local k; for k in PLACE PORT EXOCORTEX EXOCORTEX_FROM BEGIN_FROM BEGIN_FOLDER NAME TIMEZONE HANDS BACKUPS MODEL THINKING; do echo "$k=${!k}"; done; }
 
 STEP=${1-}
 case "$STEP" in
   set) shift
     if (($#)); then
-      for one in "$@"; do [[ $one == *=* ]] || stop_ "set takes KEY=VALUE"; valid "${one%%=*}" "${one#*=}"; done
+      for one in "$@"; do [[ $one == *=* ]] || stop_ "set takes KEY=VALUE"; valid "${one%%=*}" "${one#*=}"; done; one_from
       mkdir -p "${SETTINGS%/*}"; settings > "$SETTINGS.new"; chmod 600 "$SETTINGS.new"; mv "$SETTINGS.new" "$SETTINGS"; echo "written to $SETTINGS:"
     fi
     settings; exit 0 ;;
@@ -313,10 +322,108 @@ install() {
     date > "$A/src/$head.built"
   fi
   ln -sfn "$A/src/$head" "$A/live"; hands; ok "installed: $head"; echo "next: scripts/exo-setup exocortex"; }
+# a new Exocortex from somebody else's source: what the list new-owner.txt in it names, and nothing else. The list's form: docs/setup.md
+WORK='' NEW='' TOP='' TAKEN='' LINE=0
+VERSION='^[0-9]+(\.[0-9]+)*$' DOTTED='[0-9]+(\.[0-9]+)+' # bash 3.2 reads no such pattern in place
+bad() { stop_ "the source's new-owner.txt, line $LINE: $*. Nothing was made"; }
+real_in() { # ROOT PATH   where PATH really is, links followed; fails unless that is below ROOT and not in its history
+  local p=$1/$2 to n=0
+  while [[ -L $p ]]; do ((++n < 20)) || return 1; to=$(readlink "$p"); case "$to" in /*) p=$to ;; *) p=${p%/*}/$to ;; esac; done
+  [[ -e $p ]] || return 1
+  if [[ -d $p ]]; then p=$(cd "$p" && pwd -P) || return 1; else to=$(cd "${p%/*}" && pwd -P) || return 1; p=$to/${p##*/}; fi
+  [[ $p == "$1"/* ]] && own_path "${p#"$1"/}" && printf '%s' "$p"; }
+closed() { # FOLDER   it holds files, folders and links alone, no .git, and no link that leads out of it
+  local l to; [[ -z $(find "$1" \( -iname .git -o ! -type f ! -type d ! -type l \) -print | head -1) ]] || return 1
+  while IFS= read -r -d '' l; do
+    to=$(readlink "$l"); [[ $to != /* ]] || return 1; to=${l%/*}/$to; [[ -d $to ]] || to=${to%/*}
+    to=$(cd "$to" 2>/dev/null && pwd -P) || return 1; [[ $to/ == "$1"/* ]] || return 1
+  done < <(find "$1" -type l -print0); }
+put() { # FROM TO   TO in the new Exocortex, once
+  [[ ! -e $NEW/$2 && ! -L $NEW/$2 ]] || bad "$2 is there from an earlier line"
+  mkdir -p "$NEW/$(dirname "$2")" && cp -R "$1" "$NEW/$2" || bad "$2 could not be written"; echo "         came over: $2"; }
+pin() { # ADDRESS COMMIT SHA256   the files of that commit, into $WORK/pin
+  local g=(git "--git-dir=$WORK/pin.git"); rm -rf "$WORK/pin" "$WORK/pin.git"; mkdir "$WORK/pin"; git init -q --bare "$WORK/pin.git"
+  "${g[@]}" fetch -q --depth 1 -- "$1" "$2" 2>/dev/null || "${g[@]}" fetch -q -- "$1" '+refs/*:refs/pin/*' || bad "git could not fetch it"
+  "${g[@]}" cat-file -e "$2^{commit}" 2>/dev/null || bad "that commit is not at its address"
+  "${g[@]}" -c core.autocrlf=false -c tar.umask=0002 archive --format=tar "$2" > "$WORK/pin.tar" || bad "git could not read that commit"
+  [[ $(sum_of "$WORK/pin.tar") == "$3" ]] || bad "what came has another checksum than the list says"
+  tar -xf "$WORK/pin.tar" -C "$WORK/pin"; }
+is_taken() { local one; while IFS= read -r one; do [[ -z $one || $1/ != "$one"/* ]] || return 0; done <<< "$TAKEN"; return 1; }
+stayed() ( # what of the source did not come: its top by name, the rest by number
+  shopt -s dotglob nullglob; names='' rest=0
+  for e in "$TOP"/*; do
+    [[ ${e##*/} != .git ]] && ! is_taken "$e" || continue
+    if [[ $'\n'$TAKEN != *$'\n'"$e"/* ]]; then n=${e##*/}; [[ ! -d $e || -L $e ]] || n+=/; names+=", ${n//[[:cntrl:]]/?}"
+    else while IFS= read -r -d '' f; do is_taken "$f" || rest=$((rest + 1)); done < <(find "$e" ! -type d -print0); fi
+  done
+  ((rest == 0)) || names+=", and $rest more file$( ((rest == 1)) || echo s) beside what came"
+  echo "         stayed in the source: ${names:+${names#, }, }${names:+and }its history" )
+get_source() { git clone -q --depth 1 -c core.autocrlf=false -- "$1" "$2"; } # ADDRESS FOLDER
+begin() {
+  local near=$EXOCORTEX at='' folder list l kind a b c d e more from needs='' came=''
+  while [[ ! -d $near ]]; do near=${near%/*}; near=${near:-/}; done; near=$(cd "$near" && pwd -P)
+  if [[ -d $BEGIN_FROM ]]; then TOP=$(cd "$BEGIN_FROM" && pwd -P); [[ $near/ != "$TOP"/* ]] || stop_ "EXOCORTEX is to be outside of the source $TOP"
+  elif [[ $BEGIN_FROM == /* ]]; then stop_ "there is no folder $BEGIN_FROM"; fi
+  trap '[[ -z $WORK ]] || rm -rf "$WORK"' EXIT # whatever goes wrong, nothing is left
+  WORK=$(mktemp -d "${near%/}/.exocortex-new-XXXXXX"); NEW=$WORK/new; mkdir "$NEW"
+  if [[ -z $TOP ]]; then get_source "$BEGIN_FROM" "$WORK/source" || stop_ "git could not clone the source. Nothing was made"; TOP=$WORK/source; fi
+  if [[ -e $TOP/.git ]]; then at=$(git -C "$TOP" rev-parse --verify -q HEAD 2>/dev/null) || at=''; fi
+  folder=$TOP; [[ -z $BEGIN_FOLDER ]] || folder=$(real_in "$TOP" "$BEGIN_FOLDER") || stop_ "the source has no folder $BEGIN_FOLDER. Nothing was made"
+  folder=${folder#"$TOP"}; folder=${folder#/}; folder=${folder:+$folder/}
+  l=$(real_in "$TOP" "${folder}new-owner.txt") && [[ -f $l ]] || stop_ "the source has no new-owner.txt in ${BEGIN_FOLDER:-its top folder}, the list of what a new owner gets. Its folder: set BEGIN_FOLDER=FOLDER. Nothing was made"
+  list=$l TAKEN=$l$'\n'
+  while IFS= read -r l <&3 || [[ -n $l ]]; do
+    LINE=$((LINE + 1)); l=${l%$'\r'}; IFS=$' \t' read -r kind a b c d e more <<< "${l%%#*}"
+    case "$kind" in
+      '') continue ;;
+      file | skill) a=${a%/}; [[ -n $a && -z $b ]] && own_path "$a" || bad "$kind takes one path in the source, without .. in it"
+        [[ $kind == skill ]] || a=$folder$a
+        from=$(real_in "$TOP" "$a") || bad "what it names is not in the source, or a link leads out of it"
+        if [[ $kind == file ]]; then [[ -f $from ]] || bad "it names no file"; put "$from" "${a#"$folder"}"
+        else [[ -f $from/SKILL.md ]] || bad "it names no skill: a folder with a SKILL.md"; closed "$from" || bad "the skill holds a link that leads out of it, or a .git"; put "$from" ".agents/skills/${a##*/}"; fi
+        TAKEN+=$from$'\n' came=1 ;;
+      git) [[ $a =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && $c =~ ^[0-9a-f]{40}$ && $d =~ ^[0-9a-f]{64}$ && -z $more ]] || bad "git takes NAME ADDRESS COMMIT SHA256 [PATH], the commit and the checksum in full"
+        open_address "$b" && [[ $b == /* || $b == *:* ]] || bad "its address is to be a git address without a login in it"
+        e=${e%/}; [[ -z $e ]] || own_path "$e" || bad "its path is to be one in that repository, without .. in it"
+        pin "$b" "$c" "$d"; from=$WORK/pin; [[ -z $e ]] || from=$(real_in "$WORK/pin" "$e") || bad "its path is not in that repository, or a link leads out of it"
+        [[ -d $from ]] && closed "$from" || bad "it is no folder, or holds a link that leads out of it"; put "$from" ".agents/skills/$a"; came=1 ;;
+      need) command_name "$a" && [[ -z $b || $b =~ $VERSION ]] && [[ -z $c ]] || bad "need takes a command's plain name, and the least version if there is one"; needs+="need $a${b:+ $b}"$'\n' ;;
+      *) bad "it begins with none of file, skill, git, need" ;;
+    esac
+  done 3< "$list"
+  [[ -n $came ]] || stop_ "the source's new-owner.txt names nothing to take. Nothing was made"
+  if [[ -n $needs ]]; then [[ ! -e $NEW/.agents/needs.txt ]] || stop_ "the source brings an .agents/needs.txt of its own; that name is this command's. Nothing was made"; mkdir -p "$NEW/.agents"; { echo "# commands the skills here call; scripts/exo-setup check looks for them"; printf %s "$needs"; } > "$NEW/.agents/needs.txt"; fi
+  stayed; mkdir -p "${EXOCORTEX%/*}"; [[ ! -e $EXOCORTEX && ! -L $EXOCORTEX ]] || stop_ "$EXOCORTEX is there now; it stays as it is"
+  mv "$NEW" "$EXOCORTEX"; ok "a new Exocortex was made in $EXOCORTEX, from $BEGIN_FROM, $([[ -n $at ]] && echo "at commit $at" || echo "which names no commit")"
+  [[ $TOP == "$WORK"/* ]] || echo "         its files were taken as they are in that folder now, committed or not"
+  [[ -e $EXOCORTEX/AGENTS.md ]] || echo "         it has no AGENTS.md, from which Exo would take your instructions"
+  echo "         it is yours now: read its AGENTS.md and its skills, which Exo follows, and fill in what is about you"; }
+command_name() { [[ $1 =~ ^[A-Za-z0-9._+-]+$ && $1 != -* && $1 != . && $1 != .. ]]; }
+at_least() { # VERSION LEAST
+  local h w i; IFS=. read -r -a h <<< "$1"; IFS=. read -r -a w <<< "$2"
+  for ((i = 0; i < ${#w[@]}; i++)); do ((10#${h[i]:-0} == 10#${w[i]})) || { ((10#${h[i]:-0} > 10#${w[i]})); return; }; done; }
+skills() { # what check says of the skills: what is on disk, and the commands they call
+  [[ -d $EXOCORTEX ]] || return 0
+  local f names='' kind c least more said v lack='' path=$PATH list=$EXOCORTEX/.agents/needs.txt
+  for f in "$EXOCORTEX"/.agents/skills/*/SKILL.md "$EXOCORTEX"/.pi/skills/*/SKILL.md; do [[ ! -f $f ]] || { f=${f%/SKILL.md}; names+=", ${f##*/}"; }; done
+  if [[ -z $names ]]; then echo "         no skills in your Exocortex"; else ok "skills on disk: ${names#, }"; echo "         that is no proof that a talk uses them: ask Exo to use one by its name"; fi
+  if [[ ! -f $list ]]; then [[ -z $names ]] || echo "         which commands they need is not known: there is no $list"; return 0; fi
+  [[ -z $WITH_HANDS ]] || path=$H/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:$PATH # as Exo's commands have it
+  while read -r kind c least more <&3 || [[ -n $kind ]]; do
+    [[ $kind == need && -z $more ]] && command_name "$c" || continue
+    if ! (PATH=$path; type -P "$c" >/dev/null); then lack+=", $c"
+    elif [[ $least =~ $VERSION ]]; then said=$(PATH=$path; "$c" --version 2>&1 </dev/null) || true
+      if [[ $said =~ $DOTTED || $said =~ [0-9]+ ]]; then v=${BASH_REMATCH[0]}; at_least "$v" "$least" || lack+=", $c $least or later (here: $v)"; else lack+=", $c $least or later (it does not say its version)"; fi; fi
+  done 3< "$list"
+  if [[ -z $lack ]]; then ok "the commands the skills need are there"
+  elif [[ -n $WITH_HANDS ]]; then no "commands the skills need: ${lack#, }. Install them yourself"
+  else echo "         commands the skills need and that are not there: ${lack#, }. Exo runs no commands here in any case"; fi; }
 exocortex() {
+  one_from
   if [[ -d $EXOCORTEX ]]; then ok "your Exocortex $EXOCORTEX is used as it is; nothing was written in it"; [[ -e $EXOCORTEX/AGENTS.md ]] || echo "         it has no AGENTS.md, from which Exo would take your instructions"
   elif [[ -e $EXOCORTEX || -L $EXOCORTEX ]]; then stop_ "$EXOCORTEX is there and is no folder"
   elif [[ -n $EXOCORTEX_FROM ]]; then git clone -- "$EXOCORTEX_FROM" "$EXOCORTEX" || stop_ "git could not clone it. Nothing is left at $EXOCORTEX"; ok "cloned into $EXOCORTEX"
+  elif [[ -n $BEGIN_FROM ]]; then begin
   else local t; mkdir -p "${EXOCORTEX%/*}"; t=$(mktemp -d "$EXOCORTEX.new-XXXXXX"); mkdir "$t/notes"
     { echo "# My Exocortex"; echo; echo "This folder is ${NAME:-its owner}'s memory outside the head: plain Markdown files, kept for years."; [[ -z $TIMEZONE ]] || { echo; echo "Time zone: $TIMEZONE."; }
       cat <<'X'
@@ -360,7 +467,7 @@ case "$STEP" in
   link) installed; runs || stop_ "Exo does not run. First: scripts/exo-setup start"; link ;;
   model) installed; alone; runs || stop_ "Exo does not run. First: scripts/exo-setup start"; as_owner model || MISSING=1 ;;
   backup) installed; alone; runs || stop_ "Exo does not run. First: scripts/exo-setup start"; mkdir -p "$B/live"; touch "$A/backup-on"; rm -f "$A/backup-good"; config; echo "waiting until all is in the backup ..."; if as_owner backup; then echo "$B" > "$A/backup-good"; else no "the backup is on, but not all is in it yet: run this again"; fi ;;
-  check) check; if [[ $MISSING == 0 ]]; then echo "all that is needed stands"; fi ;;
+  check) check; skills; if [[ $MISSING == 0 ]]; then echo "all that is needed stands"; fi ;;
 esac
 [[ -z $USED ]] || link
 exit "$MISSING"

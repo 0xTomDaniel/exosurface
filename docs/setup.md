@@ -17,6 +17,7 @@ An agent gets the repository and runs `look` first (part 2), then asks the perso
 | --- | --- | --- |
 | Do you have an Exocortex, the private folder with your `AGENTS.md` and notes? Where? On Linux, or with `HANDS=no`, Exo finds only the notes that are named to it, file by file: in `AGENTS.md`, or by you when you ask. | `EXOCORTEX` | `~/Exocortex` |
 | Is it at a git address and not on this machine yet? Which address? | `EXOCORTEX_FROM` | none |
+| Only if you have no Exocortex yet: did somebody you trust give you a source to begin from? Its git address or folder, and the folder in it that holds `new-owner.txt`? See [your own, or somebody else's](#your-own-or-somebody-elses). | `BEGIN_FROM`, `BEGIN_FOLDER` | none |
 | Only if you have no Exocortex yet: what is your name, and your time zone, such as `America/Denver`? They go into the new one. | `NAME`, `TIMEZONE` | empty |
 | Only on a Mac: may Exo change files and run commands? Read [what the wall holds](#what-the-wall-holds) first. | `HANDS`: `yes` or `no` | `yes` on a Mac, always `no` on Linux |
 | Where do backups go? Another drive is better. | `BACKUPS` | `~/Exosurface-backups` |
@@ -51,13 +52,39 @@ scripts/exo-setup install
 scripts/exo-setup exocortex
 ```
 
-`install` puts all that Exo needs in `PLACE`, and on a Mac builds the wall and tries it. `exocortex` does one of three things:
+`install` puts all that Exo needs in `PLACE`, and on a Mac builds the wall and tries it. `exocortex` does one of four things:
 
 - The folder is there: it is used as it is, and nothing is written in it.
-- It is not there and you gave an address: it is cloned.
-- Neither: you get a small plain start, an `AGENTS.md` and a notes folder. **You:** write something about yourself in it.
+- It is not there and you gave the address of your own: it is cloned.
+- It is not there and you named somebody else's source: you get a new one, of the parts that source's list names.
+- None of these: you get a small plain start, an `AGENTS.md` and a notes folder. **You:** write something about yourself in it.
 
 An Exocortex is yours and private. Nothing of it belongs in this repository.
+
+### Your own, or somebody else's
+
+- **Your own Exocortex at a git address** is `EXOCORTEX_FROM`. All of it comes, with its history, and it stays the same Exocortex.
+- **Somebody else's, as a source to begin from,** is `BEGIN_FROM`. You get a new Exocortex, and only what the source's list, `new-owner.txt`, names for a new owner: instructions, skills, first notes. The rest of the source is not copied into it, nor its history, and the command says what stayed behind. `NAME` and `TIMEZONE` are not filled in: **You:** do that in the files that came.
+
+Give one of the two, not both. Git asks for your own sign-in if the address needs one.
+
+```sh
+scripts/exo-setup set BEGIN_FROM=https://example.com/someone/source.git BEGIN_FOLDER=template
+scripts/exo-setup exocortex
+```
+
+**Take a source only from someone you trust.** Skills are instructions that Exo follows, and with `HANDS=yes` it may run what is in them. Read them before you start. A list with a path or a link that leads out of the source, or a skill from elsewhere whose checksum does not fit, is refused, and no Exocortex is made.
+
+`check` names the skills on your disk and the commands they need that are missing; you install those yourself. That is no proof that a talk uses a skill: ask Exo to use one by its name.
+
+The list is plain text, for whoever offers a source. One entry on a line, and `#` begins a comment:
+
+| Line | What the new owner gets |
+| --- | --- |
+| `file PATH` | that file of the list's own folder, at the same place |
+| `skill PATH` | that skill's folder, its path from the source's top, in `.agents/skills/` |
+| `git NAME ADDRESS COMMIT SHA256 [PATH]` | a skill from another repository at that full commit, or the folder `PATH` in it, as `.agents/skills/NAME`. The checksum is of `git -c core.autocrlf=false -c tar.umask=0002 archive --format=tar COMMIT` |
+| `need COMMAND [LEAST-VERSION]` | nothing: `check` looks for that command, and with a version runs `COMMAND --version` |
 
 **It worked when** both end without an error and your Exocortex folder holds an `AGENTS.md`.
 
@@ -109,6 +136,7 @@ scripts/exo-setup check
 ## What the wall holds
 
 - **On a Mac with `HANDS=yes`** Exo changes files and runs commands behind a wall. The wall keeps them out of Exo's own folder and any other Pi Roam of yours. **It holds nothing else: Exo's commands can read, change and delete everything else that you can**, your Exocortex included.
+- **What `HANDS=yes` was shown to give is files and commands:** on a Mac with Apple silicon, Exo was reported to write in the Exocortex and to run a command. **Control of app windows is not given by this set-up:** nothing here sets it up or asks macOS for it.
 - **The running backup is not behind the wall.** Pi Roam writes it by the same way, so Exo's commands could change or delete it. Keep a copy of the backup folder elsewhere.
 - **With `HANDS=no`, and always on Linux,** Exo has no tool to change a file or run a command, nor to list or search files: it reads a file that is named to it. To find things in your Exocortex by itself it needs `HANDS=yes` on a Mac.
 - **What it can read then:** on a Mac with `HANDS=no`, your Exocortex and nothing else of your home folder. On Linux, every file that you can read.
@@ -156,5 +184,6 @@ On a Mac, also delete Exo's files in `~/Library/LaunchAgents`: `grep -l exosurfa
 - **On a Mac, by us:** nothing. An agent on a real Mac with Apple silicon reported that commit `7da4d2eb` installed there, that with `HANDS=yes` Exo wrote in the Exocortex's vault and ran a command, and that signing in with ChatGPT on Pi Roam's Home worked. It did not report on the start at login after a restart, the windows macOS shows, or `HANDS=no`.
 - **By an agent that knew only this repository:** done once, on Linux, with an Exocortex that was there. Exo answered from a note, and the answer was still there after a stop and a start. The agent read the script and Pi Roam's documentation too; this page has been mended since where it had to.
 - **Signing in to a model:** one real question was answered, on Linux, on Home, from a note named in the question. The provider was an entry in `models.json`, so we did not try signing in on Pi Roam's screen, nor **Compatible endpoint**. ChatGPT there is reported to work, see above; no other provider is.
+- **A source to begin from:** tried on Linux with made-up sources on the same machine, not with a private git address that asks for a sign-in, nor that a talk uses a skill that came.
 - **The clicks:** they are written from Pi Roam 1.11.0's documentation and code.
 - **Under Later:** a restore, Tailscale and taking it away. Stop, start and the update were run on Linux.
