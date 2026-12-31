@@ -115,7 +115,8 @@ export async function followAgent(session: SessionId, ctx: ServerCtx, isUp: () =
     before = atWork;
     // To a turn that goes on already a report is no new one.
     if (hasEnded && !isBusy) due = { at: now, from: movedOnAt };
-    else if (due !== undefined && hasCome(due, { isOn: isBusy, shows: now >= begins || acts.value().some(isTaken) }, movedOnAt)) due = undefined;
+    // Waited for in vain it is let go too: one that comes later still shows, as the turn it begins.
+    else if (due !== undefined && (now >= due.at + REPORTS_MS || hasCome(due, { isOn: isBusy, shows: now >= begins || acts.value().some(isTaken) }, movedOnAt))) due = undefined;
     const waitsUntil = due === undefined ? 0 : due.at + REPORTS_MS;
 
     const isAtRest = !isBusy && atWork.size === 0 && due === undefined;
