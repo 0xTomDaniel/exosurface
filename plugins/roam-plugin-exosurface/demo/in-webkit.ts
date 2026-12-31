@@ -12,7 +12,7 @@ import { inspect } from "node:util";
 import { CANNOT } from "./webkit.ts";
 
 /** What is tried in WebKit. More cases in these files come along by themselves; another file or demo is added here. */
-const TESTS = ["test/drag-over.test.ts"];
+const TESTS = ["test/drag-over.test.ts", "test/drag-words.test.ts"];
 const DEMOS = [["demo/surface", "drag"]] as const;
 
 interface Case {

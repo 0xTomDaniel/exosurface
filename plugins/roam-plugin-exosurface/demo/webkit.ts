@@ -24,6 +24,7 @@ interface Page {
   goto(url: string, how: { readonly waitUntil: "domcontentloaded" }): Promise<unknown>;
   reload(how: { readonly waitUntil: "domcontentloaded" }): Promise<unknown>;
   evaluate(expression: string): Promise<unknown>;
+  addInitScript(script: { readonly content: string }): Promise<unknown>;
   setViewportSize(size: { readonly width: number; readonly height: number }): Promise<void>;
   emulateMedia(how: { readonly colorScheme: string | null; readonly reducedMotion: string | null }): Promise<void>;
   screenshot(how: { readonly type: "png"; readonly caret: "initial" }): Promise<Buffer>;
@@ -96,6 +97,9 @@ const Key = z.strictObject({
 });
 const Media = z.strictObject({ features: z.array(z.strictObject({ name: z.enum(["prefers-color-scheme", "prefers-reduced-motion"]), value: z.string() })) });
 
+/** In every document before its own scripts, so that none of them hears a release that is to go unheard. */
+const UNHEARD = `for (const type of ["pointerup", "mouseup", "click", "auxclick"]) addEventListener(type, (event) => { if (window.releasesUnheard) event.stopImmediatePropagation(); }, true);`;
+
 function pageWays(page: Page, tell: (method: string, params: object) => void): Ways {
   const logs = (type: string, value: string) => { tell("Runtime.consoleAPICalled", { type, args: [{ value }] }); };
   const fails = (description: string) => { tell("Runtime.exceptionThrown", { exceptionDetails: { exception: { description } } }); };
@@ -131,6 +135,10 @@ function pageWays(page: Page, tell: (method: string, params: object) => void): W
         return { result: {}, exceptionDetails: { exception: { description: String(error) } } };
       }
     }),
+    "Page.addScriptToEvaluateOnNewDocument": way(z.strictObject({ source: z.string() }), async ({ source }) => {
+      await page.addInitScript({ content: source });
+      return { identifier: String(++loads) };
+    }),
     "Page.navigate": way(z.strictObject({ url: z.string() }), async ({ url }) => {
       const [from, to] = [page.url(), new URL(url).href].map((one) => one.split("#")[0]);
       try {
@@ -162,7 +170,13 @@ function pageWays(page: Page, tell: (method: string, params: object) => void): W
       if (type === "keyUp") await hold(0);
     })),
     "Input.dispatchMouseEvent": way(Mouse, inTurn(async ({ type, x, y, button, buttons, clickCount, modifiers }) => {
-      if (type === "mouseMoved" && isDown && buttons === 0) throw new Refused("its mouse has no button that came up unheard");
+      if (type === "mouseMoved" && isDown && buttons === 0) {
+        // The button came up where the page did not hear it, as outside the window: it does so here, and the page is kept from hearing it.
+        await page.evaluate("void (window.releasesUnheard = true)");
+        await page.mouse.up({ button: "left", clickCount: 1 });
+        await page.evaluate("void (window.releasesUnheard = false)");
+        isDown = false;
+      }
       await hold(modifiers);
       if (type === "mouseMoved" || at.x !== x || at.y !== y) await page.mouse.move(x, y);
       at = { x, y };
@@ -200,6 +214,7 @@ async function serve(profile: string): Promise<void> {
     "Target.createTarget": way(z.strictObject({ url: z.literal("about:blank"), browserContextId: z.string(), newWindow: z.literal(true) }), async ({ browserContextId }) => {
       const page = await contextOf(browserContextId).newPage();
       page.setDefaultTimeout(0); // Whoever asks has the time limits.
+      await page.addInitScript({ content: UNHEARD });
       const targetId = `page-${String(++made)}`;
       pages.set(targetId, page);
       return { targetId };
