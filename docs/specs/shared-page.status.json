@@ -123,6 +123,14 @@
         "plugins/roam-plugin-exosurface/test/exo-doing.test.ts"
       ]
     },
+    "acceptance-own-turn": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-helpers": {
+      "status": "planned",
+      "pr": null
+    },
     "acceptance-mention": {
       "status": "built",
       "pr": 601,
