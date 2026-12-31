@@ -24,7 +24,8 @@ import { SurfaceActs, SurfaceReport } from "../contract.ts";
 import { SurfaceDocument } from "../document-contract.ts";
 import { LEFT_OUT } from "../test/lean-server.ts";
 import { storedAct } from "../test/stored.ts";
-import { opened } from "../test/support.ts";
+import { insert, plain } from "../test/every-kind.ts";
+import { clientOf, opened } from "../test/support.ts";
 import { SurfaceThreads } from "../surface-threads-contract.ts";
 import { chooseModel } from "../test/support/roam-window.ts";
 import { requireChromium } from "./chromium.ts";
@@ -32,7 +33,8 @@ import { closing, limited, runDemo } from "./limits.ts";
 import { wholePicture } from "./picture.ts";
 import { PLUGIN_FOLDER } from "./plugin-folder.ts";
 import { type Case, CASES, type Check, type Done } from "./replay-cases.ts";
-import { type Door, doorTo, EXOS } from "./replay-model.ts";
+import { type Door, doorTo, EXOS, EXOS_OUTSIDE } from "./replay-model.ts";
+import { outsidePlugin } from "./replay-outside.ts";
 import { NARROW, openSurface, WIDE } from "./surface-page.ts";
 import { unseen } from "./unseen.ts";
 
@@ -43,6 +45,8 @@ import { unseen } from "./unseen.ts";
 const WITHOUT = [...LEFT_OUT, "control", "mcp", "ports"];
 /** The longest Exo may take with one act. */
 const ACT_MS = 600_000;
+/** So long nothing went to the model and Exo did nothing: no helper is at work. */
+const QUIET_MS = 5_000;
 const SHEET = `document.querySelector(".sheet").parentElement`;
 
 const { positionals: [name = ""], values: line } = parseArgs({
@@ -72,12 +76,14 @@ const callsOf = (exchanges: Door["exchanges"]): readonly object[] =>
   }));
 
 /** Runs one case and keeps what it left in `folder`. */
-async function played(called: string, { surface, acts, checks, zone }: Case, door: Door, folder: string): Promise<readonly Check[]> {
+async function played(called: string, { surface, acts, checks, zone, outside: world }: Case, door: Door, folder: string): Promise<readonly Check[]> {
   const json = (file: string, what: unknown) => { writeFileSync(join(folder, file), `${JSON.stringify(what, null, 1)}\n`); };
   // The server's worker, whose clock Exo's times go by, takes it from here.
   if (zone === undefined) delete process.env["TZ"];
   else process.env["TZ"] = zone;
-  const server = await testServer({ plugins: [resolve(line.plugins)], leaveOut: WITHOUT }, context);
+  const outside = world === undefined ? undefined : await outsidePlugin(world, join(folder, "outside.jsonl"));
+  const removeOutside = closing("the outside", async () => outside?.remove());
+  const server = await testServer({ plugins: [resolve(line.plugins), ...(outside === undefined ? [] : [outside.plugin])], leaveOut: WITHOUT }, context);
   const closeServer = closing("Pi Roam", () => server.close(context));
   try {
     const tom = await owner(server, context);
@@ -110,7 +116,12 @@ async function played(called: string, { surface, acts, checks, zone }: Case, doo
           // An act that ended leaves the report when a later one in its place ends, so only the last must stand there.
           return open.length === 0 || (causes.some(({ cause }) => cause === open.at(-1)) && causes.every(({ cause, ended }) => !open.includes(cause) || ended !== undefined));
         };
-        while (door.stopped === undefined && !isOver()) await sleep(100);
+        // A helper may still be at it once the act has ended, and what it tells Exo begins a turn that no act did: over is what stays quiet.
+        let quiet = Date.now();
+        while (door.stopped === undefined && (!isOver() || (outside !== undefined && Date.now() - quiet < QUIET_MS))) {
+          await sleep(100);
+          if (!isOver() || door.busy || report.exo.value.working) quiet = Date.now();
+        }
         if (door.stopped !== undefined) throw new Error(door.stopped);
       }, undefined, ACT_MS);
       const document = await host.get(SurfaceDocument, params, context);
@@ -129,12 +140,13 @@ async function played(called: string, { surface, acts, checks, zone }: Case, doo
         if (!round.ok) throw new Error("Exo's round cannot be read");
         const { responses, ...whole } = round;
         for (const cause of news) {
-          const { ask, on } = acts[open.indexOf(cause)] ?? {};
+          const act = acts[open.indexOf(cause)];
+          const [ask, on] = act === undefined ? [""] : "finishes" in act ? [act.finishes.words, act.finishes.ref] : [act.ask, act.on];
           const near = on === undefined ? undefined : await document.responses({ ref: on }, context);
           const end = actOf(cause)?.["end"];
           // The round names the acts it was for only when they were several.
           const response = [...(responses ?? []), ...(near?.ok === true ? near.responses : [])].find((one) => one.cause === cause) ?? (news.length === 1 && end === "done" ? whole : undefined);
-          ended.push({ cause, ask: ask ?? "", end: typeof end === "string" ? end : null, response: response ?? null });
+          ended.push({ cause, ask, end: typeof end === "string" ? end : null, response: response ?? null });
         }
         json("acts.json", ended);
       };
@@ -144,7 +156,20 @@ async function played(called: string, { surface, acts, checks, zone }: Case, doo
         json("calls.json", callsOf([...sent, ...door.exchanges]));
         json("requests.json", [...sent, ...door.exchanges]);
       };
-      for (const [at, { after, ask, on, about }] of acts.entries()) {
+      /** Sends what the person asks. As the circle does it, the words of a request stand on the surface too, but those about selected blocks. */
+      const asks = (at: number, cause: string, { ask, on, about }: Extract<typeof acts[number], { ask: string }>) => on === undefined
+        ? person.request({ cause, page: "a page", text: ask, ref: null, ...(about === undefined ? { line: { ref: `asked-${String(at + 1)}`, parent: null, before: null } } : { about: [...about] }) }, context)
+        : person.comment({ cause, page: "a page", message: `asked-${String(at + 1)}`, text: ask, on: { thread: `on-${on}`, ...(!acts.slice(0, at).some((one) => "on" in one && one.on === on) && { block: on }) } }, context);
+      const hands = await clientOf(server, as, page.session);
+      /** Saves the line as the person leaves it and has Exo look at it, as the page does once a change is finished. */
+      const finishes = async (cause: string, { finishes: { ref, words } }: Extract<typeof acts[number], { finishes: object }>) => {
+        const there = (await hands.read()).blocks.find((one) => one.ref === ref);
+        const saved = await hands.act(there === undefined ? insert(ref, plain, { "": words }) : { do: "text", ref, old: there.words[""] ?? "", new: words });
+        if (!saved.ok) throw new Error(saved.say);
+        return person.look({ cause, page: "a page", at: saved.revision, finished: [ref] }, context);
+      };
+      for (const [at, act] of acts.entries()) {
+        const { after } = act;
         try { await (after === "rest" ? rest() : after === "changed" ? changed() : sleep(after)); } finally { if (at > 0) keep(); }
         if (at > 0) {
           const { blocks } = await page.exo.read();
@@ -157,10 +182,7 @@ async function played(called: string, { surface, acts, checks, zone }: Case, doo
         }
         door.ask(called);
         const cause = `ask-${String(at + 1)}`;
-        // As the circle does it, the words of a request stand on the surface too, but those about selected blocks.
-        const told = on === undefined
-          ? await person.request({ cause, page: "a page", text: ask, ref: null, ...(about === undefined ? { line: { ref: `asked-${String(at + 1)}`, parent: null, before: null } } : { about: [...about] }) }, context)
-          : await person.comment({ cause, page: "a page", message: `asked-${String(at + 1)}`, text: ask, on: { thread: `on-${on}`, ...(!acts.slice(0, at).some((one) => one.on === on) && { block: on }) } }, context);
+        const told = "finishes" in act ? await finishes(cause, act) : await asks(at, cause, act);
         if (!told.ok) throw new Error(told.say);
         open.push(cause);
       }
@@ -171,7 +193,7 @@ async function played(called: string, { surface, acts, checks, zone }: Case, doo
       await picture("after");
       const { messages } = await host.get(SurfaceThreads, params, context);
       json("threads.json", messages.value);
-      const found = [{ what: "every block on the surface is seen on the page", holds: hidden.length === 0, seen: hidden.join(", ") || "all" }, ...checks({ blocks, earlier, acts: ended, exchanges: [...sent, ...door.exchanges], said: messages.value.filter(({ author }) => author.kind === "exo").map(({ block, text }) => ({ on: block, text })) })];
+      const found = [{ what: "every block on the surface is seen on the page", holds: hidden.length === 0, seen: hidden.join(", ") || "all" }, ...checks({ blocks, earlier, acts: ended, exchanges: [...sent, ...door.exchanges], outside: outside?.calls() ?? [], said: messages.value.filter(({ author }) => author.kind === "exo").map(({ block, text }) => ({ on: block, text })) })];
       json("checks.json", found);
       return found;
     } finally {
@@ -179,11 +201,12 @@ async function played(called: string, { surface, acts, checks, zone }: Case, doo
     }
   } finally {
     await closeServer();
+    await removeOutside();
   }
 }
 requireChromium();
 runDemo(async () => {
-  const door = await doorTo(model, line.models, { ticket, file: resolve(count), asks: Number(line["most-asks"]), requests: Number(line["most-requests"]), all: Number(line["most-of-all"]) }, EXOS);
+  const door = await doorTo(model, line.models, { ticket, file: resolve(count), asks: Number(line["most-asks"]), requests: Number(line["most-requests"]), all: Number(line["most-of-all"]) }, Object.values(cases).some(({ outside }) => outside !== undefined) ? EXOS_OUTSIDE : EXOS);
   closing("the door to the model", () => door.close());
   let misses = 0;
   try {

@@ -42,6 +42,8 @@ export interface Door {
   readonly model: Readonly<Record<string, unknown>>;
   /** What went out since the last `ask`. */
   readonly exchanges: readonly Exchange[];
+  /** Whether a request is on its way. */
+  readonly busy: boolean;
   /** Why nothing goes out any more; undefined while it does. */
   readonly stopped: string | undefined;
   /** Another ask of a person's, in the case `name`: throws when it would be one too many. */
@@ -69,6 +71,8 @@ export const EXOS: Allowed = {
   offered: ["exosurface__surfaces__tools", "pi__harness__codemode", "pi__harness__places", "pi__providers__model_provider", "pi__sessions__defaults", "pi__sessions__session", "pi__subagents__tools", "pi__things__workspace"],
   called: ["exosurface__surfaces__tools"],
 };
+/** The same with the made-up outside (replay-outside.ts), and with helpers, which get it too. */
+export const EXOS_OUTSIDE: Allowed = { tools: EXOS.tools, offered: [...EXOS.offered, "outside"], called: [...EXOS.called, "outside", "pi__subagents__tools"] };
 const jsonOf = (text: string): unknown => { try { return JSON.parse(text); } catch { return undefined; } };
 const isOf = (names: readonly string[]) => (name: string) => names.some((one) => name === one || name.startsWith(`${one}__`));
 
@@ -195,6 +199,7 @@ export async function doorTo(named: string, models: string, limits: Limits, allo
     baseUrl: `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/v1`,
     model,
     get exchanges() { return exchanges; },
+    get busy() { return under > 0; },
     get stopped() { return stopped; },
     ask: (named) => {
       if (stopped === undefined && counts().asks >= limits.asks) stopped = `the limit of ${String(limits.asks)} asks is reached`;
