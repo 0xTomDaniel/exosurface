@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { after, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, type SessionId, until } from "@earendil-works/pi-roam/v1";
+import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { type PagePerson, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { TOOLS } from "../demo/estimate.ts";
 import type { Answer } from "../demo/scripted-model.ts";
@@ -138,10 +139,14 @@ void it("the default of new surfaces and Exo's own model are set; undo takes the
 
   await sets(session, { do: "remove_model", model: "other" });
   await roam.offers("other", "start");
+  // Pi Roam is told to read the file: that it reads one saved by hand by itself is not shown here, and it may not (#808).
+  const { config } = (await roam.server.host.registry(ServerRuntime, context)).value;
+  await roam.server.host.root((ctx) => config.check(ctx), context);
   assert.equal((await sets(session, { do: "undo" })).why, "Nothing was changed: other was changed by someone since, so it stays as it is.");
 
-  await runs(session, `const rows = await tools.pi__providers__model_provider__models({ query: "other" });
+  const configured = await runs<{ readonly model?: { readonly model: string } }>(session, `const rows = await tools.pi__providers__model_provider__models({ query: "other" });
     return await tools.pi__sessions__session__configure({ model: { provider: rows[0].provider, model: "other", thinking: "off" } });`);
+  assert.equal(configured.model?.model, "other", JSON.stringify(configured));
   const { length } = asked();
   await runs(session, "return 1;", { on: "other" });
   assert.equal(asked()[length], "other");
