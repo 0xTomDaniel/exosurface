@@ -1,8 +1,9 @@
 // scripts/exo-setup, the command that sets an Exo up on Pi Roam: its output, exit code and files. What is played: exo-setup.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { z } from 'zod';
 import { exoSetup, onlyLinux, privateRepository } from './exo-setup.ts';
 
 void test('exo-setup: each step that uses the sign-in link up ends with one that works', onlyLinux, async (t) => {
@@ -41,4 +42,19 @@ void test("exo-setup: a private Exocortex is cloned by the person's own git sign
   assert.equal(read('Exocortex/AGENTS.md'), '# From afar\n');
   assert.ok(has('Exocortex/.git'));
   assert.deepEqual(readdirSync(home).filter((name) => name.startsWith('Exocortex')), ['Exocortex']);
+});
+
+void test("exo-setup: the Exocortex's AGENTS.md reaches Exo by the folder alone, also after an update", onlyLinux, async (t) => {
+  const { home, install, ok, read, has } = await exoSetup(t);
+  install();
+  // As the script left it until 4c2bedcf: Pi Roam read this one too, and gave Exo the same words twice.
+  const link = 'exosurface-app/home/.config/pi/AGENTS.md';
+  mkdirSync(join(home, 'exosurface-app/home/.config/pi'), { recursive: true });
+  symlinkSync(join(home, 'Exocortex/AGENTS.md'), join(home, link));
+  ok('start');
+  assert.equal(has(link), false);
+  assert.equal(read('Exocortex/AGENTS.md'), '# Mine\n');
+  const { kinds } = z.object({ kinds: z.record(z.string(), z.object({ value: z.unknown() })) }).parse(JSON.parse(read('exosurface-app/data/pi.json')));
+  assert.deepEqual(kinds['pi.prompt.agents-files']?.value, { serverGlobal: false, machineGlobal: false, workingFolder: true });
+  assert.deepEqual(kinds['pi.sessions.defaults']?.value, { location: { kind: 'folder', location: { machine: { thing: 'pi.environments.this-device' }, folder: join(home, 'Exocortex') } } });
 });

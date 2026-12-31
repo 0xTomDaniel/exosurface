@@ -210,7 +210,7 @@ const off = ["pi.terminals", "pi.ssh", "pi.mcp", "pi.radius", "pi.vcs", "pi.git"
 const pi = { port: Number(PORT), plugins: { sources: [A + "/live/plugins"], on: ["exosurface.surfaces"], updateChecks: false, off }, kinds: {
   "exosurface.surfaces.homes-stay": { value: { homesStay: true }, lock: true },
   "pi.tools.coding": { value: { disabled: WITH ? ["manage"] : ["write", "edit", "bash", "manage"] }, lock: true },
-  "pi.prompt.agents-files": { value: { serverGlobal: true, machineGlobal: false, workingFolder: true }, lock: true },
+  "pi.prompt.agents-files": { value: { serverGlobal: false, machineGlobal: false, workingFolder: true }, lock: true },
   "pi.prompt.skills": { value: { user: false, project: true }, lock: true },
   "pi.sessions.defaults": { value: { location: { kind: "folder", location: { machine: here, folder: EXOCORTEX } } } },
   "pi.backup.backup": { value: BACKUP ? { enabled: true, target: { type: "folder", settings: { machine: here, path: B + "/live" } } } : { enabled: false } } } };
@@ -342,7 +342,9 @@ X
   EXOCORTEX=$(cd "$EXOCORTEX" && pwd -P); echo "next: scripts/exo-setup start"; }
 start() {
   installed; [[ -d $EXOCORTEX ]] || stop_ "no Exocortex at $EXOCORTEX yet. First: scripts/exo-setup exocortex"; alone
-  if ! runs; then walls; hands; mkdir -p "$A/home/.config/pi" "$B/live"; if [[ -e $EXOCORTEX/AGENTS.md ]]; then ln -sfn "$EXOCORTEX/AGENTS.md" "$A/home/.config/pi/AGENTS.md"; else rm -f "$A/home/.config/pi/AGENTS.md"; fi; config; fi
+  if ! runs; then walls; hands; mkdir -p "$B/live"
+    rm -f "$A/home/.config/pi/AGENTS.md" # an earlier version's link to the Exocortex's own, which Pi Roam reads by the surfaces' folder: Exo got it twice
+    config; fi
   on || stop_ "Exo does not start; its log: $A/logs/server.err and $A/data/logs/server.log"
   as_owner set || stop_ "Exo runs, but is not set up as it should be. Run start again"; }
 link() { local l; l=$(new_link); [[ -n $l ]] || stop_ "Pi Roam gives no link"; echo "to sign a browser on this machine in, open this in it, once, within ten minutes:"; echo "http://127.0.0.1:$PORT$l"; }
