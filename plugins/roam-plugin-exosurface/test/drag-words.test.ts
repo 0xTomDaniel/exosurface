@@ -522,6 +522,41 @@ void it("block-range-join: a second act on what the refused one left, and an Und
   noErrors();
 });
 
+for (const letter of [undefined, "x"]) void it(`block-range-join: refused after the act before it is refused too: Undo still takes out what was typed in these lines before both${letter ? ", and a letter typed since and undone does not come back by Redo" : ""}`, { skip }, async (t) => {
+  const { ann, bob, mouse, hand, both, undo, redo, noErrors } = await openTwo(t, FIVE);
+  await ann.putCaret("b");
+  await ann.typeEach("!");
+  await ann.saved((now) => { assert.equal(now.get("b")?.words[""], "Book the train!"); });
+  const { release } = await hold(ann);
+  await hand.press("a");
+  await hand.choose("Delete");
+  await keepingOn(ann.browser).shows(["Book the train!", ...WORDS.slice(2)]);
+  await mouse.selects([MID_B, MID_D]);
+  await ann.press("Delete");
+  const joined = JOINED.slice(1);
+  await keepingOn(ann.browser).shows(joined);
+  if (letter) {
+    await ann.typeEach(letter);
+    await keepingOn(ann.browser).shows(["Book x the keys", "Go home now"]);
+    await undo();
+    await keepingOn(ann.browser).shows(joined);
+  }
+  for (const ref of ["a", "d"]) {
+    await bob.putCaret(ref, 3);
+    await bob.typeEach("s");
+  }
+  await ann.saved((now) => { assert.deepEqual(["a", "d"].map((ref) => now.get(ref)?.words[""]), ["Pacsk the bags", "Leasve the keys"]); });
+  await release();
+  const all = (words: string) => ["Pacsk the bags", words, "Lock the door", "Leasve the keys", "Go home now"];
+  await both(all("Book the train!"));
+  if (letter) await redo();
+  await undo();
+  await both(all("Book the train"));
+  await redo();
+  await both(all("Book the train!"));
+  noErrors();
+});
+
 void it("block-range-join: refused where the ends stay two lines, the first with letters not saved yet: it has them again and what was typed since, and a Redo from before the key is still there", { skip }, async (t) => {
   const { ann, bob, mouse, both, undo, redo, noErrors } = await openTwo(t, FIVE.map((one) => (one.block.ref === "d" ? insert("d", { type: "input", text: true, value: { holds: "check", value: true } }, { "": "Leave the keys" }) : one)));
   await ann.putCaret("b");

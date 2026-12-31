@@ -143,6 +143,8 @@ export class Undoing {
    */
   trying<T>(refs: readonly Ref[], does: () => T): { readonly result: T; readonly refused: (back: ReadonlySet<Ref>) => void } {
     const [was, redo, before] = [this.#lettersIn(refs), this.#redo, this.#undo.at(-1)];
+    // By themselves: any of them may be refused, or done again, before this one is decided.
+    const stood = new Set([...this.#undo, ...this.#redo]);
     const result = this.together(does);
     const step = this.#undo.at(-1);
     if (step === undefined || step === before) return { result, refused: () => undefined };
@@ -153,12 +155,13 @@ export class Undoing {
         if (known) known.letters = [...letters];
       }
       for (const part of own.toReversed()) if (isTyped(part) && !refs.includes(part.place.ref)) this.#change(part.place, part.is, part.was);
-      // Not after the step itself: an undo of it may be under way, and has taken it out.
-      const since = this.#undo.slice(before === undefined ? 0 : this.#undo.indexOf(before) + 1);
-      for (const one of new Set([step, ...since])) one.parts = one.parts.filter((part) => !own.includes(part) && !(isTyped(part) && refs.includes(part.place.ref)));
+      const since = () => [...this.#undo, ...this.#redo].filter((one) => !stood.has(one));
+      // The step itself too: an undo of it may be under way, and has taken it out.
+      for (const one of new Set([step, ...since()])) one.parts = one.parts.filter((part) => !own.includes(part) && !(isTyped(part) && refs.includes(part.place.ref)));
       this.#undo = this.#undo.filter(({ parts }) => parts.length > 0);
+      this.#redo = this.#redo.filter(({ parts }) => parts.length > 0);
       this.#goesOn = false;
-      if (this.#undo.at(-1) === before) this.#redo = redo;
+      if (since().length === 0) this.#redo = redo;
     };
     return { result, refused };
   }
