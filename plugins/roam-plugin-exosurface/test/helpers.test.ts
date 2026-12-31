@@ -70,19 +70,22 @@ void it("shared-page#acceptance-helpers: the row counts those at work beside the
     const [own, trams, castle, table] = await stepsOf(surface, "compare-trams", "castle-hours", "book-table-2");
     assert.ok(own && trams && castle && table);
     await each((page) => rowIs(page, "3 helpers at work", null, BEGAN));
-    await each((page) => line(page, "Working"));
+    // Without a thought of its own the line may say either that it works or that a helper does: a step stays until the next one.
+    const thought = Promise.withResolvers<Answer>();
+    own.answer({ thinks: "**Planning the day**\n\nMore words.\n\n", rest: thought.promise });
+    await each((page) => line(page, "Planning the day"));
     castle.answer({ refuse: `${KEY} may not read ${PATH}` });
     await each((page) => rowIs(page, "2 helpers at work", null, BEGAN));
     const list = ["book table 2: At work", "castle hours: Failed. Its model did not work.", "compare trams: At work"];
     await each(async (page) => {
       await page.click("2 helpers at work");
       await rowIs(page, "2 helpers at work", list, BEGAN);
-      await line(page, "Working");
+      await line(page, "Planning the day");
       assert.ok(await page.browser.evaluate(`(() => { const list = document.querySelector(".helpers-list").getBoundingClientRect(), line = document.querySelector(".asking .doing>p").getBoundingClientRect(); return list.bottom <= line.top && list.left >= 0 && list.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth; })()`), "the list is whole, and the live line in sight under it");
       await page.escape();
       await rowIs(page, "2 helpers at work", null, BEGAN);
     });
-    own.answer(ends);
+    thought.resolve(ends);
     // What the failed one reports comes to Exo in the same turn or in one of its own.
     const more = await surface.step();
     more.answer(ends);
@@ -265,6 +268,41 @@ void it("shared-page#acceptance-helpers: over a restart of the server the row sa
   } finally {
     await page.close();
   }
+});
+
+void it("shared-page#acceptance-helpers: a failed helper is listed with those it worked beside, not again with later ones, also after a restart", { skip }, async () => {
+  const surface = await exo.surface();
+  const helpersAre = async (follower: Pick<Surface["report"], "hears">, ...names: readonly string[]) => {
+    const { helpers = [] } = await follower.hears("a helper at work", ({ helpers = [] }) => helpers.some(({ failed }) => failed === undefined));
+    assert.deepEqual(helpers.map(({ name }) => name), names);
+  };
+  const sent = async (cause: string, ...names: readonly string[]) => {
+    await surface.act("request", cause);
+    (await surface.step()).answer(sends(...names));
+    const [own, ...helpers] = await stepsOf(surface, ...names);
+    own?.answer(ends);
+    await surface.ended(cause);
+    return helpers;
+  };
+  const [old, beside] = await sent("one", "old", "beside");
+  old?.answer({ refuse: "out of order" });
+  (await surface.step()).answer(ends);
+  await helpersAre(surface.report, "beside", "old");
+  // Another begins while one of them works: they are at it together.
+  const [third] = await sent("two", "third");
+  beside?.answer(ends);
+  await surface.report.hears("two of them", ({ helpers = [] }) => helpers.length === 2);
+  await helpersAre(surface.report, "third", "old");
+  third?.answer(ends);
+  await settled(surface);
+
+  await sleep(11_000);
+  await sent("three", "new");
+  await helpersAre(surface.report, "new");
+  await exo.restart();
+  await helpersAre(await follow(exo.server, exo.ann, surface.session), "new");
+  (await surface.step()).answer(ends);
+  (await surface.step()).answer(ends);
 });
 
 void it("shared-page#acceptance-helpers: while Exo asks a person something the row stays, and the question comes before it in reading and by Tab", { skip }, async () => {

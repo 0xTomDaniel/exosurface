@@ -4,7 +4,7 @@
 // more of them than stands in the report: no failure's own words, no folder, no name that is no plain words.
 import { allow, awaitWithContext, bool, deny, epochNow, idOf, NO_TIME, SessionId, ThingsList, until } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
-import { AgentKind, type ConversationInfo, type SubagentRow } from "@earendil-works/pi-roam/v1/sessions";
+import { AgentKind, type ConversationInfo } from "@earendil-works/pi-roam/v1/sessions";
 import { letIn } from "./access.ts";
 import { type Ended, Helpers, type Report, SurfaceReport } from "./contract.ts";
 import type { ExoPlace } from "./exo-cursor.ts";
@@ -70,18 +70,20 @@ const MANY = 1_000;
 interface AtWork {
   /** It works in a turn that no act is taken in, or is about to: a helper has ended, and its report begins one. */
   readonly works: boolean;
-  /** Those at work and those that failed, as Pi Roam has them: the newest first. */
+  /** Those at work and those that failed beside them, as Pi Roam has them: the newest first. */
   readonly helpers: Helpers;
 }
 /** One for all who have the report of a surface open. */
 const ExoAtWork = surfacesPlugin.local("exo-at-work", { version: 1, params: { session: SessionId }, members: { works: bool(), helpers: Helpers } });
 
-/** So long the server may take to hear that an act of a turn began, or that its turn is over: until then the turn is that act's. */
+/** So long the server may take to hear that an act of a turn began, or that its turn is over: until then the turn is that act's. A time, since Pi Roam's rows do not say which acts are in a turn. */
 const HEARS_MS = 1_000;
-/** So long a helper's report may take to begin a turn. */
-const REPORTS_MS = 3_000;
-/** So long the session may be without a worker, as while that starts anew, before what it last said counts for nothing, and how often that is looked at. */
+/** The longest that a helper's report is waited for. The sign is Exo's conversation, which moves on with it; the time is for a helper that reports to nobody, as one that a person wrote to in its chat. */
+const REPORTS_MS = 30_000;
+/** So long the session may be without a worker, as while that starts anew, before what it last said counts for nothing, and how often that is looked at. A time, since Pi Roam does not say whether a worker that is gone comes back. */
 const [GONE_MS, LOOKS_MS] = [10_000, 2_000];
+/** Helpers that are sent together begin within so long of one another. Only for a report opened while they work: from then on it is seen who works beside whom. */
+const TOGETHER_MS = 10_000;
 
 /** A hyphen or an underscore in a helper's name joins plain words, as in "check-prices-2"; then it is read as those words. */
 function nameShown(name: string): string | null {
@@ -105,31 +107,44 @@ async function followAgent(session: SessionId, ctx: ServerCtx, isUp: () => Promi
   conversations.start(wake);
   subagents.start(wake);
   acts.onChange(() => { void wake(); });
-  let before: ReadonlySet<string> = new Set();
-  let endedAt = 0, upAt: number = epochNow();
+  let before: ReadonlySet<string> | undefined;
+  /** Those that had failed before the helpers now at work, or the ones they joined, began. */
+  let old: ReadonlySet<string> = new Set();
+  /** The report of a helper that Exo waits for: when it ended, and how far Exo's conversation was then. */
+  let due: { readonly at: number; readonly from: number } | undefined;
+  let upAt: number = epochNow();
   for (;;) {
     changed = Promise.withResolvers();
     const now = epochNow();
-    const run = conversations.value.rows.find(({ conversation }) => conversation === main.value)?.run;
+    const own = conversations.value.rows.find(({ conversation }) => conversation === main.value), run = own?.run;
     const helpers = subagents.value.rows;
-    const atWork = new Set(helpers.filter(isAtWork).map(({ conversation }) => conversation));
-    const isBusy = run?.kind === "busy";
-    // To a turn that goes on already a report is no new one.
-    if (isBusy) endedAt = 0;
-    else if ([...before].some((one) => !atWork.has(one as SubagentRow["conversation"]))) endedAt = now;
-    before = atWork;
-    if ((!isBusy && atWork.size === 0) || (await isUp())) upAt = now;
-    const isGone = now - upAt > GONE_MS;
+    const atWork = new Set<string>(helpers.filter(isAtWork).map(({ conversation }) => conversation));
+    const failed = helpers.filter((one) => one.run.kind === "failed");
+    if (before === undefined) {
+      const began = Math.min(now, ...helpers.flatMap(({ run: its }) => (its.kind === "busy" && its.work !== undefined ? [its.work.startedAt] : [])));
+      old = new Set(failed.filter(({ lastActivityAt }) => lastActivityAt < began - TOGETHER_MS).map(({ conversation }) => conversation));
+    } else if (before.size === 0 && atWork.size > 0) old = new Set(failed.map(({ conversation }) => conversation));
+    // One of before that is sent on works beside the others again.
+    else old = new Set([...old].filter((one) => !atWork.has(one)));
+    const isBusy = run?.kind === "busy", from = own?.lastActivityAt ?? 0;
     const begins = isBusy ? beginsAt(run.work?.startedAt ?? 0, acts.value()) : Infinity;
+    // To a turn that goes on already a report is no new one.
+    if (!isBusy && [...before ?? []].some((one) => !atWork.has(one))) due = { at: now, from };
+    // It is here once its turn shows, or was over before that was seen.
+    else if (due !== undefined && (isBusy ? now >= begins || acts.value().some(isTaken) : from > due.from)) due = undefined;
+    before = atWork;
+    if ((!isBusy && atWork.size === 0 && due === undefined) || (await isUp())) upAt = now;
+    const isGone = now - upAt > GONE_MS;
+    const waitsUntil = due === undefined ? 0 : due.at + REPORTS_MS;
     publish({
-      works: !isGone && (now >= begins || now < endedAt + REPORTS_MS),
+      works: !isGone && (now >= begins || now < waitsUntil),
       helpers: helpers.flatMap((one) => {
         const name = nameShown(one.name);
-        if (one.run.kind === "failed") return [{ name, failed: HELPER_SAYS[one.run.reason] ?? HELPER_BROKE }];
+        if (one.run.kind === "failed") return old.has(one.conversation) ? [] : [{ name, failed: HELPER_SAYS[one.run.reason] ?? HELPER_BROKE }];
         return !isGone && atWork.has(one.conversation) ? [{ name }] : [];
       }),
     });
-    const next = [begins, endedAt + REPORTS_MS, isBusy || atWork.size > 0 ? now + LOOKS_MS : Infinity].filter((time) => time > now && time < Infinity);
+    const next = [begins, waitsUntil, isBusy || atWork.size > 0 || due !== undefined ? now + LOOKS_MS : Infinity].filter((time) => time > now && time < Infinity);
     const timer = next.length > 0 ? setTimeout(() => { void wake(); }, Math.min(...next) - now) : undefined;
     try {
       await awaitWithContext(changed.promise, ctx);

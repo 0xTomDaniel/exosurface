@@ -28,7 +28,7 @@ export interface ExoOnSurface {
    */
   readonly paused: boolean;
   /**
-   * Exo's helpers at work, and those that failed, with why in `failed`; absent: there are none. Exo may be at rest meanwhile: a
+   * Exo's helpers at work, and those that failed beside them, with why in `failed`; absent: there are none. Exo may be at rest meanwhile: a
    * helper's report has it work again. `name` is null when Exo gave one that may not stand on a page.
    */
   readonly helpers?: readonly { readonly name: string | null; readonly failed?: string | undefined }[] | undefined;

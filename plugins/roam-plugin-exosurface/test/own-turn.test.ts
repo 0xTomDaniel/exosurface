@@ -4,8 +4,9 @@
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, idOf, ThingsList, until, uuidv7, withTicks } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { AgentConversation, AgentKind } from "@earendil-works/pi-roam/v1/sessions";
 import { follow } from "../demo/report-follower.ts";
 import type { ExoOnSurface } from "../editor/exo-on-surface.ts";
 import { NARROW, WIDE } from "../demo/surface-page.ts";
@@ -92,6 +93,48 @@ void it("a helper that fails after Pause is told to Exo in a turn of its own, fi
   await surface.report.hears("the pause", (now) => now.paused && !finishes(now));
   await sleep(4_000);
   assert.equal(finishes(surface.report.heard.at(-1) ?? await surface.report.hears("the report", () => true)), false, "it stays paused");
+});
+
+/** Ann has the chat of Exo's one helper open, as Pi Roam has it, and writes there: what it answers goes to nobody else. Open, it keeps the session's worker awake. */
+async function writesToHelper(surface: Surface, text: string): Promise<{ readonly closes: () => void }> {
+  const client = await exo.server.client(exo.ann, context);
+  const conversation = await client.root(async (ctx) => {
+    const { list } = await ctx.get(ThingsList, { workspace: surface.session, kind: AgentKind.name, from: "" });
+    const [row] = (await until(list, ({ rows }) => rows.length > 0, ctx)).rows;
+    const thing = row && idOf(AgentKind, row);
+    assert.ok(thing);
+    const { subagents } = await ctx.get(AgentKind.contract, { workspace: surface.session, thing });
+    const [helper] = (await until(subagents, ({ rows }) => rows.length > 0, ctx)).rows;
+    return helper?.conversation ?? assert.fail("no helper");
+  }, context);
+  const chat = await client.get(AgentConversation, { session: surface.session, conversation }, context);
+  await (withTicks(chat, "send") ?? assert.fail("she may not write there")).submit({ parts: [text], whenBusy: "followUp", requestId: uuidv7() }, context);
+  return { closes: () => { chat.release(); } };
+}
+
+void it("a helper that a person wrote to in its chat ends without a report to Exo: paused, the surface says finishing for 30 s at the most, then paused", async () => {
+  const surface = await exo.surface();
+  const helper = await helped(surface);
+  helper.answer({ say: "It opens at ten." });
+  (await surface.step()).answer(ends);
+  await surface.report.hears("Exo at rest", ({ working, helpers }) => !working && helpers === undefined);
+  assert.deepEqual(await surface.pause(true), { ok: true });
+  const chat = await writesToHelper(surface, "And on Sunday?");
+  const again = await surface.step();
+  assert.match(again.words.at(-1) ?? "", /And on Sunday/);
+  await surface.report.hears("the helper at work", ({ helpers = [] }) => helpers.length > 0);
+  again.answer({ say: "At nine." });
+  await surface.report.hears("the helper's end", ({ helpers }) => helpers === undefined);
+  const endedAt = Date.now();
+  for (;;) {
+    const now = surface.report.heard.at(-1);
+    if (now?.paused === true && !finishes(now)) break;
+    assert.ok(Date.now() < endedAt + 32_000, "it is paused at last");
+    await sleep(50);
+  }
+  await assert.rejects(surface.step(1_000), "Exo was never asked");
+  assert.equal(finishes(surface.report.heard.at(-1) ?? assert.fail("no report")), false, "it stays paused");
+  chat.closes();
 });
 
 void it("an open report keeps no worker awake and starts none; a turn whose worker is gone for good is not told as work for ever", async () => {
