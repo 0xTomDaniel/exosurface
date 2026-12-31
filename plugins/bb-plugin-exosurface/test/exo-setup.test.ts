@@ -83,6 +83,14 @@ void test('exo-setup: when the Exocortex is another folder, start goes on moving
   assert.deepEqual([...new Set(movedFrom())], [link, first, second], 'some stand on the first, some on the second');
   start(third, 0);
   assert.deepEqual(movedFrom(), [], 'all moved');
+
+  // Pi Roam sends new surfaces to the folder it was started with, so moving the others alone would part them.
+  ok('set', `EXOCORTEX=${second}`);
+  const running = run('start');
+  assert.equal(running.code, 1);
+  assert.match(running.err, /stop, then start/u);
+  run('stop'); ok('start');
+  assert.deepEqual([...new Set(movedFrom())], [third], 'nothing was lost by it');
 });
 
 void test('exo-setup: start asks for the folder before only where one is written down whole', onlyLinux, async (t) => {
@@ -105,5 +113,49 @@ void test('exo-setup: start asks for the folder before only where one is written
     ok('start');
     assert.deepEqual(movedFrom(), asked, what);
     assert.deepEqual([...new Set(read('exosurface-app/exocortex-was').split('\n'))], [join(home, 'Exocortex'), ''], what);
+  }
+});
+
+const pi = z.object({ plugins: z.object({ off: z.array(z.string()) }), kinds: z.record(z.string(), z.object({ value: z.unknown(), lock: z.boolean().optional() })) });
+
+void test('exo-setup: the MCP servers a person names, and no others, reach Pi Roam at each start', onlyLinux, async (t) => {
+  const { install, ok, read, has } = await exoSetup(t);
+  install();
+  const given = () => {
+    ok('start'); ok('stop');
+    const { plugins, kinds } = pi.parse(JSON.parse(read('exosurface-app/data/pi.json')));
+    assert.deepEqual(kinds['pi.mcp.files'], { value: { machineFile: false, projectFile: false }, lock: true }, 'no file of the machine or a project');
+    const file = 'exosurface-app/data/mcp.json';
+    return { on: !plugins.off.includes('pi.mcp'), servers: has(file) ? JSON.parse(read(file)) as unknown : undefined };
+  };
+  assert.deepEqual(given(), { on: false, servers: undefined }, 'unless asked');
+  ok('set', 'MCP=exa=https://mcp.exa.ai/mcp?tools=web_search_exa,web_fetch_exa  parallel=https://search.parallel.ai/mcp');
+  const named = { on: true, servers: { mcpServers: { exa: { url: 'https://mcp.exa.ai/mcp?tools=web_search_exa,web_fetch_exa' }, parallel: { url: 'https://search.parallel.ai/mcp' } } } };
+  assert.deepEqual(given(), named);
+  assert.deepEqual(given(), named, 'at the next start too');
+  ok('set', 'MCP=');
+  assert.deepEqual(given(), { on: false, servers: undefined }, 'taken back');
+});
+
+void test('exo-setup: an MCP address that is not plain https, or has a login, key or token in it, is refused and not repeated', onlyLinux, async (t) => {
+  const { ok, run, read } = await exoSetup(t);
+  ok('set', 'MCP=exa=https://mcp.exa.ai/mcp');
+  const settings = read('.config/exo-setup/settings');
+  for (const [value, why] of [
+    ['a=http://mcp.example.com/SECRET', /https/u],
+    ['a=https://SECRET@mcp.example.com/mcp', /login/u],
+    ['a=https://mcp.example.com/mcp?apiKey=SECRET', /tools=/u],
+    ['a=https://mcp.example.com/mcp?tools=x?key=SECRET', /tools=/u],
+    ['a=https://mcp.example.com/s/SECRET4f9a8b7c6d5e4f3a2b1c/mcp', /key/u],
+    ['a=https://mcp.example.com/mcp#SECRET', /MCP/u],
+    ['a=https://mcp.example.com:8443/SECRET', /port/u],
+    ['a=https://mcp.example.com/SECRET a=https://other.example.com/mcp', /twice/u],
+    ['https://mcp.example.com/SECRET', /NAME=ADDRESS/u],
+  ] as const) {
+    const { code, out, err } = run('set', `MCP=${value}`);
+    assert.equal(code, 1, value);
+    assert.match(err, why, value);
+    assert.doesNotMatch(out + err, /SECRET/u, value);
+    assert.equal(read('.config/exo-setup/settings'), settings, value);
   }
 });
