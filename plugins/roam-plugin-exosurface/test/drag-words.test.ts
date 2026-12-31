@@ -29,6 +29,9 @@ const B_TO_D = "the train\nLock the door\nLeave";
 const COLUMNS: BlockBody = { type: "group", text: false, value: { as: "columns" } };
 const COLUMN: BlockBody = { type: "group", text: true, value: { as: "stack" } };
 
+/** Makes so much that is not needed that the browser clears its memory: what the page still waits with has to outlast that. */
+const CLEARS = `void (() => { for (let n = 0; n < 300; n++) Array.from({ length: 10_000 }, () => ({})); })()`;
+
 const LINE_B = `document.querySelector('.b[data-id="b"] .txt')`;
 
 const openSurface = await oneServer();
@@ -478,6 +481,7 @@ for (const [how, ends] of [
     await mouse.goes("c", 3);
     await selected("");
     await hers.chosen([]);
+    await ann.browser.evaluate(CLEARS);
     await mouse.letGo();
   }],
   ["the pointer lost", async ({ ann, mouse }) => {
@@ -491,14 +495,20 @@ for (const [how, ends] of [
 ] as readonly (readonly [string, (on: Awaited<ReturnType<typeof open>>) => Promise<void>])[])
   void it(`acceptance-drag-types-again: ${how}, over three lines and back in its own: every line takes letters again`, { skip }, async (t) => {
     const on = await open(t, FIVE);
-    const { ann, mouse, types, noErrors } = on;
+    const { ann, mouse, selected, types, noErrors } = on;
     await ann.browser.evaluate(`void addEventListener("pointerdown", ({ pointerId }) => { window.pointer = pointerId; }, true)`);
     for (const [way, ref] of [[[MID_B, MID_D], "a"], [[MID_B, MID_D, ["b", 8]], "b"], [[MID_D, MID_B], "d"]] as const) {
       await mouse.over(way);
       assert.equal(await mouse.switched(), true);
+      await ann.browser.evaluate(CLEARS);
       await ends(on);
       await types(ref);
     }
+    // And a drag within a line is that line's.
+    await mouse.over([["c", 5], ["c", 9]]);
+    await selected("the ");
+    assert.equal(await mouse.switched(), false);
+    await mouse.letGo();
     noErrors();
   });
 

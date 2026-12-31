@@ -72,8 +72,12 @@ export function openDragWords({ box, isBlock, choose, none, takeOut, signal }: D
   let selected: Selected | undefined;
   /** The lines are not edited: from when a drag leaves its line until the selection ends. */
   let isOver = false;
+  // Each of these is held here and ends with the page below. Not by AbortSignal.any(): WebKit may forget such a signal while its listeners
+  // still wait for it (WebKit/WebKit#79089), and they would then hear every later press.
   /** Of the press that is going on, until its button is up. */
   let press: AbortController | undefined;
+  /** Of a drag that was broken off, until its button is up. */
+  let broken: AbortController | undefined;
 
   const lineOf = (node: Node | null) => {
     const line = (node instanceof Element ? node : node?.parentElement)?.closest<HTMLElement>(".txt");
@@ -161,8 +165,8 @@ export function openDragWords({ box, isBlock, choose, none, takeOut, signal }: D
     if (!isOver) return;
     end();
     none();
-    const over = new AbortController();
-    const all = { capture: true, signal: AbortSignal.any([over.signal, signal]) };
+    const over = broken = new AbortController();
+    const all = { capture: true, signal: over.signal };
     document.addEventListener("selectstart", (selects) => { selects.preventDefault(); }, all);
     document.addEventListener("selectionchange", () => { if (getSelection()?.isCollapsed === false) getSelection()?.removeAllRanges(); }, all);
     for (const name of ["pointerdown", "pointerup", "pointercancel"] as const) addEventListener(name, () => { over.abort(); }, all);
@@ -303,6 +307,7 @@ export function openDragWords({ box, isBlock, choose, none, takeOut, signal }: D
   const said = (its: Selected): string => partsOf(its).map(({ ref, words }, n, all) => (n === 0 ? "" : all[n - 1]?.ref === ref ? "\t" : "\n") + words).join("");
   signal.addEventListener("abort", () => {
     press?.abort();
+    broken?.abort();
     end();
   });
 
@@ -314,7 +319,7 @@ export function openDragWords({ box, isBlock, choose, none, takeOut, signal }: D
       if (!line) return;
       const life = new AbortController();
       press = life;
-      const during = { capture: true, signal: AbortSignal.any([life.signal, signal]) };
+      const during = { capture: true, signal: life.signal };
       // A first press on words that are selected drags those, and one that the page takes for itself selects nothing.
       const isOnSelected = isSelectedAt(clientX, clientY);
       let isSelecting = false;

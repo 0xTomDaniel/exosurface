@@ -165,6 +165,7 @@ function pageWays(page: Page, tell: (method: string, params: object) => void): W
     "Page.captureScreenshot": way(z.strictObject({ format: z.literal("png") }), async () => ({ data: (await page.screenshot({ type: "png", caret: "initial" })).toString("base64") })),
     "Input.insertText": way(z.strictObject({ text: z.string() }), inTurn(({ text }) => page.keyboard.insertText(text))),
     "Input.dispatchKeyEvent": way(Key, inTurn(async ({ type, key, modifiers }) => {
+      if (key === "Process") throw new Refused("its driver has no input method");
       await hold(modifiers);
       await page.keyboard[type === "keyUp" ? "up" : "down"](key);
       if (type === "keyUp") await hold(0);
