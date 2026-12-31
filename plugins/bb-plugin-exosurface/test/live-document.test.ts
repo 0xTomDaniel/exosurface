@@ -402,3 +402,58 @@ void test('rule: nothing saved yet is an empty surface at revision 0; saved work
     assert.match(answer.reason, why);
   }
 });
+
+const bob: Author = {kind: 'person', person: 'p2', name: 'Bob'};
+const FIVE = {a: 'Pack the bags', b: 'Book the train', c: 'Lock the door', d: 'Leave the keys', e: 'Go home now'};
+const five = () => {
+  const host = new Host();
+  assert.ok(host.act(ann, ...Object.keys(FIVE).map(ref => line(ref))).ok);
+  for (const [ref, words] of Object.entries(FIVE)) host.words.set(`${ref} `, words);
+  return host;
+};
+/** Mid-B to mid-D taken out, as one edit. */
+const takenOut = {do: 'join', ref: 'd', into: 'b', without: {into: 'the train', ref: 'Leave '}, between: ['c']} as const satisfies Edit;
+const lines = (host: Host) => host.read().order.map(ref => host.wordsOf(ref, ''));
+
+void test('acceptance-drag-words-delete, -undo: a join leaves out the words named at its two ends and takes the blocks between with it, as one act for a person and for Exo; one undo brings all back, another takes them out again', () => {
+  for (const who of [ann, exo]) {
+    const host = five(), {revision} = host.read(), after = ['Pack the bags', 'Book the keys', 'Go home now'];
+    const done = host.take({id: 'out', author: who, edits: [takenOut]});
+    assert.ok(done.ok && done.save);
+    assert.deepEqual([lines(host), host.read().revision], [after, revision + 1]);
+    assert.deepEqual(done.save.removed.map(({ref, how, into}) => [ref, how, into]), [['c', 'removed', undefined], ['d', 'joined', 'b']]);
+    assert.ok(host.take({id: 'back', author: who, edits: [{do: 'undo', operation: 'out'}]}).ok);
+    assert.deepEqual([host.read().order, lines(host)], [Object.keys(FIVE), Object.values(FIVE)]);
+    assert.ok(host.take({id: 'again', author: who, edits: [{do: 'undo', operation: 'back'}]}).ok);
+    assert.deepEqual(lines(host), after);
+  }
+});
+
+void test('acceptance-drag-words-delete: what another typed beside the words left out stays; typed among them, or in a block between, the whole act is refused', () => {
+  const beside = five();
+  assert.ok(beside.type(bob, 'b').ok);
+  beside.words.set('b ', 'Now: Book the train').set('d ', 'Leave the keys here');
+  assert.ok(beside.act(ann, takenOut).ok);
+  assert.deepEqual(lines(beside), ['Pack the bags', 'Now: Book the keys here', 'Go home now']);
+  for (const [ref, words] of [['b', 'Book the train!'], ['d', 'Leaving the keys'], ['c', 'Lock the doors']] as const) {
+    const host = five(), {revision} = host.read();
+    assert.ok(host.type(bob, ref).ok);
+    host.words.set(`${ref} `, words);
+    assert.match(refused(host, 'changed', () => host.take({id: 'out', author: ann, seen: revision, edits: [takenOut]})), new RegExp(`The block ${ref} was changed by someone else since`));
+  }
+});
+
+void test('acceptance-drag-words-kept: with either line or a block between kept, or a block between that holds a kept one, the whole act is refused and the reason is said', () => {
+  for (const kept of ['b', 'c', 'd', 'in']) for (const who of [ann, exo]) {
+    const host = five();
+    assert.ok(host.act(ann, line('box', 'd', null, 'bullet'), line('in', null, 'box'), {do: 'keep', ref: kept, keep: 'words'}).ok);
+    assert.match(refused(host, 'kept', () => host.act(who, {...takenOut, between: ['c', 'box']})), new RegExp(`The block ${kept} is kept`));
+  }
+});
+
+void test('rule: a block that a join takes with it stands between the two lines and holds neither', () => {
+  const host = five();
+  assert.ok(host.act(ann, line('box', 'd', null, 'bullet'), {do: 'move', ref: 'd', parent: 'box', before: null}).ok);
+  for (const between of [['a'], ['e'], ['box'], ['b'], ['d']]) refused(host, 'place', () => host.act(ann, {...takenOut, between}));
+  refused(host, 'gone', () => host.act(ann, {...takenOut, between: ['nowhere']}));
+});
