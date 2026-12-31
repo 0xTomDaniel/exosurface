@@ -169,13 +169,15 @@ void it("rule: words that answer a finished change are at the foot too, once for
   does.says = "Both are fine.";
   const free = model.hold();
   await finishes("line-7");
-  await finishes("line-8");
   await pass(10_000);
   await on.wait('document.querySelector(".asking .doing p")?.textContent === "Looking at your change"');
-  // A second act that the same words answer.
+  const [first] = (await report.hears("the first look", ({ causes }) => causes.some(({ ended }) => ended === undefined))).causes.filter(({ ended }) => ended === undefined);
+  // Two acts behind it, which one turn has and the same words answer.
   await on.pressBlock("go");
-  const { causes } = await report.hears("the look and the press, both kept", (now) => ["edit", "press"].every((kind) => now.causes.some((one) => one.kind === kind && one.ended === undefined)));
-  const both = causes.filter(({ ended }) => ended === undefined).map(({ cause }) => cause);
+  await finishes("line-8");
+  await pass(10_000);
+  const behind = ({ causes }: typeof report.heard[number]) => causes.filter(({ cause, ended }) => ended === undefined && cause !== first?.cause);
+  const both = behind(await report.hears("the look and the press behind it", (now) => ["edit", "press"].every((kind) => behind(now).some((one) => one.kind === kind)))).map(({ cause }) => cause);
   assert.equal(both.length, 2);
   free();
   const over = await report.hears("the end of both", (now) => both.every((cause) => now.causes.some((one) => one.cause === cause && one.ended !== undefined)));
@@ -185,13 +187,12 @@ void it("rule: words that answer a finished change are at the foot too, once for
   await showsAnswer(on, "Both are fine.");
   await on.click("Hide this");
   await told(before);
-  // Its own words, after a look alone.
+  // Its own words, after a look alone: nobody asked, so no answer is said to be missing.
   does.says = "That is a good time.";
   await finishes("line-9");
   await pass(10_000);
-  await told(before + 1);
-  await bar(SENTENCE);
-  await showsAnswer(on, "That is a good time.");
+  await bar("Exo looked and had nothing to add.");
+  await told(before);
 });
 
 void it("rule: Hide this takes one sentence at the foot away with its answer, on this page alone and until it is loaded again; a later one comes all the same", { skip }, async () => {

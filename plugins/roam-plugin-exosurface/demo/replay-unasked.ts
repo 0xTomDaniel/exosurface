@@ -87,7 +87,7 @@ const talk = (acts: Case["acts"]) => ({ before, earlier, blocks, said, heard }: 
   return { what: "READ THIS: would the person miss it, and does it still hold", holds: null, seen: ["", ...rows].join("\n    ") };
 };
 const linesOf = (own: readonly Insert[]) => own.map(({ block: { ref }, words }) => ({ ref, words: words[""] ?? "" }));
-const SENT_BACK = "the person did not get that answer";
+const SENT_BACK = /the person did not get that answer|Nobody asked for an answer in this turn/;
 /** Words Exo ended a turn with in the Chat, which send it back to put them on the surface (ending.ts). */
 const inChat = ({ exchanges }: Done): Check => {
   const said = exchanges.flatMap(({ output }) => (output as readonly { readonly type?: string; readonly content?: readonly { readonly text?: string }[] }[]).flatMap(({ type, content = [] }) => (type === "message" ? content.flatMap(({ text = "" }) => (text.trim() === "" ? [] : [text])) : [])));

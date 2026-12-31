@@ -1,8 +1,9 @@
 // How a turn of Exo's begins and ends, on the session's worker, which tells the server for the live report. The person sees
 // only the surface, so words Exo ends with outside it go back to Exo once, in the same turn, whatever it drew before them,
 // with the acts that have no answer yet; when it replied to every comment it was asked and nothing else, they are nothing more
-// to tell. That it was told is read from the transcript, which Pi Roam saves in one step with telling it, so a worker that
-// starts again tells it no second time. The words go to the server first, which keeps them until Exo answers on the surface.
+// to tell. In a turn of finished edits alone nobody asked: its words go back once too, but none are kept, and silence is right.
+// That it was told is read from the transcript, which Pi Roam saves in one step with telling it, so a worker that starts again
+// tells it no second time. The words go to the server first, which keeps them until Exo answers on the surface.
 // Pi Roam takes no correction while another input waits: that turn ends, and
 // its words stay kept for the visible fallback.
 //
@@ -41,8 +42,10 @@ import type { CauseId } from "./editor/exo-on-surface.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { SurfaceModel } from "./way-back/contract.ts";
 
-/** Every correction begins so, and what follows names the acts that are open. */
+/** What words come back with when someone asked for an answer; what follows names the acts that are open. */
 const CORRECTION = "Error: the person did not get that answer. Answer only on this surface: put just the answer itself there, nothing about the press, the message or this error. Then end the turn without any words. Not answered yet: ";
+/** What they come back with when only finished edits are in the turn: to say nothing is right too. */
+const UNASKED = "Nobody asked for an answer in this turn, and the person sees only this surface. If they would miss these words, put them there; if not, end the turn without any words.";
 
 const settles = obj({ phase: lit("settle") });
 /**
@@ -109,7 +112,7 @@ export function endingExtension(session: () => SessionId, main: () => Conversati
   const Settle = lastOf("ending", async ({ ended, told }: InputOf<"ending">, context) => {
     const late = sleep(HOLDS_MS, context).then(() => ({ kept: false, open: null }) as const);
     const answer = await Promise.race([tell(session(), (acts, ctx) => acts.ended(ended, ctx), context), late]);
-    return answer && { ...(!answer.kept && { later: ended }), result: told || answer.open === null ? {} : { continue: CORRECTION + JSON.stringify(answer.open) } };
+    return answer && { ...(!answer.kept && { later: ended }), result: told || answer.open === null ? {} : { continue: answer.open.length === 0 ? UNASKED : CORRECTION + JSON.stringify(answer.open) } };
   });
   /** Hands the end over. The next turn needs the server for its model and breaks when it is just closing, so it waits a moment. */
   const Close = lastOf("over", async (over: InputOf<"over">, context) => {
@@ -430,8 +433,11 @@ export async function roundIn(api: ToolExecutionApi, context: Context): Promise<
 }
 
 /** Pi Roam places a hook's words, and nobody else's, as a `UserEntry`. */
-const isCorrection = (entry: EntryRecord): boolean =>
-  entry.kind === UserEntry.kind && entry.model?.[0]?.role === "user" && typeof entry.model[0].content === "string" && entry.model[0].content.startsWith(CORRECTION);
+const isCorrection = (entry: EntryRecord): boolean => {
+  const said = entry.kind === UserEntry.kind ? entry.model?.[0] : undefined;
+  const words = said?.role === "user" && typeof said.content === "string" ? said.content : "";
+  return words.startsWith(CORRECTION) || words.startsWith(UNASKED);
+};
 
 const wordsOf = ({ content }: AssistantMessage): string =>
   content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");

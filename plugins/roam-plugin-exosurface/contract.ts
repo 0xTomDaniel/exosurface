@@ -262,7 +262,7 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
     reply: method(obj({ ...byExo, asked: Reply }), Replied),
     /** Begins a thread of Exo's on a block, named by the change's id. It answers an act that is no comment. */
     commentByExo: method(obj({ ...byExo, asked: Comment }), Replied),
-    /** Keeps the words a round ended with, until Exo answers on the surface. Not `kept`: it could not be saved now, and is to be sent again. `open`: the acts of the round that have no answer yet; null when it has answered and the words are nothing to keep. */
+    /** Keeps the words a round ended with, until Exo answers on the surface. Not `kept`: it could not be saved now, and is to be sent again. `open`: the acts of the round that have no answer yet, none when only finished edits are in it, which ask for none; null when it has answered and the words are nothing to keep. */
     ended: method(Ended, obj({ kept: bool(), open: nullable(arr(OpenAct)) })),
     /** Exo began a round that answers these acts. Told again it changes nothing. `kept` as above. */
     began: method(obj({ causes: arr(str<CauseId>()) }), obj({ kept: bool() })),

@@ -30,7 +30,7 @@ const Turns = surfacesPlugin.table("turns", {
     session: SessionId,
     /** The round, and one more for each act it had beside its first: below the next round, as each act is an entry of its own. */
     round: int(),
-    /** Exo answered each of these acts on the surface after it ended in words, or said newer ones for it: `text` is empty. */
+    /** Exo answered each of these acts on the surface after it ended in words, or said newer ones for it, or nobody asked for the words: `text` is empty. */
     answered: bool(),
     /** The acts the words are for, in the order Exo got them. */
     causes: json(arr(str<CauseId>()), { version: 1 }),
@@ -92,18 +92,27 @@ export function turnsOf(self: Pick<StoreSelf, "table" | "queries">) {
      * Exo ended `round` with words outside the surface. They are kept for the acts without an answer: a comment, or a change after
      * words it ended with before. Of those they are for the ones it did not change the surface for either and that have no words yet,
      * then for those its newest words were for, then for the ones that came since. Gives the acts they are kept for, else null: Exo has answered.
+     * None, and no words kept, when only finished edits are in the round: nobody asked, so no answer is missing if Exo leaves it at that.
      */
     ended: async (tx: Tx, session: SessionId, { round, causes, text }: Ended, actOf: ActOf): Promise<OpenAct[] | null> => {
       const at = round + causes.length - 1;
       const before = (await from(tx, session, round)).filter((row) => row.round <= at);
       const wait = before.filter(({ answered }) => !answered);
-      const waiting = new Set(wait.flatMap((row) => row.causes));
+      // Those of words that nobody asked for too: an act that comes later is told alone. Any other act of an answered row is answered.
+      const waiting = new Set(before.flatMap((row) => row.causes));
       const newest = wait.at(-1)?.causes ?? [];
       const seen = (before.at(-1)?.round ?? round - 1) - round + 1;
+      let isAsked = false;
       const open: { readonly cause: CauseId; readonly known: KeptAct | undefined; readonly isNew: boolean }[] = [];
       for (const [place, cause] of causes.entries()) {
         const known = await actOf(cause);
+        isAsked ||= known?.act.kind !== "edit";
         if (!(await isAnswered(tx, session, round, cause, known?.act))) open.push({ cause, known, isNew: place >= seen });
+      }
+      if (!isAsked) {
+        if (open.length === 0) return null;
+        tx.put(rows, { session, round: at, answered: true, causes: [...causes], text: "" });
+        return [];
       }
       const its = [
         open.filter(({ cause, known }) => known?.changed !== true && !waiting.has(cause)),
