@@ -34,6 +34,19 @@ export interface Pick {
   readonly block: BlockBody;
 }
 
+/** The words selected in one text: from which letter to which. */
+export interface SelectedPart {
+  readonly ref: Ref;
+  readonly slot: string;
+  readonly from: number;
+  readonly to: number;
+}
+/** What takes selected words out: its edits, all of one operation, and the cursor before letter `at` of that text. */
+export interface TakenOut {
+  readonly edits: readonly Edit[];
+  readonly caret: { readonly ref: Ref; readonly slot: string; readonly at: number };
+}
+
 /** The line's words from letter `at` on become a new line `made` below it. The page gives the document its mark of that letter. */
 interface Split {
   readonly do: "split";
@@ -153,6 +166,59 @@ function paste(lines: Lines, line: Line, { ref, at, to }: Selection, text: strin
   if (rest.length === 0) return { edits: joined, caret: { ref, part: "words", at: start.length } };
   const { edits, last } = inserted(line, next, rest.map((one, n) => [kind, n === rest.length - 1 ? one + tail : one]), newRef);
   return { edits: [...joined, ...edits], caret: { ...last, part: "words", at: rest.at(-1)?.length ?? 0 } };
+}
+
+/**
+ * Takes out words selected over several texts, `selected` in reading order. The blocks that stand whole between the first and the last go too,
+ * and the rest of the last line joins the first wherever Backspace at its start would join them; else each stays a line of its own.
+ * "kept": an end or a block between is kept, or holds a kept one, and nothing goes.
+ */
+export function takeOut(lines: Lines, selected: readonly SelectedPart[]): TakenOut | "kept" | null {
+  const { blocks } = lines;
+  const [first, last] = [selected[0], selected.at(-1)];
+  const [start, end] = [first, last].map((part) => blocks.findIndex(({ ref }) => ref === part?.ref));
+  if (!first || !last || start === undefined || end === undefined || start < 0 || end < 0) return null;
+  const byRef = new Map(blocks.map((block) => [block.ref, block]));
+  /** The two ends, and all that they stand in. */
+  const stays = new Set<Ref | null>();
+  for (const { ref } of [first, last]) for (let one = byRef.get(ref); one; one = byRef.get(one.parent ?? "")) stays.add(one.ref);
+  const goes = new Set<Ref | null>(blocks.slice(start + 1, Math.max(start, end)).flatMap(({ ref }) => (stays.has(ref) ? [] : [ref])));
+  const held = new Set<Ref | null>([...goes, first.ref, last.ref]);
+  // In reading order: what holds a block comes before it.
+  for (const { ref, parent } of blocks) if (held.has(parent)) held.add(ref);
+  if (blocks.some((block) => held.has(block.ref) && isKept(block))) return "kept";
+
+  const between = blocks.flatMap(({ ref, parent }) => (goes.has(ref) && !goes.has(parent) ? [ref] : []));
+  const parts = selected.filter(({ ref, from, to }) => !goes.has(ref) && to > from);
+  const caret = { ref: first.ref, slot: first.slot, at: first.from };
+  const left = (ref: Ref, slot: string) => parts.filter((part) => part.ref === ref && part.slot === slot).reduceRight((words, { from, to }) => words.slice(0, from) + words.slice(to), lines.words(ref, slot));
+  const how = first.slot === "" && last.slot === "" ? joining({ blocks: blocks.filter(({ ref }) => !goes.has(ref)), words: left }, first.ref, last.ref) : undefined;
+  const removed = between.map((ref): Edit => ({ do: "remove", ref }));
+  const cut = (those: readonly SelectedPart[]) => those.map((part) => cutEdit(lines.words(part.ref, part.slot), part));
+  if (how !== "join") return { edits: [...removed, ...cut(how === "remove" ? parts.filter(({ ref }) => ref !== last.ref) : parts), ...(how === "remove" ? [{ do: "remove", ref: last.ref } as const] : [])], caret };
+  const without = { into: lines.words(first.ref, "").slice(first.from), ref: lines.words(last.ref, "").slice(0, last.to) };
+  return { edits: [{ do: "join", ref: last.ref, into: first.ref, ...(without.into + without.ref !== "" && { without }), ...(between.length > 0 && { between }) }], caret };
+}
+/** What Backspace at the start of the line `ref`, once made plain, does with it and the line `into` right above it: "remove" when it has no words. Undefined: they stay two. */
+function joining(lines: Lines, into: Ref, ref: Ref): "join" | "remove" | undefined {
+  const line = lines.blocks.find((block) => block.ref === ref);
+  if (line === undefined || beforeOf(lines, line)?.ref !== into) return undefined;
+  // A tick that is set, a time and an amount would be lost with it.
+  if (line.type === "input" && !(line.value.holds === "check" && !line.value.value)) return undefined;
+  if (!isOneLine(lines, line)) return undefined;
+  const plain = { blocks: lines.blocks.map((block) => (block === line ? { ...block, ...PLAIN } : block)), words: lines.words };
+  const [edit] = write(plain, { ref, at: 0, to: 0 }, { do: "backspace" }, () => "")?.edits ?? [];
+  return (edit?.do === "join" || edit?.do === "remove") && edit.ref === ref ? edit.do : undefined;
+}
+/** Takes those letters out of the text, named by words that it has once. */
+function cutEdit(words: string, { ref, slot, from, to }: SelectedPart): Edit {
+  let [start, end] = [from, to];
+  const old = () => words.slice(start, end);
+  while (words.indexOf(old()) !== words.lastIndexOf(old()) || !old().isWellFormed()) {
+    if (end < words.length) end++;
+    else start--;
+  }
+  return { do: "text", ref, ...(slot !== "" && { slot }), old: old(), new: words.slice(start, from) + words.slice(to, end) };
 }
 
 /** A marker typed at the start of a line of text, the cursor right behind it, makes that block of the line. */

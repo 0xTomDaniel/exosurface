@@ -1,7 +1,8 @@
 // The step `drag` of demo/surface: Ann, 1100 pixels wide, and Bob in a window 390 wide, each with a mouse, drag from the empty space
 // beside the lines of one surface of a real Pi Roam server: over three of five lines, either way, and back to two; they delete the
 // three with one key, undo it, are refused with a kept line among them, and move them by a handle. Then they drag over the words of the
-// same lines, either way, copy them, move their blocks, and type again after letting go outside the window. Every check is what both pages show.
+// same lines, either way, copy them, delete them, cut them and type over them, each undone once, are refused with a kept line between,
+// move their blocks, and type again after letting go outside the window. Every check is what both pages show.
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { EXO, FIELD } from "../test/asking-hands.ts";
@@ -16,6 +17,7 @@ import { NARROW, openSurface, WIDE } from "./surface-page.ts";
 const LINES = [["bags", "Pack bags"], ["train", "Book the train"], ["door", "Lock the door"], ["keys", "Leave the keys"], ["go", "Go"]] as const;
 const ALL = LINES.map(([, words]) => words);
 const LEFT = ["Pack bags", "Go"];
+const OUT = ["Pack bags", "Book  the keys", "Go"];
 const MOVED = ["Pack bags", "Go", "Book the train", "Lock the door", "Leave the keys"];
 const CHOSEN = ["train", "door", "keys"];
 
@@ -104,7 +106,6 @@ export async function drag(pictures: string): Promise<void> {
       const selected = async (said: string) => { await person.wait(`String(getSelection()).replace(/\\n+/g, "\\n") === ${JSON.stringify(said)}`); };
       // Undo puts the cursor in the first line it brought back.
       await person.wait(`document.activeElement === ${person.part("train", ".txt")}`);
-      const saved = (await surface.exo.read()).revision;
       for (const [from, to] of [[["train", 5], ["keys", 5]], [["keys", 5], ["train", 5]]] as const) {
         await words.over([from, to]);
         await selected("the train\nLock the door\nLeave");
@@ -136,11 +137,59 @@ export async function drag(pictures: string): Promise<void> {
 
       // A press on selected words would drag those.
       await person.click(person.part("go", ".txt"));
+      for (const [how, takesOut] of [["Delete", () => person.press("Delete")], ["Backspace", () => person.press("Backspace")], ["Cut", words.cut]] as const) {
+        await words.selects(how === "Backspace" ? [["keys", 5], ["train", 5]] : [["train", 5], ["keys", 5]]);
+        const { revision: whole } = await surface.exo.read();
+        await takesOut();
+        await both(OUT);
+        await order(["bags", "train", "go"]);
+        assert.equal((await surface.exo.read()).revision, whole + 1);
+        if (how === "Delete") await picture("words-out");
+        if (how === "Cut") {
+          await person.click(EXO);
+          await person.wait(`document.activeElement === ${FIELD}`);
+          await words.paste();
+          await person.wait(`${FIELD}.value === ${JSON.stringify("the train\nLock the door\nLeave")}`);
+          await browser.evaluate(`${FIELD}.select()`);
+          await person.press("Backspace");
+          await person.press("Escape");
+          await person.click(person.part("go", ".txt"));
+        }
+        await keys.undo();
+        await both(ALL);
+        await order(before);
+        check("acceptance-drag-words-delete", `${how} takes out exactly the selected words, for both people as one act: the start of the second line and the end of the fourth are one line, the third is gone${how === "Cut" ? ", the clipboard has the words" : ""}, and one Undo brings all back`);
+      }
+
       await words.selects([["train", 5], ["keys", 5]]);
-      await person.press("Delete");
-      await person.press("Backspace");
+      for (const letter of "a car,") await words.letter(letter);
+      await both(["Pack bags", "Book a car, the keys", "Go"]);
+      await picture("words-typed");
+      await keys.undo();
       await both(ALL);
-      assert.equal((await surface.exo.read()).revision, saved);
+      await order(before);
+      check("acceptance-drag-words-undo", "words typed over the selection stand where it was, and one Undo brings the five lines back for both");
+
+      await hand.press("door");
+      await hand.choose(KEEP);
+      await page.says("door", "kept");
+      const { revision: held } = await surface.exo.read();
+      for (const takesOut of [() => person.press("Delete"), words.cut, () => words.letter("x")]) {
+        await words.selects([["train", 5], ["keys", 5]]);
+        await takesOut();
+        await person.shows("Kept blocks can't be removed. Choose “Stop keeping” first.");
+        await both(ALL);
+        await person.press("Escape");
+      }
+      assert.equal((await surface.exo.read()).revision, held);
+      await picture("words-refused");
+      await hand.press("door");
+      await hand.choose(STOP);
+      await page.says("door", "");
+      check("acceptance-drag-words-kept", "with the third line kept, Delete, Cut and a letter change nothing for anybody, and the surface says why");
+
+      await person.click(person.part("go", ".txt"));
+      await words.selects([["train", 5], ["keys", 5]]);
       await hand.lift("door", { below: "go" });
       await hand.letGo();
       await both(MOVED);

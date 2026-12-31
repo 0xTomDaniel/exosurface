@@ -69,6 +69,7 @@ function change(all: SurfaceBlock[], edit: Edit | ValueEdit): void {
     const line = all[from];
     if (line && at(edit.made) < 0) all.splice(behind(from), 0, { ...secondPart(line), ref: edit.made, parent: line.parent });
   } else if (edit.do === "join") {
+    for (const ref of edit.between ?? []) change(all, { do: "remove", ref });
     const line = all[at(edit.ref)];
     if (line === undefined || at(edit.into) < 0) return;
     all.forEach((block, n) => { if (block.parent === line.ref) all[n] = { ...block, parent: line.parent }; });
@@ -134,6 +135,16 @@ export class EarlyLine implements SharedText {
   get typed(): boolean {
     return this.#steps.length > 0;
   }
+  /** The words the act left in it, without what was typed since. */
+  get base(): string {
+    return this.#base;
+  }
+  /** Takes back all that was typed in it since. */
+  untype(): void {
+    this.#words = this.#base;
+    this.#steps = [];
+    this.#typed(this.#steps);
+  }
   now(): string {
     return this.#text?.now() ?? this.#words;
   }
@@ -155,11 +166,12 @@ export class EarlyLine implements SharedText {
     }
     this.#text = text;
   }
-  /** This line with the words of `other` behind it, what was typed in both too. */
-  with(other: EarlyLine, typed: (steps: readonly Step[]) => void): EarlyLine {
-    const both = new EarlyLine(this.#left + other.#left, typed);
+  /** This line with the words of `other` behind it, what was typed in both too. `without`: words left out at the end of this and at the start of the other, in which nothing was typed. */
+  with(other: EarlyLine, typed: (steps: readonly Step[]) => void, without = { into: "", ref: "" }): EarlyLine {
+    const [end, begin] = [without.into.length, without.ref.length];
+    const both = new EarlyLine(this.#left.slice(0, this.#left.length - end) + other.#left.slice(begin), typed);
     for (const { from, cut, words } of this.#text ? [] : this.#steps) both.#take(from, from + cut.length, words);
-    const start = this.now().length;
+    const start = this.now().length - end - begin;
     for (const { from, cut, words } of other.#text ? [] : other.#steps) both.#take(start + from, start + from + cut.length, words);
     if (both.#steps.length > 0) typed(both.#steps);
     return both;

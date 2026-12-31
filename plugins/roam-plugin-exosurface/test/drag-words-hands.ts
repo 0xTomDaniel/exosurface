@@ -64,6 +64,12 @@ export function dragWordsOn(browser: Browser) {
       await letGo();
     },
     copy: withCtrl("c", "copy"), paste: withCtrl("v", "paste"), cut: withCtrl("x", "cut"),
+    /** Presses the key of a letter, as a keyboard does: the page hears of the key before the letter comes. */
+    letter: async (text: string) => {
+      const key = { key: text, code: text === " " ? "Space" : `Key${text.toUpperCase()}`, windowsVirtualKeyCode: text.toUpperCase().charCodeAt(0) };
+      await browser.call("Input.dispatchKeyEvent", { type: "keyDown", ...key, text });
+      await browser.call("Input.dispatchKeyEvent", { type: "keyUp", ...key });
+    },
     /** The selected words as the browser has them, a line for each block; none: "". */
     words: () => browser.evaluate<string>(`String(getSelection()).replace(/\\n+/g, "\\n")`),
     /** The lines are not edited while words of several are selected. */

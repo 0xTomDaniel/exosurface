@@ -1,5 +1,5 @@
 // Words of several lines selected by a drag of the mouse, in real browsers on a surface in Pi Roam: shared-page#acceptance-drag-scope,
-// -drag-copy, -drag-words-move and -drag-types-again. One server for all; each test has people, browsers and a surface of its own.
+// -drag-copy, -drag-words-move, -drag-types-again, -drag-words-delete, -drag-words-undo and -drag-words-kept. One server for all; each test has people, browsers and a surface of its own.
 import assert from "node:assert/strict";
 import { it, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -9,13 +9,15 @@ import { WIDE } from "../demo/surface-page.ts";
 import type { BlockBody } from "../editor/blocks.ts";
 import { EXO, FIELD } from "./asking-hands.ts";
 import { dragWordsOn, type Letter } from "./drag-words-hands.ts";
-import { insert, type Insert, plain } from "./every-kind.ts";
-import { keepingOn } from "./keeping-hands.ts";
+import { commenter } from "./comments/screen.ts";
+import { drawing, insert, type Insert, plain, rowOf } from "./every-kind.ts";
+import { KEEP, keepingOn } from "./keeping-hands.ts";
 import { handleOn } from "./moving-hands.ts";
 import { oneServer, skip } from "./one-server.ts";
-import { clientOf, exoOf } from "./support.ts";
+import { clientOf, exoOf, personAt } from "./support.ts";
 import { makeSession, placeAndSession, RoamWindow, setStartApp, startRoam } from "./support/roam-window.ts";
 import { undoingOn } from "./undoing-hands.ts";
+import { hold } from "./writing-live.ts";
 
 const line = (ref: string, words: string, parent: string | null = null) => insert(ref, plain, { "": words }, parent);
 const WORDS = ["Pack the bags", "Book the train", "Lock the door", "Leave the keys", "Go home now"];
@@ -184,16 +186,14 @@ void it("acceptance-drag-words-move: the handle of one moves the whole three bel
   noErrors();
 });
 
-void it("block-range-words: Delete, Backspace, Cut, Enter and a letter change nothing, here and on another person's page; Undo then is as ever", { skip }, async (t) => {
+void it("block-range-words: Enter and a paste change nothing, here and on another person's page; Undo then is as ever", { skip }, async (t) => {
   const { ann, mouse, hers, selected, types, undo, noErrors } = await open(t, FIVE);
   const bob = await ann.another("Bob");
   const before = await ann.exo.read();
   await mouse.selects([MID_B, MID_D]);
-  for (const key of ["Delete", "Backspace", "Enter"] as const) await ann.press(key);
-  await mouse.cut();
-  await ann.browser.call("Input.dispatchKeyEvent", { type: "keyDown", key: "k", code: "KeyK", windowsVirtualKeyCode: 75, text: "k" });
-  await ann.browser.call("Input.dispatchKeyEvent", { type: "keyUp", key: "k", code: "KeyK", windowsVirtualKeyCode: 75 });
-  await ann.typeEach("x");
+  await mouse.copy();
+  await ann.press("Enter");
+  await mouse.paste();
   await selected(B_TO_D);
   await hers.chosen(["b", "c", "d"]);
   await hers.shows(WORDS);
@@ -206,6 +206,241 @@ void it("block-range-words: Delete, Backspace, Cut, Enter and a letter change no
   assert.equal(await mouse.switched(), false);
   await ann.typeEach("?");
   await ann.wait(`document.activeElement.textContent.includes("?")`);
+  noErrors();
+});
+
+/** B to D taken out: what is left of both in one line. */
+const JOINED = ["Pack the bags", "Book  the keys", "Go home now"];
+/** The lines a page shows, as `keepingOn` reads them. */
+const SEEN = `JSON.stringify([...document.querySelectorAll(".sheet .txt")].filter((one) => one.checkVisibility()).map((one) => one.textContent))`;
+/** `open` with Bob beside her: what both show and what is saved, and every state that Bob's page shows. */
+async function openTwo(t: TestContext, blocks: readonly Insert[]) {
+  const on = await open(t, blocks);
+  const bob = await on.ann.another("Bob");
+  await bob.browser.evaluate(`(() => { window.states = [${SEEN}]; new MutationObserver(() => { const now = ${SEEN}; if (now !== window.states.at(-1)) window.states.push(now); }).observe(document.querySelector(".sheet"), { childList: true, subtree: true, characterData: true }); })()`);
+  // What a cut gives the clipboard, before the page's own listener, which lets no other hear of it.
+  await on.ann.browser.evaluate(`void addEventListener("cut", ({ clipboardData }) => { const { setData } = clipboardData; clipboardData.setData = function (type, words) { window.cut = words; setData.call(this, type, words); }; }, true)`);
+  return {
+    ...on, bob,
+    both: async (lines: readonly string[]) => {
+      for (const { browser } of [on.ann, bob]) await keepingOn(browser).shows(lines);
+      await on.ann.saved((now) => { assert.deepEqual([...now.values()].flatMap(({ words }) => (words[""] === undefined || words[""] === "" ? [] : [words[""]])).filter((one) => lines.includes(one)), lines.filter((one) => one !== "")); });
+    },
+    states: () => bob.browser.evaluate<readonly string[]>("window.states"),
+    cutWords: () => on.ann.browser.evaluate<string | null>("window.cut ?? null"),
+  };
+}
+type Two = Awaited<ReturnType<typeof openTwo>>;
+const WAYS_OUT: readonly (readonly [string, (on: Two) => Promise<void>])[] = [
+  ["Delete", ({ ann }) => ann.press("Delete")],
+  ["Backspace", ({ ann }) => ann.press("Backspace")],
+  ["Cut", ({ mouse }) => mouse.cut()],
+];
+
+void it("acceptance-drag-words-delete: by Delete, Backspace and Cut, forward and in reverse, the start of B and the end of D are one line, C is gone, A and E stay; one act, one undo, and another person sees nothing between", { skip }, async (t) => {
+  const on = await openTwo(t, FIVE);
+  const { ann, mouse, hers, both, saved, undo, noErrors } = on;
+  for (const [name, takesOut] of WAYS_OUT) for (const way of [[MID_B, MID_D], [MID_D, MID_B]] as const) {
+    await mouse.selects(way);
+    const { revision } = await ann.exo.read();
+    await takesOut(on);
+    await both(JOINED);
+    await saved("a b e");
+    assert.equal((await ann.exo.read()).revision, revision + 1, name);
+    assert.equal(await ann.caret(), "b: Book | the keys");
+    await hers.chosen([]);
+    assert.equal(await mouse.switched(), false);
+    await undo();
+    await both(WORDS);
+    await saved(REFS.join(" "));
+  }
+  assert.equal(await on.cutWords(), B_TO_D);
+  assert.deepEqual([...new Set(await on.states())].sort(), [JSON.stringify(WORDS), JSON.stringify(JOINED)].sort());
+  noErrors();
+});
+
+void it("acceptance-drag-words-delete: a comment on D stands at the joined line, as after Backspace at the start of D, and at D again after the undo", { skip }, async (t) => {
+  const { ann, mouse, both, undo, noErrors } = await openTwo(t, FIVE);
+  const cat = await personAt(ann.page.server, "Cat");
+  await (await commenter(ann.page.server, ann.session, cat)).add("keys", "d", "Under the mat?");
+  const commentsOf = (ref: string) => `[...document.querySelectorAll('.b[data-id="${ref}"] .tail button')].some((one) => /\\d/.test(one.textContent))`;
+  await ann.wait(commentsOf("d"));
+  await mouse.selects([MID_B, MID_D]);
+  await ann.press("Delete");
+  await both(JOINED);
+  await ann.wait(commentsOf("b"));
+  await undo();
+  await both(WORDS);
+  await ann.wait(`${commentsOf("d")} && !${commentsOf("b")}`);
+  noErrors();
+});
+
+const todo = (ref: string, words: string, value: boolean) => insert(ref, { type: "input", text: true, value: { holds: "check", value } }, { "": words });
+const [B, C, E] = [line("b", "Book the train"), line("c", "Lock the door"), line("e", "Go home now")];
+const [BULLET, HEADING]: readonly BlockBody[] = [{ type: "text", text: true, value: { as: "bullet" } }, { type: "text", text: true, value: { as: "heading", level: 2 } }];
+const TABLE = drawing("t", "table", [{ id: "who", holds: "words" }], "Costs");
+const STEPS = drawing("t", "timeline", [], "The day");
+/** The last line, what is dragged over, and the words then saved of each block that has any, by its ref. */
+const ENDS: readonly (readonly [string, readonly Insert[], Letter, Letter, Readonly<Record<string, string>>])[] = [
+  ["a bullet", [B, C, insert("d", BULLET ?? plain, { "": "Leave the keys" }), E], MID_B, MID_D, { b: "Book  the keys", e: "Go home now" }],
+  ["a heading", [B, C, insert("d", HEADING ?? plain, { "": "Leave the keys" }), E], MID_B, MID_D, { b: "Book  the keys", e: "Go home now" }],
+  ["a to-do without its tick", [B, C, todo("d", "Leave the keys", false), E], MID_B, MID_D, { b: "Book  the keys", e: "Go home now" }],
+  ["a line selected to its end", [B, C, line("d", "Leave the keys"), E], MID_B, ["d", 14], { b: "Book ", e: "Go home now" }],
+  ["a ticked to-do", [B, C, todo("d", "Leave the keys", true), E], MID_B, MID_D, { b: "Book ", d: " the keys", e: "Go home now" }],
+  ["a time", [B, C, insert("d", { type: "input", text: true, value: { holds: "time", value: "14:00" } }, { "": "Leave the keys" }), E], MID_B, MID_D, { b: "Book ", d: " the keys", e: "Go home now" }],
+  ["an amount", [B, C, insert("d", { type: "input", text: true, value: { holds: "number", value: 12, unit: "$" } }, { "": "Leave the keys" }), E], MID_B, MID_D, { b: "Book ", d: " the keys", e: "Go home now" }],
+  ["a table's row", [B, C, TABLE, rowOf("t", "r1", "The flights", {}, { "cell:who": "Ann" }), rowOf("t", "r2", "Leave the keys", {}, { "cell:who": "Bob" }), E], MID_B, ["r2", 5], { b: "Book ", r2: " the keys", e: "Go home now" }],
+  ["a step", [B, C, STEPS, rowOf("t", "s1", "Pack the bags", {}), rowOf("t", "s2", "Leave the keys", {}), E], MID_B, ["s2", 5], { b: "Book ", s2: " the keys", e: "Go home now" }],
+  ["a line in another column", [insert("set", COLUMNS, {}), insert("left", COLUMN, { "": "" }, "set"), line("b", "Book the train", "left"), line("c", "Lock the door", "left"), insert("right", COLUMN, { "": "" }, "set"), line("d", "Leave the keys", "right"), E], MID_B, MID_D, { b: "Book ", d: " the keys", e: "Go home now" }],
+];
+for (const [last, blocks, from, to, left] of ENDS)
+  void it(`acceptance-drag-words-delete: with ${last} at the end the words and what stands whole between go, as one act and one undo`, { skip }, async (t) => {
+    const { ann, mouse, states, undo, noErrors } = await openTwo(t, blocks);
+    const wordsNow = async () => { const { blocks: now } = await ann.exo.read(); return Object.fromEntries(now.flatMap(({ ref, words }) => (words[""] && !["t"].includes(ref) ? [[ref, words[""]]] : []))); };
+    const before = await ann.exo.read();
+    const first = await wordsNow();
+    await mouse.selects([from, to]);
+    await ann.press("Delete");
+    await ann.saved((now) => { for (const [ref, words] of Object.entries(left)) assert.equal(now.get(ref)?.words[""], words); assert.ok(!now.has("c")); });
+    assert.deepEqual(await wordsNow(), left);
+    assert.equal((await ann.exo.read()).revision, before.revision + 1);
+    for (const [ref, words] of Object.entries(left)) await ann.says(ref, words);
+    assert.equal(await ann.caret(), "b: Book |" + (left["b"] ?? "").slice(5));
+    const value = (all: typeof before) => all.blocks.find(({ ref }) => ref === "d")?.value;
+    if ("d" in left) assert.deepEqual(value(await ann.exo.read()), value(before), "its value stays");
+    await undo();
+    await ann.saved((now) => { for (const [ref, words] of Object.entries(first)) assert.equal(now.get(ref)?.words[""], words); });
+    assert.deepEqual((await ann.exo.read()).blocks.map(({ ref }) => ref), before.blocks.map(({ ref }) => ref));
+    await ann.wait(`${ann.part("c", ".txt")}?.textContent === "Lock the door"`);
+    // Before, after, and before again.
+    assert.ok((await states()).length <= 3, JSON.stringify(await states()));
+    noErrors();
+  });
+
+void it("acceptance-drag-words-undo: a letter stands where the words were and more follow it; one undo brings all five lines back, one redo takes them out again, with the letters", { skip }, async (t) => {
+  const { ann, mouse, both, saved, undo, redo, noErrors } = await openTwo(t, FIVE);
+  for (const way of [[MID_B, MID_D], [MID_D, MID_B]] as const) {
+    const typed = ["Pack the bags", "Book a car, the keys", "Go home now"];
+    await mouse.selects(way);
+    for (const letter of "a car,") await mouse.letter(letter);
+    assert.equal(await ann.caret(), "b: Book a car,| the keys");
+    await both(typed);
+    await undo();
+    await both(WORDS);
+    await saved(REFS.join(" "));
+    await redo();
+    await both(typed);
+    await saved("a b e");
+    await undo();
+    await both(WORDS);
+  }
+  // At once, before anything is saved.
+  await mouse.selects([MID_B, MID_D]);
+  await mouse.letter(" ");
+  await mouse.letter("x");
+  await undo();
+  await both(WORDS);
+  noErrors();
+});
+
+void it("acceptance-drag-words-undo: a word composed by an input method, whose first key the page is told of, stands where the words were; one undo takes back all of it", { skip }, async (t) => {
+  const { ann, mouse, both, undo, noErrors } = await openTwo(t, FIVE);
+  await mouse.selects([MID_B, MID_D]);
+  await ann.browser.call("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Process", code: "KeyK", windowsVirtualKeyCode: 229 });
+  for (const text of ["k", "kan"]) await ann.browser.call("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+  await ann.type("缶");
+  await both(["Pack the bags", "Book 缶 the keys", "Go home now"]);
+  await undo();
+  await both(WORDS);
+  noErrors();
+});
+
+for (const kept of ["b", "c", "d"] as const)
+  void it(`acceptance-drag-words-kept: with ${kept.toUpperCase()} kept nothing changes by Delete, Backspace, Cut or a letter, and the surface says why`, { skip }, async (t) => {
+    const on = await openTwo(t, FIVE);
+    const { ann, mouse, hers, hand, both, noErrors } = on;
+    await hand.press(kept);
+    await hand.choose(KEEP);
+    await hers.says(kept, "kept");
+    const before = await ann.exo.read();
+    const says = `[...document.querySelectorAll(".exo-editor *")].some((one) => one.childElementCount === 0 && one.textContent.includes("Kept blocks can't be removed."))`;
+    for (const [, takesOut] of [...WAYS_OUT, ["a letter", ({ mouse: keys }: Two) => keys.letter("x")] as const]) {
+      await mouse.selects([MID_B, MID_D]);
+      await takesOut(on);
+      await ann.wait(says);
+      await both(WORDS);
+      await ann.press("Escape");
+    }
+    assert.deepEqual(await ann.exo.read(), before);
+    assert.equal(await on.cutWords(), null);
+    assert.equal((await on.states()).length, 1);
+    noErrors();
+  });
+
+void it("block-range-join: what another person typed beside the words stays; typed among them meanwhile, nothing goes and the surface says why", { skip }, async (t) => {
+  const { ann, bob, mouse, both, undo } = await openTwo(t, FIVE);
+  await bob.putCaret("b", 0);
+  await mouse.selects([MID_B, MID_D]);
+  await bob.typeEach("Now: ");
+  await ann.says("b", "Now: Book the train");
+  await ann.press("Delete");
+  await both(["Pack the bags", "Now: Book  the keys", "Go home now"]);
+  await undo();
+  await both(["Pack the bags", "Now: Book the train", "Lock the door", "Leave the keys", "Go home now"]);
+  await mouse.selects([["b", 10], MID_D]);
+  const { release } = await hold(ann);
+  await ann.press("Delete");
+  await bob.putCaret("b");
+  await bob.typeEach("s");
+  await ann.saved((now) => { assert.equal(now.get("b")?.words[""], "Now: Book the trains"); });
+  await release();
+  await both(["Pack the bags", "Now: Book the trains", "Lock the door", "Leave the keys", "Go home now"]);
+  await ann.shows("Nothing was changed.");
+});
+
+void it("block-range-join: from a line whose letters are not saved yet to a later one: the words go, and one undo brings them back", { skip }, async (t) => {
+  const { ann, mouse, both, undo, redo, noErrors } = await openTwo(t, FIVE);
+  await ann.putCaret("b");
+  const { release } = await hold(ann);
+  await ann.press("Enter");
+  await ann.typeEach("Buy bread");
+  const made = await ann.browser.evaluate<string>(`document.activeElement.closest(".b").dataset.id`);
+  await mouse.selects([[made, 4], MID_D]);
+  await ann.press("Delete");
+  const after = ["Pack the bags", "Book the train", "Buy  the keys", "Go home now"];
+  await keepingOn(ann.browser).shows(after);
+  await release();
+  await both(after);
+  await undo();
+  const all = ["Pack the bags", "Book the train", "Buy bread", "Lock the door", "Leave the keys", "Go home now"];
+  await both(all);
+  await redo();
+  await both(after);
+  await undo();
+  await both(all);
+  // The unsaved letters in the last line, and typed over at once.
+  await ann.putCaret("d");
+  const again = await hold(ann);
+  await ann.press("Enter");
+  await ann.typeEach("Buy milk");
+  const last = await ann.browser.evaluate<string>(`document.activeElement.closest(".b").dataset.id`);
+  await mouse.selects([MID_B, [last, 4]]);
+  await mouse.letter("x");
+  await again.release();
+  await both(["Pack the bags", "Book xmilk", "Go home now"]);
+  await undo();
+  await both([...all.slice(0, 5), "Buy milk", "Go home now"]);
+  // And in a line between.
+  await ann.putCaret("b");
+  const between = await hold(ann);
+  await ann.press("Enter");
+  await ann.typeEach("Buy salt");
+  await mouse.selects([MID_B, MID_D]);
+  await ann.press("Delete");
+  await between.release();
+  await both(["Pack the bags", "Book  the keys", "Buy milk", "Go home now"]);
+  await undo();
+  await both(["Pack the bags", "Book the train", "Buy salt", "Buy bread", "Lock the door", "Leave the keys", "Buy milk", "Go home now"]);
   noErrors();
 });
 
