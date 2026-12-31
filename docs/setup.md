@@ -55,7 +55,7 @@ scripts/exo-setup exocortex
 `install` puts all that Exo needs in `PLACE`, and on a Mac builds the wall and tries it. `exocortex` does one of four things:
 
 - The folder is there: it is used as it is, and nothing is written in it.
-- It is not there and you gave the address of your own: it is cloned.
+- It is not there and you gave the address of your own: it is cloned, by your own git and the way it signs in. If that fails, nothing is left behind. **You:** sign git in, for GitHub by `gh auth login` and then `gh auth setup-git`, and run the step again.
 - It is not there and you named somebody else's source: you get a new one, of the parts that source's list names.
 - None of these: you get a small plain start, an `AGENTS.md` and a notes folder. **You:** write something about yourself in it.
 
