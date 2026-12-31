@@ -110,7 +110,7 @@ void it("rule: a forgotten session leaves no row of its comments, and another ke
   }
   const threadRows = ({ session }: typeof gone) => [...storedRows(server.dataDir, session).keys()].filter((key) => key.startsWith("thread-"));
   const before = threadRows(kept);
-  assert.deepEqual([...new Set(before.map((key) => key.split(" ")[0]))].sort(), ["thread-acts", "thread-messages", "thread-readers", "thread-reads", "thread-resolved"]);
+  assert.deepEqual([...new Set(before.map((key) => key.split(" ")[0]))].sort(), ["thread-acts", "thread-messages", "thread-readers", "thread-reads", "thread-resolved", "thread-resolvers"]);
   assert.deepEqual(threadRows(gone).length, before.length);
   await gone.hers.forget();
   await gone.hers.forget();

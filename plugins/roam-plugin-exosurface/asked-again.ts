@@ -9,6 +9,7 @@ import { SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/work
 import { ExoConversation, type Repeated } from "./contract.ts";
 import { causeOf, endSilent, goOn, standingOf, tellBroken, underWay, wentOn } from "./ending.ts";
 import type { Held } from "./home/trash/worker.ts";
+import { callLooksBack } from "./looks-back.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerCtx, ServerHost } from "./server-host.ts";
 
@@ -48,6 +49,13 @@ export function serveConversation(host: ServerHost, free: Held["free"]): void {
           return { did: conversation === undefined ? "nothing" : await goOn(conversation, next, ctx) };
         },
         free: async (_asked, ctx) => { await free(ctx, true); return {}; },
+        looksBack: async (_asked, ctx) => {
+          await callLooksBack(session, async () => {
+            const own = await opened(ctx);
+            return own && { durable: own.open.durable, id: own.id };
+          }, ctx);
+          return {};
+        },
         underWay: async (_asked, ctx) => {
           const own = await opened(ctx);
           return { causes: own === undefined ? [] : await underWay(own.open.durable, own.id, ctx) };
@@ -82,7 +90,7 @@ export function serveConversation(host: ServerHost, free: Held["free"]): void {
         askedAgain: async ({ cause, acts }, ctx) => {
           const conversation = await main(ctx);
           // Without a conversation nothing is in it, and whether the act itself can go is Pi Roam's to say.
-          if (conversation === undefined) return {};
+          if (conversation === undefined || acts.length === 0) return {};
           const edits = await editsOf(conversation, acts, ctx);
           if (edits.length > 0) await conversation.submit({ type: "write", requestId: `${ASKED_AGAIN_ENTRY}:${cause}`, entry: { kind: ASKED_AGAIN_ENTRY, edits } }, ctx);
           return {};

@@ -20,8 +20,8 @@ const Notes = surfacesPlugin.table("test-notes", { version: 1, columns: { sessio
 const rowsOf = (self: RowsSelf) => {
   const notes = self.table(Notes);
   const pages = openPagesOf(self);
-  const dispatches = dispatchesOf(self);
   const pauses = pausesOf(self);
+  const dispatches = dispatchesOf(self, pauses.standing);
   const turns = turnsOf(self);
   const threads = threadsOf(self);
   return {

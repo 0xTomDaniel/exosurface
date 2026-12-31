@@ -465,6 +465,24 @@ for (const kind of ["press", "comment"] as const) {
   });
 }
 
+void it("shared-page#acceptance-exo-resolve-refused: a comment told as failed asks for nothing any more: beside a later edit, in one turn, Exo is refused its thread", async () => {
+  exo = never;
+  await press("one");
+  await eventually("Exo at work", () => requests().length === 1);
+  assert.deepEqual(await (await acts()).comment({ cause: "two", page: "a page", message: "m", text: "Please close this.", on: { block: "budget", thread: "t" } }, context), { ok: true });
+  await accepted("two");
+  await killForGood(() => !isWatched());
+  exo = ({ messages }) => (messages.at(-1)?.role === "user" ? { run: `return await ${TOOLS}resolve({ thread: "t", resolved: true });` } : { say: "" });
+  const changed = await page.act({ do: "text", ref: "budget", old: "900", new: "800" });
+  assert.ok(changed.ok);
+  assert.deepEqual(await (await acts()).look({ cause: "three", page: "a page", at: changed.revision, finished: ["budget"] }, context), { ok: true });
+  await eventually("its end", () => typeof storedAct(server.dataDir, session, "three")?.["end"] === "string");
+  await letGo();
+  const last = requests().at(-1)?.messages.map(wordsOf) ?? [];
+  assert.ok(last.some((words) => words.includes(`<surface-over>{"acts":["two"]`)), "both in one turn");
+  assert.match(last.at(-1) ?? "", /a person has written in this thread/);
+});
+
 void it("tells a pick that waits behind a turn that is let go as failed too, and what was picked stays", async () => {
   const meal = { type: "input", text: true, value: { holds: "choice", many: false, picked: [] } } as const;
   const drawn = await page.act(insert("meal", meal, { "": "Meal" }), insert("fish", { type: "option", text: true, value: { sends: "fish" } }, { "": "Fish" }, "meal"));

@@ -36,13 +36,14 @@ type Words = SaveNow["words"];
 
 /** The rows that are saved with a change of the surface, or in a save of their own beside it. */
 const rowsOf = (self: RowsSelf) => {
+  const pauses = pausesOf(self);
   /** Every helper whose rows are a session's own: what is named here goes when the session is deleted. */
   const own = {
     cursors: cursorsOf(self),
-    dispatches: dispatchesOf(self, async (session, ctx) => (await (await ctx.get(TrashStore, {})).due({ session }, ctx)) !== null),
+    dispatches: dispatchesOf(self, pauses.standing, async (session, ctx) => (await (await ctx.get(TrashStore, {})).due({ session }, ctx)) !== null),
     known: knownOf(self),
     pages: openPagesOf(self),
-    pauses: pausesOf(self),
+    pauses,
     turns: turnsOf(self),
     threads: threadsOf(self),
   };
@@ -303,9 +304,14 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           const { person } = caller;
           const told = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, rows) => {
             if (!(await stillOpen(tx, rows, { session, person, page }))) throw new Elsewhere();
+            if (!paused && (await rows.pauses.standing(tx, session))) await rows.dispatches.giveUp(tx, session);
             rows.pauses.set(tx, session, paused);
+            return (paused ? await rows.dispatches.looksNotBegun(tx, session) : await rows.dispatches.toCallBack(tx, session))?.length !== 0;
           });
-          return told.ok ? { ok: true } : refused(told);
+          if (!told.ok) return refused(told);
+          // Beside the answer, which waits for it a moment only: the session's worker may be slow, or start anew.
+          if (told.value) await dispatches?.callBack(session, ctx);
+          return { ok: true };
         },
         look: ({ cause, page, ...before }, ctx) =>
           byCaller(async (by) => (await keepFinished({ kind: "edit", cause, ...by, page }, before, {
@@ -535,11 +541,40 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           if (!told.ok) throw invalid("args", told.say);
           return { thread: id };
         },
+        resolve: async ({ id, round, cause: first, causes = [], asked: { thread, resolved, answers } }, ctx) => {
+          if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo resolves this way");
+          const cause = await actFor(answers, first, causes, ctx);
+          const told = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, { cursors, dispatches, threads, turns }, now) => {
+            if (cause !== undefined) await dispatches.stillOn(tx, session, cause);
+            const about = await threads.about(tx, session, thread);
+            // One told as failed may stand in the turn too: it asks for nothing any more.
+            const open = await dispatches.openOf(tx, session, causes);
+            // Whether a person asked for just this is for Exo to read; here it is only known that someone said something in this turn.
+            const isAsked = open.some(({ kind }) => kind === "comment" || kind === "request");
+            if (about?.thread.messages.some(({ author }) => author.kind === "person") && !isAsked) throw invalid("args", resolved ? `${NOT_ASKED}; if something in it no longer holds, say so there with reply.` : `${NOT_ASKED}.`);
+            const taken = await threads.take(tx, session, { do: resolved ? "resolve" : "reopen", id, at: Date.now(), author: { kind: "exo", session }, thread }, now);
+            if (!taken.ok) throw invalid("args", `${taken.say} Nothing was changed.`);
+            // What was asked in the thread itself is answered with this: a reply after it would open the thread again.
+            if (resolved) await turns.answered(tx, session, round, open.flatMap((act) => (act.kind === "comment" && act.thread === thread ? [act.cause] : [])));
+            // For any other act it is something Exo did, and no answer: words it ends with still go back to it.
+            const its = open.find((act) => act.cause === cause);
+            if (its !== undefined && its.kind !== "comment" && about?.thread.resolved !== resolved) dispatches.drew(tx, session, its.cause);
+            if (about) cursors.put(tx, session, await now.standsAt(about.thread.block), "writing");
+          });
+          if (!told.ok) throw invalid("args", told.say);
+          return { thread };
+        },
         ended: async (ended, ctx) => {
           const told = await ofTurn((tx, { dispatches, turns }) => turns.ended(tx, session, ended, (cause) => dispatches.actOf(tx, session, cause)), ctx);
           return { kept: told.kept, open: told.kept ? told.value : null };
         },
         began: async ({ causes }, ctx) => ({ kept: (await ofTurn(async (tx, { cursors, dispatches }) => { cursors.put(tx, session, await dispatches.began(tx, session, causes), "reading"); }, ctx)).kept }),
+        looksToCallBack: async (_asked, ctx) => {
+          const told = await ofTurn((tx, { dispatches }) => dispatches.toCallBack(tx, session), ctx);
+          return { looks: told.kept ? told.value : null };
+        },
+        looksFound: async (found, ctx) =>
+          ({ kept: (await ofTurn(async (tx, { cursors, dispatches }) => { cursors.put(tx, session, await dispatches.looksFound(tx, session, found), "reading"); }, ctx)).kept }),
         over: async (over, ctx) =>
           ({ kept: (await ofTurn((tx, { dispatches, turns }) => dispatches.over(tx, session, over, (act) => turns.answerTo(tx, session, over.round, act)), ctx)).kept }),
       };
@@ -553,6 +588,8 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
 }
 
 const madeFor = (cause: CauseId | undefined, round: number) => (cause === undefined ? undefined : { cause, round });
+/** Why Exo may not resolve or reopen a thread by itself. A reply opens a thread, so only who would resolve it is told of one. */
+const NOT_ASKED = "Nothing was changed: a person has written in this thread, and this turn has no comment or request of a person's. Leave the thread as it is";
 /** The act Exo names, which must be of its round. */
 function actNamed(named: string, causes: readonly CauseId[]): CauseId {
   if (causes.includes(named)) return named;

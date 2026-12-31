@@ -22,13 +22,14 @@ const actIn = namedAct;
 const tools = "tools.exosurface__surfaces__tools__";
 beforeEach(async () => {
   let made = 0;
-  // Exo answers every act with a new block of its own.
+  // Exo answers every act with a new block of its own, and names it: one that comes before the turn of another ended is in that turn.
   model = await scriptedModel(({ messages }) => {
     const last = messages.at(-1);
-    if (last?.role !== "user" || actIn(wordsOf(last)) === null) return { say: "" };
+    const act = last?.role === "user" ? actIn(wordsOf(last))?.["act"] : undefined;
+    if (act === undefined) return { say: "" };
     made += 1;
     const block = { ref: `answer${String(made)}`, type: "text", value: { as: "plain" }, words: { "": `Answer ${String(made)}` } };
-    return { run: `const { revision } = await ${tools}read({}); return await ${tools}insert({ revision, blocks: [${JSON.stringify(block)}] });` };
+    return { run: `const { revision } = await ${tools}read({}); return await ${tools}insert({ revision, blocks: [${JSON.stringify(block)}], answers: ${JSON.stringify(act)} });` };
   });
   server = await startServer();
   ann = await personAt(server, "Ann");

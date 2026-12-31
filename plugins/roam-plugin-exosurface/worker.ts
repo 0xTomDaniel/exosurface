@@ -9,10 +9,11 @@ import { serveEarlierChatOnWorker } from "./earlier-chat/worker.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
 import { endingExtension, keepSeal, roundIn, sealTask } from "./ending.ts";
 import { serveActivity } from "./exo-activity.ts";
-import { Change, Comment, FoundAndSaid, GUIDE, Insert, listed, LookOrList, Mark, Move, ReadingOrListing, Remove, Replied, Reply, Revised, SAID_LETTERS, SAYS, Search, Value, Write } from "./exo-form.ts";
+import { Change, Comment, FoundAndSaid, GUIDE, Insert, listed, LookOrList, Mark, Move, ReadingOrListing, Remove, Replied, Reply, Resolve, Revised, SAID_LETTERS, SAYS, Search, Value, Write } from "./exo-form.ts";
 import { isSurface, keptFromExo } from "./home/stays/exo.ts";
 import { seeingModels, serveAsking } from "./naming/worker.ts";
 import { type Held, heldAfterTrash } from "./home/trash/worker.ts";
+import { callLooksBackFirst } from "./looks-back.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { showingThings } from "./presenting.ts";
 import { cursorIn, saidWith } from "./said.ts";
@@ -40,14 +41,15 @@ export default defineFacet((host) => {
     const mainOnceKnown = async (context: Context) => { await until(settings, (now) => now !== undefined, context); return main(); };
     const seal = sealTask(() => runtime.value.session);
     /** A tool that changes the surface or its threads. Not for subagents: Exo's turn, which a change names, is not known in theirs. */
-    const changing = <Asked extends typeof Insert | typeof Change | typeof Remove | typeof Move | typeof Value | typeof Write | typeof Mark | typeof Reply | typeof Comment, Told extends typeof Revised | typeof Replied>(
-      tool: "insert" | "change" | "remove" | "move" | "value" | "write" | "mark" | "reply" | "comment",
+    const changing = <Asked extends typeof Insert | typeof Change | typeof Remove | typeof Move | typeof Value | typeof Write | typeof Mark | typeof Reply | typeof Comment | typeof Resolve, Told extends typeof Revised | typeof Replied>(
+      tool: "insert" | "change" | "remove" | "move" | "value" | "write" | "mark" | "reply" | "comment" | "resolve",
       parameters: Asked,
       told: Told,
       send: (acts: Acts, change: { id: string; round: number; cause?: CauseId; causes: CauseId[]; asked: Static<Asked> }, ctx: ActsCtx) => Promise<Static<Told>>,
     ) =>
       defineTool({
-        name: agentTool(SurfaceToolsKind.name, tool),
+        // One that has no switch goes by its own name (`own` below).
+        name: tool === "resolve" ? tool : agentTool(SurfaceToolsKind.name, tool),
         description: SAYS[tool],
         parameters,
         structuredOutputSchema: told,
@@ -56,7 +58,7 @@ export default defineFacet((host) => {
           const round = await roundIn(api, context);
           if (round === undefined)
             throw invalid("args", "Nothing was changed: Pi Roam does not say which turn this change belongs to.");
-          if (tool !== "reply" && tool !== "comment") await keepSeal(seal, round.round, api, context);
+          if (tool !== "reply" && tool !== "comment" && tool !== "resolve") await keepSeal(seal, round.round, api, context);
           const change = { id: uuidv7(), ...round, asked };
           return answered(
             await chord(async (ctx) => send(await actsOf(runtime.value.session, ctx), change, ctx), context),
@@ -72,7 +74,11 @@ export default defineFacet((host) => {
     held.resolve(afterTrash);
     self.onLive((context) => {
       context.abortSignal?.addEventListener("abort", () => { life.cancel(new Error("the worker's part is over")); }, { once: true });
-      return afterTrash.free(context);
+      return afterTrash.free(context).then(() => callLooksBackFirst(runtime.value.session, async (ctx) => {
+        const id = await mainOnceKnown(ctx);
+        const open = await until(harness, (one) => one !== undefined, ctx);
+        return open && id && { durable: open.durable, id };
+      }, withChordHost(runtime.value.host, life.context)));
     });
     self.contribute(HarnessPlugins, [
       afterTrash.extension,
@@ -125,12 +131,12 @@ export default defineFacet((host) => {
     ]);
     switchesTools(self, SurfaceToolsKind, {
       // Pi Roam cuts it, so `settings` is named early: Exo looks for it here.
-      description: "The surface this session shares with the person: read it, search it and what was said here, change it, begin comments and reply. And `settings`: add or remove models and MCP servers, set the default model.",
+      description: "The surface this session shares with the person: read it, search it and what was said here, change it, begin comments, reply and resolve them. And `settings`: add or remove models and MCP servers, set the default model.",
       instructions: GUIDE,
       names: SURFACE_TOOLS,
       seed: "Exosurface",
       // Beside the kind's own tools, not among the switched ones: that list is a saved form.
-      own: () => [defineTool({
+      own: () => [changing("resolve", Resolve, Replied, (acts, change, ctx) => acts.resolve(change, ctx)), defineTool({
         name: "settings",
         description: SETTINGS_SAYS,
         parameters: Asked,

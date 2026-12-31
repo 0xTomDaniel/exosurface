@@ -9,7 +9,7 @@ import { messages } from "../messages.ts";
 import type { Ref } from "./blocks.ts";
 import "./doing-line.css";
 import type { CauseState, ExoOnSurface } from "./exo-on-surface.ts";
-import { isLooking } from "./exo-status.tsx";
+import { isFinishing, isLooking } from "./exo-status.tsx";
 import type { OutlineEntry } from "./folding.ts";
 import type { LivePage } from "./live-page.ts";
 import { withoutMarks } from "./word-marks.ts";
@@ -70,6 +70,8 @@ function saidOf({ kind, says, ref }: Activity, page: Page | undefined, t: Texts)
     case "inserts": return t("doingInserts", section());
     case "comments": return t("doingComments", section());
     case "replies": return t("doingReplies");
+    case "resolves": return t("doingResolves");
+    case "reopens": return t("doingReopens");
     case "readsFile": return t("doingReadsFile", says);
     case "writesFile": return t("doingWritesFile", says);
     case "runs": return t("doingRuns");
@@ -94,8 +96,15 @@ interface Now {
   readonly person: string | undefined;
 }
 
-/** Chooses the line's words, here alone; undefined: Exo is idle, and there is no line. `said`: what Exo is at, in words. */
-function wordsOf({ exo, activity, isSilent, sending, person }: Now, said: string | undefined, t: Texts): string | undefined {
+/** Chooses the line's words, with `wordsAtWork` here alone; undefined: Exo is idle, and there is no line. `said`: what Exo is at, in words. */
+function wordsOf(now: Now, said: string | undefined, t: Texts): string | undefined {
+  const { exo } = now, shortens = now.activity?.kind === "shortens";
+  // Paused, a look alone is none that Exo will begin.
+  if (exo.paused && !isFinishing({ exo, shortens })) return undefined;
+  const words = wordsAtWork(now, said, t);
+  return words !== undefined && exo.paused && (exo.working || shortens) ? t("doingFinishes", words) : words;
+}
+function wordsAtWork({ exo, activity, isSilent, sending, person }: Now, said: string | undefined, t: Texts): string | undefined {
   const { working, causes } = exo;
   // Before all else: also between two tries, or while the work before is made shorter, the turn waits for that.
   if (working && isSilent) return t("doingWaits");
@@ -137,7 +146,7 @@ function useSteady(words: string | undefined): string | undefined {
 
 export function DoingLine(now: Now) {
   const t = useTexts();
-  const { activity, on } = now;
+  const { activity, on, exo: { paused } } = now;
   /** The page has its blocks a moment after it is there. */
   const isDrawn = useSyncExternalStore(on?.subscribe ?? NEVER, () => on !== undefined && on.lines.order().length > 0);
   // As the block said it when Exo came to it: it may be another, or gone, a moment later.
@@ -150,7 +159,7 @@ export function DoingLine(now: Now) {
     <div className="doing">
       {isBusy && <p>{words}</p>}
       {/* A screen reader is told that Exo starts and that it is done, not each change of the line. */}
-      <span className="vh" role="status">{isBusy ? t("exoWorks") : wasBusy ? t("exoRests") : ""}</span>
+      <span className="vh" role="status">{isBusy ? t(paused ? "exoFinishing" : "exoWorks") : wasBusy ? t(paused ? "exoRestsPaused" : "exoRests") : ""}</span>
     </div>
   );
 }
