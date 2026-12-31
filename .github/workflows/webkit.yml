@@ -7,6 +7,8 @@ name: webkit
 
 on:
   pull_request:
+  push: # TEMPORARY (#787)
+    branches: [gh787]
 
 permissions:
   contents: read
@@ -23,7 +25,11 @@ env:
 
 jobs:
   webkit:
-    name: webkit (tells, does not block)
+    name: webkit (tells, does not block) ${{ matrix.try }}
+    strategy: # TEMPORARY (#787)
+      fail-fast: false
+      matrix:
+        try: [as it is, moves refused after Escape, focus out after Escape, blur at the release, put back after blur, probe]
     runs-on: ubuntu-24.04
     timeout-minutes: 70
     steps:
@@ -39,8 +45,115 @@ jobs:
           mkdir -p "$RUNNER_TEMP/webkit"
           pnpm --dir "$RUNNER_TEMP/webkit" add --ignore-scripts "playwright-core@$PLAYWRIGHT"
           node "$RUNNER_TEMP/webkit/node_modules/playwright-core/cli.js" install --with-deps webkit
+      - name: another way to mend it # TEMPORARY (#787)
+        if: matrix.try != 'as it is' && matrix.try != 'probe'
+        working-directory: plugins/roam-plugin-exosurface
+        env:
+          TRY: ${{ matrix.try }}
+        run: |
+          cat > "$RUNNER_TEMP/way.cjs" <<'EOF'
+          const { readFileSync, writeFileSync } = require("node:fs");
+          let code = readFileSync("editor/dragging-words.ts", "utf8");
+          const put = (was, now) => { if (code.split(was).length !== 2) throw new Error("not there once: " + was); code = code.replace(was, () => now); };
+          const swapped = `    line.blur();\n    box.classList.add("over-lines");\n`;
+          const moves = `    addEventListener("pointermove", ({ buttons }) => { if (buttons === 0) over.abort(); }, all);\n`;
+          ({
+            "moves refused after Escape": () => put(moves, moves + `    addEventListener("mousemove", (move) => { move.preventDefault(); }, all);\n`),
+            "focus out after Escape": () => put(moves, moves + `    addEventListener("pointerup", () => { if (document.activeElement instanceof HTMLElement && box.contains(document.activeElement)) document.activeElement.blur(); }, all);\n`),
+            "blur at the release": () => { put(swapped, `    box.classList.add("over-lines");\n`); put("    press = undefined;\n    look();\n", `    press = undefined;\n    if (isOver && document.activeElement instanceof HTMLElement && box.contains(document.activeElement)) document.activeElement.blur();\n    if (isOver && selected) put(selected);\n    look();\n`); },
+            "put back after blur": () => put(swapped, `    box.classList.add("over-lines");\n    line.blur();\n    if (selected && !getSelection()?.rangeCount) put(selected);\n`),
+          })[process.env.TRY]();
+          writeFileSync("editor/dragging-words.ts", code);
+          EOF
+          node "$RUNNER_TEMP/way.cjs"
+          git diff --stat
+      - name: who lets go of the selection, before the mend and with it # TEMPORARY (#787)
+        if: matrix.try == 'probe'
+        continue-on-error: true
+        working-directory: plugins/roam-plugin-exosurface
+        run: |
+          cat > test/probe.test.ts <<'EOF'
+          import { it } from "node:test";
+          import { WIDE } from "../demo/surface-page.ts";
+          import { dragWordsOn } from "./drag-words-hands.ts";
+          import { insert, plain } from "./every-kind.ts";
+          import { oneServer } from "./one-server.ts";
+          const CODE = process.env["PROBE"] ?? "";
+          const openSurface = await oneServer();
+          const STATE = `((s, a) => { const at = (n, o) => (n?.parentElement?.closest("[data-id]")?.dataset.id ?? n?.nodeName) + "@" + o; return "focus " + (a?.closest("[data-id]")?.dataset.id ?? a?.tagName) + ", " + JSON.stringify(String(s)) + " " + at(s.anchorNode, s.anchorOffset) + " to " + at(s.focusNode, s.focusOffset) + (document.querySelector(".over-lines") ? ", over" : ""); })(getSelection(), document.activeElement)`;
+          const LOG = `(() => { window.log = [];
+            const at = () => ${STATE};
+            for (const type of ["pointerdown", "mousedown", "selectstart", "focusin", "focusout", "mousemove", "selectionchange", "pointerup", "mouseup", "click", "keydown", "beforeinput", "input", "cut"]) addEventListener(type, () => { window.log.push(type + " | " + at()); }, true);
+            const around = (of, name, only) => { const own = of[name]; of[name] = function (...given) { if (only && !only(given)) return own.apply(this, given); window.log.push("  before " + name + " | " + at()); const back = own.apply(this, given); window.log.push("  after " + name + " | " + at()); return back; }; };
+            around(HTMLElement.prototype, "focus"); around(HTMLElement.prototype, "blur");
+            for (const name of ["add", "remove"]) around(DOMTokenList.prototype, name, (given) => given.includes("over-lines"));
+            for (const name of ["collapse", "removeAllRanges", "setBaseAndExtent"]) around(Selection.prototype, name);
+          })()`;
+          const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+          async function open(does = "") {
+            const ann = await openSurface(["Pack the bags", "Book the train", "Lock the door", "Leave the keys", "Go home now"].map((words, n) => insert("abcde"[n], plain, { "": words })), WIDE);
+            await ann.browser.evaluate(LOG);
+            if (does) await ann.browser.evaluate(`void (() => { ${does} })()`);
+            const say = async (what) => { await wait(60); console.log(`PROBE ${CODE} | ${what} | ${await ann.browser.evaluate(STATE)} | chosen ${await ann.browser.evaluate(`[...document.querySelectorAll(".chosen")].map((o) => o.dataset.id).join("")`)}`); };
+            const events = async (what) => { console.log(`EVENTS ${CODE} | ${what}\n  ` + (await ann.browser.evaluate("window.log.splice(0)")).join("\n  ")); };
+            return { ann, mouse: dragWordsOn(ann.browser), say, events };
+          }
+          void it("a drag there and back", async () => {
+            const { ann, mouse, say, events } = await open();
+            await mouse.over([["b", 5], ["d", 5]]); await say("b to d"); await events("b to d");
+            await mouse.goes("c", 5); await say("back to c"); await mouse.goes("b", 9); await say("back in b");
+            await mouse.letGo(); await say("let go"); await events("back and let go");
+            await wait(600);
+            await mouse.over([["d", 5], ["b", 5]]); await say("d to b"); await mouse.letGo(); await say("let go"); await events("d to b");
+            await ann.close();
+          });
+          void it("a double press and a drag", async () => {
+            const { ann, mouse, say, events } = await open();
+            const [at, to] = [await mouse.point("b", 6), await mouse.point("d", 7)];
+            const press = (type, clickCount, { x, y } = at) => ann.browser.call("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount });
+            for (const [type, count] of [["mousePressed", 1], ["mouseReleased", 1], ["mousePressed", 2]]) await press(type, count);
+            await say("double press");
+            for (let n = 1; n <= 6; n++) await press("mouseMoved", 0, { x: at.x + ((to.x - at.x) * n) / 6, y: at.y + ((to.y - at.y) * n) / 6 });
+            await say("double press to d"); await press("mouseReleased", 2, to); await say("let go"); await events("double press");
+            await ann.close();
+          });
+          void it("keys on selected words", async () => {
+            const { ann, mouse, say, events } = await open();
+            await mouse.selects([["b", 5], ["d", 5]]); await say("selected"); await events("selected");
+            const k = { key: "k", code: "KeyK", windowsVirtualKeyCode: 75 };
+            for (const [name, does] of [
+              ["Delete", () => ann.press("Delete")], ["Backspace", () => ann.press("Backspace")], ["Enter", () => ann.press("Enter")], ["cut", () => mouse.cut()],
+              ["k down", () => ann.browser.call("Input.dispatchKeyEvent", { type: "keyDown", ...k, text: "k" })], ["k up", () => ann.browser.call("Input.dispatchKeyEvent", { type: "keyUp", ...k })],
+              ["insertText", () => ann.typeEach("x")],
+            ]) { await does(); await say(name); await events(name); }
+            await ann.close();
+          });
+          const ESCAPES = {
+            "0 as it is": "",
+            "1 focus out at the release": `addEventListener("pointerup", () => { if (window.esc) document.activeElement?.blur(); }, true);`,
+            "2 moves refused": `addEventListener("mousemove", (e) => { if (window.esc && e.buttons) e.preventDefault(); }, true);`,
+            "3 user-select none until the release": `const sheet = document.querySelector(".sheet"); addEventListener("keydown", (e) => { if (e.key === "Escape") sheet.style.cssText += "user-select:none;-webkit-user-select:none"; }, true); addEventListener("pointerup", () => { sheet.style.removeProperty("user-select"); sheet.style.removeProperty("-webkit-user-select"); }, true);`,
+          };
+          for (const [way, does] of Object.entries(ESCAPES)) void it(`Escape ${way}`, async () => {
+            const { ann, mouse, say, events } = await open(`addEventListener("keydown", (e) => { if (e.key === "Escape") window.esc = true; }, true); addEventListener("pointerdown", () => { window.esc = false; }, true); ${does}`);
+            await mouse.over([["b", 5], ["d", 5]]); await ann.browser.evaluate("void window.log.splice(0)");
+            await ann.press("Escape"); await say(`${way}: Escape`); await mouse.goes("c", 3); await say(`${way}: on to c`); await mouse.letGo(); await say(`${way}: let go`);
+            await ann.click(ann.part("a", ".txt")); await say(`${way}: a press in a`); await ann.typeEach("!"); await say(`${way}: a letter`);
+            console.log(`PROBE ${CODE} | ${way}: the lines | ` + (await ann.browser.evaluate(`[...document.querySelectorAll(".sheet .txt")].map((o) => o.textContent).join("/")`)));
+            await events(`Escape ${way}`);
+            await ann.close();
+          });
+          EOF
+          PROBE=mended node demo/in-webkit.ts test/probe.test.ts
+          git fetch -q --depth 1 origin 4638c2adf155a30623894aac955fd792d28247c5
+          cp editor/dragging-words.ts "$RUNNER_TEMP/mended"
+          git show 4638c2adf155a30623894aac955fd792d28247c5:./editor/dragging-words.ts > editor/dragging-words.ts
+          PROBE=before node demo/in-webkit.ts test/probe.test.ts
+          rm test/probe.test.ts
+          cp "$RUNNER_TEMP/mended" editor/dragging-words.ts
       - name: what holds in WebKit
         id: tried
+        if: matrix.try != 'probe' # TEMPORARY (#787)
         continue-on-error: true
         timeout-minutes: 36
         env:
@@ -48,10 +161,10 @@ jobs:
           PI_ROAM_SHOTS: ${{ runner.temp }}/pictures
         run: |
           mkdir -p "$QC_SCREENSHOTS"
-          node plugins/roam-plugin-exosurface/demo/in-webkit.ts
+          node plugins/roam-plugin-exosurface/demo/in-webkit.ts ${{ matrix.try != 'as it is' && 'test/drag-words.test.ts' || '' }}
       # The step before tells also of a WebKit that did not start. This is for when it could not tell anything itself.
       - name: said when nothing could be tried
-        if: always() && steps.tried.outcome != 'success'
+        if: always() && steps.tried.outcome != 'success' && matrix.try != 'probe'
         run: |
           echo '::warning title=WebKit::Not tried to the end in WebKit, so nothing more is known to hold there: see the log of this job'
           printf '## Not tried to the end in WebKit\n\nThe job broke off, see its log. What no table here calls held is not known to hold.\n' >> "$GITHUB_STEP_SUMMARY"
@@ -60,7 +173,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: webkit-pictures
+          name: webkit-pictures ${{ matrix.try }}
           path: ${{ runner.temp }}/pictures
           if-no-files-found: ignore
           retention-days: 14

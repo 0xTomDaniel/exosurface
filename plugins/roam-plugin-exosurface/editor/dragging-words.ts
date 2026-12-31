@@ -222,10 +222,11 @@ export function openDragWords({ box, isBlock, choose, none, signal }: DragWordsO
   const leave = (line: HTMLElement) => {
     isOver = true;
     selected = read();
-    box.classList.add("over-lines");
     changes.observe(box, { childList: true, characterData: true, subtree: true });
-    // The keys are no line's now; not every browser takes the cursor out by itself.
+    // The keys are no line's now; not every browser takes the cursor out by itself. While the line is still edited: WebKit lets go of
+    // the selection with the focus when it is not.
     line.blur();
+    box.classList.add("over-lines");
   };
   document.addEventListener("selectionchange", look, { signal });
   document.addEventListener("copy", (event) => {
