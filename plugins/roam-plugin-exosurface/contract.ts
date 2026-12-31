@@ -129,6 +129,7 @@ export const ExoActivity = surfacesPlugin.remote("exo-activity", {
 const Report = obj({
   working: bool(),
   paused: bool(),
+  helpers: opt(int()),
   at: nullable(obj({ ref: str(), doing: oneOf("reading", "writing"), since: str() })),
   causes: arr(obj({
     cause: str<CauseState["cause"]>(),

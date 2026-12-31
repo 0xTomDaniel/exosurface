@@ -1,11 +1,16 @@
 // What becomes of each act on a surface, served live to whoever may read it (editor/exo-on-surface.ts has the form and its rules).
-// It is made of saved rows alone, so it is the same after a reload or a restart.
-import { allow, deny } from "@earendil-works/pi-roam/v1";
+// It is made of saved rows alone, so it is the same after a reload or a restart. Whether Exo works in a turn that no act began, and
+// how many helpers it has at work, is in the rows that Pi Roam keeps of the session's agent: read here, as the server, so that a
+// page gets no more of them than stands in the report.
+import { allow, awaitWithContext, bool, deny, epochNow, idOf, int, NO_TIME, SessionId, ThingsList, until } from "@earendil-works/pi-roam/v1";
+import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { AgentKind, type ConversationInfo } from "@earendil-works/pi-roam/v1/sessions";
 import { letIn } from "./access.ts";
 import { type Ended, type Report, SurfaceReport } from "./contract.ts";
 import type { ExoPlace } from "./exo-cursor.ts";
 import { type Failed, isFailed, isGivenUp, type Reported } from "./dispatch.ts";
-import type { ServerHost } from "./server-host.ts";
+import { surfacesPlugin } from "./plugin.ts";
+import { endingAfter, type ServerCtx, type ServerHost } from "./server-host.ts";
 import { StoreObject } from "./surface-store.ts";
 
 /** What a person reads of an act that failed: that Exo did not get to it, why, and what they can do. */
@@ -24,12 +29,15 @@ function stateOf({ begun, end }: Reported): Report["causes"][number]["state"] {
   return { failed: end === "noAccess" ? "notStarted" : end, say: SAYS[end] };
 }
 
+const isTaken = ({ begun, end }: Reported): boolean => begun && end === undefined;
+
 /** The report from the listed acts and the words that are not on the surface. */
-function reportOf(acts: readonly Reported[], left: readonly Ended[], paused: boolean, place: ExoPlace | undefined): Report {
+function reportOf(acts: readonly Reported[], left: readonly Ended[], paused: boolean, place: ExoPlace | undefined, own: AtWork): Report {
   const texts = new Map(left.flatMap(({ causes, text }) => causes.map((cause) => [cause, text] as const)));
   return {
-    working: acts.some(({ begun, end }) => begun && end === undefined),
+    working: own.works || acts.some(isTaken),
     paused,
+    ...(own.helpers > 0 && { helpers: own.helpers }),
     at: place === undefined ? null : { ref: place.ref, doing: place.doing, since: at(place.at) },
     causes: acts.map((act) => {
       const { cause, kind, person, name, ref, thread, savedAt, endedAt } = act;
@@ -48,7 +56,92 @@ function reportOf(acts: readonly Reported[], left: readonly Ended[], paused: boo
 /** More acts than a surface has open or failed at once. */
 const MANY = 1_000;
 
+/** What Exo is at beside the acts. */
+interface AtWork {
+  /** It works in a turn that no act is taken in, or is about to: a helper has ended, and its report begins one. */
+  readonly works: boolean;
+  /** How many helpers of its own are at work. */
+  readonly helpers: number;
+}
+/** One for all who have the report of a surface open. */
+const ExoAtWork = surfacesPlugin.local("exo-at-work", { version: 1, params: { session: SessionId }, members: { works: bool(), helpers: int() } });
+
+/** So long the server may take to hear that an act of a turn began, or that its turn is over: until then the turn is that act's. */
+const HEARS_MS = 1_000;
+/** So long a helper's report may take to begin a turn. */
+const REPORTS_MS = 3_000;
+/** So long the session may be without a worker, as while that starts anew, before what it last said counts for nothing, and how often that is looked at. */
+const [GONE_MS, LOOKS_MS] = [10_000, 2_000];
+
+const isAtWork = ({ run, lastActivityAt }: ConversationInfo): boolean => run.kind === "busy" || (run.kind === "idle" && lastActivityAt === NO_TIME); // The second: it starts.
+
+/** Tells `publish` what Exo is at, at every change, until `ctx` ends. */
+async function followAgent(session: SessionId, ctx: ServerCtx, isUp: () => Promise<boolean>, acts: { value: () => readonly Reported[]; onChange: (wake: () => void) => void }, publish: (now: AtWork) => void): Promise<never> {
+  const { list } = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
+  const [row] = (await until(list, ({ rows }) => rows.length > 0, ctx)).rows;
+  const thing = row && idOf(AgentKind, row);
+  if (thing === undefined) throw new Error("exosurface: the session has no agent");
+  const agent = await ctx.get(AgentKind.contract, { workspace: session, thing });
+  let changed = Promise.withResolvers<undefined>();
+  const wake = () => { changed.resolve(undefined); return Promise.resolve(); };
+  const [main, conversations, subagents] = [await agent.main.watch(ctx), await agent.conversations.watch(ctx), await agent.subagents.watch(ctx)];
+  main.start(wake);
+  conversations.start(wake);
+  subagents.start(wake);
+  acts.onChange(() => { void wake(); });
+  let before: ReadonlySet<string> = new Set();
+  let endedAt = 0, upAt: number = epochNow();
+  for (;;) {
+    changed = Promise.withResolvers();
+    const now = epochNow();
+    const run = conversations.value.rows.find(({ conversation }) => conversation === main.value)?.run;
+    const atWork = new Set<string>(subagents.value.rows.filter(isAtWork).map(({ conversation }) => conversation));
+    const isBusy = run?.kind === "busy";
+    // To a turn that goes on already a report is no new one.
+    if (isBusy) endedAt = 0;
+    else if ([...before].some((one) => !atWork.has(one))) endedAt = now;
+    before = atWork;
+    if ((!isBusy && atWork.size === 0) || (await isUp())) upAt = now;
+    const isGone = now - upAt > GONE_MS;
+    const begins = isBusy ? beginsAt(run.work?.startedAt ?? 0, acts.value()) : Infinity;
+    publish({
+      works: !isGone && (now >= begins || now < endedAt + REPORTS_MS),
+      helpers: isGone ? 0 : atWork.size,
+    });
+    const next = [begins, endedAt + REPORTS_MS, isBusy || atWork.size > 0 ? now + LOOKS_MS : Infinity].filter((time) => time > now && time < Infinity);
+    const timer = next.length > 0 ? setTimeout(() => { void wake(); }, Math.min(...next) - now) : undefined;
+    try {
+      await awaitWithContext(changed.promise, ctx);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+/** From when on a turn that began at `startedAt` counts as one without an act; Infinity: while an act is taken in it. */
+function beginsAt(startedAt: number, acts: readonly Reported[]): number {
+  if (acts.some(isTaken)) return Infinity;
+  const mayBeItsOwn = acts.some(({ end, savedAt }) => end === undefined && savedAt <= startedAt);
+  const lastEnd = Math.max(0, ...acts.map(({ endedAt = 0 }) => endedAt));
+  return Math.max(mayBeItsOwn ? startedAt + HEARS_MS : 0, lastEnd >= startedAt ? lastEnd + HEARS_MS : 0);
+}
+
+function serveAtWork(host: ServerHost): void {
+  host.serve(ExoAtWork, ({ session }, self) => {
+    const runtime = self.registry(ServerRuntime);
+    const listed = self.liveQuery(self.get(StoreObject, {}).acts.listed, { session }, { first: MANY });
+    const now = self.writable<AtWork>({ works: false, helpers: 0 });
+    let wake: () => void = () => undefined;
+    self.on(listed, () => { wake(); });
+    const isUp = async (ctx: ServerCtx) => (await runtime.value.runner(ctx))?.state()[session]?.status === "running";
+    self.onLive((ctx) => endingAfter(ctx, (own) => runtime.value.host.root((server) => followAgent(session, server, () => isUp(server),
+      { value: () => listed.value.rows.filter((act) => !isGivenUp(act)), onChange: (tell) => { wake = tell; } },
+      (next) => { if (JSON.stringify(next) !== JSON.stringify(now.value)) now.set(next); }), own)));
+    return { works: self.derive([now], ([{ works }]) => works), helpers: self.derive([now], ([{ helpers }]) => helpers) };
+  });
+}
+
 export function serveReport(host: ServerHost): void {
+  serveAtWork(host);
   host.serve(
     SurfaceReport,
     ({ session }, _caller, _admitted, self) => {
@@ -57,7 +150,9 @@ export function serveReport(host: ServerHost): void {
       const left = self.liveQuery(undelivered.ofSession, { session }, { first: MANY });
       const paused = self.liveQuery(pauses.of, { session }, { first: 1 });
       const place = self.liveQuery(exoCursors.of, { session }, { first: 1 });
-      return { exo: self.derive([listed, left, paused, place], ([{ rows }, words, pause, cursor]) => reportOf(rows.filter((act) => !isGivenUp(act)), words.rows, pause.rows[0]?.paused === true, cursor.rows[0])) };
+      const own = self.get(ExoAtWork, { session });
+      return { exo: self.derive([listed, left, paused, place, own.works, own.helpers], ([{ rows }, words, pause, cursor, works, helpers]) =>
+        reportOf(rows.filter((act) => !isGivenUp(act)), words.rows, pause.rows[0]?.paused === true, cursor.rows[0], { works, helpers })) };
     },
     {
       admit: ({ session }, caller, self) =>

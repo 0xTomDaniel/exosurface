@@ -7,7 +7,7 @@ import { BarButton, BarButtons } from "./exo-more.tsx";
 
 type Say = (key: "exoPaused" | "exoFinishes" | "exoFinishing" | "exoWaits" | "exoNothing" | "exoChanged" | "exoIdle" | "exoPause" | "exoResume" | "exoWorks" | "exoRests" | "exoRestsPaused" | "barWhole") => string;
 interface Shown {
-  readonly exo: Pick<ExoOnSurface, "working" | "paused" | "causes">;
+  readonly exo: Pick<ExoOnSurface, "working" | "paused" | "causes" | "helpers">;
   /** A look of this page's that Exo's report does not list yet. */
   readonly sending: boolean;
   /** Exo makes what it remembers shorter. */
@@ -24,10 +24,10 @@ export const isLooking = ({ exo: { causes }, sending }: Pick<Shown, "exo" | "sen
   sending || causes.some((cause) => cause.kind === "edit" && isOpen(cause));
 
 /** At work while Exo works, also on what it remembers, or has yet to pick up what a person asked it. */
-const isBusy = ({ exo: { working, causes }, shortens }: Pick<Shown, "exo" | "shortens">): boolean =>
+export const isBusy = ({ exo: { working, causes }, shortens }: Pick<Shown, "exo" | "shortens">): boolean =>
   working || shortens || causes.some(({ kind, state }) => kind !== "edit" && state === "saved");
-/** Paused, Exo still is at something. The bar, the live line and the circle all go by this. */
-export const isFinishing = (now: Pick<Shown, "exo" | "shortens">): boolean => now.exo.paused && isBusy(now);
+/** Paused, Exo still is at something, or will be: a helper's report comes back to it. The bar, the live line and the circle all go by this. */
+export const isFinishing = (now: Pick<Shown, "exo" | "shortens">): boolean => now.exo.paused && (isBusy(now) || now.exo.helpers !== undefined);
 
 function lineOf({ exo, sending, shortens, waiting, t }: Shown): string {
   if (exo.paused) return t(isFinishing({ exo, shortens }) ? "exoFinishes" : "exoPaused");
@@ -93,10 +93,10 @@ export function Words({ lead, words, isLong, t }: { readonly lead?: ReactNode; r
 }
 
 export function ExoCircle({ exo, shortens, t }: Pick<Shown, "exo" | "shortens" | "t">) {
-  const { paused } = exo, busy = isBusy({ exo, shortens });
+  const { paused } = exo, finishing = isFinishing({ exo, shortens }), busy = finishing || isBusy({ exo, shortens });
   return (
     <span className="exo-circle">
-      <span role="img" aria-label={t(isFinishing({ exo, shortens }) ? "exoFinishing" : busy ? "exoWorks" : paused ? "exoRestsPaused" : "exoRests")} className={busy ? "busy" : paused ? "paused" : ""}>Exo</span>
+      <span role="img" aria-label={t(finishing ? "exoFinishing" : busy ? "exoWorks" : paused ? "exoRestsPaused" : "exoRests")} className={busy ? "busy" : paused ? "paused" : ""}>Exo</span>
     </span>
   );
 }

@@ -13,7 +13,7 @@ What came from the working prototype of the shared page, as it was at `487f5512b
 | the comments' rows, messages and receipt words, and their styles | `editor/comments.tsx`, `editor/comments.css` | `test/comments-screen.test.ts`, `demo/surface comments` |
 | the colors, and the styles of blocks and drawings | `editor/page.css` | `test/surface-view.test.ts` |
 | when a change is finished and what is waited for | `editor/finished-changes.ts` | `test/finished-changes.test.ts` |
-| Exo's status line, Pause and Resume, New replies (drawn in `surface-comments.tsx`), the circle, and the page that does not jump | `editor/exo-status.tsx`, `editor/exo-status.css`, `editor/steady.ts` | `test/exo-bar.test.ts`, `test/exo-doing.test.ts`, `test/live-looks.test.ts`, `test/live-report.test.ts`, `test/finished-change.test.ts` |
+| Exo's status line, Pause and Resume, New replies (drawn in `surface-comments.tsx`), the circle, and the page that does not jump | `editor/exo-status.tsx`, `editor/exo-status.css`, `editor/steady.ts` | `test/exo-bar.test.ts`, `test/exo-doing.test.ts`, `test/live-looks.test.ts`, `test/live-report.test.ts`, `test/own-turn.test.ts`, `test/finished-change.test.ts` |
 | Exo's words that appear as if typed | `editor/playing.ts` | `test/words-play.test.ts`, `test/words-pace.test.ts`, `demo/surface words` |
 | Exo's cursor and Find Exo | `editor/exo-cursor.ts`, `editor/exo-cursor-live.tsx`, `editor/exo-cursor.css`; where it is: `exo-cursor.ts` | `test/exo-cursor.test.ts`, `demo/surface presence` |
 | the live line above the circle: what Exo is doing | `editor/doing-line.tsx`, `editor/doing-line.css`; what Exo is at: `exo-activity.ts`, `plain-words.ts` | `test/exo-doing.test.ts`, `demo/surface presence`, `demo/surface pause` |

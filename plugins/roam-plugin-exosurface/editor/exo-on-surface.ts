@@ -17,7 +17,8 @@ export type Author =
  */
 export interface ExoOnSurface {
   /**
-   * True while any cause is "taken". The circle shows Exo at work while this is true, or while a "saved" cause of kind
+   * True while any cause is "taken", and while Exo works in a turn that no act began: a helper reported back, or it goes on after a
+   * sign-in. The circle shows Exo at work while this is true, or while a "saved" cause of kind
    * comment, request, choice or press waits.
    */
   readonly working: boolean;
@@ -26,6 +27,10 @@ export interface ExoOnSurface {
    * choice and a press.
    */
   readonly paused: boolean;
+  /**
+   * How many helpers of Exo's are at work; absent: none. Exo may be at rest meanwhile: a helper's report has it work again.
+   */
+  readonly helpers?: number | undefined;
   /**
    * Exo's cursor: the block it read or wrote last, which may be gone by now, and since when (ISO 8601, UTC); null: it never worked
    * here. Whether it still does or rests there, the page works out by the time and by `working`.
