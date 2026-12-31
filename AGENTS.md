@@ -2,7 +2,9 @@
 
 Prototype command: node scripts/model-routing-demo.ts
 
-Existing native BB plugin, not a standalone CLI. Pilot migration scope and remaining standards: [docs/pnpm-migration.md](docs/pnpm-migration.md). No full template-conformance claim.
+**Asked to set up, install or update Exo for someone? Follow [docs/setup.md](docs/setup.md), and nothing else here.** The rest of this file is for work on the code.
+
+Two plugins share one page code: the Pi Roam plugin, which is how Exo is set up today, and the native BB plugin, the earlier way ([docs/release/bb.md](docs/release/bb.md)). Neither is a standalone CLI. Pilot migration scope and remaining standards: [docs/pnpm-migration.md](docs/pnpm-migration.md). No full template-conformance claim.
 
 Before you build or propose anything a person sees, or any way to the chat: [ADR 0009](docs/adr/0009-the-surface-is-the-conversation-the-chat-is-a-record.md).
 
