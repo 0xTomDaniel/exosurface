@@ -79,12 +79,18 @@ void it("shared-page#acceptance-large-page: a text that opens, and one that clos
   assert.deepEqual(seen[0], seen[1], "as often among 200 as among 20");
 });
 
-void it("every block follows when the person may type no more, and when they may again", { skip }, async () => {
+void it("every open line and field follows when the person may type no more, and when they may again; a line whose text is not open stays shut", { skip }, async () => {
   await pageOf(200);
-  await opens("b11", "", "Saturday");
-  await opens("b150", "value", "window");
+  const [lines, fields, shut] = [["b11", "b77", "b199"], ["b10", "b150", "b190"], ["b12", "b101", "b198"]];
+  for (const ref of lines) await opens(ref, "", "Saturday");
+  for (const ref of fields) await opens(ref, "value", "window");
+  const typedIn = async () => ({
+    lines: await Promise.all(lines.map(mayTypeIn)),
+    fields: await Promise.all(fields.map((ref) => browser.evaluate<boolean>(`box.querySelector('.b[data-id="${ref}"] textarea').matches(":enabled:read-write")`))),
+    shut: await Promise.all(shut.map(mayTypeIn)),
+  });
   for (const may of [false, true]) {
-    assert.equal(Object.keys(await visitsOf(`page.allow(${String(may)});`)).length, 200, "blocks gone over");
-    assert.deepEqual([await mayTypeIn("b11"), await browser.evaluate(`!box.querySelector('.b[data-id="b150"] textarea').readOnly`)], [may, may]);
+    await browser.evaluate(`page.allow(${String(may)});`);
+    assert.deepEqual(await typedIn(), { lines: [may, may, may], fields: [may, may, may], shut: [false, false, false] }, `the person may type: ${String(may)}`);
   }
 });
