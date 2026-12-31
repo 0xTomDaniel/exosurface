@@ -106,7 +106,7 @@ void it("waits 15 seconds at half a sentence, and says so", () => {
 });
 
 void it("rule: a finished sentence is a whole thought, also with a space behind it, a quote or a bracket at its end", () => {
-  for (const whole of [" too.", " too. ", " too! ", " too?  ", " too?! ", " “too.” ", ' "too." ', " (too.) ", " too.\n"]) {
+  for (const whole of [" too.", " too. ", " too! ", " too?  ", " too?! ", " “too.” ", ' "too." ', " (too.) ", " too.\n", "も。 ", "「も！」　", " भी। ", " بھی۔ "]) {
     const person = new Person();
     person.type("anna", whole);
     person.wait(60_000);

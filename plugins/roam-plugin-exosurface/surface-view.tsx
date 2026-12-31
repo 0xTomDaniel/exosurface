@@ -387,9 +387,11 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   const status = { exo, sending: looks.some(({ state }) => state !== "again"), shortens: activity?.kind === "shortens" };
   // While the page has no delivery, as when it takes the surface back, a look would go nowhere; of a person who may not edit it would be refused.
   const isLookOpen = delivery === undefined || live.mayEdit !== true || looks.length > 0;
+  /** What a person writes who may edit no more is saved nowhere, so nothing of it waits for a look. */
+  const mayNot = live.mayEdit === false;
   useEffect(() => {
-    queueMicrotask(() => { looking.current?.follow({ paused, looking: isLookOpen }); });
-  }, [page, paused, isLookOpen]);
+    queueMicrotask(() => { looking.current?.follow({ paused: paused || mayNot, looking: isLookOpen }); });
+  }, [page, paused, mayNot, isLookOpen]);
   /** Not behind the presses, which may wait for long; one after the other, so that the last one pressed holds. */
   const pausing = useRef<Promise<unknown>>(Promise.resolve());
   const pause = (now: boolean) => {

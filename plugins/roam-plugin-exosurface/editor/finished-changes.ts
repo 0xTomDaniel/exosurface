@@ -60,8 +60,8 @@ const LOOKING = 4000;
 const NOT_TOLD: Said = { kind: "not told", words: "?" };
 /** A sentence that goes on. */
 const OPEN = /([\s,:;(\u2013\u2014-]|\b(a|an|the|and|or|but|to|of|for|with|in|on|at|from|by|is|are|that|if|when|because|my|your|our))$/i;
-/** A sentence that is over, with a space behind it. One that ends in dots may still go on. */
-const OVER = /(?<!\.)[.!?]["'”’»)\]]*\s+$/;
+/** A sentence that is over, in any script, with a space behind it. One that ends in dots may still go on. */
+const OVER = /(?<!\.)\p{Sentence_Terminal}["'\p{Pi}\p{Pf}\p{Pe}]*\s+$/u;
 /** The start of a request. */
 const ASKING = /(^|\s)@(p|e|ex)?$/i;
 
