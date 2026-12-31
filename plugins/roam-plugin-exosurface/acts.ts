@@ -520,7 +520,9 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
             const answers = (await turns.unanswered(tx, session, round, open, (one) => dispatches.actOf(tx, session, one)))[0] ?? open.at(-1) ?? cause;
             const taken = await threads.take(tx, session, { do: "reply", id, at: Date.now(), author: { kind: "exo", session }, thread, message: id, text }, now, madeFor(answers, round));
             if (!taken.ok) throw invalid("args", taken.say);
-            await turns.answered(tx, session, round, its);
+            // In a thread that nobody wrote in this turn it answers a finished change, as a new comment does; words for a request or a press still go back to Exo.
+            const isToEdit = its.length === 0 && cause !== undefined && (await dispatches.actOf(tx, session, cause))?.act.kind === "edit";
+            await turns.answered(tx, session, round, isToEdit ? [cause] : its);
             const about = await threads.about(tx, session, thread);
             if (about) cursors.put(tx, session, await now.standsAt(about.thread.block), "writing");
           });
