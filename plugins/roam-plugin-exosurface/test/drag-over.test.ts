@@ -100,6 +100,22 @@ void it("acceptance-drag-blocks: from between two blocks, from below the last on
   noErrors();
 });
 
+void it("acceptance-drag-blocks: a press beside a line that is no drag does what it did: one puts the cursor there, a second one selects the word, and one with Shift selects from the cursor on", { skip }, async (t) => {
+  const { ann, hers, mouse, noErrors } = await open(t, FIVE);
+  const at = await mouse.beside("b");
+  const press = async (clickCount: number, modifiers = 0) => { for (const type of ["mousePressed", "mouseReleased"]) await ann.browser.call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount, modifiers }); };
+  const words = () => ann.browser.evaluate<string>("String(getSelection())");
+  await press(1);
+  assert.equal(await ann.caret(), "b: |Book the train");
+  await press(2);
+  assert.equal(await words(), "Book");
+  await ann.putCaret("b", 8);
+  await press(1, 8);
+  assert.equal(await words(), "Book the");
+  await hers.chosen([]);
+  noErrors();
+});
+
 void it("acceptance-drag-blocks: a drag that begins on a handle, a button, a link, a field, a comment, a drawing or words selects no blocks by this", { skip }, async (t) => {
   const { ann, hers, hand, mouse, noErrors } = await open(t, [
     line("a", "Pack bags"), line("b", "See [the train](https://example.com/train) now"), line("c", "Lock the door"),
