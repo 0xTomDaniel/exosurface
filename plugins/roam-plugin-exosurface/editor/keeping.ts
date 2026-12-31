@@ -157,12 +157,17 @@ export function openKeptLook(blocks: () => readonly MenuBlock[]): KeptLook {
     frame.classList.toggle("together", keep?.group !== undefined);
     frame.classList.toggle("starts", keep?.group !== undefined && isFirst);
     if (!pin || !frame.p) return;
-    pin.hidden = !keep || (!isFirst && keep.what === "words");
-    frame.p.rule.after(pin);
+    // Each write, and a node put where it stands, has the browser work out the looks of the whole page anew.
+    const isHidden = !keep || (!isFirst && keep.what === "words");
+    if (pin.hidden !== isHidden) pin.hidden = isHidden;
+    // A priority's tag may stand between the two.
+    if (pin.parentNode !== frame.p.rule.parentNode) frame.p.rule.after(pin);
     if (!keep) return;
     const isLocked = keep.what === "value";
-    pin.textContent = `${isLocked ? "locked" : keep.group === undefined ? "kept" : "kept together"}${keep.by.kind === "exo" ? " by Exo" : ""}`;
-    pin.title = isLocked ? "Exo can't change, move or remove it" : keep.open ? "Kept with the blocks beside it; Exo can write in this line" : keep.group !== undefined ? "Kept with the blocks beside it: Exo can change its value, not its words, and can't move or remove it" : "Exo can change its value, not its words, and can't move or remove it";
+    const says = `${isLocked ? "locked" : keep.group === undefined ? "kept" : "kept together"}${keep.by.kind === "exo" ? " by Exo" : ""}`;
+    if (pin.textContent !== says) pin.textContent = says;
+    const title = isLocked ? "Exo can't change, move or remove it" : keep.open ? "Kept with the blocks beside it; Exo can write in this line" : keep.group !== undefined ? "Kept with the blocks beside it: Exo can change its value, not its words, and can't move or remove it" : "Exo can change its value, not its words, and can't move or remove it";
+    if (pin.title !== title) pin.title = title;
   };
   return {
     framed(ref, frame) {
