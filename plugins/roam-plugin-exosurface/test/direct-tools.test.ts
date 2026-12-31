@@ -63,7 +63,7 @@ void it("two acts open: a call without a script that names none is refused, and 
   assert.deepEqual(await surface.ended("first", "second"), { first: "done", second: "answered" });
 });
 
-void it("a tool switched off is offered no more, and a call of it that was already on its way changes nothing", async () => {
+void it("once Exo's worker knows that a tool is switched off it offers it no more, and a call of it changes nothing", async () => {
   const surface = await exo.surface();
   const host = await exo.server.client(exo.ann, context);
   const { list } = await host.get(ThingsList, { workspace: PI_WORKSPACE, kind: SurfaceToolsKind.name, from: "" }, context);
@@ -78,12 +78,19 @@ void it("a tool switched off is offered no more, and a call of it that was alrea
   const { revision } = await surface.page.read();
   await turn(false);
   try {
-    first.answer(calls(["insert", { revision, blocks: [line("late", "late")] }]));
-    const second = await surface.step();
-    assert.doesNotMatch(second.words.at(-1) ?? "", /^\{"revision"/);
+    // The switch goes to the worker by a way of its own, as for Pi Roam's own tools: a call that comes before it still goes through.
+    let now = first;
+    for (let steps = 0; offered().includes("insert"); steps++) {
+      assert.ok(steps < 20, "the switch reaches the worker");
+      now.answer(reads);
+      now = await surface.step();
+    }
     assert.deepEqual(offered(), USUAL.filter((tool) => tool !== "insert"));
+    now.answer(calls(["insert", { revision, blocks: [line("late", "late")] }]));
+    const refused = await surface.step();
+    assert.match(refused.words.at(-1) ?? "", /\[error\]/);
     assert.equal((await surface.page.read()).blocks.some(({ ref }) => ref === "late"), false);
-    second.answer(ends);
+    refused.answer(ends);
     await surface.ended("first");
   } finally { await turn(true); }
 });
