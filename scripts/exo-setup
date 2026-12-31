@@ -121,7 +121,8 @@ alone() { # one step at a time
   trap 'rm -f "$A/busy"' EXIT; }
 
 # ---- walls (macOS's sandbox-exec) and what is started behind them
-LOCKS=/nonexistent; [[ -z $MAC ]] || LOCKS=$(cd "$(getconf DARWIN_USER_TEMP_DIR)" && pwd -P)/chord-lock
+LOCKS=/nonexistent # cd "" stays in the present folder in a bash before 5.3, so what getconf says is looked at first
+if [[ -n $MAC ]] && locks=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null) && [[ $locks == /* ]] && locks=$(cd "$locks" && pwd -P); then LOCKS=$locks/chord-lock; fi
 wall() { # app|build COMMAND...   in the place's own world, nothing of the person's environment
   local k=$1 w; shift; w=(/usr/bin/env -i "HOME=$A/home" "TMPDIR=$A/tmp" "XDG_RUNTIME_DIR=$A/tmp" SHELL=/bin/sh LANG=en_US.UTF-8 "PATH=$A/node/bin:$A/bin:/usr/bin:/bin:/usr/sbin:/sbin")
   [[ $k != app || -z $WITH_HANDS ]] || w+=(PI_ROAM_LOCAL_PI_ENV=1 "PI_ROAM_PI_ENV_DAEMONS=$A/hands/bin" "EXO_HANDS=$A/hands/s")
@@ -130,6 +131,7 @@ wall() { # app|build COMMAND...   in the place's own world, nothing of the perso
 above() { local d=$1; while d=${d%/*}; [[ $d == "$H"/* ]]; do printf '(allow file-read-metadata (literal "%s"))\n' "$d"; done; }
 walls() { # build: the packages; app: the server. Both write only in PLACE and BACKUPS, read nothing else of the home, and go out by https alone
   [[ -n $MAC ]] || return 0
+  [[ $LOCKS != /nonexistent ]] || stop_ "this Mac does not name its folder for temporary files (getconf DARWIN_USER_TEMP_DIR), and Pi Roam's locks go there"
   { cat <<'X'
 (version 1)
 (allow default)
@@ -383,7 +385,7 @@ real_in() { # ROOT PATH   where PATH really is, links followed; fails unless tha
   local p=$1/$2 to n=0
   while [[ -L $p ]]; do ((++n < 20)) || return 1; to=$(readlink "$p"); case "$to" in /*) p=$to ;; *) p=${p%/*}/$to ;; esac; done
   [[ -e $p ]] || return 1
-  if [[ -d $p ]]; then p=$(cd "$p" && pwd -P) || return 1; else to=$(cd "${p%/*}" && pwd -P) || return 1; p=$to/${p##*/}; fi
+  if [[ -d $p ]]; then p=$(cd "$p" && pwd -P) || return 1; else to=$(cd "${p%/*}/" && pwd -P) || return 1; p=$to/${p##*/}; fi
   [[ $p == "$1"/* ]] && own_path "${p#"$1"/}" && printf '%s' "$p"; }
 closed() { # FOLDER   it holds files, folders and links alone, no .git, and no link that leads out of it
   local l to; [[ -z $(find "$1" \( -iname .git -o ! -type f ! -type d ! -type l \) -print | head -1) ]] || return 1

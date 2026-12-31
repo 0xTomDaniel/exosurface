@@ -159,3 +159,15 @@ void test('exo-setup: an MCP address that is not plain https, or has a login, ke
     assert.equal(read('.config/exo-setup/settings'), settings, value);
   }
 });
+
+void test('exo-setup: on a Mac that does not name its folder for temporary files, start says so and builds no wall', onlyLinux, async (t) => {
+  const { home, install, runWith, has } = await exoSetup(t);
+  install();
+  const bin = join(home, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'uname'), '#!/bin/sh\necho Darwin\n', { mode: 0o700 }); // and Linux's own getconf knows no such folder
+  const { code, err } = runWith({ PATH: `${bin}:/usr/bin:/bin` }, 'start');
+  assert.equal(code, 1);
+  assert.match(err, /STOP: this Mac does not name its folder for temporary files/u);
+  assert.ok(!has('exosurface-app/bin/app.sb'));
+});
