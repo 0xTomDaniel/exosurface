@@ -18,8 +18,8 @@ export interface ModelRequest {
   readonly view?: string;
   readonly tools?: readonly unknown[];
 }
-/** What the script answers: closing words, a script for Roam's code mode to run, a refusal of the request, or that the model is away for now. */
-export type Answer = ({ readonly say: string } | { readonly run: string } | { readonly refuse: string; /** 400 when left out. */ readonly status?: number } | { readonly away: string }) & {
+/** What the script answers: closing words, a script for Roam's code mode to run, calls of tools it is offered itself, a refusal of the request, or that the model is away for now. */
+export type Answer = ({ readonly say: string } | { readonly run: string } | { readonly calls: readonly { readonly tool: string; readonly args: object }[] } | { readonly refuse: string; /** 400 when left out. */ readonly status?: number } | { readonly away: string }) & {
   /** How many tokens the model server says the request and its answer took; nothing said when left out. */
   readonly used?: number;
 };
@@ -94,14 +94,12 @@ export async function scriptedModel(answer: Script, aside: Script = () => ({ say
         ? { role: "assistant", content: given.say }
         : {
             role: "assistant",
-            tool_calls: [
-              {
-                index: 0,
-                id: `call_${String(calls)}`,
-                type: "function",
-                function: { name: "codemode", arguments: JSON.stringify({ code: given.run }) },
-              },
-            ],
+            tool_calls: ("run" in given ? [{ tool: "codemode", args: { code: given.run } }] : given.calls).map(({ tool, args }, index) => ({
+              index,
+              id: `call_${String(calls)}${index === 0 ? "" : `_${String(index)}`}`,
+              type: "function",
+              function: { name: tool, arguments: JSON.stringify(args) },
+            })),
           };
     if (!response.headersSent) response.writeHead(200, { "content-type": "text/event-stream" });
     response.end(

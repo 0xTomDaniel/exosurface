@@ -10,7 +10,10 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { agentTool } from "@earendil-works/pi-roam/v1";
 import { z } from "zod/v4";
+import { SurfaceToolsKind } from "../contract.ts";
+import { DIRECT } from "../direct-tools.ts";
 
 const Models = z.looseObject({
   providers: z.record(z.string(), z.looseObject({ baseUrl: z.string().optional(), apiKey: z.string().optional(), models: z.array(z.looseObject({ id: z.string(), api: z.string().optional() })).optional() })),
@@ -69,7 +72,7 @@ export interface Allowed {
  * itself; one that sets up a model provider could, for an Admin, so no call to it comes back.
  */
 export const EXOS: Allowed = {
-  tools: ["codemode"],
+  tools: ["codemode", ...DIRECT.map((tool) => agentTool(SurfaceToolsKind.name, tool))],
   offered: ["exosurface__surfaces__tools", "pi__harness__codemode", "pi__harness__places", "pi__providers__model_provider", "pi__sessions__defaults", "pi__sessions__session", "pi__subagents__tools", "pi__things__workspace"],
   called: ["exosurface__surfaces__tools"],
 };
@@ -110,6 +113,8 @@ function notCalled(output: readonly unknown[], { tools, called }: Allowed): stri
     const { type, name = type, arguments: given = "" } = Called.parse(item);
     if (type === "message" || type === "reasoning") continue;
     if (type !== "function_call" || !tools.includes(name)) return name;
+    // One of Exo's own, called without a script: what it is given is words for the surface, not code.
+    if (name !== "codemode") continue;
     const code = Script.safeParse(jsonOf(given)).data?.code ?? given;
     const names = [
       ...[...code.matchAll(/(?<![\w$])tools\s*(?:\?\.|\.)\s*([\w$]+)/g), ...code.matchAll(/(?<![\w$])tools\s*(?:\?\.)?\s*\[\s*["'`]([^"'`]*)["'`]\s*\]/g)].map(([, one = ""]) => one),

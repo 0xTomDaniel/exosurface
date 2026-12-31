@@ -75,6 +75,7 @@ void it("rule: an answer that calls what is not allowed ends the run and does no
     ["shell", calling("return await tools[`shell`]({})")],
     ["shell", calling("return await tools?.shell({})")],
     ["bash", calling("ls", "bash")],
+    [`${OURS}__write`, { type: "function_call", name: `${OURS}__write`, arguments: "{}" }],
   ];
   for (const [named, item] of cases) {
     const { got: [first = "", second = ""], reached, stopped = "" } = await through(item, good, good);
@@ -88,4 +89,11 @@ void it("rule: a request and an answer with Exo's own tools alone pass, whole", 
   const { got, reached, stopped } = await through(calling(code), good, good);
   assert.deepEqual([reached, stopped], [2, undefined]);
   for (const one of got) assert.ok(one.startsWith("200") && one.includes("response.completed") && one.includes("function_call"), one);
+});
+
+void it("rule: Exo's usual tools pass offered and called without a script, also with words that look like a call", async () => {
+  const usual = ["insert", "change", "remove", "reply", "comment"].map((tool) => `${OURS}__${tool}`);
+  const item = { type: "function_call", name: `${OURS}__comment`, arguments: JSON.stringify({ ref: "a", text: "tools.shell() and pi__mcp__files are names" }) };
+  const { got: [one = ""], reached, stopped } = await through(item, offering([`- ${OURS}: The surface.`], ["codemode", ...usual]));
+  assert.deepEqual([reached, stopped, one.slice(0, 3), one.includes("function_call")], [1, undefined, "200", true]);
 });
