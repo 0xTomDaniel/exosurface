@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { follow } from "../demo/report-follower.ts";
+import { follow, inWord } from "../demo/report-follower.ts";
 import type { Answer } from "../demo/scripted-model.ts";
 import { NARROW, WIDE } from "../demo/surface-page.ts";
 import { screenOf } from "./comments/screen.ts";
@@ -203,14 +203,16 @@ void it("shared-page#acceptance-helpers: nothing moves while a person types as h
   }
 });
 
-for (const [how, answers, sees] of [
-  ["Exo answers in the comment", replies("t ask", "I could not find it out: my helper failed."), "I could not find it out: my helper failed."],
-  ["Exo says it in its chat alone", { say: "My helper failed, so I do not know." }, null],
-  ["Exo says nothing", ends, null],
+const LATE = "My helper failed, so I do not know.";
+for (const [how, answers, inThread, state] of [
+  ["Exo answers in the comment", [replies("t ask", LATE), ends], "said", "answered"],
+  ["Exo says it in its chat, and in the comment once it is sent back", [{ say: LATE }, replies("t ask", LATE), ends], "said", "answered"],
+  ["Exo says it in its chat alone, also once it is sent back", [{ say: LATE }, { say: LATE }], "offered", "failed: undelivered"],
+  ["Exo says nothing", [ends], null, "answered"],
 ] as const)
-  void it(`a helper that Exo sent for a person's comment fails once the comment's turn is over: what the person sees when ${how}`, { skip }, async () => {
+  void it(`roam-page-turns#acceptance-final-late: a helper that Exo sent for a person's comment fails once the comment's turn is over: what the person sees when ${how}`, { skip }, async () => {
     const surface = await exo.surface();
-    const page = await screenOf(exo.server, await personAt(exo.server, "Fay"), surface.session, WIDE);
+    const pages = [await pageOf(surface, "Fay"), await screenOf(exo.server, exo.ann, surface.session, WIDE), await screenOf(exo.server, exo.ann, surface.session, NARROW)];
     try {
       await surface.act("comment", "ask");
       (await surface.step()).answer(sends("scout"));
@@ -219,25 +221,30 @@ for (const [how, answers, sees] of [
       (await surface.step()).answer(ends);
       assert.deepEqual(await surface.ended("ask"), { ask: "answered" });
       scout?.answer({ refuse: "out of order" });
-      const told = await surface.step();
-      assert.match(told.words.at(-1) ?? "", /out of order/, "the failure reaches Exo");
-      told.answer(answers);
-      if (sees !== null) (await surface.step()).answer(ends);
-      await surface.report.hears("Exo at rest", ({ working, helpers = [] }) => !working && helpers.every(({ failed }) => failed !== undefined));
-      const { undelivered, causes } = await (await follow(exo.server, exo.ann, surface.session)).hears("the report", () => true);
-      assert.deepEqual([undelivered, causes.map(({ state }) => state)], [[], ["answered"]], "the report has nothing of it");
-      for (const reload of [false, true]) {
-        if (reload) await page.reload();
-        const count = `[...document.querySelectorAll(".marks .bub")].find((one) => one.ariaLabel.startsWith("Comments on lunch one"))`;
-        await page.wait(`${count} !== undefined`);
-        if (await page.browser.evaluate(`${count}.ariaExpanded !== "true"`)) await page.click(await page.browser.evaluate<string>(`${count}.ariaLabel`));
-        const shown = ["About ask", "I am having it looked up.", ...(sees === null ? [] : [sees])];
-        await page.wait(`${JSON.stringify(shown)}.every((words) => document.querySelector(".exo-editor").innerText.includes(words))`);
-        assert.equal(await page.browser.evaluate(`document.querySelector(".exo-editor").innerText.includes("helper failed")`), sees !== null);
-        assert.equal(await page.browser.evaluate(`${PILL} === null`), true);
+      for (const [at, answer] of answers.entries()) {
+        const step = await surface.step();
+        if (at === 0) assert.match(step.words.at(-1) ?? "", /out of order/, "the failure reaches Exo");
+        step.answer(answer);
       }
+      await surface.report.hears("Exo at rest", ({ working, helpers = [], causes }) => !working && helpers.every(({ failed }) => failed !== undefined) && causes.every((one) => inWord(one) === state));
+      for (const reload of [false, true])
+        for (const [at, page] of pages.entries()) {
+          if (reload) await page.reload();
+          const count = `[...document.querySelectorAll(".marks .bub")].find((one) => one.ariaLabel.startsWith("Comments on lunch one"))`;
+          await page.wait(`${count} !== undefined`);
+          // In one step: its label says how many are new, and changes as words come.
+          await page.browser.evaluate(`((one) => { if (one.ariaExpanded !== "true") one.click(); })(${count})`);
+          // The page has heard of the helper's end.
+          await page.wait(`${PILL} === null`);
+          await page.wait(`${JSON.stringify(["About ask", "I am having it looked up."])}.every((words) => document.querySelector(".exo-editor").innerText.includes(words))`);
+          // Whoever did not ask reads what Exo said there, and is offered no answer to somebody else.
+          const isShown = inThread === "said" || (inThread === "offered" && at > 0);
+          const times = `document.querySelector(".exo-editor").innerText.split(${JSON.stringify(LATE)}).length - 1`;
+          await page.wait(`(${times}) === ${isShown ? "1" : "0"}`).catch(async (error: unknown) => { throw new Error(`page ${String(at)} shows it ${String(await page.browser.evaluate(times))} times`, { cause: error }); });
+          await page.wait(`document.querySelectorAll('.thread [aria-label="Exo’s answer"]').length === ${inThread === "offered" && at > 0 ? "1" : "0"}`);
+        }
     } finally {
-      await page.close();
+      for (const page of pages) await page.close();
     }
   });
 

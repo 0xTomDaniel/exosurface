@@ -165,9 +165,10 @@ export type Over = Static<typeof Over>;
 /**
  * What a change of Exo's comes with: its own id, the same when it is sent again, the round it was made in, and the act it
  * answers: the round's first, none when no person's act on the surface began the round. `causes`: every act of the round so
- * far, one of which a change may name instead (`answers`).
+ * far, one of which a change may name instead (`answers`). `late`: acts whose turns are over, for each report in the round those
+ * of the turn that sent its helper (asked-for.ts): one of them may be named too, and one answer settles that report for all of them.
  */
-const byExo = { id: str({ min: 1 }), round: int({ min: 0 }), cause: opt(str<CauseId>({ min: 1 })), causes: opt(arr(str<CauseId>())) };
+const byExo = { id: str({ min: 1 }), round: int({ min: 0 }), cause: opt(str<CauseId>({ min: 1 })), causes: opt(arr(str<CauseId>())), late: opt(arr(arr(str<CauseId>()))) };
 /**
  * How a person's act comes. `cause`: the act's own id, the same when it is delivered again. `page`: the page it is made on
  * (`SurfacePlace`); one that lost the surface fails with `elsewhere`, as its typing does.
@@ -273,13 +274,15 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
     resolve: method(obj({ ...byExo, asked: Resolve }), Replied),
     /** Keeps the words a round ended with, until Exo answers on the surface. Not `kept`: it could not be saved now, and is to be sent again. `open`: the acts of the round that have no answer yet; `unasked` when only finished edits are in it, which ask for none; null when it has answered and the words are nothing to keep. */
     ended: method(Ended, obj({ kept: bool(), open: nullable(union([arr(OpenAct), lit("unasked")])) })),
+    /** The acts that the words a round ends with are for, in the order given: each that is in the round, and of those that a report goes back to one, the first without an answer of its own, else the first that asked. One of a finished edit asks nothing beside others. */
+    owed: method(obj({ asked: arr(union([str<CauseId>(), arr(str<CauseId>())])) }), obj({ causes: arr(str<CauseId>()) })),
     /** Exo began a round that answers these acts. Told again it changes nothing. `kept` as above. */
     began: method(obj({ causes: arr(str<CauseId>()) }), obj({ kept: bool() })),
     /** The looks that Exo is not to begin, or not any more, since it is or was paused, as far as the server knows; mostly none. null: to be asked again in a moment. */
     looksToCallBack: method(obj({}), obj({ looks: nullable(arr(str<CauseId>())) })),
     /** What the worker found of those: `back` never come, Exo is at the `begun`, and the turn of the `over` is over. `kept` as above. */
     looksFound: method(obj({ back: arr(str<CauseId>()), begun: arr(str<CauseId>()), over: arr(str<CauseId>()) }), obj({ kept: bool() })),
-    /** That round is over, and so is each of its acts, once: told again it changes nothing. `kept` as above. */
+    /** That round is over, and so is each of its acts, once: told again it changes nothing. Of acts that were all over before it tells only that the words it left are not on the surface. `kept` as above. */
     over: method(Over, obj({ kept: bool() })),
   },
 });

@@ -38,13 +38,13 @@ async function start() {
   const pi = withTicks(await (await server.client(tom, context)).get(Workspace, { workspace: PI_WORKSPACE }, context), "make");
   assert.ok(pi);
   const mcpServer = async (name: string) => String((await pi.makeThing({ kind: McpServerKind.name, name, input: { transport: { kind: "http", url: mcp.url } } }, context)).thing);
-  const [hotelsServer, ...unused] = [await mcpServer("hotels"), await mcpServer("trains"), await mcpServer("boats")] as const;
+  const [hotelsServer, ferriesServer, ...unused] = [await mcpServer("hotels"), await mcpServer("ferries"), await mcpServer("trains"), await mcpServer("boats")] as const;
   const first = await RoamWindow.signedIn(server, tom);
   await first.open();
   const { place } = placeAndSession(await first.surface());
   await first.close();
   return {
-    tom, place, mcp, mcpServer: hotelsServer,
+    tom, place, mcp, mcpServer: hotelsServer, ferriesServer,
     /** Two that nobody signs in to: a sign-in holds for all that comes later. */
     unused,
     get server() { return server; },
@@ -322,6 +322,29 @@ void it("rule: a sign-in that Exo asks for stands in the bar while Exo rests, al
   await later.closed();
   await later.window.says("Book it", "Find a table", "Hotel: booked");
   assert.deepEqual(later.browser.errors, []);
+});
+
+void it("roam-page-turns#acceptance-final-late: what Exo says outside the surface after a sign-in is for the press that asked for it: sent back once, then offered at the foot, at 1100 and 390, also after a reload", { skip }, async () => {
+  assert.ok(roam);
+  const { browser, window, says, rests, session, open, press, closed, reload } = await surface();
+  roam.plays(session, asksSignIn(roam.ferriesServer), { say: "" });
+  await window.press("Book it");
+  await says("Exo asks you: Sign in to ferries");
+  await rests();
+  const words = "The last ferry leaves at nine.";
+  roam.plays(session, { say: "Outside." }, { say: words }, { say: "A third time." });
+  await open();
+  await press("Sign in");
+  await closed();
+  const button = (label: string) => `[...document.querySelectorAll(".foot button")].find((one) => one.textContent === ${JSON.stringify(label)} && one.checkVisibility())`;
+  for (const width of [1100, 390]) {
+    await browser.size({ width, height: 800, phone: width < 500 });
+    await reload();
+    await browser.wait(`${button("Show answer")} !== undefined`);
+    await browser.evaluate(`${button("Show answer")}.click()`);
+    await browser.wait(`document.querySelector('.foot [aria-label="Exo’s answer"]')?.textContent === ${JSON.stringify(words)}`);
+  }
+  assert.deepEqual([browser.errors, roam.server.errors], [[], []]);
 });
 
 /** A surface at 1100, beside Exo's sidebar, where a sign-in waits for an answer and every button of the bar is there that can be beside it. */

@@ -85,6 +85,17 @@ export function turnsOf(self: Pick<StoreSelf, "table" | "queries">) {
       for (const thread of causes) tx.put(replies, { session, round, thread });
       settle(tx, await from(tx, session, round), causes);
     },
+    /**
+     * Exo answered `cause`, whose own turn is over, in `round`, in the transaction that keeps it: all words kept for it are done with, and those of this
+     * round for each of `beside`, the acts its report goes back to. As in an act's own turn a change is an answer only to words that came before it.
+     */
+    landed: async (tx: Tx, session: SessionId, round: number, cause: CauseId, beside: readonly CauseId[], how: "drew" | "said"): Promise<void> => {
+      const its = await from(tx, session, 0);
+      const now = its.filter((row) => row.round >= round);
+      if (how === "said" || now.some((row) => !row.answered && row.causes.some((one) => beside.includes(one)))) for (const thread of beside) tx.put(replies, { session, round, thread });
+      settle(tx, its.filter((row) => row.round < round), [cause]);
+      settle(tx, now, beside);
+    },
     /** Those of these acts that Exo has not answered in a comment in `round`. */
     unanswered: async (tx: Tx, session: SessionId, round: number, causes: readonly CauseId[], actOf: ActOf): Promise<CauseId[]> =>
       (await Promise.all(causes.map(async (cause) => ((await isAnswered(tx, session, round, cause, (await actOf(cause))?.act)) ? [] : [cause])))).flat(),
@@ -117,7 +128,8 @@ export function turnsOf(self: Pick<StoreSelf, "table" | "queries">) {
         return "unasked";
       }
       const its = [
-        open.filter(({ cause, known }) => known?.changed !== true && !waiting.has(cause)),
+        // What it changed in a turn before this one is no answer to what a report brings now.
+        open.filter(({ cause, known }) => (known?.changed !== true || known.isOver === true) && !waiting.has(cause)),
         open.filter(({ cause }) => newest.includes(cause)),
         open.filter(({ isNew }) => isNew),
       ].find((some) => some.length > 0);
