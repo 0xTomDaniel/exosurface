@@ -25,7 +25,7 @@ export interface Press {
   readonly person: PersonId;
   /** Its id: pressed again under the same one, it gives the same session. */
   readonly act: string;
-  /** The model for when the session defaults name none; null leaves it to them. */
+  /** One the caller chose; null leaves it to the session defaults. */
   readonly model: ModelChoice | null;
 }
 

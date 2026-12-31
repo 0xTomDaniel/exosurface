@@ -1,22 +1,24 @@
-// What stands above a surface while no model is signed in: that one is needed, and the way to Pi Roam's own sign-in. That opens over
-// this page, so closing it, Back and a finished sign-in all leave the person here.
+// What stands above a surface while Exo has no model there. While none is signed in: that one is needed, and the way to Pi Roam's own
+// sign-in; then, while none is chosen, the question which (choose.tsx). The sign-in opens over this page, so closing it, Back and a finished sign-in all leave the person here.
 import { PI_WORKSPACE, type SessionId, ThingKindsView, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { ModelProvider } from "@earendil-works/pi-roam/v1/providers";
 import { AddThing, useHeld, useMessages, useWatch, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useState } from "react";
 import "../editor/button.css";
+import { Choose } from "./choose.tsx";
 import { messages } from "./messages.ts";
-import { useNoModel } from "./no-model.ts";
+import { useModelStep } from "./no-model.ts";
 import styles from "./sign-in.module.css";
 
 export function SignIn({ session }: { readonly session: SessionId }): ReactNode {
-  const isNeeded = useNoModel(session);
+  const step = useModelStep(session);
   /** Where the sign-in is made while its sheet is open: the Pi itself, so that it holds for every surface. */
   const [pi, setPi] = useState<WorkspaceId>();
   const close = () => { setPi(undefined); };
   return (
     <>
-      {isNeeded && <Needed signIn={setPi} />}
+      {step === "signIn" && <Needed signIn={setPi} />}
+      {step === "choose" && <Choose session={session} />}
       {/* Also once a model is there: the sheet ends by itself when its sign-in is done. */}
       {pi !== undefined && <AddThing kind={ModelProvider} onAdded={close} onClose={close} workspace={pi} />}
     </>

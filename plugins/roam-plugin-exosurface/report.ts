@@ -9,6 +9,7 @@ import type { ExoPlace } from "./exo-cursor.ts";
 import { type Failed, isFailed, isGivenUp, type Reported } from "./dispatch.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { endingAfter, type ServerCtx, type ServerHost } from "./server-host.ts";
+import { waitsForModel } from "./sign-in/ready.ts";
 import { StoreObject } from "./surface-store.ts";
 
 /** What a person reads of an act that failed: that Exo did not get to it, why, and what they can do. */
@@ -28,11 +29,12 @@ function stateOf({ begun, end }: Reported): Report["causes"][number]["state"] {
 }
 
 /** The report from the listed acts and the words that are not on the surface. */
-function reportOf(acts: readonly Reported[], left: readonly Ended[], paused: boolean, place: ExoPlace | undefined, own: AtWork): Report {
+function reportOf(acts: readonly Reported[], left: readonly Ended[], paused: boolean, waitsForModel: boolean, place: ExoPlace | undefined, own: AtWork): Report {
   const texts = new Map(left.flatMap(({ causes, text }) => causes.map((cause) => [cause, text] as const)));
   return {
     working: own.works || acts.some(isTaken),
     paused,
+    ...(waitsForModel && { waitsForModel }),
     ...(own.helpers.length > 0 && { helpers: [...own.helpers] }),
     at: place === undefined ? null : { ref: place.ref, doing: place.doing, since: at(place.at) },
     causes: acts.map((act) => {
@@ -81,8 +83,8 @@ export function serveReport(host: ServerHost): void {
       const paused = self.liveQuery(pauses.of, { session }, { first: 1 });
       const place = self.liveQuery(exoCursors.of, { session }, { first: 1 });
       const own = self.get(ExoAtWork, { session });
-      return { exo: self.derive([listed, left, paused, place, own.works, own.helpers], ([{ rows }, words, pause, cursor, works, helpers]) =>
-        reportOf(rows.filter((act) => !isGivenUp(act)), words.rows, pause.rows[0]?.paused === true, cursor.rows[0], { works, helpers })) };
+      return { exo: self.derive([listed, left, paused, place, own.works, own.helpers, waitsForModel(self, session)], ([{ rows }, words, pause, cursor, works, helpers, waits]) =>
+        reportOf(rows.filter((act) => !isGivenUp(act)), words.rows, pause.rows[0]?.paused === true, waits, cursor.rows[0], { works, helpers })) };
     },
     {
       admit: ({ session }, caller, self) =>

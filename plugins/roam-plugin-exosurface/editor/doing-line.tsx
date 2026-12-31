@@ -85,7 +85,7 @@ function saidOf({ kind, says, ref }: Activity, page: Page | undefined, t: Texts)
 }
 
 interface Now {
-  readonly exo: Pick<ExoOnSurface, "working" | "paused" | "causes" | "helpers">;
+  readonly exo: Pick<ExoOnSurface, "working" | "paused" | "waitsForModel" | "causes" | "helpers">;
   readonly activity: Activity | undefined;
   /** Its model has sent nothing for too long: `activity` is then what it did before that. */
   readonly isSilent: boolean;
@@ -155,7 +155,7 @@ export function DoingLine(now: Now) {
   // As the block said it when Exo came to it: it may be another, or gone, a moment later.
   const said = useMemo(() => activity && saidOf(activity, isDrawn ? on : undefined, t), [activity, on, isDrawn, t]);
   const words = useSteady(wordsOf(now, said, t));
-  const isAtIt = words !== undefined || isFinishing({ exo, shortens: activity?.kind === "shortens" });
+  const isAtIt = (words !== undefined && (exo.waitsForModel !== true || exo.working)) || isFinishing({ exo, shortens: activity?.kind === "shortens" });
   const [wasAtIt, setWasAtIt] = useState(isAtIt);
   if (isAtIt && !wasAtIt) setWasAtIt(true);
   return (

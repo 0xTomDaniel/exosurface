@@ -86,7 +86,7 @@
 }
 
 /* What stands above it takes the room of its words alone. */
-.surface:has(> [data-exo-sign-in]) {
+.surface:has(> [data-exo-sign-in], > [data-exo-choose]) {
   grid-template-rows: auto minmax(0, 1fr);
 }
 

@@ -4,10 +4,10 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { BACKGROUND_CONTEXT as context, type SessionId, sessionOf, until, withTicks } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, idOf, type SessionId, sessionOf, ThingsList, until, withTicks } from "@earendil-works/pi-roam/v1";
 import type { ModelId, ProviderId } from "@earendil-works/pi-roam/v1/providers";
 import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
-import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { owner, type PagePerson, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../../contract.ts";
 import { TOOLS } from "../../demo/estimate.ts";
@@ -88,6 +88,17 @@ export async function twoModels({ folder, aside, dataDir, isChosen = true }: { r
     answers, close, model, offers, surfaceAt, tom,
     /** Pi Roam as it runs now. */
     get server() { return server; },
+    /** Tom sets the model of his surface `session` itself, as its settings do. */
+    setOwn: async (session: SessionId, id: string) => {
+      await (await server.client(tom, context)).root(async (ctx) => {
+        const { list } = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
+        const [row] = (await until(list, ({ rows }) => rows.length > 0, ctx)).rows;
+        const thing = row && idOf(AgentKind, row);
+        const agent = thing && withTicks(await ctx.get(AgentKind.contract, { workspace: session, thing }), "configure");
+        assert.ok(agent);
+        await agent.setModel({ model: choice(id) }, ctx);
+      }, context);
+    },
     restart: async () => { server = await server.restart(context); },
     /** A surface of Tom's whose Exo uses the model `id`; null: it has none, as one made before there was any. */
     surfaceOn: async (id: string | null, thinking?: "low") => {

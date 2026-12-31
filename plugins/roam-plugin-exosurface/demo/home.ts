@@ -13,6 +13,7 @@ import { closing, limited, runDemo } from "./limits.ts";
 import { type ScriptedModel, scriptedModel } from "./scripted-model.ts";
 import { NARROW, WIDE } from "./surface-page.ts";
 import { placeAndSession, RoamWindow, setStartApp, type Shown, startRoam } from "../test/support/roam-window.ts";
+import { asksNothing, asksWhich, closeModels, openModels, pickModel, pickThinking, useIt } from "../test/support/choosing.ts";
 import { addModel, needed, notNeeded, openSignIn, signIn, signInClosed } from "../test/support/sign-in.ts";
 
 /** The longest all the steps take together. */
@@ -37,11 +38,12 @@ async function picture({ browser }: RoamWindow, name: string): Promise<void> {
   await browser.screenshot(join(PROOF, name));
   console.log(`  picture: ${join(PROOF, name)}`);
 }
-/** Pictures at both widths, in light and dark. */
-async function pictures(window: RoamWindow, name: string): Promise<void> {
+/** Pictures at both widths, in light and dark; `anew` is done at each width first. */
+async function pictures(window: RoamWindow, name: string, anew: () => Promise<void> = () => Promise.resolve()): Promise<void> {
   if (PROOF === undefined || PROOF === "") return;
   for (const [width, viewport] of [["1100", WIDE], ["390", NARROW]] as const) {
     await window.browser.size(viewport);
+    await anew();
     for (const colors of ["light", "dark"] as const) {
       await window.browser.colorScheme(colors);
       await picture(window, `roam-home-${name}-${width}-${colors}.png`);
@@ -54,7 +56,7 @@ async function pictures(window: RoamWindow, name: string): Promise<void> {
 /** What Exo answers the first request with, on the surface. */
 const HELLO = "Hello, I can answer now.";
 
-/** From a fresh Exo without a model to one that answers, on one page that is never loaded again (#833). */
+/** From a fresh Exo without a model over the sign-in and the choice of a model to one that answers, on one page that is never loaded again (#833, #836). */
 async function firstModel(server: TestServer, tom: PagePerson, window: RoamWindow, model: ScriptedModel): Promise<void> {
   const { session } = await window.surface();
   const { says, buttons } = await needed(window);
@@ -71,14 +73,31 @@ async function firstModel(server: TestServer, tom: PagePerson, window: RoamWindo
   await openSignIn(window);
   await signIn(window, model.baseUrl);
   await signInClosed(window);
-  await addModel(server, tom, "scripted");
+  for (const id of ["dear-model", "scripted"]) await addModel(server, tom, id);
   await notNeeded(window);
-  assert.equal(show("signed in, and there is a model: nothing of it stands, without a reload", await window.surface()).session, session, "the same surface");
-  await pictures(window, "with-model");
+  const asked = await asksWhich(window);
+  console.log(`signed in\n  Exo asks: ${asked.says}\n  button: ${String(asked.button)}`);
+  await pictures(window, "choose");
   await window.ask("Say hello.");
+  await window.browser.wait(`document.querySelector(".doing p")?.textContent === "Exo has your request"`);
+  assert.equal(model.requests.length, 0);
+  console.log("asked to say hello before the choice: Exo has the request, and no model was asked");
+  await openModels(window);
+  await pictures(window, "models", async () => {
+    await closeModels(window);
+    await openModels(window);
+    // It fades in: the picture is of the list, not of the fade.
+    await window.browser.wait(`document.getAnimations().every((one) => one.effect.getTiming().iterations === Infinity || one.playState !== "running")`);
+  });
+  await pickModel(window, "scripted");
+  await pickThinking(window, "low");
+  await pictures(window, "picked");
+  await useIt(window);
+  await asksNothing(window);
+  assert.equal(show("chosen: nothing of it stands, without a reload", await window.surface()).session, session, "the same surface");
   await window.browser.wait(`document.querySelector("[data-exo-surface]").innerText.includes(${JSON.stringify(HELLO)})`);
-  console.log(`asked to say hello\n  the model asked: ${String(model.requests[0]?.model)}\n  on the surface: ${HELLO}`);
-  await picture(window, "roam-home-answered.png");
+  console.log(`the request that waited is answered\n  the model asked: ${String(model.requests[0]?.model)}\n  on the surface: ${HELLO}`);
+  await pictures(window, "with-model");
 }
 
 async function play(server: TestServer, model: ScriptedModel): Promise<void> {

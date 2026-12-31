@@ -512,8 +512,8 @@ export async function setModel(server: TestServer, owner: PagePerson, baseUrl: s
   } } }));
   return chooseModel(server, owner, "scripted", "off");
 }
-/** The same for `model` of the one provider that the server's models.json has. */
-export async function chooseModel(server: TestServer, owner: PagePerson, model: string, thinking: Static<typeof ModelChoice>["thinking"]): Promise<ProviderId> {
+/** The same for `model` of the one provider that the server's models.json has; null: none is chosen any more. */
+export async function chooseModel(server: TestServer, owner: PagePerson, model: string | null, thinking: Static<typeof ModelChoice>["thinking"]): Promise<ProviderId> {
   const { pi } = await thingsStore(server.host, context);
   const client = await server.client(owner, context);
   return client.root(async (ctx) => {
@@ -527,7 +527,7 @@ export async function chooseModel(server: TestServer, owner: PagePerson, model: 
     const provider = await first(CompatibleKind);
     const defaults = withTicks(await ctx.get(SessionDefaultsKind.contract, { workspace: pi, thing: await first(SessionDefaultsKind) }), "edit");
     if (defaults === undefined) throw new Error(`${owner.name} may not set the session defaults`);
-    await defaults.setFields({ model: { provider, model: model as ModelId, thinking } }, ctx);
+    await defaults.setFields({ model: model === null ? null : { provider, model: model as ModelId, thinking } }, ctx);
     return provider;
   }, context);
 }

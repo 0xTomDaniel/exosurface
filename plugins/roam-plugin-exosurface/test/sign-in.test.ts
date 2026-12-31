@@ -5,6 +5,7 @@ import { after, afterEach, before, beforeEach, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, person, type TestServer } from "@earendil-works/pi-roam/v1/testing";
 import { type ScriptedModel, scriptedModel } from "../demo/scripted-model.ts";
+import { asksNothing, openModels, pickModel, useIt } from "./support/choosing.ts";
 import { RoamWindow, setModel, setStartApp, startRoam } from "./support/roam-window.ts";
 import { addModel, needed, notNeeded, openSignIn, signIn, signInClosed } from "./support/sign-in.ts";
 import { eventually } from "./rounds.ts";
@@ -49,7 +50,7 @@ void it("without a model the page says that one is needed, for this Exo alone an
   assert.deepEqual([window.browser.errors, server.errors], [[], []]);
 });
 
-void it("signed in from there, the person is on the same page, nothing of it stands once there is a model, and Exo answers", async () => {
+void it("signed in from there, the person is on the same page, nothing of it stands once there is a model, and Exo answers with the one they choose", async () => {
   const { window, session } = await homeOf(tom);
   await openSignIn(window);
   await signIn(window, model.baseUrl);
@@ -57,6 +58,10 @@ void it("signed in from there, the person is on the same page, nothing of it sta
   assert.equal((await window.surface()).session, session);
   await addModel(server, tom, "only");
   await notNeeded(window);
+  await openModels(window);
+  await pickModel(window, "only");
+  await useIt(window);
+  await asksNothing(window);
   const from = model.requests.length;
   await window.ask("Say hello.");
   await eventually("a request to the model", () => model.requests.length > from);

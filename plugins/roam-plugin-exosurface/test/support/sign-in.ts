@@ -45,6 +45,6 @@ export async function addModel(server: TestServer, who: PagePerson, id: string):
     const thing = row && idOf(CompatibleKind, row);
     const provider = thing && withTicks(await ctx.get(CompatibleKind.contract, { workspace: pi, thing }), "configure");
     if (provider === undefined) throw new Error(`${who.name} may not change the provider`);
-    await provider.setModel({ model: id as ModelId, definition: { id, contextWindow: 200_000, maxTokens: 8_000 } }, ctx);
+    await provider.setModel({ model: id as ModelId, definition: { id, reasoning: true, contextWindow: 200_000, maxTokens: 8_000 } }, ctx);
   }, context);
 }

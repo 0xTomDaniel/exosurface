@@ -9,7 +9,6 @@ import { allow, and, arr, contribute, deny, EpochMs, epochNow, eq, forbidden, id
 import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
-import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import { AgentKind } from "@earendil-works/pi-roam/v1/sessions";
 import { isYes, letIn, mayLive } from "../access.ts";
 import { ExoConversation } from "../contract.ts";
@@ -20,7 +19,7 @@ import { surfacesPlugin } from "../plugin.ts";
 import { endingAfter, type ServerCtx, type ServerHost } from "../server-host.ts";
 import { Changed, Failure, Line, SurfaceModel, Why } from "./contract.ts";
 
-/** A turn that went on. `task`: the request it ended at; `went`: whether it did, none while that is not known; `from`: empty when the surface had no model. */
+/** A turn that went on. `task`: the request it ended at; `went`: whether it did, none while that is not known. */
 const Went = obj({ do: lit("wentOn"), why: Why, round: int(), task: int(), from: str(), to: ModelChoice, went: opt(bool()) });
 type Went = Static<typeof Went>;
 
@@ -123,8 +122,7 @@ export function serveWayBack(host: ServerHost): void {
     }, ctx);
     const drop = (session: SessionId, { task }: Went, ctx: ServerCtx) => self.tx((tx) => { tx.delete(rows, { session, id: `model ${String(task)}` }); return Promise.resolve(); }, ctx);
     /** Settles the row `what` by how its request stands, from wherever it was left. A surface's model is chosen only for a turn that can go on now. */
-    const settle = async (session: SessionId, kept: Went, server: ServerCtx): Promise<boolean> => {
-      let what = kept;
+    const settle = async (session: SessionId, what: Went, server: ServerCtx): Promise<boolean> => {
       const conversation = await server.get(ExoConversation, { session });
       const { is } = await conversation.standing({ task: what.task }, server);
       if (is === "running" || is === "over") {
@@ -134,11 +132,7 @@ export function serveWayBack(host: ServerHost): void {
       }
       if (is === "failed") {
         const exo = await agentOf(session, server);
-        if (what.from === "" && exo.model !== null) {
-          // It had none when the row was kept, and somebody chose one since: that one stays.
-          what = { ...what, to: exo.model };
-          await put(session, what, false, server);
-        } else if (!isDeepStrictEqual(exo.model, what.to)) await exo.choose(what.to);
+        if (!isDeepStrictEqual(exo.model, what.to)) await exo.choose(what.to);
       }
       // `wentOn`: sent on by a server that stopped before it could say so here.
       const went = is === "wentOn" || (await conversation.wentOn({ task: what.task, model: what.to }, server)).went;
@@ -167,11 +161,8 @@ export function serveWayBack(host: ServerHost): void {
         if (why === "ended") return false;
         if (!(await isExos(await heldOf(session, server), session, server))) return false;
         const { model: own } = await agentOf(session, server);
-        if (own === null) {
-          const first = await firstFor(session, server);
-          return first !== null && go(session, { do: "wentOn", round, task, from: "", why: "changing", to: first }, server);
-        }
-        const wasSent = (reason: Why) => all.some((what) => what.round === round && what.why === reason && what.from !== "");
+        if (own === null) return false;
+        const wasSent = (reason: Why) => all.some((what) => what.round === round && what.why === reason);
         const step = { do: "wentOn", round, task, from: own.model } as const;
         if ((why === "none" || PASSING.some((one) => detail.includes(one))) && !wasSent("changing")) {
           await runtime.value.config.check(server);
@@ -257,7 +248,7 @@ export async function forgetLines(session: SessionId, ctx: ServerCtx): Promise<v
 }
 
 /** The model of the session's main conversation, and how to choose another for it. `ctx` is the server's. */
-async function agentOf(session: SessionId, ctx: ServerCtx) {
+export async function agentOf(session: SessionId, ctx: ServerCtx) {
   const { list } = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
   const [row] = (await until(list, ({ rows }) => rows.length > 0, ctx)).rows;
   const thing = row && idOf(AgentKind, row);
@@ -271,6 +262,8 @@ async function agentOf(session: SessionId, ctx: ServerCtx) {
   return {
     model,
     choose: async (to: ModelChoice) => { if (main !== null) await agent.setModel({ conversation: main, model: to }, ctx); },
+    /** Calls `wake` when what says its model changes. */
+    changes: async (wake: () => Promise<void>) => { for (const one of [settings, agent.model, agent.main]) (await one.watch(ctx)).start(wake); },
     /** Ends once its model is another than `id`. */
     leaves: async (id: string) => { await until(settings, (now) => { const one = chosen(now); return one != null && one.model !== id; }, ctx); },
   };
@@ -282,21 +275,10 @@ async function instead(session: SessionId, own: ModelChoice, ctx: ServerCtx): Pr
   return start !== null && !isSame(start, own) && (await isOffered(session, start, ctx)) ? start : own;
 }
 
-async function isOffered(session: SessionId, { provider, model }: ModelChoice, ctx: ServerCtx): Promise<boolean> {
+export async function isOffered(session: SessionId, { provider, model }: ModelChoice, ctx: ServerCtx): Promise<boolean> {
   const models = await ctx.get(SessionModels, { workspace: session as string as WorkspaceId, agents: "own" });
   await until(models.complete, (complete) => complete, ctx);
   return (await models.list?.({}, ctx))?.some((row) => row.provider === provider && row.models.some((one) => one.model === model)) === true;
-}
-
-/** The model of a surface that has none, as Pi Roam gives a new session one: the default there, else `firstOffered`, which it has for pages alone. */
-async function firstFor(session: SessionId, ctx: ServerCtx): Promise<ModelChoice | null> {
-  const { model: chosen } = await nearestDefaults(session as string as WorkspaceId, ctx);
-  if (chosen !== null) return (await isOffered(session, chosen, ctx)) ? chosen : null;
-  const models = await ctx.get(SessionModels, { workspace: session as string as WorkspaceId, agents: "own" });
-  await until(models.complete, (complete) => complete, ctx);
-  const nearest = (await models.list?.({}, ctx))?.findLast((row) => row.models.length > 0);
-  const [model] = nearest?.models ?? [];
-  return nearest === undefined || model === undefined ? null : { provider: nearest.provider, model: model.model, thinking: "medium" };
 }
 
 /** The line that says what the surface stays on. */

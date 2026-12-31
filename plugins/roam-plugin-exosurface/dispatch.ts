@@ -48,6 +48,7 @@ import type { CauseId, CauseState } from "./editor/exo-on-surface.ts";
 import { firstWords } from "./naming/first-words.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerHost } from "./server-host.ts";
+import { hasModel } from "./sign-in/ready.ts";
 
 const members = {
   session: SessionId,
@@ -174,7 +175,8 @@ const Right = surfacesPlugin.local("right", {
 /** What the rows' way to Pi Roam needs of the server facet, once, beside the store that keeps them. */
 export function serveDispatch(host: ServerHost): void {
   host.serve(Right, ({ session, person }, self) => ({
-    given: mayLive(self, session, { kind: "person", person, name: "" }, "edit"), // Who it is, is the id alone.
+    // Who it is, is the id alone. A yes comes only once Exo has a model to ask there: until then the act waits.
+    given: self.derive([mayLive(self, session, { kind: "person", person, name: "" }, "edit"), hasModel(self, session)], ([given, isReady]) => (given === "yes" && !isReady ? "no answer" : given)),
   }));
 }
 

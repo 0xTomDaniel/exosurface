@@ -79,15 +79,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:43620/
 
 ## 5. Sign in to a model
 
-**You:** go to Pi Roam's Home. Under **Pick a model provider** choose yours, or **All model providers** for the rest, and sign in the way it offers, until it says **Connected**. For a server with its own address, take **Compatible endpoint** there, give its address, its API and its key, and then add its model in that provider's settings, by **Add model**.
-
-Then see which models that gives, and choose one:
-
-```sh
-scripts/exo-setup model
-scripts/exo-setup set MODEL=ONE-FROM-THE-LIST THINKING=low
-scripts/exo-setup model
-```
+**You:** on Exo's Home, press **Sign in to a model**, choose your provider and sign in the way it offers. For a server with its own address, take **Compatible endpoint**, give its address, its API and its key, and then add its model in that provider's settings, by **Add model**. Then choose under **Choose a model for Exo** and press **Use this model**. Until then Exo asks no model.
 
 **It worked when** you press Exo's circle, ask for something that only your notes say, and the answer comes on the page. On Linux, or with `HANDS=no`, name the note in your question, by its path in your Exocortex, such as `notes/garden.md`: Exo can't look for it there.
 
