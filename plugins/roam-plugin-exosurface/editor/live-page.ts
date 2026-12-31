@@ -20,7 +20,7 @@ import { openSeveral } from "./keeping-several.ts";
 import { letterAt, openMarkedLines } from "./marked-lines.ts";
 import { besideMarks, withoutMarks } from "./word-marks.ts";
 import { openHandles } from "./moving-handles.ts";
-import { toldOf } from "./moving-items.ts";
+import { deleteSeveral, toldOf } from "./moving-items.ts";
 import { headsOf } from "./moving.ts";
 import { type Marker, markerBehind, markerIn, markerTyped, openPriorityTags, typedPriority } from "./priority.ts";
 import { suggestibleSaid as valueSaid, type SurfaceBlock } from "./surface-page.ts";
@@ -190,6 +190,18 @@ const isRoom = (one: Element): boolean => {
   if (!around?.firstElementChild?.matches(".b")) return false;
   do around = around.parentElement; while (around instanceof HTMLElement && around.style.display === "contents");
   return around?.matches(".held") === true;
+};
+/** Whether a press there is on empty space, from which a drag selects blocks: beside or between the lines, or around them all, and on no words and no scroll bar. */
+const isEmptyAt = (box: HTMLElement, { target, clientX: x, clientY: y }: MouseEvent): boolean => {
+  if (!(target instanceof HTMLElement)) return false;
+  if (box.contains(target) && (target.closest(".txt") || !isRoom(target))) return false;
+  // Words that are no line's, as what Exo did, are the browser's to select; the dot of a bullet is none.
+  if ([...target.childNodes].some((one) => one instanceof Text && one.data.trim() !== "") && !target.matches(".dotb")) return false;
+  if (!box.contains(target) && !target.contains(box)) return false;
+  const whole = target === document.body || target === document.documentElement;
+  const { left, top } = whole ? { left: 0, top: 0 } : target.getBoundingClientRect();
+  const { clientLeft, clientTop, clientWidth, clientHeight } = whole ? document.documentElement : target;
+  return getComputedStyle(target).display === "inline" || (x < left + clientLeft + clientWidth && y < top + clientTop + clientHeight);
 };
 /** What an open text says and what the server tells of the change come one after the other, by no more than this. */
 const TOGETHER_MS = 50;
@@ -857,11 +869,22 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     act: (edits, caret, at) => { byHandle(edits, [], caret, at); },
     move: (refs, edits, caret) => { byHandle(edits, headsOf(shown, refs), caret); },
   };
-  const several = openSeveral({ box, frames: drawing.frames, blocks: () => shown, mayChange: () => mayType, offered: (chosen) => {
+  const several = openSeveral({ box, scroller, frames: drawing.frames, blocks: () => shown, mayChange: () => mayType, offered: (chosen) => {
     // Nothing is offered for what cannot be seen.
     folds.open(chosen.map(({ ref }) => ref));
     return itemsOfSeveral(chosen, menuPage);
   }, signal: life.signal });
+  // What is selected goes with one key while nobody types, by the rule of its menu.
+  document.addEventListener("keydown", whileSeen(() => box, (event: KeyboardEvent) => {
+    const { target, key } = event;
+    if (!["Delete", "Backspace"].includes(key) || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.isComposing || event.defaultPrevented) return;
+    if (!(target instanceof Element) || !(box.contains(target) || target.contains(box)) || isField(document.activeElement)) return;
+    const refs = new Set(several.chosen());
+    if (refs.size === 0) return;
+    event.preventDefault();
+    several.end();
+    for (const item of deleteSeveral(shown.filter(({ ref }) => refs.has(ref)), menuPage)) if ("run" in item) item.run();
+  }), { signal: life.signal });
   const handles = openHandles({ box, scroller, frames: drawing.frames, chosen: () => several.chosen(), mayChange: () => mayType, signal: life.signal, ...menuPage });
   /** Does what the rules (writing.ts) say of a key, a pick or a paste; false: nothing. */
   const press = (what: Act, selection: Selection): boolean => {
@@ -1113,6 +1136,10 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     inWords = event.target instanceof Element && box.contains(event.target) && event.target.closest(".txt") !== null;
     beside = lineBeside(event);
   }, { capture: true, signal: life.signal });
+  // A drag from there selects blocks; a finger's scrolls, and a pen's is as it was.
+  around.addEventListener("pointerdown", whileSeen(() => box, (event: PointerEvent) => {
+    if (event.pointerType === "mouse" && event.button === 0 && !event.ctrlKey && isEmptyAt(box, event)) several.drag(event);
+  }), { capture: true, signal: life.signal });
   /** A press on the empty part of the page and around it: below the last line it is there to write on, on a blank surface anywhere. */
   around.addEventListener("click", whileSeen(() => box, (event: MouseEvent) => {
     if (!(event.target instanceof Node) || !mayType || !known || inWords) return;
