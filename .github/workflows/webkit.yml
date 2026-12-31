@@ -1,0 +1,74 @@
+# Tries the page in WebKit, the engine of Safari, on every pull request, and says in the run's summary case by case what held
+# there (#787). It tells and does not block: whatever happens in it is a warning and a line in the summary, and the job is green.
+# So it is no job of ci.yml, whose verdict needs every job there. What is tried stands in
+# plugins/roam-plugin-exosurface/demo/in-webkit.ts, not here.
+# Playwright and the WebKit that belongs to that version are fetched here alone, never by `just setup`.
+name: webkit
+
+on:
+  pull_request:
+  push: # TEMPORARY (#787)
+    branches: [gh787]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOMAXPROCS: 2
+  NODE_OPTIONS: --max-old-space-size=1536
+  # The version of both: a WebKit is built for one version of Playwright, and for one Ubuntu.
+  PLAYWRIGHT: 1.64.1
+
+jobs:
+  webkit:
+    name: webkit (tells, does not block) ${{ matrix.try }}
+    strategy: # TEMPORARY (#787)
+      fail-fast: false
+      matrix:
+        try: [as it is, a case broken, no WebKit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        continue-on-error: true
+        timeout-minutes: 12
+      - name: Playwright and its WebKit, on this runner alone
+        continue-on-error: true
+        timeout-minutes: 12
+        run: |
+          echo "WEBKIT_DRIVER=$RUNNER_TEMP/webkit" >> "$GITHUB_ENV"
+          npm install --prefix "$RUNNER_TEMP/webkit" --no-save --ignore-scripts --no-audit --no-fund "playwright-core@$PLAYWRIGHT"
+          [[ "${{ matrix.try }}" == "no WebKit" ]] || node "$RUNNER_TEMP/webkit/node_modules/playwright-core/cli.js" install --with-deps webkit
+      - name: a case broken on purpose # TEMPORARY (#787)
+        if: matrix.try == 'a case broken'
+        run: sed -i 's/const LEFT = \["Pack bags", "Go"\]/const LEFT = ["Pack bags", "Planted"]/' plugins/roam-plugin-exosurface/test/drag-over.test.ts
+      - name: what holds in WebKit
+        id: tried
+        continue-on-error: true
+        timeout-minutes: 36
+        env:
+          QC_SCREENSHOTS: ${{ runner.temp }}/pictures
+          PI_ROAM_SHOTS: ${{ runner.temp }}/pictures
+        run: |
+          mkdir -p "$QC_SCREENSHOTS"
+          node plugins/roam-plugin-exosurface/demo/in-webkit.ts
+      # The step before tells also of a WebKit that did not start. This is for when it could not tell anything itself.
+      - name: said when nothing could be tried
+        if: always() && steps.tried.outcome != 'success'
+        run: |
+          echo '::warning title=WebKit::Not tried to the end in WebKit, so nothing more is known to hold there: see the log of this job'
+          printf '## Not tried to the end in WebKit\n\nThe job broke off, see its log. What no table here calls held is not known to hold.\n' >> "$GITHUB_STEP_SUMMARY"
+      - name: the pictures the demo took in WebKit
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: webkit-pictures ${{ matrix.try }}
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
+          retention-days: 14

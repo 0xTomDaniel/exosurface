@@ -190,4 +190,12 @@ From the repository root, after `just setup`:
 
 All take the Chromium that `CHROMIUM_BIN` names, else Playwright's headless shell (`PLAYWRIGHT_BROWSERS_PATH`, or its usual folder). `demo/watched-chromium` starts it, so that a run that is killed leaves no Chromium and no profile behind.
 
+### In WebKit
+
+WebKit is the engine of Safari. On every pull request `.github/workflows/webkit.yml` runs the same tests and demos in it and says in the run's summary, case by case, `held`, `not held` or `not tried` with the reason. It blocks nothing. It is WebKit built for Linux, not Safari on a Mac or an iPhone.
+
+- What is tried: `TESTS` and `DEMOS` in `demo/in-webkit.ts`. More cases in a file named there come along by themselves.
+- `demo/webkit.ts` stands in Chromium's place (`CHROMIUM_BIN`): it answers Pi Roam's browser driver as a Chromium would and does what is asked in Playwright's WebKit, so no case is written twice. A call it was not taught it refuses with the reason, and the case is then `not tried`: a finger that drags, a phone's page, counted work, a letter by an input method. Teach it one in `pageWays`.
+- The version of both is `PLAYWRIGHT` in the workflow. They are fetched there alone. Where they are installed, `WEBKIT_DRIVER=FOLDER node demo/in-webkit.ts [TEST FILE...]` does the same; FOLDER holds `node_modules/playwright-core`.
+
 A new demo's launcher starts its command through `demo/in-own-root`, which lets Pi Roam's server start in the QC sandbox too.

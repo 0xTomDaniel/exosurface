@@ -100,7 +100,7 @@ void it("acceptance-drag-blocks: from between two blocks, from below the last on
   noErrors();
 });
 
-void it("acceptance-drag-blocks: a drag that begins on a handle, a button, a link, a field, a comment, a drawing or words, and a finger's, selects no blocks by this", { skip }, async (t) => {
+void it("acceptance-drag-blocks: a drag that begins on a handle, a button, a link, a field, a comment, a drawing or words selects no blocks by this", { skip }, async (t) => {
   const { ann, hers, hand, mouse, noErrors } = await open(t, [
     line("a", "Pack bags"), line("b", "See [the train](https://example.com/train) now"), line("c", "Lock the door"),
     insert("tick", { type: "input", text: true, value: { holds: "check", value: false } }, { "": "Tick" }),
@@ -148,6 +148,15 @@ void it("acceptance-drag-blocks: a drag that begins on a handle, a button, a lin
   assert.equal(await ann.browser.evaluate(`${REACH} === null && document.querySelector(".chosen") === null`), true, "a handle");
   await ann.press("Escape");
   await hand.letGo();
+  // Last: the browser drags a link itself, and the page hears no more of the mouse.
+  await mouse.presses(await hand.middle(`document.querySelector('.b[data-id="b"] a')`));
+  await mouse.goes(last);
+  assert.equal(await ann.browser.evaluate(`${REACH} === null && document.querySelector(".chosen") === null`), true, "a link");
+  noErrors();
+});
+
+void it("acceptance-drag-blocks: a finger's drag from beside a line selects no blocks by this, and the same drag with the mouse does", { skip }, async (t) => {
+  const { ann, hers, mouse, noErrors } = await open(t, FIVE);
   // Behind the lines: before them a handle is too near for a finger to miss.
   const beside = await mouse.beside("a", "right");
   const from = { ...beside, x: beside.x + 40 };
@@ -157,10 +166,6 @@ void it("acceptance-drag-blocks: a drag that begins on a handle, a button, a lin
   // The same drag with the mouse does.
   await mouse.selects(["a", "b"]);
   await hers.chosen(["a", "b"]);
-  // Last: the browser drags a link itself, and the page hears no more of the mouse.
-  await mouse.presses(await hand.middle(`document.querySelector('.b[data-id="b"] a')`));
-  await mouse.goes(last);
-  assert.equal(await ann.browser.evaluate(`${REACH} === null && document.querySelector(".chosen") === null`), true, "a link");
   noErrors();
 });
 
@@ -341,12 +346,22 @@ void it("block-range-drag: while it goes on, lines that someone else adds, remov
   await hers.chosen(["new", "c", "d"]);
   await mouse.goes(await mouse.beside("c"));
   await hers.chosen(["new", "c"]);
+  // They stand as a, new, c, d, e: the last one goes between the two, and then the pointer is at it.
+  assert.ok((await ann.exo.act({ do: "move", ref: "e", parent: null, before: "c" })).ok);
+  await hers.chosen(["new", "e"]);
+  await mouse.goes(await mouse.beside("c"));
+  await hers.chosen(["new", "e", "c"]);
+  // And out of it again: the pointer is where the line below stands now.
+  assert.ok((await ann.exo.act({ do: "move", ref: "e", parent: null, before: null })).ok);
+  await hers.chosen(["new", "c", "d"]);
+  await mouse.goes(await mouse.beside("c"));
+  await hers.chosen(["new", "c"]);
   await mouse.letGo();
   await hers.chosen(["new", "c"]);
   noErrors();
 });
 
-void it("block-range-drag: the page scrolls at its edge and selects on; Escape before letting go ends all of it; a button that came up unheard lets go", { skip }, async (t) => {
+void it("block-range-drag: the page scrolls at its edge and selects on; Escape before letting go ends all of it", { skip }, async (t) => {
   const { ann, hers, mouse, noErrors } = await open(t, Array.from({ length: 60 }, (_, n) => line(`l${String(n)}`, `Line ${String(n)}`)));
   await mouse.over(["l3", "l5"]);
   const { x } = await mouse.beside("l5");
@@ -360,15 +375,19 @@ void it("block-range-drag: the page scrolls at its edge and selects on; Escape b
   await hers.chosen([]);
   await mouse.letGo();
   assert.equal(await ann.browser.evaluate(`document.activeElement.matches(".txt")`), false);
-  await ann.browser.evaluate(`document.querySelector('[data-id="l0"]').scrollIntoView({ block: "center" })`);
-  await mouse.over(["l3", "l5"]);
-  await handleOn(ann.browser).mouse("mouseMoved", await mouse.beside("l8"), 0);
-  await hers.chosen(["l3", "l4", "l5"]);
+  noErrors();
+});
+
+void it("block-range-drag: a button that came up unheard lets go, and a line can be typed in after it", { skip }, async (t) => {
+  const { ann, hers, hand, mouse, noErrors } = await open(t, FIVE);
+  await mouse.over(["b", "c"]);
+  await hand.mouse("mouseMoved", await mouse.beside("e"), 0);
+  await hers.chosen(["b", "c"]);
   assert.equal(await ann.browser.evaluate(`${REACH} === null`), true);
   await mouse.letGo();
-  await ann.click(ann.part("l1", ".txt"));
+  await ann.click(ann.part("a", ".txt"));
   await ann.typeEach("!");
-  await ann.wait(`document.querySelector('[data-id="l1"] .txt').textContent.includes("!")`);
+  await ann.wait(`document.querySelector('[data-id="a"] .txt').textContent.includes("!")`);
   await hers.chosen([]);
   noErrors();
 });
