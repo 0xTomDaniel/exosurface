@@ -61,10 +61,12 @@ scripts/exo-setup exocortex
 
 An Exocortex is yours and private. Nothing of it belongs in this repository.
 
+**It worked when** both end without an error and your Exocortex folder holds an `AGENTS.md`.
+
 ### Your own, or somebody else's
 
 - **Your own Exocortex at a git address** is `EXOCORTEX_FROM`. All of it comes, with its history, and it stays the same Exocortex.
-- **Somebody else's, as a source to begin from,** is `BEGIN_FROM`. You get a new Exocortex, and only what the source's list, `new-owner.txt`, names for a new owner: instructions, skills, first notes. The rest of the source is not copied into it, nor its history, and the command says what stayed behind. `NAME` and `TIMEZONE` are not filled in: **You:** do that in the files that came.
+- **Somebody else's, as a source to begin from,** is `BEGIN_FROM`. You get a new Exocortex, and only what the source's list, [`new-owner.txt`](#offer-a-source), names for a new owner: instructions, skills, first notes. The rest of the source is not copied into it, nor its history, and the command says what stayed behind. `NAME` and `TIMEZONE` are not filled in: **You:** do that in the files that came.
 
 Give one of the two, not both. Git asks for your own sign-in if the address needs one.
 
@@ -76,17 +78,6 @@ scripts/exo-setup exocortex
 **Take a source only from someone you trust.** Skills are instructions that Exo follows, and with `HANDS=yes` it may run what is in them. Read them before you start. A list with a path or a link that leads out of the source, or a skill from elsewhere whose checksum does not fit, is refused, and no Exocortex is made.
 
 `check` names the skills on your disk and the commands they need that are missing; you install those yourself. That is no proof that a talk uses a skill: ask Exo to use one by its name.
-
-The list is plain text, for whoever offers a source. One entry on a line, and `#` begins a comment:
-
-| Line | What the new owner gets |
-| --- | --- |
-| `file PATH` | that file of the list's own folder, at the same place |
-| `skill PATH` | that skill's folder, its path from the source's top, in `.agents/skills/` |
-| `git NAME ADDRESS COMMIT SHA256 [PATH]` | a skill from another repository at that full commit, or the folder `PATH` in it, as `.agents/skills/NAME`. The checksum is of `git -c core.autocrlf=false -c tar.umask=0002 archive --format=tar COMMIT` |
-| `need COMMAND [LEAST-VERSION]` | nothing: `check` looks for that command, and with a version runs `COMMAND --version` |
-
-**It worked when** both end without an error and your Exocortex folder holds an `AGENTS.md`.
 
 ## 4. Start
 
@@ -178,6 +169,17 @@ rm -r ~/exosurface-app
 ```
 
 On a Mac, also delete Exo's files in `~/Library/LaunchAgents`: `grep -l exosurface-app ~/Library/LaunchAgents/*.plist` names them.
+
+## Offer a source
+
+For whoever offers one: `new-owner.txt` says what a new owner gets, and stands in one folder of the source, which they name as `BEGIN_FOLDER`. It is plain text. One entry on a line, and `#` begins a comment:
+
+| Line | What the new owner gets |
+| --- | --- |
+| `file PATH` | that file of the list's own folder, at the same place |
+| `skill PATH` | that skill's folder, its path from the source's top, in `.agents/skills/` |
+| `git NAME ADDRESS COMMIT SHA256 [PATH]` | a skill from another repository at that full commit, or the folder `PATH` in it, as `.agents/skills/NAME`. The checksum is of `git -c core.autocrlf=false -c tar.umask=0002 archive --format=tar COMMIT` |
+| `need COMMAND [LEAST-VERSION]` | nothing: `check` looks for that command, and with a version runs `COMMAND --version` |
 
 ## What was not tried
 

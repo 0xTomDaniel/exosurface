@@ -349,9 +349,9 @@ closed() { # FOLDER   it holds files, folders and links alone, no .git, and no l
 put() { # FROM TO   TO in the new Exocortex, once
   [[ ! -e $NEW/$2 && ! -L $NEW/$2 ]] || bad "$2 is there from an earlier line"
   mkdir -p "$NEW/$(dirname "$2")" && cp -R "$1" "$NEW/$2" || bad "$2 could not be written"; echo "         came over: $2"; }
-pin() { # ADDRESS COMMIT SHA256   the files of that commit, into $WORK/pin
-  local g=(git "--git-dir=$WORK/pin.git"); rm -rf "$WORK/pin" "$WORK/pin.git"; mkdir "$WORK/pin"; git init -q --bare "$WORK/pin.git"
-  "${g[@]}" fetch -q --depth 1 -- "$1" "$2" 2>/dev/null || "${g[@]}" fetch -q -- "$1" '+refs/*:refs/pin/*' || bad "git could not fetch it"
+pin() { # ADDRESS COMMIT SHA256   the files of that commit, into $WORK/pin; all by own_git, so that one git reads what it wrote
+  local g=(own_git "--git-dir=$WORK/pin.git"); rm -rf "$WORK/pin" "$WORK/pin.git"; mkdir "$WORK/pin"; own_git init -q --bare "$WORK/pin.git"
+  "${g[@]}" fetch -q --depth 1 -- "$1" "$2" 2>/dev/null || "${g[@]}" fetch -q -- "$1" '+refs/*:refs/pin/*' || { own_git_help "$1"; bad "git could not fetch it"; }
   "${g[@]}" cat-file -e "$2^{commit}" 2>/dev/null || bad "that commit is not at its address"
   "${g[@]}" -c core.autocrlf=false -c tar.umask=0002 archive --format=tar "$2" > "$WORK/pin.tar" || bad "git could not read that commit"
   [[ $(sum_of "$WORK/pin.tar") == "$3" ]] || bad "what came has another checksum than the list says"
@@ -366,7 +366,6 @@ stayed() ( # what of the source did not come: its top by name, the rest by numbe
   done
   ((rest == 0)) || names+=", and $rest more file$( ((rest == 1)) || echo s) beside what came"
   echo "         stayed in the source: ${names:+${names#, }, }${names:+and }its history" )
-get_source() { git clone -q --depth 1 -c core.autocrlf=false -- "$1" "$2"; } # ADDRESS FOLDER
 begin() {
   local near=$EXOCORTEX at='' folder list l kind a b c d e more from needs='' came=''
   while [[ ! -d $near ]]; do near=${near%/*}; near=${near:-/}; done; near=$(cd "$near" && pwd -P)
@@ -374,8 +373,8 @@ begin() {
   elif [[ $BEGIN_FROM == /* ]]; then stop_ "there is no folder $BEGIN_FROM"; fi
   trap '[[ -z $WORK ]] || rm -rf "$WORK"' EXIT # whatever goes wrong, nothing is left
   WORK=$(mktemp -d "${near%/}/.exocortex-new-XXXXXX"); NEW=$WORK/new; mkdir "$NEW"
-  if [[ -z $TOP ]]; then get_source "$BEGIN_FROM" "$WORK/source" || stop_ "git could not clone the source. Nothing was made"; TOP=$WORK/source; fi
-  if [[ -e $TOP/.git ]]; then at=$(git -C "$TOP" rev-parse --verify -q HEAD 2>/dev/null) || at=''; fi
+  if [[ -z $TOP ]]; then own_clone "$BEGIN_FROM" "$WORK/source" || stop_ "no Exocortex yet, and nothing is left. Sign git in, then run this again"; TOP=$WORK/source; fi
+  if [[ -e $TOP/.git ]]; then at=$(own_git -C "$TOP" rev-parse --verify -q HEAD 2>/dev/null) || at=''; fi
   folder=$TOP; [[ -z $BEGIN_FOLDER ]] || folder=$(real_in "$TOP" "$BEGIN_FOLDER") || stop_ "the source has no folder $BEGIN_FOLDER. Nothing was made"
   folder=${folder#"$TOP"}; folder=${folder#/}; folder=${folder:+$folder/}
   l=$(real_in "$TOP" "${folder}new-owner.txt") && [[ -f $l ]] || stop_ "the source has no new-owner.txt in ${BEGIN_FOLDER:-its top folder}, the list of what a new owner gets. Its folder: set BEGIN_FOLDER=FOLDER. Nothing was made"

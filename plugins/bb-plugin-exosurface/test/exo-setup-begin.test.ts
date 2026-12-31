@@ -112,3 +112,18 @@ void test('exo-setup check: names the skills on disk and the commands they lack,
   assert.match(out, /no-such-command-here/u);
   assert.doesNotMatch(out, /\bsh\b.*(not there|missing)/u);
 });
+
+void test("exo-setup exocortex: the source and a pinned skill are both fetched with the git set-up on the person's PATH", async (t) => {
+  const { home, source, write, pinned, files, ok } = await begin(t);
+  const bin = join(home, 'person');
+  mkdirSync(bin);
+  // Their sign-in, played: only this helper knows where an address of theirs leads. And a Mac by name, where the script shortens its own PATH.
+  writeFileSync(join(bin, 'git-remote-theirs'), '#!/bin/sh\nexec git remote-ext "$1" "git %s ${2#theirs://}"\n', { mode: 0o700 });
+  writeFileSync(join(bin, 'uname'), '#!/bin/sh\necho Darwin\n', { mode: 0o700 });
+  write(`file AGENTS.md\n${pinned.replace('file://', 'theirs://')}\n`);
+  git(source, 'commit', '-qam', 'theirs');
+  ok('set', `BEGIN_FROM=theirs://${source}`);
+  const { status, stdout, stderr } = spawnSync(script, ['exocortex'], { cwd: home, env: cleanEnv({ HOME: home, PATH: `${bin}:${process.env['PATH'] ?? ''}` }), encoding: 'utf8', timeout: 60_000 });
+  assert.equal(status, 0, stdout + stderr);
+  assert.deepEqual(files(), ['.agents/skills/weather/SKILL.md', '.agents/skills/weather/run.sh', 'AGENTS.md']);
+});
