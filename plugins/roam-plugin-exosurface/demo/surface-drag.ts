@@ -20,6 +20,8 @@ const LEFT = ["Pack bags", "Go"];
 const OUT = ["Pack bags", "Book  the keys", "Go"];
 const MOVED = ["Pack bags", "Go", "Book the train", "Lock the door", "Leave the keys"];
 const CHOSEN = ["train", "door", "keys"];
+/** Whether the page says that kept blocks stay. */
+const REFUSES = `document.querySelector(".exo-editor").innerText.includes("Kept blocks can't be removed. Choose “Stop keeping” first.")`;
 
 export async function drag(pictures: string): Promise<void> {
   const surface = await openSurface(LINES.map(([ref, words]) => insert(ref, plain, { "": words })), WIDE);
@@ -39,6 +41,17 @@ export async function drag(pictures: string): Promise<void> {
           await browser.colorScheme(colors);
           await browser.screenshot(join(pictures, `drag-${what}-${width}-${colors}.png`));
         }
+      };
+      /** The page says of this very act why nothing goes: it did not say so before, and is loaded anew after it, for what comes next. */
+      const refused = async (act: () => Promise<void>, what?: string) => {
+        assert.equal(await browser.evaluate(REFUSES), false);
+        await act();
+        await person.wait(REFUSES);
+        await both(ALL);
+        if (what !== undefined) await picture(what);
+        await browser.reload();
+        await person.wait(`${person.part("go", ".txt")}?.contentEditable === "plaintext-only"`);
+        await page.says("door", "kept");
       };
       const { revision } = await surface.exo.read();
       for (const refs of [["train", "keys"], ["keys", "train"]]) {
@@ -80,10 +93,7 @@ export async function drag(pictures: string): Promise<void> {
       await hand.choose(KEEP);
       await page.says("door", "kept");
       await mouse.selects(["train", "keys"]);
-      await person.press("Delete");
-      await person.shows("Kept blocks can't be removed. Choose “Stop keeping” first.");
-      await both(ALL);
-      await picture("refused");
+      await refused(() => person.press("Delete"), "refused");
       await hand.press("door");
       await hand.choose(STOP);
       await page.says("door", "");
@@ -174,15 +184,11 @@ export async function drag(pictures: string): Promise<void> {
       await hand.choose(KEEP);
       await page.says("door", "kept");
       const { revision: held } = await surface.exo.read();
-      for (const takesOut of [() => person.press("Delete"), words.cut, () => words.letter("x")]) {
+      for (const [takesOut, what] of [[() => person.press("Delete")], [words.cut], [() => words.letter("x"), "words-refused"]] as const) {
         await words.selects([["train", 5], ["keys", 5]]);
-        await takesOut();
-        await person.shows("Kept blocks can't be removed. Choose “Stop keeping” first.");
-        await both(ALL);
-        await person.press("Escape");
+        await refused(takesOut, what);
       }
       assert.equal((await surface.exo.read()).revision, held);
-      await picture("words-refused");
       await hand.press("door");
       await hand.choose(STOP);
       await page.says("door", "");
