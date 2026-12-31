@@ -62,6 +62,7 @@ void it("shared-page#acceptance-exo-takes-back: Exo's own remark no longer holds
     for (const one of [hers, his]) await one.waitFor("Resolve this thread");
     assert.deepEqual(await edits("second", "Sunday", "Tuesday", resolves(thread)), [{ thread }]);
     for (const one of [hers, his]) {
+      await one.wait(`document.querySelector(".exo-bar [role=status]").textContent === "Exo looked and changed the surface."`);
       await one.marked("museum", "");
       await one.waitFor("Reopen this thread");
       await one.reload();
@@ -164,4 +165,53 @@ void it("shared-page#acceptance-exo-resolve-refused: in a turn that nobody asked
   assert.match(answered?.refused ?? "", /a person has written in this thread/);
   const [none] = await edits("none", "Monday", "Sunday", resolves("no such thread"));
   assert.match(none?.refused ?? "", /no longer there/);
+
+  // A reply would open the thread, which is what was refused: Exo is not sent to one.
+  await comment("close it", "Settled, please close this.", { thread: "far" }, resolves("far"));
+  assert.deepEqual(await resolved(1), [["far", "exo"]]);
+  const [reopened] = await edits("reopen", "Sunday", "Friday", resolves("far", false));
+  assert.match(reopened?.refused ?? "", /a person has written in this thread.*Leave the thread as it is\.(?!.*reply)/s);
+  assert.deepEqual(await resolved(1), [["far", "exo"]]);
+});
+
+void it("rule: to resolve answers only an open comment in that very thread: after a request Exo's words outside the surface go back all the same, and of a look that only resolved or opened a thread nobody is told that Exo had nothing to add", async () => {
+  const exo = await exoInSteps();
+  try {
+    const surface = await exo.surface();
+    await surface.act("request", "first");
+    (await surface.step()).answer({ run: calls("comment", { ref: "tram", text: "Full by ten." }) });
+    const begun = await surface.step();
+    const thread = /"thread":"([^"]+)"/.exec(begun.words.at(-1) ?? "")?.[1] ?? "";
+    begun.answer(ends);
+    await surface.ended("first");
+
+    await surface.act("request", "second");
+    (await surface.step()).answer({ run: resolves(thread) });
+    (await surface.step()).answer({ say: "Ten minutes on foot." });
+    const back = await surface.step();
+    assert.match(back.words.at(-1) ?? "", /Not answered yet: .*"kind":"request"/);
+    back.answer({ say: "Ten minutes, as I said." });
+    assert.equal((await surface.ended("second"))["second"], "failed: undelivered");
+
+    for (const [cause, resolved] of [["opens", false], ["closes", true]] as const) {
+      await surface.act("look", cause);
+      (await surface.step()).answer({ run: resolves(thread, resolved) });
+      const next = await surface.step();
+      assert.doesNotMatch(next.words.at(-1) ?? "", /refused/);
+      next.answer(ends);
+      assert.equal((await surface.ended(cause))[cause], "done");
+    }
+    for (const ref of ["dinner", "tram"]) {
+      const told = await surface.document.responses({ ref }, context);
+      assert.ok(told.ok);
+      assert.deepEqual(told.responses.map((one) => one.cause), ref === "tram" ? ["first"] : [], "a thread resolved or opened is no response under a line");
+    }
+    // It is resolved already: that changes nothing.
+    await surface.act("look", "again");
+    (await surface.step()).answer({ run: resolves(thread) });
+    (await surface.step()).answer(ends);
+    assert.equal((await surface.ended("again"))["again"], "nothingToAdd");
+  } finally {
+    await exo.close();
+  }
 });

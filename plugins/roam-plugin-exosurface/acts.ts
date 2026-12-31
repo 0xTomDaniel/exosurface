@@ -547,14 +547,18 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           const told = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, { cursors, dispatches, threads, turns }, now) => {
             if (cause !== undefined) await dispatches.stillOn(tx, session, cause);
             const about = await threads.about(tx, session, thread);
-            const acts = (await Promise.all(causes.map(async (one) => (await dispatches.actOf(tx, session, one))?.act))).map((act, at) => ({ act, cause: causes[at] }));
+            // One told as failed may stand in the turn too: it asks for nothing any more.
+            const open = await dispatches.openOf(tx, session, causes);
             // Whether a person asked for just this is for Exo to read; here it is only known that someone said something in this turn.
-            const isAsked = acts.some(({ act }) => act?.kind === "comment" || act?.kind === "request");
-            if (about?.thread.messages.some(({ author }) => author.kind === "person") && !isAsked) throw invalid("args", NOT_ASKED);
+            const isAsked = open.some(({ kind }) => kind === "comment" || kind === "request");
+            if (about?.thread.messages.some(({ author }) => author.kind === "person") && !isAsked) throw invalid("args", resolved ? `${NOT_ASKED}; if something in it no longer holds, say so there with reply.` : `${NOT_ASKED}.`);
             const taken = await threads.take(tx, session, { do: resolved ? "resolve" : "reopen", id, at: Date.now(), author: { kind: "exo", session }, thread }, now);
             if (!taken.ok) throw invalid("args", `${taken.say} Nothing was changed.`);
             // What was asked in the thread itself is answered with this: a reply after it would open the thread again.
-            await turns.answered(tx, session, round, acts.flatMap(({ act, cause: one }) => (one !== undefined && act !== undefined && (act.kind === "comment" ? act.thread === thread : one === cause) ? [one] : [])));
+            if (resolved) await turns.answered(tx, session, round, open.flatMap((act) => (act.kind === "comment" && act.thread === thread ? [act.cause] : [])));
+            // For any other act it is something Exo did, and no answer: words it ends with still go back to it.
+            const its = open.find((act) => act.cause === cause);
+            if (its !== undefined && its.kind !== "comment" && about?.thread.resolved !== resolved) dispatches.drew(tx, session, its.cause);
             if (about) cursors.put(tx, session, await now.standsAt(about.thread.block), "writing");
           });
           if (!told.ok) throw invalid("args", told.say);
@@ -584,8 +588,8 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
 }
 
 const madeFor = (cause: CauseId | undefined, round: number) => (cause === undefined ? undefined : { cause, round });
-/** Why Exo may not resolve or reopen a thread by itself. */
-const NOT_ASKED = "Nothing was changed: a person has written in this thread, and this turn has no comment or request of a person's. Leave the thread as it is; if something in it no longer holds, say so there with reply.";
+/** Why Exo may not resolve or reopen a thread by itself. A reply opens a thread, so only who would resolve it is told of one. */
+const NOT_ASKED = "Nothing was changed: a person has written in this thread, and this turn has no comment or request of a person's. Leave the thread as it is";
 /** The act Exo names, which must be of its round. */
 function actNamed(named: string, causes: readonly CauseId[]): CauseId {
   if (causes.includes(named)) return named;
