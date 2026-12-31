@@ -43,11 +43,11 @@ class Step {
   }
 }
 
-/** `beside`: folders of other plugins Exo has. */
-export async function exoInSteps(beside: readonly string[] = []) {
+/** `beside`: folders of other plugins Exo has; `facets` as `startServer` has them. */
+export async function exoInSteps(beside: readonly string[] = [], facets?: Readonly<Record<string, string>>) {
   const open: Step[] = [];
   const model = await scriptedModel((request) => new Promise<Answer>((answer) => { open.push(new Step(request, answer)); }));
-  let server = await startServer({ beside }).catch(async (error: unknown) => { await model.close(); throw error; });
+  let server = await startServer({ beside, ...(facets && { facets }) }).catch(async (error: unknown) => { await model.close(); throw error; });
   const ann = await personAt(server, "Ann");
   return {
     ann, model,
