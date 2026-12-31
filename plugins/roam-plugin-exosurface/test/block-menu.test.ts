@@ -241,13 +241,15 @@ for (const [where, y] of [["near the top", 120], ["in the middle", 200], ["at th
       /** Draws the list up with a finger, again and again, to its end. */
       const swipe = async (list: string) => {
         const one = `document.querySelector("${list}")`, isAtEnd = `${one}.scrollTop + ${one}.clientHeight >= ${one}.scrollHeight - 1`;
+        await browser.evaluate(`(() => { const list = ${one}; list.addEventListener("scroll", () => { window.listMoves = true; }); list.addEventListener("scrollend", () => { window.listMoves = false; }); window.listMoves = false; })()`);
         for (let draws = 0; draws < 12 && !(await browser.evaluate(isAtEnd)); draws++) {
           const { x, y: from } = await hers.middle(one);
           await browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: from + 30 }] });
           for (let by = 20; by >= -40; by -= 10) await browser.call("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: from + by }] });
           await browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
         }
-        await browser.wait(isAtEnd);
+        // A touch while the list still runs on only stops it: the browser makes no click of that.
+        await browser.wait(`${isAtEnd} && !window.listMoves`);
       };
 
       await bring(hers.handle("l16"));
