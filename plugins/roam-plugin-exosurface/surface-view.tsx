@@ -424,7 +424,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   return (
     <div className={versions.isLooking ? "exo-editor looks" : "exo-editor"}>
       {versions.look}
-      <ExoBar {...status} said={versions.said} note={note} asks={mayAsk ? askedOf(questions, exo, me?.kind === "person" ? me.person : undefined) : undefined} t={t} onPause={mayType ? pause : undefined}>
+      <ExoBar {...status} listens={listens} said={versions.said} note={note} asks={mayAsk ? askedOf(questions, exo, me?.kind === "person" ? me.person : undefined) : undefined} t={t} onPause={mayType ? pause : undefined}>
         {versions.undo}
         {newsSays !== undefined && <BarButton id="news" name={newsSays}><span ref={setNews} className="news" /></BarButton>}
         {presence.find}

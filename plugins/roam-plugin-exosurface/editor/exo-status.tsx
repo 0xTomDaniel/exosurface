@@ -12,6 +12,8 @@ interface Shown {
   readonly sending: boolean;
   /** Exo makes what it remembers shorter. */
   readonly shortens: boolean;
+  /** The reader changed something that Exo has yet to look at. */
+  readonly listens: boolean;
   readonly t: Say;
 }
 
@@ -29,10 +31,10 @@ export const helpersAtWork = ({ helpers = [] }: Pick<ExoOnSurface, "helpers">): 
 /** Paused, Exo still is at something, or will be: a helper's report comes back to it. The bar, the live line and the circle all go by this. */
 export const isFinishing = (now: Pick<Shown, "exo" | "shortens">): boolean => now.exo.paused && (isBusy(now) || helpersAtWork(now.exo) > 0);
 
-function lineOf({ exo, sending, shortens, t }: Shown): string {
+function lineOf({ exo, sending, shortens, listens, t }: Shown): string {
   if (exo.paused) return t(isFinishing({ exo, shortens }) ? "exoFinishes" : "exoPaused");
-  // What became of the look before says nothing of this one.
-  if (isLooking({ exo, sending })) return t("exoIdle");
+  // What became of the look before says nothing of this one, nor of the one to come.
+  if (listens || isLooking({ exo, sending })) return t("exoIdle");
   // What ended in one round ended at one moment.
   const newest = exo.causes.reduce((latest, { ended = "" }) => (ended > latest ? ended : latest), "");
   const last = exo.causes.filter(({ ended }) => ended !== undefined && ended === newest);

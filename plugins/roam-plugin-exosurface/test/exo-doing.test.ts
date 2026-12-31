@@ -581,3 +581,30 @@ void it("rule: what Exo does stands in the place of Listening at once, though th
     await trip.close();
   }
 });
+
+void it("rule: while Exo listens the bar says nothing of the look before", { skip }, async () => {
+  const trip = await presence({ ends: { say: "" } });
+  try {
+    const { ann } = trip;
+    const types = async (ref: string, words: string) => {
+      await ann.wait(`document.querySelector('.b[data-id="${ref}"] .txt').isContentEditable`);
+      await ann.browser.evaluate(`{ const words = document.querySelector('.b[data-id="${ref}"] .txt'); words.focus(); getSelection().selectAllChildren(words); getSelection().collapseToEnd(); }`);
+      await ann.type(words);
+    };
+    const barIs = (words: string) => ann.wait(`document.querySelector(".exo-bar [role=status]").textContent === ${JSON.stringify(words)}`);
+    await types("l1", " too");
+    await ann.browser.evaluate("document.activeElement.blur()");
+    trip.goOn("ends");
+    await barIs("Exo looked and had nothing to add.");
+    await types("l2", " and");
+    await lineIs(ann, "Listening", RESTS);
+    // Read at once: later the next look has begun.
+    assert.equal(await ann.browser.evaluate(`document.querySelector(".exo-bar [role=status]").textContent`), "Exo can edit here. A purple edge marks its changes.");
+    // Taken out again, there is nothing to listen to.
+    for (let n = 0; n < 4; n++) for (const type of ["keyDown", "keyUp"]) await ann.browser.call("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+    await barIs("Exo looked and had nothing to add.");
+    assert.deepEqual(trip.errors(), []);
+  } finally {
+    await trip.close();
+  }
+});
