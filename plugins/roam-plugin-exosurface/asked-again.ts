@@ -90,7 +90,7 @@ export function serveConversation(host: ServerHost, free: Held["free"]): void {
         askedAgain: async ({ cause, acts }, ctx) => {
           const conversation = await main(ctx);
           // Without a conversation nothing is in it, and whether the act itself can go is Pi Roam's to say.
-          if (conversation === undefined) return {};
+          if (conversation === undefined || acts.length === 0) return {};
           const edits = await editsOf(conversation, acts, ctx);
           if (edits.length > 0) await conversation.submit({ type: "write", requestId: `${ASKED_AGAIN_ENTRY}:${cause}`, entry: { kind: ASKED_AGAIN_ENTRY, edits } }, ctx);
           return {};

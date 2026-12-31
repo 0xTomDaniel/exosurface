@@ -2,13 +2,16 @@
 // its end, and what a person asks comes as ever. Real session workers on Pi Roam's offline test server; only the model is
 // scripted, one request at a time. What it received is what came.
 import assert from "node:assert/strict";
+import type { EventEmitter } from "node:events";
 import { after, before, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, withTicks } from "@earendil-works/pi-roam/v1";
 import { SurfaceActs } from "../contract.ts";
 import { mainOf } from "../demo/estimate.ts";
 import { follow, inWord } from "../demo/report-follower.ts";
+import { BEGAN, type BeganArrival, FOUND, type Held, SENDS, type Sent } from "./ending-server.ts";
 import { changes, ends, exoInSteps, reads } from "./exo-steps.ts";
+import { storedAct } from "./stored.ts";
 import { exoOf, opened, personAt } from "./support.ts";
 
 let exo: Awaited<ReturnType<typeof exoInSteps>>;
@@ -244,4 +247,80 @@ void it("a look that is in a turn already as the worker is asked for it, its beg
     (await surface.step()).answer(ends);
     assert.equal((await surface.ended("first", "look"))["look"], "done");
   }
+});
+
+/** What that server says, by name. */
+interface Says { readonly [BEGAN]: BeganArrival; readonly [FOUND]: Held; readonly [SENDS]: Sent }
+/** The same Exo on a server that lets the test hold what is on its way (ending-server.ts). */
+async function withHeld(work: (its: Awaited<ReturnType<typeof exoInSteps>>, hears: <What extends keyof Says>(what: What, heard: (said: Says[What]) => void) => void) => Promise<void>): Promise<void> {
+  const its = await exoInSteps([], { "server.ts": "./test/ending-server.ts" });
+  const said: EventEmitter = process;
+  const names = new Set<string>();
+  try {
+    await work(its, (what, heard) => { names.add(what); said.removeAllListeners(what).on(what, heard); });
+  } finally {
+    for (const name of names) said.removeAllListeners(name);
+    await its.close();
+  }
+}
+
+void it("a look that Exo is at, its begin not saved yet, goes on through Pause and Resume: its change stands and it ends once, as done, also when its begin is never saved", async () => {
+  await withHeld(async (its, hears) => {
+    for (const isSaved of [true, false]) {
+      const surface = await its.surface();
+      const { session } = surface;
+      await surface.act("request", "first");
+      const one = await surface.step();
+      await surface.act("look", "look");
+      const [begins, finds] = [Promise.withResolvers<undefined>(), Promise.withResolvers<undefined>()];
+      hears(BEGAN, ({ goOn, notKept }) => { void begins.promise.then(isSaved ? goOn : notKept); });
+      hears(FOUND, ({ goOn }) => { void finds.promise.then(goOn); });
+      one.answer(reads);
+      const two = await surface.step();
+      assert.deepEqual(two.acts, ["first", "look"]);
+      assert.deepEqual([await surface.pause(true), await surface.pause(false)], [OK, OK]);
+      assert.equal(storedAct(its.server.dataDir, session, "look")?.["begun"], 0, "the server does not know that Exo is at it");
+      two.answer(changes("tram", "one", "for the look", "look"));
+      const three = await surface.step();
+      assert.match(three.view, /tram for the look/, three.words.at(-1));
+      const from = surface.report.heard.length;
+      begins.resolve(undefined);
+      three.answer(ends);
+      assert.equal((await surface.ended("first", "look"))["look"], "done");
+      // What the worker found is told last of all: it changes nothing any more.
+      finds.resolve(undefined);
+      await sleep(1_000);
+      const ofLook = surface.report.heard.slice(from).flatMap(({ causes }) => causes.filter(({ cause }) => cause === "look").map(inWord));
+      assert.deepEqual(ofLook.slice(ofLook.indexOf("done")).filter((word) => word !== "done"), [], "it has one end");
+    }
+  });
+});
+
+void it("a look that is on its way to Pi Roam through Pause and Resume does not come once it lands, and one kept after it does", async () => {
+  await withHeld(async (its, hears) => {
+    const surface = await its.surface();
+    await surface.act("request", "first");
+    const one = await surface.step();
+    const sent = Promise.withResolvers<Sent>();
+    hears(SENDS, (act) => { if (act.cause === "before") sent.resolve(act); else act.goOn(); });
+    assert.deepEqual(await surface.sent("look", "before"), OK);
+    const { goOn, landed } = await sent.promise;
+    assert.deepEqual([await surface.pause(true), await surface.pause(false)], [OK, OK]);
+    // Long enough for a server that gave the send up to have the worker look for it, and find nothing.
+    await sleep(1_000);
+    goOn();
+    await landed;
+    await surface.act("look", "after");
+    const isListed = () => storedAct(its.server.dataDir, surface.session, "before")?.["listed"] !== 0;
+    const over = Date.now() + 10_000;
+    while (isListed()) {
+      assert.ok(Date.now() < over, "the worker says what became of it");
+      await sleep(20);
+    }
+    one.answer(reads);
+    const two = await surface.step();
+    assert.deepEqual(two.acts, ["first", "after"]);
+    two.answer(ends);
+    await surface.ended("first", "after");
+  });
 });
