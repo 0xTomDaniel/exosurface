@@ -44,7 +44,7 @@ export const KeptFromExo = surfacesPlugin.remote("kept-from-exo", {
   admission: obj({}),
   methods: {
     isKept: method(obj({}), bool()),
-    /** Whether `named`, a session Exo is about to rename, is a Home. */
+    /** Whether `named`, a session Exo is about to rename, is a Home on which this session's Exo has a role; of one it has none on it is told no. */
     isHome: method(obj({ named: str() }), bool()),
   },
 });
