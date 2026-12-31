@@ -63,6 +63,7 @@ case "$STEP" in
 esac
 
 # ---- names
+OWN_PATH=$PATH # the person's, for own_clone alone
 [[ -z $MAC ]] || export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 [[ ! -d ${PLACE%/*} ]] || PLACE=$(cd "${PLACE%/*}" && pwd -P)/${PLACE##*/} # sockets and the wall count the real name
 [[ ! -d ${BACKUPS%/*} ]] || BACKUPS=$(cd "${BACKUPS%/*}" && pwd -P)/${BACKUPS##*/}
@@ -81,6 +82,11 @@ free_mb() { local d=$A; while [[ ! -d $d ]]; do d=${d%/*}; d=${d:-/}; done; df -
 taken() { (exec 3<> "/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; }
 ours() { [[ -d $A && ! -L $A && -O $A && "$(cat "$A/MARK" 2>/dev/null || true)" == "$MARK" ]]; }
 installed() { ours || stop_ "$A is not there, or this command did not make it. First: scripts/exo-setup install"; [[ -e $ROAM && -x $NODE ]] || stop_ "Exo is not installed whole. Again: scripts/exo-setup install"; }
+own_clone() ( # ADDRESS FOLDER   by the person's own git and its sign-in. FOLDER is not there yet; when it fails, 1, nothing is left and it is said how to sign in
+  mkdir -p "${2%/*}" && t=$(mktemp -d "$2.new-XXXXXX") || exit 1; trap 'rm -rf "$t"' EXIT
+  PATH=$OWN_PATH:/opt/homebrew/bin:/usr/local/bin:$PATH git clone -- "$1" "$t" && [[ ! -e $2 ]] && mv "$t" "$2" || {
+    echo "git could not clone $1 with your own sign-in. For GitHub over https: gh auth login, then gh auth setup-git. For an address by ssh: a key that the other side knows. Try it by: git ls-remote $1" >&2; exit 1; }
+)
 alone() { # one step at a time
   local p; if ! (set -C; echo $$ > "$A/busy") 2>/dev/null; then p=$(cat "$A/busy" 2>/dev/null || true); [[ -z $p ]] || ! kill -0 "$p" 2>/dev/null || stop_ "another step is at work (process $p)"; echo $$ > "$A/busy"; fi
   trap 'rm -f "$A/busy"' EXIT; }
@@ -316,7 +322,7 @@ install() {
 exocortex() {
   if [[ -d $EXOCORTEX ]]; then ok "your Exocortex $EXOCORTEX is used as it is; nothing was written in it"; [[ -e $EXOCORTEX/AGENTS.md ]] || echo "         it has no AGENTS.md, from which Exo would take your instructions"
   elif [[ -e $EXOCORTEX || -L $EXOCORTEX ]]; then stop_ "$EXOCORTEX is there and is no folder"
-  elif [[ -n $EXOCORTEX_FROM ]]; then git clone -- "$EXOCORTEX_FROM" "$EXOCORTEX" || stop_ "git could not clone it. Nothing is left at $EXOCORTEX"; ok "cloned into $EXOCORTEX"
+  elif [[ -n $EXOCORTEX_FROM ]]; then own_clone "$EXOCORTEX_FROM" "$EXOCORTEX" || stop_ "no Exocortex yet; nothing is left at $EXOCORTEX. Sign git in, then run this again"; ok "cloned into $EXOCORTEX"
   else local t; mkdir -p "${EXOCORTEX%/*}"; t=$(mktemp -d "$EXOCORTEX.new-XXXXXX"); mkdir "$t/notes"
     { echo "# My Exocortex"; echo; echo "This folder is ${NAME:-its owner}'s memory outside the head: plain Markdown files, kept for years."; [[ -z $TIMEZONE ]] || { echo; echo "Time zone: $TIMEZONE."; }
       cat <<'X'
