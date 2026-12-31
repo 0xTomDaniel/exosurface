@@ -173,8 +173,9 @@ void it("rule: a request by @Exo in a line that is refused comes back as the uns
   try {
     await his.clickLine("lunch");
     await his.browser.evaluate(caretToEnd);
-    await his.type(" @Exo is that late?");
+    // Before the words: they go out with the next frame, and once they are saved the line keeps them, as taking them out is refused.
     await his.hold();
+    await his.type(" @Exo is that late?");
     await his.enter();
     await role("viewer");
     await his.release();

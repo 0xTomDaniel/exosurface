@@ -6,7 +6,7 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { SurfaceActs } from "../contract.ts";
 import { startSession, TOOLS } from "../demo/estimate.ts";
 import { follow, inWord } from "../demo/report-follower.ts";
-import { type Answer, type ModelRequest, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
+import { type Answer, type InParts, type ModelRequest, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
 import { SurfaceDocument } from "../document-contract.ts";
 import { insert, plain } from "./every-kind.ts";
 import { storedAct } from "./stored.ts";
@@ -28,8 +28,8 @@ export const ends: Answer = { say: "" };
 /** One request of the model, open until it is answered. */
 class Step {
   readonly #request: ModelRequest;
-  readonly answer: (given: Answer) => void;
-  constructor(request: ModelRequest, answer: (given: Answer) => void) {
+  readonly answer: (given: Answer | InParts) => void;
+  constructor(request: ModelRequest, answer: (given: Answer | InParts) => void) {
     this.#request = request;
     this.answer = answer;
   }
@@ -46,7 +46,7 @@ class Step {
 /** `beside`: folders of other plugins Exo has; `facets` as `startServer` has them. */
 export async function exoInSteps(beside: readonly string[] = [], facets?: Readonly<Record<string, string>>) {
   const open: Step[] = [];
-  const model = await scriptedModel((request) => new Promise<Answer>((answer) => { open.push(new Step(request, answer)); }));
+  const model = await scriptedModel((request) => new Promise<Answer | InParts>((answer) => { open.push(new Step(request, answer)); }));
   let server = await startServer({ beside, ...(facets && { facets }) }).catch(async (error: unknown) => { await model.close(); throw error; });
   const ann = await personAt(server, "Ann");
   return {

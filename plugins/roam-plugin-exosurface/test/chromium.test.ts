@@ -53,6 +53,26 @@ for (const [how, end] of Object.entries(ends))
     }
   });
 
+void it("leaves no profile when it was told to end and its Chromium ends while its parent still lives", { skip: process.platform !== "linux" && "the watch is for Linux" }, async () => {
+  const folder = mkdtempSync(join(tmpdir(), "chromium-left-"));
+  try {
+    const [chromium, profile] = [join(folder, "chromium"), join(folder, "pi-roam-browser-told")];
+    mkdirSync(profile);
+    writeFileSync(chromium, "#!/bin/sh\nexec sleep 60\n", { mode: 0o755 });
+    // This test is the parent, and stays.
+    const child = spawn(join(import.meta.dirname, "../demo/watched-chromium"), [`--user-data-dir=${profile}`], { env: { ...process.env, WATCHED_CHROMIUM: chromium }, stdio: "inherit" });
+    const closed = once(child, "close");
+    // Its second child is the wait of its first look: it hears a SIGTERM since before that.
+    const children = () => readFileSync(`/proc/${String(child.pid)}/task/${String(child.pid)}/children`, "utf8").trim().split(" ");
+    while (children().length < 2) await sleep(10);
+    child.kill("SIGTERM");
+    assert.deepEqual(await closed, [143, null], "its Chromium ended by that signal");
+    assert.ok(!existsSync(profile), "and the profile is gone");
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
 void it("kills nothing when it can not read who its parent is", { skip: process.platform !== "linux" && "the watch is for Linux" }, async () => {
   const folder = mkdtempSync(join(tmpdir(), "chromium-left-"));
   try {
