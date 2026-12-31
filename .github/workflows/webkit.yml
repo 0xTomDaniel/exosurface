@@ -29,7 +29,7 @@ jobs:
     strategy: # TEMPORARY (#787)
       fail-fast: false
       matrix:
-        try: [as it is, a case broken, as it was]
+        try: [as it is, mousedown refused, the ways]
     runs-on: ubuntu-24.04
     timeout-minutes: 70
     steps:
@@ -44,15 +44,18 @@ jobs:
           echo "WEBKIT_DRIVER=$RUNNER_TEMP/webkit" >> "$GITHUB_ENV"
           npm install --prefix "$RUNNER_TEMP/webkit" --no-save --ignore-scripts --no-audit --no-fund "playwright-core@$PLAYWRIGHT"
           node "$RUNNER_TEMP/webkit/node_modules/playwright-core/cli.js" install --with-deps webkit
-      - name: a case broken on purpose # TEMPORARY (#787)
-        if: matrix.try == 'a case broken'
-        run: sed -i 's/saved("a e b c d")/saved("a planted b c d")/' plugins/roam-plugin-exosurface/test/drag-over.test.ts
-      - name: the events of one drag, as it was before the mend # TEMPORARY (#787)
-        if: matrix.try == 'as it was'
+      - name: the other way to mend it # TEMPORARY (#787)
+        if: matrix.try == 'mousedown refused'
+        run: |
+          sed -i 's/({ detail, shiftKey }) => { refuses = detail === 1 \&\& !shiftKey; }/(down) => { if (down.detail === 1 \&\& !down.shiftKey) down.preventDefault(); }/' plugins/roam-plugin-exosurface/editor/dragging-over.ts
+          grep -n 'down.preventDefault' plugins/roam-plugin-exosurface/editor/dragging-over.ts
+      - name: every way in one page, on the code from before # TEMPORARY (#787)
+        if: matrix.try == 'the ways'
         continue-on-error: true
         working-directory: plugins/roam-plugin-exosurface
         run: |
           git fetch -q --depth 1 origin 55fe3341d11fa91486241116e43509c7dd047eba
+          cp editor/dragging-over.ts "$RUNNER_TEMP/candidate"
           git show FETCH_HEAD:./editor/dragging-over.ts > editor/dragging-over.ts
           cat > test/probe.test.ts <<'EOF'
           import { it } from "node:test";
@@ -60,29 +63,81 @@ jobs:
           import { dragOverOn } from "./drag-over-hands.ts";
           import { insert, plain } from "./every-kind.ts";
           import { oneServer } from "./one-server.ts";
+          const on = (type: string, does: string) => `addEventListener("${type}", (e) => { ${does} }, true);`;
+          const clear = `if (document.activeElement?.closest(".txt")) document.activeElement.blur(); getSelection().removeAllRanges();`;
+          const css = (rule: string) => `${on("pointerdown", `document.head.append(window.off = Object.assign(document.createElement("style"), {})); for (const t of document.querySelectorAll(".sheet .txt")) t.style.cssText += "${rule}";`)} ${on("pointerup", `for (const t of document.querySelectorAll(".sheet .txt")) for (const p of "${rule}".split(";")) t.style.removeProperty(p.split(":")[0]);`)}`;
+          const WAYS: Record<string, string> = {
+            "0 today": "",
+            "1 selectstart refused at every press": on("selectstart", "e.preventDefault();"),
+            "2 selectstart refused at a first press without Shift": on("mousedown", "window.no = e.detail === 1 && !e.shiftKey;") + on("selectstart", "if (window.no) e.preventDefault();"),
+            "3 mousedown refused at a first press without Shift": on("mousedown", "if (e.detail === 1 && !e.shiftKey) e.preventDefault();"),
+            "4 let go after each move and at the release": on("mousemove", `if (e.buttons && document.querySelector(".reach")) setTimeout(() => { ${clear} });`) + on("mouseup", `if (document.querySelector(".chosen")) setTimeout(() => { ${clear} });`),
+            "5 user-select none on the lines from the press": css("user-select:none;-webkit-user-select:none"),
+            "6 user-modify read-only on the lines from the press": css("-webkit-user-modify:read-only"),
+          };
           const openSurface = await oneServer();
-          for (const [name, more] of Object.entries({
-            "as it was": "",
-            "with mousemove prevented": `addEventListener("mousemove", (e) => { if (e.buttons) e.preventDefault(); }, true)`,
-            "with user-select none": `addEventListener("pointermove", (e) => { if (e.buttons) document.documentElement.style.webkitUserSelect = "none"; }, true)`,
-          })) void it(name, async () => {
+          const STATE = `((s, a) => (a?.closest("[data-id]")?.dataset.id ?? a?.tagName) + " " + JSON.stringify(String(s)) + "@" + s.focusOffset)(getSelection(), document.activeElement)`;
+          for (const [way, does] of Object.entries(WAYS)) void it(way, async () => {
             const ann = await openSurface(["Pack bags", "Book the train", "Lock the door", "Leave the keys", "Go"].map((words, n) => insert("abcde"[n]!, plain, { "": words })), WIDE);
-            const mouse = dragOverOn(ann.browser);
-            await ann.browser.evaluate(`(() => { window.log = [];
-              for (const type of ["pointerdown", "mousedown", "selectstart", "focusin", "focusout", "pointermove", "mousemove", "selectionchange", "pointerup", "mouseup", "click"]) addEventListener(type, (e) => {
-                const line = document.activeElement?.closest("[data-id]")?.dataset.id ?? "none";
-                window.log.push(type + " focus=" + line + " words=" + JSON.stringify(String(getSelection())) + " ranges=" + getSelection().rangeCount);
-              }, true);
-              ${more} })()`);
-            await mouse.over(["b", "d"]);
-            await mouse.letGo();
-            console.log(`EVENTS ${name}\n  ` + (await ann.browser.evaluate<string[]>("window.log")).join("\n  "));
+            const { browser } = ann;
+            const mouse = dragOverOn(browser);
+            const state = () => browser.evaluate<string>(STATE);
+            const raw = (type: string, at: object, clickCount: number, modifiers = 0) => browser.call("Input.dispatchMouseEvent", { type, ...at, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount, modifiers });
+            const fresh = async (cursor?: string) => {
+              await ann.press("Escape");
+              await browser.evaluate("document.activeElement.blur(); getSelection().removeAllRanges(); void (window.log = [])");
+              if (cursor) await ann.putCaret(cursor, 2);
+              await browser.evaluate("void (window.log = [])");
+              await new Promise((done) => setTimeout(done, 600)); // The next press is no double one.
+            };
+            await browser.evaluate(`(() => { window.log = [];
+              const at = () => ${STATE};
+              for (const type of ["pointerdown", "mousedown", "selectstart", "focusin", "focusout", "pointermove", "mousemove", "selectionchange", "pointerup", "mouseup", "click"]) addEventListener(type, () => { window.log.push(type + " " + at()); }, true);
+              for (const [of, ...names] of [[HTMLElement.prototype, "focus", "blur"], [Selection.prototype, "collapse", "setPosition", "extend", "addRange", "removeAllRanges", "setBaseAndExtent", "selectAllChildren"]]) for (const name of names) { const own = of[name]; of[name] = function (...given) { window.log.push("  PAGE calls " + name + " from " + new Error().stack.split("\\n").filter((l) => !l.startsWith("Error")).slice(1, 5).map((l) => l.trim().replace(/https?:.*\\//, "")).join(" < ")); return own.apply(this, given); }; }
+              ${does} })()`);
+            const chosen = () => browser.evaluate<string>(`[...document.querySelectorAll(".chosen")].map((o) => o.dataset.id).join("")`);
+            const say = (what: string, seen: string) => { console.log(`WAY ${way} | ${what} | ${seen}`); };
+            for (const [what, refs, side, cursor] of [["b to d", ["b", "d"], "left", undefined], ["d to b, cursor in c", ["d", "b"], "left", "c"], ["right of b to d", ["b", "d"], "right", undefined]] as const) {
+              await fresh(cursor);
+              await mouse.over(refs, side);
+              const during = `chosen ${await chosen()} ${await state()}`;
+              await mouse.letGo();
+              await new Promise((done) => setTimeout(done, 50));
+              say(`drag ${what}`, `during: ${during} | after: chosen ${await chosen()} ${await state()}`);
+              if (what === "b to d") console.log(`EVENTS ${way}\n  ` + (await browser.evaluate<string[]>("window.log")).join("\n  "));
+              await ann.press("Delete");
+              await new Promise((done) => setTimeout(done, 300));
+              const left = await browser.evaluate<string>(`[...document.querySelectorAll(".sheet .txt")].map((o) => o.textContent).join("/")`);
+              say(`  Delete`, left);
+              if (left === "Pack bags/Go") { await browser.call("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "z", code: "KeyZ", windowsVirtualKeyCode: 90, modifiers: 2, commands: ["undo"] }); await browser.call("Input.dispatchKeyEvent", { type: "keyUp", key: "z", code: "KeyZ", windowsVirtualKeyCode: 90 }); await ann.wait(`document.querySelector('[data-id="c"]')`); }
+              else break;
+            }
+            for (const side of ["left", "right"] as const) for (const cursor of [undefined, "e"]) for (const [name, clicks, modifiers] of [["plain", 1, 0], ["double", 2, 0], ["triple", 3, 0], ["Shift", 1, 8]] as const) {
+              await fresh(cursor);
+              const at = await mouse.beside("a", side);
+              for (let n = 1; n <= clicks; n++) { await raw("mousePressed", at, n, modifiers); await raw("mouseReleased", at, n, modifiers); }
+              await new Promise((done) => setTimeout(done, 50));
+              say(`press ${side} of a, ${name}, cursor ${cursor ?? "nowhere"}`, await state());
+            }
+            await fresh();
+            const at = await mouse.beside("a");
+            await raw("mousePressed", at, 1); await raw("mouseReleased", at, 1); await raw("mousePressed", at, 2);
+            for (const y of [8, 20, 40]) await raw("mouseMoved", { x: at.x, y: at.y + y }, 1);
+            await raw("mouseReleased", { x: at.x, y: at.y + 40 }, 2);
+            say("double press, then a drag", `chosen ${await chosen()} ${await state()}`);
             await ann.close();
           });
           EOF
           node demo/in-webkit.ts test/probe.test.ts
+          rm test/probe.test.ts
+          cp "$RUNNER_TEMP/candidate" editor/dragging-over.ts
+      - name: presses beside a line # TEMPORARY (#787)
+        if: matrix.try != 'the ways'
+        continue-on-error: true
+        run: node plugins/roam-plugin-exosurface/demo/in-webkit.ts test/writing-lines.test.ts
       - name: what holds in WebKit
         id: tried
+        if: matrix.try != 'the ways' # TEMPORARY (#787)
         continue-on-error: true
         timeout-minutes: 36
         env:
@@ -93,7 +148,7 @@ jobs:
           node plugins/roam-plugin-exosurface/demo/in-webkit.ts
       # The step before tells also of a WebKit that did not start. This is for when it could not tell anything itself.
       - name: said when nothing could be tried
-        if: always() && steps.tried.outcome != 'success'
+        if: always() && steps.tried.outcome != 'success' && matrix.try != 'the ways'
         run: |
           echo '::warning title=WebKit::Not tried to the end in WebKit, so nothing more is known to hold there: see the log of this job'
           printf '## Not tried to the end in WebKit\n\nThe job broke off, see its log. What no table here calls held is not known to hold.\n' >> "$GITHUB_STEP_SUMMARY"

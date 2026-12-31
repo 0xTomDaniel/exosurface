@@ -181,9 +181,13 @@ export function openDragOver({ box, scroller, frames, blocks, choose, none }: Dr
       /** Where it began, on the screen as it is now. */
       let began: Point = pressed;
       const life = new AbortController();
-      // Else the browser selects the words the pointer goes over: that is what it does with a move of the mouse. Not with the press
-      // itself, which may put the cursor in a line, and with which WebKit has asked `selectstart` for the last time.
-      addEventListener("mousemove", (moved) => { moved.preventDefault(); }, { capture: true, signal: life.signal });
+      // Else the browser selects the words the pointer goes over. Refused from the press on: once a press has put the cursor in a line,
+      // WebKit asks no more. The click of a press without a drag puts it there (live-page.ts, pressBeside). A press that is to select
+      // words, a second one or one with Shift, does.
+      let refuses = false;
+      addEventListener("mousedown", ({ detail, shiftKey }) => { refuses = detail === 1 && !shiftKey; }, { capture: true, signal: life.signal });
+      addEventListener("pointermove", () => { refuses = true; }, { capture: true, signal: life.signal });
+      addEventListener("selectstart", (selects) => { if (refuses) selects.preventDefault(); }, { capture: true, signal: life.signal });
       drag = followDrag(event, {
         box, scroller,
         // Not where it only began near the edge.
