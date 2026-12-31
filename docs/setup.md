@@ -19,6 +19,7 @@ An agent gets the repository and runs `look` first (part 2), then asks the perso
 | Is it at a git address and not on this machine yet? Which address? | `EXOCORTEX_FROM` | none |
 | Only if you have no Exocortex yet: what is your name, and your time zone, such as `America/Denver`? They go into the new one. | `NAME`, `TIMEZONE` | empty |
 | Only on a Mac: may Exo change files and run commands? Read [what the wall holds](#what-the-wall-holds) first. | `HANDS`: `yes` or `no` | `yes` on a Mac, always `no` on Linux |
+| May Exo use services on the web, by MCP, such as a web search? Which ones? **What Exo asks goes to that service**, and it can hold words from your notes. [How to name them](#web-services-mcp). | `MCP` | none |
 | Where do backups go? Another drive is better. | `BACKUPS` | `~/Exosurface-backups` |
 | Which model provider do you have an account with: ChatGPT, Claude, OpenRouter, another, or a server with its own address? | you sign in at step 5 | |
 
@@ -110,6 +111,25 @@ scripts/exo-setup check
 
 **It worked when** `check` ends without anything missing. It names the next step for whatever is. Every step may be run again.
 
+## Web services (MCP)
+
+Exo can use MCP servers on the web that you name. **What Exo asks one goes to that service**: the words it searches for, which can hold something from your notes. Two that search the web and read pages, and wanted no account when this was written, are [Exa](https://exa.ai) and [Parallel](https://parallel.ai):
+
+```sh
+scripts/exo-setup set MCP="exa=https://mcp.exa.ai/mcp?tools=web_search_exa,web_fetch_exa parallel=https://search.parallel.ai/mcp"
+scripts/exo-setup stop
+scripts/exo-setup start
+scripts/exo-setup check
+```
+
+Each is `NAME=ADDRESS`, with a space between two. They are kept with your other answers, so they outlast every start and update. `MCP=` takes all away. Exo can't add one by itself.
+
+**It worked when** `check` says three things for each: that it is set, whether you are signed in, and which tools it has.
+
+- **An address without a secret:** it begins with `https://`. A login, a port, or a part that looks like a key (20 letters or more, with digits) is refused. After a `?` only `tools=NAMES` or `login` is taken, because anything else could be a key.
+- **One that wants a sign-in:** `check` says so and gives the page. **You:** open it in the browser that is signed in to this Exo, press **Sign in**, and follow the service. Pi Roam keeps that sign-in; no key goes into the settings.
+- **A service that takes only a key** can't be used this way.
+
 ## What the wall holds
 
 - **On a Mac with `HANDS=yes`** Exo changes files and runs commands behind a wall. The wall keeps them out of Exo's own folder and any other Pi Roam of yours. **It holds nothing else: Exo's commands can read, change and delete everything else that you can**, your Exocortex included.
@@ -117,7 +137,7 @@ scripts/exo-setup check
 - **With `HANDS=no`, and always on Linux,** Exo has no tool to change a file or run a command, nor to list or search files: it reads a file that is named to it. To find things in your Exocortex by itself it needs `HANDS=yes` on a Mac.
 - **What it can read then:** on a Mac with `HANDS=no`, your Exocortex and nothing else of your home folder. On Linux, every file that you can read.
 - **Notes that lie elsewhere than the folder `EXOCORTEX`,** which is the one with your `AGENTS.md`: `AGENTS.md` must say where, with the whole path. That is enough on a Mac with `HANDS=yes`, unless they lie in a folder the wall holds. On Linux it must name the files themselves. On a Mac with `HANDS=no` it is not enough: Exo can't read them anywhere else in your home folder, also not by a link, so put them into `EXOCORTEX`.
-- **Connected services (MCP) are not set up.** The script turns MCP off in this Pi, with or without `HANDS`, so Exo reaches no MCP server.
+- **Connected services (MCP):** Exo reaches the servers you name in `MCP` and no others. Without any, MCP is off in this Pi. It never looks for MCP files of a project or of the machine.
 - What Exo reads goes to the model provider you signed in to.
 
 ## Later
