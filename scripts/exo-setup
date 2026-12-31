@@ -91,12 +91,14 @@ free_mb() { local d=$A; while [[ ! -d $d ]]; do d=${d%/*}; d=${d:-/}; done; df -
 taken() { (exec 3<> "/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; }
 ours() { [[ -d $A && ! -L $A && -O $A && "$(cat "$A/MARK" 2>/dev/null || true)" == "$MARK" ]]; }
 installed() { ours || stop_ "$A is not there, or this command did not make it. First: scripts/exo-setup install"; [[ -e $ROAM && -x $NODE ]] || stop_ "Exo is not installed whole. Again: scripts/exo-setup install"; }
+into_place() { # FOLDER TO   TO is made of FOLDER at once, or stays as it is: mv would go into a TO made since the look, rename(2) does not
+  [[ ! -e $2 && ! -L $2 ]] || return 1; if command -v perl >/dev/null; then perl -e 'exit !rename $ARGV[0], $ARGV[1]' "$1" "$2"; else mv "$1" "$2"; fi; }
 own_git() { PATH=$OWN_PATH:/opt/homebrew/bin:/usr/local/bin:$PATH git "$@"; } # ARGS...   git with the person's own set-up and sign-in
-own_git_help() { echo "git could not get $1 with your own sign-in. For GitHub over https: gh auth login, then gh auth setup-git. For an address by ssh: a key that the other side knows. Try it by: git ls-remote $1" >&2; } # ADDRESS
+own_git_help() { echo "git could not get $1 with your own sign-in. For GitHub over https: gh auth login, then gh auth setup-git. For an address by ssh: a key that the other side knows. Or your account has no access to it: ask whoever offers it. Try it by: git ls-remote $1" >&2; } # ADDRESS
 own_clone() ( # ADDRESS FOLDER   by own_git. FOLDER is not there yet; when it fails, 1, nothing is left and it is said how to sign in
   mkdir -p "${2%/*}" && t=$(mktemp -d "$2.new-XXXXXX") || exit 1; trap 'rm -rf "$t"' EXIT
   own_git clone -- "$1" "$t" || { own_git_help "$1"; exit 1; }
-  [[ ! -e $2 ]] && mv "$t" "$2"
+  into_place "$t" "$2"
 )
 alone() { # one step at a time
   local p; if ! (set -C; echo $$ > "$A/busy") 2>/dev/null; then p=$(cat "$A/busy" 2>/dev/null || true); [[ -z $p ]] || ! kill -0 "$p" 2>/dev/null || stop_ "another step is at work (process $p)"; echo $$ > "$A/busy"; fi
@@ -346,9 +348,9 @@ closed() { # FOLDER   it holds files, folders and links alone, no .git, and no l
     to=$(readlink "$l"); [[ $to != /* ]] || return 1; to=${l%/*}/$to; [[ -d $to ]] || to=${to%/*}
     to=$(cd "$to" 2>/dev/null && pwd -P) || return 1; [[ $to/ == "$1"/* ]] || return 1
   done < <(find "$1" -type l -print0); }
-put() { # FROM TO   TO in the new Exocortex, once
+put() { # FROM TO [PATH]   TO in the new Exocortex, once; PATH is where the source has it
   [[ ! -e $NEW/$2 && ! -L $NEW/$2 ]] || bad "$2 is there from an earlier line"
-  mkdir -p "$NEW/$(dirname "$2")" && cp -R "$1" "$NEW/$2" || bad "$2 could not be written"; echo "         came over: $2"; }
+  mkdir -p "$NEW/$(dirname -- "$2")" && cp -R "$1" "$NEW/$2" || bad "$2 could not be written"; [[ ${3-$2} == "$2" ]] && echo "         came over: $2" || echo "         came over: $2 ($3 in the source)"; }
 pin() { # ADDRESS COMMIT SHA256   the files of that commit, into $WORK/pin; all by own_git, so that one git reads what it wrote
   local g=(own_git "--git-dir=$WORK/pin.git"); rm -rf "$WORK/pin" "$WORK/pin.git"; mkdir "$WORK/pin"; own_git init -q --bare "$WORK/pin.git"
   "${g[@]}" fetch -q --depth 1 -- "$1" "$2" 2>/dev/null || "${g[@]}" fetch -q -- "$1" '+refs/*:refs/pin/*' || { own_git_help "$1"; bad "git could not fetch it"; }
@@ -365,7 +367,7 @@ stayed() ( # what of the source did not come: its top by name, the rest by numbe
     else while IFS= read -r -d '' f; do is_taken "$f" || rest=$((rest + 1)); done < <(find "$e" ! -type d -print0); fi
   done
   ((rest == 0)) || names+=", and $rest more file$( ((rest == 1)) || echo s) beside what came"
-  echo "         stayed in the source: ${names:+${names#, }, }${names:+and }its history" )
+  echo "         stayed in the source, by path from its top: ${names:+${names#, }, }${names:+and }its history" )
 begin() {
   local near=$EXOCORTEX at='' folder list l kind a b c d e more from needs='' came=''
   while [[ ! -d $near ]]; do near=${near%/*}; near=${near:-/}; done; near=$(cd "$near" && pwd -P)
@@ -386,8 +388,8 @@ begin() {
       file | skill) a=${a%/}; [[ -n $a && -z $b ]] && own_path "$a" || bad "$kind takes one path in the source, without .. in it"
         [[ $kind == skill ]] || a=$folder$a
         from=$(real_in "$TOP" "$a") || bad "what it names is not in the source, or a link leads out of it"
-        if [[ $kind == file ]]; then [[ -f $from ]] || bad "it names no file"; put "$from" "${a#"$folder"}"
-        else [[ -f $from/SKILL.md ]] || bad "it names no skill: a folder with a SKILL.md"; closed "$from" || bad "the skill holds a link that leads out of it, or a .git"; put "$from" ".agents/skills/${a##*/}"; fi
+        if [[ $kind == file ]]; then [[ -f $from ]] || bad "it names no file"; put "$from" "${a#"$folder"}" "$a"
+        else [[ -f $from/SKILL.md ]] || bad "it names no skill: a folder with a SKILL.md"; closed "$from" || bad "the skill holds a link that leads out of it, or a .git"; put "$from" ".agents/skills/${a##*/}" "$a"; fi
         TAKEN+=$from$'\n' came=1 ;;
       git) [[ $a =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && $c =~ ^[0-9a-f]{40}$ && $d =~ ^[0-9a-f]{64}$ && -z $more ]] || bad "git takes NAME ADDRESS COMMIT SHA256 [PATH], the commit and the checksum in full"
         open_address "$b" && [[ $b == /* || $b == *:* ]] || bad "its address is to be a git address without a login in it"
@@ -400,8 +402,8 @@ begin() {
   done 3< "$list"
   [[ -n $came ]] || stop_ "the source's new-owner.txt names nothing to take. Nothing was made"
   if [[ -n $needs ]]; then [[ ! -e $NEW/.agents/needs.txt ]] || stop_ "the source brings an .agents/needs.txt of its own; that name is this command's. Nothing was made"; mkdir -p "$NEW/.agents"; { echo "# commands the skills here call; scripts/exo-setup check looks for them"; printf %s "$needs"; } > "$NEW/.agents/needs.txt"; fi
-  stayed; mkdir -p "${EXOCORTEX%/*}"; [[ ! -e $EXOCORTEX && ! -L $EXOCORTEX ]] || stop_ "$EXOCORTEX is there now; it stays as it is"
-  mv "$NEW" "$EXOCORTEX"; ok "a new Exocortex was made in $EXOCORTEX, from $BEGIN_FROM, $([[ -n $at ]] && echo "at commit $at" || echo "which names no commit")"
+  stayed; mkdir -p "${EXOCORTEX%/*}"; into_place "$NEW" "$EXOCORTEX" || there_now || stop_ "$EXOCORTEX could not be made"
+  ok "a new Exocortex was made in $EXOCORTEX, from $BEGIN_FROM, $([[ -n $at ]] && echo "at commit $at" || echo "which names no commit")"
   [[ $TOP == "$WORK"/* ]] || echo "         its files were taken as they are in that folder now, committed or not"
   [[ -e $EXOCORTEX/AGENTS.md ]] || echo "         it has no AGENTS.md, from which Exo would take your instructions"
   echo "         it is yours now: read its AGENTS.md and its skills, which Exo follows, and fill in what is about you"; }
@@ -425,11 +427,12 @@ skills() { # what check says of the skills: what is on disk, and the commands th
   if [[ -z $lack ]]; then ok "the commands the skills need are there"
   elif [[ -n $WITH_HANDS ]]; then no "commands the skills need: ${lack#, }. Install them yourself"
   else echo "         commands the skills need and that are not there: ${lack#, }. Exo runs no commands here in any case"; fi; }
+there_now() { [[ -e $EXOCORTEX || -L $EXOCORTEX ]] || return 1; stop_ "$EXOCORTEX is there now; it stays as it is"; } # made by something else meanwhile
 exocortex() {
   one_from
   if [[ -d $EXOCORTEX ]]; then ok "your Exocortex $EXOCORTEX is used as it is; nothing was written in it"; [[ -e $EXOCORTEX/AGENTS.md ]] || echo "         it has no AGENTS.md, from which Exo would take your instructions"
   elif [[ -e $EXOCORTEX || -L $EXOCORTEX ]]; then stop_ "$EXOCORTEX is there and is no folder"
-  elif [[ -n $EXOCORTEX_FROM ]]; then own_clone "$EXOCORTEX_FROM" "$EXOCORTEX" || stop_ "no Exocortex yet; nothing is left at $EXOCORTEX. Sign git in, then run this again"; ok "cloned into $EXOCORTEX"
+  elif [[ -n $EXOCORTEX_FROM ]]; then own_clone "$EXOCORTEX_FROM" "$EXOCORTEX" || there_now || stop_ "no Exocortex yet; nothing is left at $EXOCORTEX. Sign git in, then run this again"; ok "cloned into $EXOCORTEX"
   elif [[ -n $BEGIN_FROM ]]; then begin
   else local t; mkdir -p "${EXOCORTEX%/*}"; t=$(mktemp -d "$EXOCORTEX.new-XXXXXX"); mkdir "$t/notes"
     { echo "# My Exocortex"; echo; echo "This folder is ${NAME:-its owner}'s memory outside the head: plain Markdown files, kept for years."; [[ -z $TIMEZONE ]] || { echo; echo "Time zone: $TIMEZONE."; }
@@ -444,7 +447,7 @@ exocortex() {
 - No passwords or keys in here.
 X
     } > "$t/AGENTS.md"
-    printf '# Start here\n\nNotes go into this folder, one file for each subject. Every note is named here, with a few words on what is in it, so that Exo finds it:\n\n- `start-here.md`: this list\n' > "$t/notes/start-here.md"; mv "$t" "$EXOCORTEX"; ok "a plain start was made in $EXOCORTEX"; fi
+    printf '# Start here\n\nNotes go into this folder, one file for each subject. Every note is named here, with a few words on what is in it, so that Exo finds it:\n\n- `start-here.md`: this list\n' > "$t/notes/start-here.md"; into_place "$t" "$EXOCORTEX" || { rm -rf "$t"; there_now || stop_ "$EXOCORTEX could not be made"; }; ok "a plain start was made in $EXOCORTEX"; fi
   EXOCORTEX=$(cd "$EXOCORTEX" && pwd -P); echo "next: scripts/exo-setup start"; }
 start() {
   installed; [[ -d $EXOCORTEX ]] || stop_ "no Exocortex at $EXOCORTEX yet. First: scripts/exo-setup exocortex"; alone

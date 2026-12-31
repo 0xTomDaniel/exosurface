@@ -4,7 +4,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { cleanEnv, git } from './gate-fixture.ts';
 import { exoSetup } from './exo-setup.ts';
@@ -48,7 +48,8 @@ void test('exo-setup exocortex: from a source come the parts its list names and 
     assert.deepEqual(files(), whole);
     assert.equal(read('Exocortex/AGENTS.md'), '# Yours\n');
     assert.ok(out.includes(from) && out.includes(commit), out);
-    assert.match(out, /stayed in the source: AGENTS\.md, memory\/, and 2 more files/u);
+    assert.match(out, /came over: AGENTS\.md \(template\/AGENTS\.md in the source\)$/mu);
+    assert.match(out, /stayed in the source, by path from its top: AGENTS\.md, memory\/, and 2 more files/u);
     assert.doesNotMatch(out, /private\.md|draft\.md/u);
     assert.ok(!files().some((file) => read(`Exocortex/${file}`).includes(commit)), 'where it came from is kept in it');
 
@@ -126,4 +127,31 @@ void test("exo-setup exocortex: the source and a pinned skill are both fetched w
   const { status, stdout, stderr } = spawnSync(script, ['exocortex'], { cwd: home, env: cleanEnv({ HOME: home, PATH: `${bin}:${process.env['PATH'] ?? ''}` }), encoding: 'utf8', timeout: 60_000 });
   assert.equal(status, 0, stdout + stderr);
   assert.deepEqual(files(), ['.agents/skills/weather/SKILL.md', '.agents/skills/weather/run.sh', 'AGENTS.md']);
+});
+
+void test('exo-setup exocortex: a file or folder whose name begins with a dash comes over like any other', async (t) => {
+  const { source, write, ok, files } = await begin(t);
+  mkdirSync(join(source, 'template/-notes'));
+  for (const file of ['-first.md', '-notes/-second.md']) writeFileSync(join(source, 'template', file), '# Mine\n');
+  write('file -first.md\nfile -notes/-second.md\n');
+  ok('exocortex');
+  assert.deepEqual(files(), ['-first.md', '-notes/-second.md']);
+});
+
+void test('exo-setup exocortex: an Exocortex that something else makes at the last moment stays as that made it', async (t) => {
+  const { home, source, ok, runWith, files } = await begin(t);
+  const bin = join(home, 'bin');
+  mkdirSync(bin);
+  // Whichever program puts the new folder in its place, the other one is there just before it.
+  for (const name of ['mv', 'perl']) writeFileSync(join(bin, name), `#!/bin/sh\nfor to; do :; done\nif [ "$to" = "$HOME/Exocortex" ]; then mkdir "$to"; echo other > "$to/other.md"; fi\nPATH=\${PATH#*:}\nexec ${name} "$@"\n`, { mode: 0o700 });
+  for (const [what, ...settings] of [['a source', `BEGIN_FROM=${source}`], ['their own', 'BEGIN_FROM=', `EXOCORTEX_FROM=file://${source}`], ['a plain start', 'EXOCORTEX_FROM=']] as const) {
+    ok('set', ...settings);
+    const before = readdirSync(home).sort();
+    const { code, out, err } = runWith({ PATH: `${bin}:${process.env['PATH'] ?? ''}` }, 'exocortex');
+    assert.deepEqual(files(), ['other.md'], what);
+    assert.equal(code, 1, `${what}: ${out}`);
+    assert.match(err, /STOP: .*Exocortex is there now; it stays as it is/u, what);
+    assert.deepEqual(readdirSync(home).sort(), [...before, 'Exocortex'].sort(), what);
+    rmSync(join(home, 'Exocortex'), { recursive: true });
+  }
 });
