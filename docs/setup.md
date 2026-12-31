@@ -2,6 +2,8 @@
 
 From nothing to an Exo that opens in your browser, on a Pi Roam of its own, with your Exocortex. One script does it, step by step: `scripts/exo-setup`. A person or an agent can run it. Only a person can do what is marked **You:**.
 
+**What the right thing looks like:** Exo opens on a page named Home, with Exo's circle on it, on Pi Roam 1.11.0, the version this repository pins (`tools/pi-roam/package.json`) and `install` brings. If you see Pi Roam's Coding screen with a **New page** button, that is an old trial, the branch `prototype/pi-roam-page`. If you are asked for the BB app, that is [the earlier way](release/bb.md). Neither is this Exo.
+
 For a Mac with Apple silicon first. On Linux (x64) Exo only reads files, and does not start at login.
 
 ## 1. Ask these at once
@@ -149,8 +151,8 @@ On a Mac, also delete Exo's files in `~/Library/LaunchAgents`: `grep -l exosurfa
 
 ## What was not tried
 
-- **macOS as a whole:** the script, the wall, the start at login and the windows macOS shows were not run on a Mac for this page.
+- **On a Mac, by us:** nothing. An agent on a real Mac with Apple silicon reported that commit `7da4d2eb` installed there, that with `HANDS=yes` Exo wrote in the Exocortex's vault and ran a command, and that signing in with ChatGPT on Pi Roam's Home worked. It did not report on the start at login after a restart, the windows macOS shows, or `HANDS=no`.
 - **By an agent that knew only this repository:** done once, on Linux, with an Exocortex that was there. Exo answered from a note, and the answer was still there after a stop and a start. The agent read the script and Pi Roam's documentation too; this page has been mended since where it had to.
-- **Signing in to a model:** one real question was answered, on Linux, on Home, from a note named in the question. The provider was an entry in `models.json`, so signing in on Pi Roam's screen was not tried, nor **Compatible endpoint**.
+- **Signing in to a model:** one real question was answered, on Linux, on Home, from a note named in the question. The provider was an entry in `models.json`, so we did not try signing in on Pi Roam's screen, nor **Compatible endpoint**. ChatGPT there is reported to work, see above; no other provider is.
 - **The clicks:** they are written from Pi Roam 1.11.0's documentation and code.
 - **Under Later:** a restore, Tailscale and taking it away. Stop, start and the update were run on Linux.
