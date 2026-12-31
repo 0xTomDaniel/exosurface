@@ -36,7 +36,8 @@ jobs:
         timeout-minutes: 12
         run: |
           echo "WEBKIT_DRIVER=$RUNNER_TEMP/webkit" >> "$GITHUB_ENV"
-          npm install --prefix "$RUNNER_TEMP/webkit" --no-save --ignore-scripts --no-audit --no-fund "playwright-core@$PLAYWRIGHT"
+          mkdir -p "$RUNNER_TEMP/webkit"
+          pnpm --dir "$RUNNER_TEMP/webkit" add --ignore-scripts "playwright-core@$PLAYWRIGHT"
           node "$RUNNER_TEMP/webkit/node_modules/playwright-core/cli.js" install --with-deps webkit
       - name: what holds in WebKit
         id: tried

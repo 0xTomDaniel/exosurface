@@ -71,7 +71,7 @@ const nothing = way(z.unknown(), () => undefined);
 
 /** Answers what comes on this socket, each call as soon as it is done. */
 function answer(socket: Socket, ways: Ways): void {
-  const Call = z.object({ id: z.number(), method: z.string(), params: z.unknown() });
+  const Call = z.strictObject({ id: z.number(), method: z.string(), params: z.unknown() });
   const doOne = async ({ id, method, params }: z.output<typeof Call>) => {
     try {
       const does = ways[method];
