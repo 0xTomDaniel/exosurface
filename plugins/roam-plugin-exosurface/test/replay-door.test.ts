@@ -16,6 +16,8 @@ const offering = (lines: readonly string[], tools: readonly string[] = ["codemod
   input: [{ role: "developer", content: `<${tag}>\nNamespaces of tools scripts can call; a namespace is not a tool, api("<namespace>") shows its tools:\n${lines.join("\n")}\n</${tag}>` }, { role: "user", content: "Hello pi__mcp__server" }],
 });
 const good = offering([`- ${OURS}: The surface.`, "- pi__things__workspace: Places."]);
+/** A request as Pi Roam sends it to a model that takes tools within the talk: this item stands there, and no tools beside it. */
+const inTalk = (item: object) => ({ model: "m", input: [...good.input, item] });
 const calling = (code: string, name = "codemode") => ({ type: "function_call", name, arguments: JSON.stringify({ code }) });
 
 /** What `requests` get at the door, one after the other, when the server answers with `item`, and how many reached the server. */
@@ -59,6 +61,12 @@ void it("rule: a request that offers a tool or a namespace not allowed ends the 
     ["bash", offering([`- ${OURS}: The surface.`], ["codemode", "bash"])],
     ["web_search", { ...good, tools: [...good.tools, { type: "web_search" }] }],
     ["no list of what scripts can call", offering([`- ${OURS}: The surface.`], ["codemode"], "scripts")],
+    // Pi Roam may also put tools into the talk itself (pi-ai's openai-responses-shared.js), with none in `tools`.
+    ["bash", inTalk({ type: "additional_tools", role: "developer", tools: [{ type: "function", name: "codemode" }, { type: "function", name: "bash" }] })],
+    ["web_search", inTalk({ type: "tool_search_output", call_id: "c", tools: [{ type: "web_search" }] })],
+    ["no list of what scripts can call", { model: "m", input: [{ type: "additional_tools", role: "developer", tools: [{ type: "function", name: "codemode" }] }] }],
+    ["additional_tools with no tools", inTalk({ type: "additional_tools", role: "developer", more: [{ type: "function", name: "bash" }] })],
+    ["an item the door does not know, later_tools", inTalk({ type: "later_tools", tools: [] })],
   ];
   for (const [named, request] of cases) {
     const { got: [first = "", second = ""], reached, stopped = "" } = await through(calling("return 1"), request, good);
@@ -96,4 +104,14 @@ void it("rule: Exo's usual tools pass offered and called without a script, also 
   const item = { type: "function_call", name: `${OURS}__comment`, arguments: JSON.stringify({ ref: "a", text: "tools.shell() and pi__mcp__files are names" }) };
   const { got: [one = ""], reached, stopped } = await through(item, offering([`- ${OURS}: The surface.`], ["codemode", ...usual]));
   assert.deepEqual([reached, stopped, one.slice(0, 3), one.includes("function_call")], [1, undefined, "200", true]);
+});
+
+void it("rule: Exo's usual tools pass also where they stand in the talk, beside its calls and what they gave", async () => {
+  const usual = ["codemode", `${OURS}__insert`].map((name) => ({ type: "function", name }));
+  const talk = [
+    { type: "additional_tools", role: "developer", tools: usual.slice(0, 1) }, ...good.input, { type: "reasoning", summary: [] }, { type: "message", role: "assistant", content: [{ type: "output_text", text: "Bash" }] },
+    calling("return 1"), { type: "function_call_output", call_id: "c", output: "1" }, { type: "tool_search_call", call_id: "s", arguments: { query: "insert" } }, { type: "tool_search_output", call_id: "s", tools: usual.slice(1) },
+  ];
+  const { reached, stopped } = await through(calling("return 1"), { model: "m", input: talk });
+  assert.deepEqual([reached, stopped], [1, undefined]);
 });

@@ -82,21 +82,34 @@ const jsonOf = (text: string): unknown => { try { return JSON.parse(text); } cat
 const isOf = (names: readonly string[]) => (name: string) => names.some((one) => name === one || name.startsWith(`${one}__`));
 
 const Texts = z.union([z.string(), z.array(z.looseObject({ text: z.string().optional() }))]);
+const Tools = z.array(z.looseObject({ type: z.string(), name: z.string().optional() }));
 const Asked = z.looseObject({
   instructions: z.string().nullish(),
-  tools: z.array(z.looseObject({ type: z.string(), name: z.string().optional() })).optional(),
-  input: z.array(z.looseObject({ role: z.string().optional(), content: Texts.optional() })),
+  tools: Tools.optional(),
+  input: z.array(z.looseObject({ type: z.string().default("message"), role: z.string().optional(), content: Texts.optional(), tools: Tools.optional() })),
 });
+/**
+ * What may stand in a talk. Pi Roam puts tools into the talk itself where a model's entry says that it takes them there, so the two
+ * that hold tools are read as `tools` is; what is not here may hold some too, and the door would not see them.
+ */
+const TALK = ["message", "reasoning", "function_call", "function_call_output", "tool_search_call"];
+const HOLDS_TOOLS = ["additional_tools", "tool_search_output"];
 /** The first thing `body` offers that is not allowed; also when it does not say what scripts can call. */
 function notOffered(body: string, { tools, offered }: Allowed): string | undefined {
   const read = Asked.safeParse(jsonOf(body));
   if (!read.success) return "what the door cannot read";
   const asked = read.data;
-  const direct = (asked.tools ?? []).map(({ type, name }) => name ?? type).find((name) => !tools.includes(name));
+  const holders = asked.input.filter(({ type }) => HOLDS_TOOLS.includes(type));
+  const unknown = asked.input.find(({ type }) => !TALK.includes(type) && !HOLDS_TOOLS.includes(type));
+  if (unknown !== undefined) return `an item the door does not know, ${unknown.type}`;
+  const empty = holders.find((one) => one.tools === undefined);
+  if (empty !== undefined) return `${empty.type} with no tools the door can read`;
+  const given = [asked.tools ?? [], ...holders.map((one) => one.tools ?? [])].flat();
+  const direct = given.map(({ type, name }) => name ?? type).find((name) => !tools.includes(name));
   if (direct !== undefined) return direct;
   const told = [asked.instructions ?? "", ...asked.input.filter(({ role }) => role === "developer" || role === "system").flatMap(({ content = "" }) => (typeof content === "string" ? [content] : content.map(({ text = "" }) => text)))].join("\n");
   const sections = [...told.matchAll(/<codemode>\n(.*?)\n<\/codemode>/gs)].map(([, section = ""]) => section);
-  if ((asked.tools ?? []).length > 0 && sections.length === 0) return "tools with no list of what scripts can call";
+  if (given.length > 0 && sections.length === 0) return "tools with no list of what scripts can call";
   // As pi-codemode writes them: a line a namespace, a heading a tool that is declared there, and one line of the others.
   const names = sections.flatMap((section) => [
     ...[...section.matchAll(/^- ([^\s:]+)/gm), ...section.matchAll(/^### `([^`]+)`/gm)].map(([, name = ""]) => name),
