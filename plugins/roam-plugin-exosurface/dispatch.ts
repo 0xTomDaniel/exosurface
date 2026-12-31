@@ -230,12 +230,12 @@ export function dispatchesOf(self: RowStore, isPaused: IsPaused, stopIsDue: Stop
     for await (const row of tx.rows(rows, inReport.orderBy((row) => row.place, "asc"))) all.push(row);
     return all;
   };
-  /** These acts, and after them the newest that is over in the thread of each: a thread shows what became of its person's last words alone, so a late answer belongs there. */
+  /** These acts, and after them the newest that is over in the thread of each: a thread shows what became of its person's last words alone, so a late answer belongs there. Not with one that failed: that goes on saying so. */
   const withNewest = async (tx: Tx, session: SessionId, causes: readonly CauseId[]): Promise<CauseId[]> => {
     const acts = (await Promise.all(causes.map((cause) => tx.get(rows, { session, cause })))).filter((row) => row?.thread !== undefined);
     if (acts.length === 0) return [...causes];
     const there = (await listed(tx, session)).filter(isOver);
-    const newest = acts.flatMap((act) => there.findLast((one) => act !== undefined && placeOf(one) === placeOf(act) && one.place > act.place)?.cause ?? []);
+    const newest = acts.flatMap((act) => there.findLast((one) => act !== undefined && placeOf(one) === placeOf(act) && one.place > act.place) ?? []).filter((one) => !isCleared(one)).map(({ cause }) => cause);
     return [...new Set([...causes.filter((cause) => !newest.includes(cause)), ...newest])];
   };
   const unlist = (tx: Tx, { session, cause }: Dispatch) => { tx.update(rows, { session, cause }, { listed: false }); };

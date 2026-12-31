@@ -186,6 +186,20 @@ void it("a newer comment in the thread was answered in between: the late words s
   assert.deepEqual([surface.states()["newer"], await left(surface)], ["failed: undelivered", [["newer", "I do not know."]]]);
 });
 
+void it("a newer comment in the thread failed in between: it goes on saying so, and the late words are kept for the one that asked for them", async () => {
+  const surface = await exo.surface();
+  const helper = await waits(surface, "comment", "ask");
+  await surface.reply("newer", "t ask");
+  (await surface.step()).answer({ refuse: "out of order" });
+  assert.equal((await surface.ended("newer"))["newer"], "failed: broke");
+  helper.answer({ say: "At ten." });
+  (await surface.step()).answer({ say: "It opens at ten." });
+  (await surface.step()).answer({ say: "It opens at ten." });
+  await surface.report.hears("them kept", ({ undelivered }) => undelivered.length > 0);
+  await rests(surface);
+  assert.deepEqual([surface.states()["newer"], await left(surface)], ["failed: broke", [["ask", "It opens at ten."]]]);
+});
+
 void it("the comment's block was removed in between: the words wait as for any answer", async () => {
   const surface = await exo.surface();
   const helper = await waits(surface, "comment", "ask");

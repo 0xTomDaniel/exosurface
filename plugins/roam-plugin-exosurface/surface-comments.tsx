@@ -555,7 +555,7 @@ function reveal(one: Element): void {
   if (by !== 0) (scrollerOf(one as HTMLElement) ?? document.documentElement).scrollBy({ top: by, behavior: "instant" });
 }
 /** The try after a failed act: always the same one, so that two presses or two windows ask once. */
-const againAfter = (failed: string): string => `${failed}+`;
+export const againAfter = (failed: string): string => `${failed}+`;
 function readTo({ readers }: Threads, thread: ThreadId, person: PersonId): Time {
   const reader = readers.get(person);
   return Math.max(reader?.since ?? 0, reader?.upTo.get(thread) ?? 0);
