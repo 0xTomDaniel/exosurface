@@ -246,7 +246,7 @@ void it("Listening goes when what was typed is taken out again, and never stands
   }
 });
 
-void it("for a person who may edit no more nothing listens and nothing is left to look at, also once they may again", { skip }, async () => {
+void it("for a person who may edit no more nothing listens and no look is asked for; what they finished before goes with one look once they may again", { skip }, async () => {
   const surface = await openSurface([line("b1", "pack"), line("b2", "book")]);
   try {
     const bob = await surface.another("Bob");
@@ -258,11 +258,13 @@ void it("for a person who may edit no more nothing listens and nothing is left t
     await surface.role(bob, "viewer");
     await lineIs(bob, null);
     await pass(20_000);
-    await surface.role(bob, "editor");
-    await bob.putCaret("b2");
-    await pass(20_000);
     await lineIs(bob, null);
     assert.deepEqual(asked(surface), []);
+    await surface.role(bob, "editor");
+    await bob.putCaret("b2");
+    await untilAsked(surface, 1);
+    await pass(20_000);
+    assert.deepEqual(asked(surface), [["b1"]]);
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();

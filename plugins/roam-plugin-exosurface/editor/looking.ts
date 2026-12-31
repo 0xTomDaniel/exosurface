@@ -14,8 +14,11 @@ export interface LookingOptions {
   readonly listens: (listening: boolean) => void;
 }
 export interface Looking {
-  /** What is known of Exo: whether it is paused here, and whether a look is on its way. */
-  follow(exo: { readonly paused: boolean; readonly looking: boolean }): void;
+  /**
+   * Whether Exo is paused here, which forgets what was to be looked at; whether a look is on its way; and whether the person may
+   * edit no more: then nothing listens and no look is asked for, and what they finished waits until they may again.
+   */
+  follow(now: { readonly paused: boolean; readonly looking: boolean; readonly mayNot: boolean }): void;
   /** The person changed something. */
   changed(change: Omit<Change, "at">): void;
   /** The line went to Exo as a request: it needs no look. */
@@ -31,15 +34,15 @@ export function openLooking({ box, lines, look, listens }: LookingOptions): Look
   const changes = new FinishedChanges();
   const life = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let exo = { paused: false, looking: false };
+  let exo = { paused: false, looking: false, mayNot: false };
   let composing = false;
   let listening = false;
 
   const arm = () => {
     clearTimeout(timer);
     if (life.signal.aborted) return;
-    if (changes.due !== null) timer = setTimeout(ask, Math.max(0, changes.due - Date.now()));
-    const now = changes.waits(lines);
+    if (changes.due !== null && !exo.mayNot) timer = setTimeout(ask, Math.max(0, changes.due - Date.now()));
+    const now = !exo.mayNot && changes.waits(lines);
     if (listening === now) return;
     listening = now;
     listens(now);
