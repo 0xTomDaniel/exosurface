@@ -82,8 +82,8 @@ export interface SurfaceDrawing {
   show(blocks: readonly SurfaceBlock[], beside?: readonly Beside[]): void;
   /** The words of one slot changed, and nothing else. */
   reworded(ref: Ref, slot: string): void;
-  /** What of the page can be changed; a button is pressed all the same. At first all of it. `slot`: of a row's cell. */
-  allow(changes: { readonly line: (ref: Ref, slot?: string) => boolean; readonly values: boolean }): void;
+  /** What of the page can be changed; a button is pressed all the same. At first all of it. `slot`: of a row's cell. `only`: `line` says something else of that block alone. */
+  allow(changes: { readonly line: (ref: Ref, slot?: string) => boolean; readonly values: boolean }, only?: Ref): void;
   close(): void;
 }
 
@@ -856,11 +856,15 @@ export function openDrawing({ box, words, framed, picked, moved = () => undefine
       const frame = frames.get(ref);
       if (frame) settle(frame);
     },
-    allow({ line, values }) {
+    allow({ line, values }, only) {
       mayType = line;
       if (values !== mayChange) {
         mayChange = values;
         render();
+      } else if (only !== undefined) {
+        const frame = frames.get(only);
+        if (frame) settle(frame);
+        return;
       }
       settleAll();
     },
