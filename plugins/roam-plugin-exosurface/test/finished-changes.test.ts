@@ -91,7 +91,7 @@ void it("looks 6 seconds after a whole thought, the person still in the line", (
 });
 
 void it("waits 15 seconds at half a sentence, and says so", () => {
-  for (const half of [" and", " because", " ,", " Lunch:"]) {
+  for (const half of [" and", " because", " ,", " Lunch:", " too ", ", ", " well... ", " well… ", " (at one "]) {
     const person = new Person();
     person.type("anna", half);
     person.wait(14_000);
@@ -99,6 +99,15 @@ void it("waits 15 seconds at half a sentence, and says so", () => {
     assert.equal(person.changes.waiting, true, half);
     person.wait(60_000);
     assert.deepEqual(person.looks, [{ at: half.length * 100 + 15_000, refs: ["anna"] }], half);
+  }
+});
+
+void it("rule: a finished sentence is a whole thought, also with a space behind it, a quote or a bracket at its end", () => {
+  for (const whole of [" too.", " too. ", " too! ", " too?  ", " too?! ", " “too.” ", ' "too." ', " (too.) ", " too.\n"]) {
+    const person = new Person();
+    person.type("anna", whole);
+    person.wait(60_000);
+    assert.deepEqual(person.looks, [{ at: whole.length * 100 + 6000, refs: ["anna"] }], JSON.stringify(whole));
   }
 });
 

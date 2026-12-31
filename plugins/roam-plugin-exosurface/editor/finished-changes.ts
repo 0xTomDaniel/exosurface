@@ -60,6 +60,8 @@ const LOOKING = 4000;
 const NOT_TOLD: Said = { kind: "not told", words: "?" };
 /** A sentence that goes on. */
 const OPEN = /([\s,:;(\u2013\u2014-]|\b(a|an|the|and|or|but|to|of|for|with|in|on|at|from|by|is|are|that|if|when|because|my|your|our))$/i;
+/** A sentence that is over, with a space behind it. One that ends in dots may still go on. */
+const OVER = /(?<!\.)[.!?]["'”’»)\]]*\s+$/;
 /** The start of a request. */
 const ASKING = /(^|\s)@(p|e|ex)?$/i;
 
@@ -164,7 +166,7 @@ export class FinishedChanges {
   /** Until when no look may start. null: it may now. */
   #notBefore(at: Time, { line, busy, looking }: Here): Time | null {
     if (busy) return at + BUSY;
-    if (this.#typing && line && line.words.trim() !== "" && OPEN.test(line.words) && at < this.#last + CUT)
+    if (this.#typing && line && line.words.trim() !== "" && OPEN.test(line.words) && !OVER.test(line.words) && at < this.#last + CUT)
       return this.#last + CUT;
     return looking ? at + LOOKING : null;
   }
