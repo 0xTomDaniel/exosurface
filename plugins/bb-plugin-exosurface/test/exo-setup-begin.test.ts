@@ -41,10 +41,13 @@ async function begin(t: TestContext) {
 const whole = ['.agents/needs.txt', '.agents/skills/garden/SKILL.md', '.agents/skills/weather/SKILL.md', '.agents/skills/weather/run.sh', 'AGENTS.md', 'notes/start-here.md'];
 
 void test('exo-setup exocortex: from a source come the parts its list names and nothing else, and it says so', async (t) => {
-  const { ok, source, commit, files, read, home, has } = await begin(t);
+  const { ok, run, install, source, commit, files, read, home, has } = await begin(t);
   for (const from of [source, `file://${source}`]) {
     ok('set', `BEGIN_FROM=${from}`, `EXOCORTEX=${join(home, 'Exocortex')}`);
-    const out = ok('exocortex');
+    const { out, err } = run('exocortex');
+    assert.equal(err, '');
+    assert.equal(out.includes(`getting ${from} ...\n`), from !== source, out);
+    assert.match(out, /^next: scripts\/exo-setup install$/mu);
     assert.deepEqual(files(), whole);
     assert.equal(read('Exocortex/AGENTS.md'), '# Yours\n');
     assert.ok(out.includes(from) && out.includes(commit), out);
@@ -61,6 +64,8 @@ void test('exo-setup exocortex: from a source come the parts its list names and 
     execFileSync('rm', ['-r', join(home, 'Exocortex')]);
   }
   assert.ok(!has('Exocortex'));
+  install();
+  assert.match(ok('exocortex'), /^next: scripts\/exo-setup start$/mu);
 });
 
 void test('exo-setup exocortex: a list that is wrong is refused by its line, and nothing is left behind', async (t) => {
