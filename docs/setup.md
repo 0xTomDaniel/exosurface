@@ -99,7 +99,8 @@ scripts/exo-setup check
 
 ## What the wall holds
 
-- **On a Mac with `HANDS=yes`** Exo changes files and runs commands behind a wall. The wall keeps them out of Exo's own folder, its backups and any other Pi Roam of yours. **It holds nothing else: Exo's commands can read, change and delete everything else that you can**, your Exocortex included.
+- **On a Mac with `HANDS=yes`** Exo changes files and runs commands behind a wall. The wall keeps them out of Exo's own folder and any other Pi Roam of yours. **It holds nothing else: Exo's commands can read, change and delete everything else that you can**, your Exocortex included.
+- **The running backup is not behind the wall.** Pi Roam writes it by the same way, so Exo's commands could change or delete it. Keep a copy of the backup folder elsewhere.
 - **With `HANDS=no`, and always on Linux,** Exo has no tool to change a file or run a command. It can still read files that you can read.
 - What Exo reads goes to the model provider you signed in to.
 
@@ -143,4 +144,4 @@ On a Mac, also delete Exo's files in `~/Library/LaunchAgents`: `grep -l exosurfa
 - **macOS as a whole:** the script, the wall, the start at login and the windows macOS shows were not run on a Mac for this page.
 - **A real model:** no one signed in to a provider, so no answer from Exo was seen.
 - **The clicks:** they are written from Pi Roam 1.11.0's documentation and code.
-- **Everything under Later except stop and start:** the update, a restore, Tailscale and taking it away.
+- **Under Later:** a restore, Tailscale and taking it away. Stop, start and the update were run on Linux.

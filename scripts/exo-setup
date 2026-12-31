@@ -1,0 +1,364 @@
+#!/usr/bin/env bash
+# scripts/exo-setup STEP   an Exo of your own on Pi Roam, from this clone, beside any other Pi Roam. docs/setup.md leads through it.
+#   set KEY=VALUE ...  your answers, into ~/.config/exo-setup/settings; without any: shows them. Never a key or a login.
+#        PLACE=~/exosurface-app  PORT=43620  EXOCORTEX=~/Exocortex  EXOCORTEX_FROM= (a git address)  NAME=  TIMEZONE=
+#        HANDS=yes (Exo changes files and runs commands, behind a wall; macOS alone) | no (Exo only reads; always so on Linux)
+#        BACKUPS=~/Exosurface-backups  MODEL=  THINKING=low
+#   look               changes nothing: what this machine has and what is missing
+#   install            makes PLACE: Node, pnpm and Pi Roam as this repository pins them, and the commit this clone is at
+#   exocortex          uses the one at EXOCORTEX as it is, or clones EXOCORTEX_FROM, or makes a plain start
+#   start | stop       now, and on macOS at each login too; start prints a sign-in link
+#   link               a new sign-in link, good once, for ten minutes
+#   model              without MODEL: what your sign-in offers. With it: for new surfaces, and each that has none
+#   backup             switches Pi Roam's own backup to BACKUPS on and waits until all is in it
+#   check              what stands, what is missing and what to do next; ends 1 while something needed is missing
+# Every step may be run again. macOS on Apple silicon (its own bash 3.2 is enough) and Linux on x64.
+set -euo pipefail
+umask 077
+export LC_ALL=C COPYFILE_DISABLE=1
+
+stop_() { echo "STOP: $*" >&2; exit 1; }
+usage() { sed -n '2,/^# Every step/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
+H=${HOME:?HOME is not set}; H=$(cd "$H" && pwd -P)
+CLONE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+SETTINGS=$H/.config/exo-setup/settings
+MARK="exosurface-app, made by scripts/exo-setup"
+MAC=; [[ $(uname) != Darwin ]] || MAC=1
+
+# ---- settings: KEY=VALUE lines, read and never run
+PLACE=$H/exosurface-app PORT=43620 EXOCORTEX=$H/Exocortex EXOCORTEX_FROM='' NAME='' TIMEZONE='' HANDS=yes BACKUPS=$H/Exosurface-backups MODEL='' THINKING=low
+valid() { # KEY VALUE   takes one setting, or says what is wrong with it, never the value itself
+  local k=$1 v=$2
+  case "$v" in *[\"\\\'\<\>\&\$\`]* | *$'\n'*) stop_ "$k: no quotes, backslashes or signs like < > & \$ in it, please" ;; esac
+  case "$k" in
+    PLACE | EXOCORTEX | BACKUPS)
+      # shellcheck disable=SC2088 # the two letters as they were written
+      case "$v" in '~/'*) v=$H/${v#??} ;; /?*) ;; *) stop_ "$k is to be a whole path, from / or ~/ on" ;; esac
+      v=${v%/}; [[ $v != "$H" && $v != "$CLONE" && $v != "$CLONE"/* ]] || stop_ "$k is to be a folder of its own, not your home folder and not in this clone" ;;
+    PORT) [[ $v =~ ^[1-9][0-9]{3,4}$ ]] && ((v >= 1024 && v <= 65535 && v != 8799)) || stop_ "PORT is to be a number from 1024 to 65535, and not 8799, Pi Roam's usual one" ;;
+    HANDS) [[ $v == yes || $v == no ]] || stop_ "HANDS is to be yes or no" ;;
+    EXOCORTEX_FROM) case "$v" in *://*:*@* | http*://*@* | *\?*) stop_ "EXOCORTEX_FROM has a login in it: give the address without it, git asks for the login itself" ;; -*) stop_ "EXOCORTEX_FROM is to be a git address" ;; esac ;;
+    THINKING) case "$v" in off | minimal | low | medium | high | xhigh | max) ;; *) stop_ "THINKING is to be off, minimal, low, medium, high, xhigh or max" ;; esac ;;
+    NAME | TIMEZONE | MODEL) ;;
+    *) stop_ "there is no setting of that name. The settings: PLACE PORT EXOCORTEX EXOCORTEX_FROM NAME TIMEZONE HANDS BACKUPS MODEL THINKING" ;;
+  esac
+  printf -v "$k" %s "$v"
+}
+if [[ -f $SETTINGS ]]; then
+  while IFS= read -r l || [[ -n $l ]]; do case "$l" in '' | '#'*) ;; *=*) valid "${l%%=*}" "${l#*=}" ;; *) stop_ "$SETTINGS has a line that is no KEY=VALUE" ;; esac; done < "$SETTINGS"
+fi
+settings() { local k; for k in PLACE PORT EXOCORTEX EXOCORTEX_FROM NAME TIMEZONE HANDS BACKUPS MODEL THINKING; do echo "$k=${!k}"; done; }
+
+STEP=${1-}
+case "$STEP" in
+  set) shift
+    if (($#)); then
+      for one in "$@"; do [[ $one == *=* ]] || stop_ "set takes KEY=VALUE"; valid "${one%%=*}" "${one#*=}"; done
+      mkdir -p "${SETTINGS%/*}"; settings > "$SETTINGS.new"; chmod 600 "$SETTINGS.new"; mv "$SETTINGS.new" "$SETTINGS"; echo "written to $SETTINGS:"
+    fi
+    settings; exit 0 ;;
+  look | install | exocortex | start | stop | link | model | backup | check) [[ $# == 1 ]] || stop_ "$STEP takes nothing on the line; settings go in by: scripts/exo-setup set KEY=VALUE" ;;
+  help | -h | --help) usage; exit 0 ;;
+  *) usage >&2; exit 2 ;;
+esac
+
+# ---- names
+[[ -z $MAC ]] || export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+[[ ! -d ${PLACE%/*} ]] || PLACE=$(cd "${PLACE%/*}" && pwd -P)/${PLACE##*/} # sockets and the wall count the real name
+[[ ! -d ${BACKUPS%/*} ]] || BACKUPS=$(cd "${BACKUPS%/*}" && pwd -P)/${BACKUPS##*/}
+[[ ! -d $EXOCORTEX ]] || EXOCORTEX=$(cd "$EXOCORTEX" && pwd -P)
+A=$PLACE; B=$BACKUPS; AGENTS=$H/Library/LaunchAgents
+LABEL=org.exo-setup.server.$PORT; HANDLABEL=org.exo-setup.hands.$PORT
+NODE=$A/node/bin/node; ROAM=$A/live/tools/pi-roam/node_modules/@earendil-works/pi-roam/dist/pi-roam.js; PLUGIN=$A/live/plugins/roam-plugin-exosurface
+WITH_HANDS=; [[ -z $MAC || $HANDS != yes ]] || WITH_HANDS=1
+kind="$(uname -s) $(uname -m)"
+[[ $kind != "Darwin x86_64" || $(sysctl -n hw.optional.arm64 2>/dev/null || true) != 1 ]] || kind="Darwin arm64" # a shell under Rosetta
+SYSTEM=; case "$kind" in "Darwin arm64") SYSTEM=macos-arm64 ;; "Linux x86_64") SYSTEM=linux-x64 ;; esac
+
+pinned() { awk -v t="$1" -v k="$2" '$0 == t { i = 1; next } /^\[/ { i = 0 } i && $1 == k { gsub(/"/, "", $3); print $3; exit }' "$CLONE/mise.lock"; } # TABLE KEY
+sum_of() { if command -v shasum >/dev/null; then shasum -a 256 "$1"; else sha256sum "$1"; fi | cut -d ' ' -f 1; }
+free_mb() { local d=$A; while [[ ! -d $d ]]; do d=${d%/*}; d=${d:-/}; done; df -Pk "$d" | awk 'END { print int($4 / 1024) }'; }
+taken() { (exec 3<> "/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; }
+ours() { [[ -d $A && ! -L $A && -O $A && "$(cat "$A/MARK" 2>/dev/null || true)" == "$MARK" ]]; }
+installed() { ours || stop_ "$A is not there, or this command did not make it. First: scripts/exo-setup install"; [[ -e $ROAM && -x $NODE ]] || stop_ "Exo is not installed whole. Again: scripts/exo-setup install"; }
+alone() { # one step at a time
+  local p; if ! (set -C; echo $$ > "$A/busy") 2>/dev/null; then p=$(cat "$A/busy" 2>/dev/null || true); [[ -z $p ]] || ! kill -0 "$p" 2>/dev/null || stop_ "another step is at work (process $p)"; echo $$ > "$A/busy"; fi
+  trap 'rm -f "$A/busy"' EXIT; }
+
+# ---- walls (macOS's sandbox-exec) and what is started behind them
+LOCKS=/nonexistent; [[ -z $MAC ]] || LOCKS=$(cd "$(getconf DARWIN_USER_TEMP_DIR)" && pwd -P)/chord-lock
+wall() { # app|build COMMAND...   in the place's own world, nothing of the person's environment
+  local k=$1 w; shift; w=(/usr/bin/env -i "HOME=$A/home" "TMPDIR=$A/tmp" "XDG_RUNTIME_DIR=$A/tmp" SHELL=/bin/sh LANG=en_US.UTF-8 "PATH=$A/node/bin:$A/bin:/usr/bin:/bin:/usr/sbin:/sbin")
+  [[ $k != app || -z $WITH_HANDS ]] || w+=(PI_ROAM_LOCAL_PI_ENV=1 "PI_ROAM_PI_ENV_DAEMONS=$A/hands/bin" "EXO_HANDS=$A/hands/s")
+  [[ -z $MAC ]] || w=(/usr/bin/sandbox-exec -D "H=$H" -D "A=$A" -D "B=$B" -D "L=$LOCKS" -f "$A/bin/$k.sb" "${w[@]}")
+  if [[ ${1-} == --print ]]; then WALLED=("${w[@]}"); else (cd "${IN:-$A}" && exec "${w[@]}" "$@"); fi; }
+above() { local d=$1; while d=${d%/*}; [[ $d == "$H"/* ]]; do printf '(allow file-read-metadata (literal "%s"))\n' "$d"; done; }
+walls() { # build: the packages; app: the server. Both write only in PLACE and BACKUPS, read nothing else of the home, and go out by https alone
+  [[ -n $MAC ]] || return 0
+  { cat <<'X'
+(version 1)
+(allow default)
+(deny file-write*)
+(allow file-write* (subpath (param "A")) (subpath (param "B")) (subpath (param "L")) (subpath "/dev"))
+(deny file-write-unlink (literal (param "L")))
+(deny file-read* (subpath (param "H")))
+(allow file-read-metadata (literal (param "H")) (literal (string-append (param "H") "/.cache")))
+(allow file-read* (subpath (param "A")) (subpath (param "B")))
+(deny network-outbound (remote ip "*:*"))
+(allow network-outbound (remote ip "localhost:*"))
+(allow network-outbound (remote tcp "*:443"))
+X
+    above "$A"; above "$B"; } > "$A/bin/build.sb"
+  { cat "$A/bin/build.sb"; above "$EXOCORTEX"
+    if [[ -n $WITH_HANDS ]]; then printf '(allow file-read-metadata (literal "%s"))\n(allow file-read* (literal "%s/AGENTS.md"))\n' "$EXOCORTEX" "$EXOCORTEX"
+    else printf '(allow file-read* (subpath "%s"))\n' "$EXOCORTEX"; fi; } > "$A/bin/app.sb"
+  local k d=$H/.exo-setup-wall-test; [[ ! -e $d ]] || stop_ "$d is there; look at it and take it away"
+  for k in build app; do
+    if wall $k /usr/bin/touch "$d" 2>/dev/null || [[ -e $d ]]; then rm -f "$d"; stop_ "the wall lets writes out ($k)"; fi
+    ! wall $k /bin/ls "$H" >/dev/null 2>&1 || stop_ "the wall lets your home folder be read ($k)"
+    wall $k /usr/bin/touch "$A/tmp/in" || stop_ "the wall lets nothing be written in the place ($k)"
+  done; echo "the walls hold: a write and a read outside of them were refused"; }
+HANDWALL=(/usr/bin/sandbox-exec -D "H=$H" -D "A=$A" -D "B=$B" -f "$A/hands/hands.sb")
+hands() { # Exo's files and commands: a program of its own behind a wall of its own; the server only talks to it
+  [[ -n $WITH_HANDS ]] || return 0
+  local n=darwin-arm64 x d; mkdir -p "$A/hands/tmp" "$A/hands/bin/pi-env-$n" "$A/home/Library"
+  cat > "$A/hands/hands.sb" <<'X'
+(version 1)
+(allow default)
+; not to be changed: this Exo, any other Pi Roam, what starts it at login, and BACKUPS but for the running backup, at the end
+(deny file-write* (subpath (string-append (param "H") "/.config/pi")) (subpath (string-append (param "H") "/Library/Application Support/Pi"))
+  (subpath (string-append (param "H") "/Library/Logs/Pi")) (subpath (string-append (param "H") "/Library/Caches/Pi"))
+  (subpath (string-append (param "H") "/.config/exo-setup")) (subpath (param "B")) (subpath (param "A")))
+; nor to be read
+(deny file-read* (subpath (param "A")) (subpath (param "B")) (subpath (string-append (param "H") "/.config/pi")) (subpath (string-append (param "H") "/Library/Application Support/Pi")))
+(allow file-read-metadata (literal (param "A")) (literal (string-append (param "A") "/data")) (literal (param "B")))
+(deny network-outbound (remote tcp "*:8799"))
+(deny network-outbound (subpath (param "A")) (subpath (string-append (param "H") "/Library/Application Support/Pi")))
+; what the hands themselves need
+(allow file-read* (subpath (string-append (param "A") "/hands")) (subpath (string-append (param "A") "/home")))
+(allow file-write* (subpath (string-append (param "A") "/hands/tmp")) (subpath (string-append (param "A") "/home/Library")))
+(allow network-outbound (subpath (string-append (param "A") "/hands/tmp")))
+; Pi Roam writes its running backup by the hands too, so it is NOT behind the wall: Exo's commands could change or delete it
+(allow file-read* file-write* (subpath (string-append (param "B") "/live")))
+X
+  { printf '(deny network-outbound (remote tcp "*:%s"))\n' "$PORT"; for x in "$LABEL" "$HANDLABEL"; do printf '(deny file-write* (literal "%s/%s.plist"))\n' "$AGENTS" "$x"; done; } >> "$A/hands/hands.sb"
+  cat > "$A/hands/hands.sh" <<'X'
+#!/bin/bash
+# Started by launchd for each connection, inside hands.sb, the socket as stdin and stdout.
+cd /; IFS= read -r -n 200 t; [[ $t =~ ^[0-9a-f]+$ ]] || exit 2
+e=$EXO_PIENV; export BASH_ENV=$EXO_SHELL; unset EXO_PIENV EXO_SHELL # only for the commands: this script itself is a bash too
+exec "$e" serve --token "$t" 2>/dev/null
+X
+  { echo '# BASH_ENV of each command Exo runs: the person'"'"'s own home folder and programs'
+    echo 'unset BASH_ENV XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME XDG_RUNTIME_DIR'
+    printf 'export HOME="%s" USER="%s" LOGNAME="%s" SHELL=/bin/zsh LANG=en_US.UTF-8\n' "$H" "$(id -un)" "$(id -un)"
+    # shellcheck disable=SC2016 # for the shell that reads it
+    echo 'export PATH=$HOME/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+TMPDIR=$(/usr/bin/getconf DARWIN_USER_TEMP_DIR 2>/dev/null) || TMPDIR=/tmp; export TMPDIR
+SSH_AUTH_SOCK=$(/bin/launchctl getenv SSH_AUTH_SOCK 2>/dev/null) && [[ -n $SSH_AUTH_SOCK ]] && export SSH_AUTH_SOCK || unset SSH_AUTH_SOCK'; } > "$A/hands/exo-shell.sh"
+  cat > "$A/hands/stub.mjs" <<'X'
+// Stands where Pi Roam looks for pi-env ("serve --token HEX"): passes the bytes to the hands, which launchd starts behind their own wall.
+import { connect } from "node:net";
+const [mode, flag, token] = process.argv.slice(2);
+if (mode !== "serve" || flag !== "--token" || !/^[0-9a-f]+$/.test(token ?? "")) { console.error("hands: only serve"); process.exit(2); }
+const until = Date.now() + 20_000; // at login the server may be up before launchd has made the socket
+const go = () => { const s = connect(process.env.EXO_HANDS); let up = false;
+  s.on("connect", () => { up = true; s.write(token + "\n"); process.stdin.pipe(s); s.pipe(process.stdout); });
+  s.on("error", (e) => { if (!up && Date.now() < until) { setTimeout(go, 500); return; } console.error("hands: " + e.code); process.exit(1); });
+  s.on("close", () => { if (up) process.exit(0); }); };
+go();
+X
+  x=$(find "$A/live/tools/pi-roam/node_modules/.pnpm" -type f -path "*/@earendil-works/pi-env/bin/pi-env-$n/pi-env" | head -1); [[ -n $x ]] || stop_ "Pi Roam's pi-env is not in the program"
+  cp "$x" "$A/hands/pi-env"; printf '#!/bin/bash\nexec "%s" "%s" "$@"\n' "$NODE" "$A/hands/stub.mjs" > "$A/hands/bin/pi-env-$n/pi-env"; chmod 700 "$A/hands/pi-env" "$A/hands/hands.sh" "$A/hands/bin/pi-env-$n/pi-env"
+  d=$A/data/hands-wall-test
+  ! "${HANDWALL[@]}" /usr/bin/touch "$d" 2>/dev/null && [[ ! -e $d ]] || stop_ "the hands' wall lets Exo's own data be written"
+  ! "${HANDWALL[@]}" /bin/cat "$A/MARK" >/dev/null 2>&1 && ! "${HANDWALL[@]}" /bin/ls "$A/data" >/dev/null 2>&1 || stop_ "the hands' wall lets Exo's own data be read"
+  "${HANDWALL[@]}" /usr/bin/stat "$A/data" >/dev/null || stop_ "the hands cannot look up the data folder: Pi Roam needs that"
+  echo "the hands' wall holds"; }
+
+label_free() { # LABEL   nothing of that name is there, or it is this place's own
+  if [[ -e $AGENTS/$1.plist ]]; then grep -qF "<key>WorkingDirectory</key><string>$A</string>" "$AGENTS/$1.plist"; else ! loaded "$1"; fi; }
+
+# ---- the server
+roam() { wall app "$NODE" --disable-warning=ExperimentalWarning "$ROAM" "$@" --dir "$A/data"; }
+runs() { local x; x=$(roam status 2>/dev/null) || true; [[ $x == running* || $x == *$'\n'running* ]]; }
+strings() { local x; for x in "$@"; do printf '<string>%s</string>' "$x"; done; }
+plist() { # LABEL KEYS...
+  label_free "$1" || stop_ "$1 is there already and not this Exo's. Another port gives another name: set PORT=NUMBER"
+  local l=$1 f=$AGENTS/$1.plist; shift; mkdir -p "$AGENTS"
+  { echo '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'; echo "<plist version=\"1.0\"><dict><key>Label</key><string>$l</string><key>WorkingDirectory</key><string>$A</string>$*</dict></plist>"; } > "$f"; plutil -lint "$f" >/dev/null; }
+loaded() { launchctl print "gui/$(id -u)/$1" >/dev/null 2>&1; }
+load() { launchctl bootstrap "gui/$(id -u)" "$AGENTS/$1.plist" 2>/dev/null || { sleep 5; launchctl bootstrap "gui/$(id -u)" "$AGENTS/$1.plist"; }; }
+hands_off() { [[ -n $MAC ]] && label_free "$HANDLABEL" || return 0; launchctl bootout "gui/$(id -u)/$HANDLABEL" 2>/dev/null || true; local i; for i in 1 2 3 4 5; do loaded "$HANDLABEL" || break; sleep "$((i > 3 ? 2 : 1))"; done; rm -f "$AGENTS/$HANDLABEL.plist" "$A/hands/s"; }
+hands_on() { [[ -n $WITH_HANDS ]] || return 0; hands_off
+  plist "$HANDLABEL" "<key>inetdCompatibility</key><dict><key>Wait</key><false/></dict><key>Sockets</key><dict><key>Listeners</key><dict><key>SockPathName</key><string>$A/hands/s</string><key>SockPathMode</key><integer>384</integer></dict></dict><key>ProgramArguments</key><array>$(strings "${HANDWALL[@]}" /usr/bin/env -i "HOME=$A/home" "TMPDIR=$A/hands/tmp" PATH=/usr/bin:/bin "EXO_SHELL=$A/hands/exo-shell.sh" "EXO_PIENV=$A/hands/pi-env" /bin/bash "$A/hands/hands.sh")</array>"
+  load "$HANDLABEL" || return 1
+  local i; for i in 1 2 3 4 5; do [[ ! -S $A/hands/s ]] || return 0; sleep "$((i > 3 ? 2 : 1))"; done; echo "the hands do not start"; return 1; }
+config() { # the Pi's pi.json, whole each time; the wall and the switches in it are not the person's to turn by mistake
+  local backup=; [[ ! -e $A/backup-on ]] || backup=1
+  env "A=$A" "PORT=$PORT" "EXOCORTEX=$EXOCORTEX" "B=$B" "WITH=$WITH_HANDS" "BACKUP=$backup" "$NODE" -e '
+const { A, PORT, EXOCORTEX, B, WITH, BACKUP } = process.env, fs = require("fs"), here = { thing: "pi.environments.this-device" };
+const off = ["pi.terminals", "pi.ssh", "pi.mcp", "pi.radius", "pi.vcs", "pi.git", "pi.ports", "pi.model-tools", "pi.html-widgets", "pi.agent-to-agent", "pi.docs", "pi.onboarding", "pi.canvas", "pi.markdown-documents", ...(WITH ? [] : ["pi.subagents"])];
+const pi = { port: Number(PORT), plugins: { sources: [A + "/live/plugins"], on: ["exosurface.surfaces"], updateChecks: false, off }, kinds: {
+  "exosurface.surfaces.homes-stay": { value: { homesStay: true }, lock: true },
+  "pi.tools.coding": { value: { disabled: WITH ? ["manage"] : ["write", "edit", "bash", "manage"] }, lock: true },
+  "pi.prompt.agents-files": { value: { serverGlobal: true, machineGlobal: false, workingFolder: true }, lock: true },
+  "pi.prompt.skills": { value: { user: false, project: true }, lock: true },
+  "pi.sessions.defaults": { value: { location: { kind: "folder", location: { machine: here, folder: EXOCORTEX } } } },
+  "pi.backup.backup": { value: BACKUP ? { enabled: true, target: { type: "folder", settings: { machine: here, path: B + "/live" } } } : { enabled: false } } } };
+fs.writeFileSync(A + "/data/pi.json.new", JSON.stringify(pi, null, 1) + "\n"); fs.renameSync(A + "/data/pi.json.new", A + "/data/pi.json");'; }
+on() {
+  ! runs || { echo "Exo runs already"; return 0; }
+  ! taken || stop_ "port $PORT is in use by something else. Another one: scripts/exo-setup set PORT=NUMBER"
+  hands_on || return 1; wall app --print
+  if [[ -n $MAC ]]; then
+    label_free "$LABEL" || stop_ "$LABEL is there already and not this Exo's. Another port gives another name: set PORT=NUMBER"
+    ! loaded "$LABEL" || { launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true; sleep 2; }
+    plist "$LABEL" "<key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>StandardOutPath</key><string>/dev/null</string><key>StandardErrorPath</key><string>$A/logs/server.err</string><key>ProgramArguments</key><array>$(strings "${WALLED[@]}" "$NODE" --disable-warning=ExperimentalWarning "$ROAM" server --dir "$A/data")</array>"
+    load "$LABEL"
+  else (cd "$A" && setsid nohup "${WALLED[@]}" "$NODE" --disable-warning=ExperimentalWarning "$ROAM" server --dir "$A/data" >/dev/null 2>>"$A/logs/server.err" </dev/null &) >/dev/null 2>&1; fi
+  local i; for ((i = 0; i < 30; i++)); do sleep 2; ! runs || break; done; runs || { tail -5 "$A/logs/server.err"; return 1; }
+  for ((i = 0; i < 10; i++)); do ! exo_in || return 0; sleep 2; done; echo "Pi Roam runs, but Exo in it does not:"; roam status | grep failing || true; return 1; }
+exo_in() { roam config check > "$A/logs/config-check.txt" 2>&1 || true; grep -qE '^ */plugins/on/0 +applied ' "$A/logs/config-check.txt" && ! roam status 2>/dev/null | grep -qE '^ *failing'; }
+off() { if [[ -n $MAC ]] && label_free "$LABEL"; then launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true; rm -f "$AGENTS/$LABEL.plist"; fi; roam stop >/dev/null 2>&1 || true
+  local i; for ((i = 0; i < 10; i++)); do runs || break; sleep 1; done; ! runs || stop_ "it does not stop"; hands_off; echo "stopped"; }
+new_link() { roam start | grep -oE '/_pi-roam/sign-in/owner/[^ ]+' | head -1; }
+as_owner() { # set|state|model|backup   by the owner's own calls; the link is used up
+  local l; l=$(new_link); [[ -n $l ]] || stop_ "Pi Roam gives no sign-in link"
+  owner_ts > "$A/tmp/owner.ts"
+  (cd "$PLUGIN"; IN=$PLUGIN wall app /usr/bin/env "WAY=$1" "PORT=$PORT" "LINK=$l" "MODEL=$MODEL" "THINKING=$THINKING" "$NODE" --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --input-type=module-typescript - < "$A/tmp/owner.ts"); }
+owner_ts() { cat <<'TS'
+import * as roam from "@earendil-works/pi-roam/v1"; import { PLUGIN_SWITCHES, PluginToolsKind } from "@earendil-works/pi-roam/v1/control"; import { PLACES_SWITCHES, PlacesToolsKind } from "@earendil-works/pi-roam/v1/harness";
+import { MySignIns, signInOf } from "@earendil-works/pi-roam/v1/sign-in"; import { AgentKind, SessionDefaultsKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions"; import { BackupKind } from "@earendil-works/pi-roam/v1/backup"; import { builtInModelProviders, CompatibleKind } from "@earendil-works/pi-roam/v1/providers";
+import { ExoApp, MyHome } from "./home/contract.ts";
+const { BACKGROUND_CONTEXT, createHost, DefaultApp, idOf, PI_WORKSPACE, RolePlaces, sleep, ThingsList, until, webSocketLink, withAbortSignal, withTicks } = roam as any;
+const { WAY: way, PORT: port, MODEL: wanted = "", THINKING: thinking } = process.env, context = withAbortSignal(AbortSignal.timeout(way === "backup" ? 900_000 : 120_000), BACKGROUND_CONTEXT), origin = `http://127.0.0.1:${port}`, [path, hash] = process.env["LINK"]!.split("#");
+const answer = await fetch(origin + path, { method: "POST", headers: { "content-type": "application/json", origin }, body: JSON.stringify({ token: hash }) }); if (!answer.ok) throw new Error(`not signed in: ${answer.status}`);
+const { token } = await answer.json() as any, socket = new WebSocket(`${origin.replace("http", "ws")}/chord`, ["chord", `pi.token.${token}`]);
+await new Promise<void>((yes, no) => { socket.onopen = () => yes(); socket.onerror = () => no(new Error("no connection")); });
+const host = createHost({ onError: () => undefined }); host.connect(webSocketLink(socket), { principal: { kind: "server" } }, context); await host.load([], context); let wrong = 0;
+const things = async (Kind: any, workspace = PI_WORKSPACE) => (await host.get(ThingsList, { workspace, kind: Kind.name, from: "" }, context) as any).list;
+const only = async (Kind: any, tick: string) => { const { rows } = await until(await things(Kind), (l: any) => l.rows.length > 0, context) as any; const one = withTicks(await host.get(Kind.contract, { workspace: PI_WORKSPACE, thing: idOf(Kind, rows[0]) }, context), tick); if (one === undefined) throw new Error(`${Kind.name}: may not`); return one; };
+const say = (what: string, ok: boolean) => { console.log(`${ok ? "ok      " : "MISSING "} ${what}`); if (!ok) wrong++; };
+const home = await host.get(MyHome, {}, context) as any;
+if (way === "set" || way === "state") {
+  for (const [what, Kind, tools] of [["plugins", PluginToolsKind, PLUGIN_SWITCHES], ["places", PlacesToolsKind, PLACES_SWITCHES.filter((t) => t !== "ask")]] as any) {
+    const all: string[] = [...tools, "manage"], one = await only(Kind, "edit"), before = await until(one.disabled, () => true, context) as string[];
+    if (way === "set") { for (const tool of all) if (!before.includes(tool)) await one.switchTool({ tool, on: false }, context); await until(one.disabled, (o: string[]) => all.every((t) => o.includes(t)), context); }
+    const now = await until(one.disabled, () => true, context) as string[]; say(`Exo cannot change this Pi's ${what}`, all.every((t) => now.includes(t)));
+  }
+  const start = withTicks(await host.get(DefaultApp, {}, context), "set"); if (start === undefined) throw new Error("may not set the Start app");
+  if (way === "set") { await start.setApp({ app: ExoApp }, context); await until(start.app, (a: unknown) => a === ExoApp, context); await home.open({}, context); }
+  say("Exo is the Start app", await until(start.app, () => true, context) === ExoApp);
+}
+const defaults = await only(SessionDefaultsKind, "edit"), modelOf = async () => (await until(defaults.defaults, () => true, context) as any).model;
+if (way === "state") { const now = await modelOf(); say(now === null ? "a model for new surfaces: sign in to a provider in Pi Roam's settings, then scripts/exo-setup model" : `model for new surfaces: ${now.model}, thinking ${now.thinking}`, now !== null); }
+if (way === "model") {
+  const found = (await Promise.all(([CompatibleKind, ...builtInModelProviders()] as any[]).map(async (Kind) => Promise.all((await until(await things(Kind), () => true, context) as any).rows.map(async (row: any) => {
+    const provider = idOf(Kind, row), { models } = await host.get(Kind.contract, { workspace: PI_WORKSPACE, thing: provider }, context) as any; let rows = (await until(models, () => true, context) as any).rows;
+    for (let i = 0; i < 10 && rows.length === 0; i++) { await sleep(500, context); rows = (await until(models, () => true, context) as any).rows; } // just started, it may still read them
+    return rows.map((m: any) => ({ provider, name: row.name, id: m.model })); }))))).flat(2) as { provider: string; name: string; id: string }[];
+  if (found.length === 0) { console.log("MISSING  no provider is signed in. Open Exo's link, then Pi Roam's settings, and sign in to one; then run this again"); wrong++; }
+  else if (wanted === "") { console.log("your sign-in offers:"); for (const m of found) console.log(`  ${m.id}   (${m.name})`); console.log("take one: scripts/exo-setup set MODEL=NAME, then scripts/exo-setup model"); }
+  else { const one = found.find((m) => m.id === wanted); if (one === undefined) { console.log(`MISSING  your sign-in does not offer ${wanted}`); wrong++; } else {
+    const want = { provider: one.provider, model: one.id, thinking }; await defaults.setFields({ model: want }, context); say(`new surfaces start with ${one.id}, thinking ${thinking}`, (await until(defaults.defaults, (d: any) => d.model?.model === one.id, context) as any).model.model === one.id);
+    const { list } = await host.get(RolePlaces, { under: PI_WORKSPACE, kind: SessionWorkspace.name, containers: false, makes: "", activity: false }, context) as any; let rows: any[] = [], n = -1; while (rows.length !== n) { n = rows.length; await sleep(2000, context); rows = (await until(list, () => true, context) as any).rows; }
+    let set = 0; for (const row of rows) { const thing = (await until(await things(AgentKind, row.workspace), (l: any) => l.rows.length > 0, context) as any).rows[0], agent = withTicks(await host.get((AgentKind as any).contract, { workspace: row.workspace, thing: idOf(AgentKind as any, thing) }, context), "configure"); if (agent !== undefined && await until(agent.model, () => true, context) === null) { await agent.setModel({ model: want }, context); set++; } }
+    console.log(`ok       set on ${set} of ${rows.length} surfaces, Home among them; the others keep the one they have`); } }
+}
+if (way === "backup") { const b = await only(BackupKind, "manage"); await until(b.server, (now: any) => now?.kind === "synced", context); const counts = await until(b.counts, (c: any) => c.synced > 0 && Object.entries(c).every(([k, v]) => k === "synced" || v === 0), context) as any; console.log(`ok       backed up: Pi Roam's own data and ${counts.synced} surfaces, Home among them`); }
+const mine = signInOf(token); if (mine !== undefined) await host.get(MySignIns, {}, context).then((m: any) => m.revoke({ signIn: mine }, context)).catch(() => undefined);
+process.exit(wrong > 0 ? 1 : 0);
+TS
+}
+
+# ---- steps
+MISSING=0
+ok() { echo "ok       $*"; }
+no() { echo "MISSING  $*"; MISSING=1; }
+look() {
+  if [[ -n $SYSTEM ]]; then ok "system: $kind"; else no "a Mac with Apple silicon, or Linux on x64: this is $kind"; return; fi
+  local t n most=108 pis=.local/share/pi/pis s; for t in curl tar awk git; do command -v $t >/dev/null || no "$t: install it"; done
+  if [[ -n $MAC ]] && ! xcode-select -p >/dev/null 2>&1; then no "git: run xcode-select --install"; elif git -C "$CLONE" rev-parse HEAD >/dev/null 2>&1; then ok "this clone is at $(git -C "$CLONE" rev-parse --short HEAD); what is not committed is not installed"; else no "a clone made by git: this folder is none"; fi
+  n=$(free_mb); if [[ -e $A/live ]] || ((n >= 4000)); then ok "disk: $n MB free"; else no "disk: $n MB free, and an install takes about 3000"; fi
+  if ours; then ok "place: $A, made by this command"; elif [[ -e $A || -L $A ]]; then no "place: $A is there and this command did not make it. It stays as it is; name another: set PLACE=FOLDER"; elif [[ -d ${A%/*} ]]; then ok "place: $A, not made yet"; else no "place: the folder ${A%/*} is not there"; fi
+  if ! taken; then ok "port $PORT is free"; elif ours && [[ -e $ROAM ]] && runs; then ok "port $PORT is this Exo's"; else no "port $PORT is in use: set PORT=NUMBER"; fi
+  [[ -z $MAC ]] || { most=103; pis="Library/Application Support/Pi/pis"; }
+  s="$A/t.noindex/h/$pis/c/supervisor.sock"; if ((${#s} <= most)); then ok "the place's path is short enough for sockets"; else no "a shorter place, by $((${#s} - most)) letters: set PLACE=FOLDER"; fi
+  [[ ! -d $H/.config/pi && ! -d "$H/Library/Application Support/Pi" && ! -d $H/.local/share/pi ]] || ok "another Pi Roam is on this machine; it is not touched"
+  if [[ -n $MAC ]]; then for t in "$LABEL" "$HANDLABEL"; do label_free "$t" || no "$t is there already and not this Exo's: set PORT=NUMBER"; done; ok "Exo's files and commands: $([[ -n $WITH_HANDS ]] && echo "yes, behind the wall" || echo "no, it only reads")"; else ok "on Linux there is no wall, so Exo only reads"; fi; }
+fetch() { # TOOL TABLE FILE
+  local url sum; url=$(pinned "[tools.$1.\"platforms.$SYSTEM\"]" url); sum=$(pinned "[tools.$1.\"platforms.$SYSTEM\"]" checksum); [[ -n $url && $sum == sha256:* ]] || stop_ "mise.lock names no $1 for $SYSTEM"
+  echo "getting $1 ..."; curl -fsSL --retry 2 -o "$2" "$url" || stop_ "$1 could not be fetched from $url. Is this machine online?"
+  [[ "sha256:$(sum_of "$2")" == "$sum" ]] || { rm -f "$2"; stop_ "what came from $url has the wrong checksum. It was thrown away; run this again"; }; }
+install() {
+  look; [[ $MISSING == 0 ]] || stop_ "first what is missing above; nothing was changed"
+  local head d t v; head=$(git -C "$CLONE" rev-parse HEAD)
+  if ! ours; then t=$(mktemp -d "$A.new-XXXXXX"); echo "$MARK" > "$t/MARK"; mv "$t" "$A"; fi
+  alone; mkdir -p "$A/data" "$A/home" "$A/tmp" "$A/logs" "$A/bin" "$A/src" "$B/live"
+  if [[ -e $A/live && $(readlink "$A/live") != "$A/src/$head" ]] && runs; then stop_ "Exo runs from another commit. First: scripts/exo-setup stop"; fi
+  v=$(pinned '[[tools.node]]' version)
+  if [[ "$("$NODE" --version 2>/dev/null || true)" != "v$v" ]]; then
+    ! { [[ -e $ROAM && -x $NODE ]] && runs; } || stop_ "this commit wants another Node. First: scripts/exo-setup stop"
+    fetch node "$A/tmp/node.tar.gz"; rm -rf "$A/node.new"; mkdir "$A/node.new"; tar -xzf "$A/tmp/node.tar.gz" -C "$A/node.new" --strip-components 1; rm -rf "$A/node"; mv "$A/node.new" "$A/node"; rm "$A/tmp/node.tar.gz"
+  fi
+  if [[ ! -x $A/bin/pnpm || "sha256:$(sum_of "$A/bin/pnpm")" != "$(pinned "[tools.pnpm.\"platforms.$SYSTEM\"]" checksum)" ]]; then fetch pnpm "$A/bin/pnpm.new"; chmod 700 "$A/bin/pnpm.new"; mv "$A/bin/pnpm.new" "$A/bin/pnpm"; fi
+  walls
+  if [[ ! -e $A/src/$head.built ]]; then
+    rm -rf "${A:?}/src/$head"; mkdir "$A/src/$head"; git -C "$CLONE" archive --format=tar "$head" | tar -xf - -C "$A/src/$head"
+    for d in . tools/pi-roam plugins/roam-plugin-exosurface; do echo "packages: $d ..."
+      wall build /usr/bin/env "npm_config_store_dir=$A/store" "npm_config_cache=$A/tmp/npm" CI=true "$A/bin/pnpm" --dir "$A/src/$head/$d" --config.ignore-pnpmfile="$([[ $d == . ]] && echo false || echo true)" install --frozen-lockfile > "$A/logs/build.txt" 2>&1 || { tail -15 "$A/logs/build.txt"; stop_ "the packages of $d; the whole text is in $A/logs/build.txt. Run install again"; }; done
+    echo "the plugin ..."; wall build "$A/bin/pnpm" --dir "$A/src/$head/plugins/roam-plugin-exosurface" run build >> "$A/logs/build.txt" 2>&1 || { tail -15 "$A/logs/build.txt"; stop_ "the plugin's build"; }
+    date > "$A/src/$head.built"
+  fi
+  ln -sfn "$A/src/$head" "$A/live"; hands; ok "installed: $head"; echo "next: scripts/exo-setup exocortex"; }
+exocortex() {
+  if [[ -d $EXOCORTEX ]]; then ok "your Exocortex $EXOCORTEX is used as it is; nothing was written in it"; [[ -e $EXOCORTEX/AGENTS.md ]] || echo "         it has no AGENTS.md, from which Exo would take your instructions"
+  elif [[ -e $EXOCORTEX || -L $EXOCORTEX ]]; then stop_ "$EXOCORTEX is there and is no folder"
+  elif [[ -n $EXOCORTEX_FROM ]]; then git clone -- "$EXOCORTEX_FROM" "$EXOCORTEX" || stop_ "git could not clone it. Nothing is left at $EXOCORTEX"; ok "cloned into $EXOCORTEX"
+  else local t; mkdir -p "${EXOCORTEX%/*}"; t=$(mktemp -d "$EXOCORTEX.new-XXXXXX"); mkdir "$t/notes"
+    { echo "# My Exocortex"; echo; echo "This folder is ${NAME:-its owner}'s memory outside the head: plain Markdown files, kept for years."; [[ -z $TIMEZONE ]] || { echo; echo "Time zone: $TIMEZONE."; }
+      cat <<'X'
+
+## For Exo
+
+- Before you answer about the person, their plans or their past, search `notes/` for it, and say which note you have it from.
+- What you do not find there you do not know: say so, and ask.
+- When you are asked to remember something, and may write files, put it into the note it belongs to, or into a new one with a plain name. One subject for each note.
+- Change or remove what the person wrote only when they ask for it.
+- No passwords or keys in here.
+X
+    } > "$t/AGENTS.md"
+    printf '# Start here\n\nNotes go into this folder, one file for each subject.\n' > "$t/notes/start-here.md"; mv "$t" "$EXOCORTEX"; ok "a plain start was made in $EXOCORTEX"; fi
+  EXOCORTEX=$(cd "$EXOCORTEX" && pwd -P); echo "next: scripts/exo-setup start"; }
+start() {
+  installed; [[ -d $EXOCORTEX ]] || stop_ "no Exocortex at $EXOCORTEX yet. First: scripts/exo-setup exocortex"; alone
+  if ! runs; then walls; hands; mkdir -p "$A/home/.config/pi" "$B/live"; if [[ -e $EXOCORTEX/AGENTS.md ]]; then ln -sfn "$EXOCORTEX/AGENTS.md" "$A/home/.config/pi/AGENTS.md"; else rm -f "$A/home/.config/pi/AGENTS.md"; fi; config; fi
+  on || stop_ "Exo does not start; its log: $A/logs/server.err and $A/data/logs/server.log"
+  as_owner set || stop_ "Exo runs, but is not set up as it should be. Run start again"; link; }
+link() { local l; l=$(new_link); [[ -n $l ]] || stop_ "Pi Roam gives no link"; echo "open this in a browser on this machine, once, within ten minutes:"; echo "http://127.0.0.1:$PORT$l"; }
+check() {
+  if ! ours || [[ ! -e $ROAM || ! -x $NODE ]]; then no "Exo in $A: scripts/exo-setup install"; return; fi
+  ok "installed in $A: $(basename "$(readlink "$A/live")" | cut -c1-12)"
+  [[ $(readlink "$A/live") == "$A/src/$(git -C "$CLONE" rev-parse HEAD 2>/dev/null)" ]] || echo "         this clone is at another commit"
+  if [[ -d $EXOCORTEX ]]; then ok "Exocortex: $EXOCORTEX"; else no "Exocortex: scripts/exo-setup exocortex"; fi
+  if ! runs; then no "Exo does not run: scripts/exo-setup start"
+  else
+    if exo_in; then ok "Exo runs, on port $PORT of this machine"; else no "Pi Roam runs, but Exo in it does not: $A/logs/config-check.txt"; fi; as_owner state || MISSING=1; echo "         an earlier sign-in link is used up by this check; a new one: scripts/exo-setup link"; fi
+  if [[ -z $MAC ]]; then echo "         Exo only reads: on Linux there is no wall for its commands. It does not start by itself at login here"
+  else
+    if [[ -z $WITH_HANDS ]]; then echo "         Exo only reads, as HANDS=no says"; elif [[ -S $A/hands/s ]] && loaded "$HANDLABEL"; then ok "Exo's files and commands, behind their wall"; else no "Exo's files and commands: scripts/exo-setup stop, then start"; fi
+    if [[ -e $AGENTS/$LABEL.plist ]]; then ok "starts at login"; else no "start at login: scripts/exo-setup start"; fi; fi
+  if [[ -e $A/backup-on ]]; then ok "backup is on, to $B/live"; else no "backup: scripts/exo-setup backup"; fi; }
+case "$STEP" in
+  look) look ;;
+  install) install ;;
+  exocortex) exocortex ;;
+  start) start ;;
+  stop) installed; alone; off ;;
+  link) installed; runs || stop_ "Exo does not run. First: scripts/exo-setup start"; link ;;
+  model) installed; alone; runs || stop_ "Exo does not run. First: scripts/exo-setup start"; as_owner model ;;
+  backup) installed; alone; runs || stop_ "Exo does not run. First: scripts/exo-setup start"; mkdir -p "$B/live"; touch "$A/backup-on"; config; echo "waiting until all is in the backup ..."; as_owner backup || stop_ "the backup is on, but not all is in it yet. Run this again" ;;
+  check) check; if [[ $MISSING == 0 ]]; then echo "all that is needed stands"; fi ;;
+esac
+exit "$MISSING"
