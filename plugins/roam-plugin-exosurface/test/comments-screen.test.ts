@@ -125,7 +125,7 @@ void it("shared-page#acceptance-comment-draft-resolve, -comment-reply-reopens, -
     await hers.type("Not yet");
     await hers.click("Resolve this thread");
     await hers.noted("This thread is resolved.", "Reply and reopen");
-    assert.deepEqual([await hers.box(), await hers.texts(), await hers.browser.evaluate(`document.querySelector(".asking .off")`)], [{ pill: "Reply to “Food?”", words: "Not yet", focused: true }, ["Cat: Food?New"], null]);
+    assert.deepEqual([await hers.box(), await hers.texts(), await hers.browser.evaluate(`document.querySelector(".asking .take-off")`)], [{ pill: "Reply to “Food?”", words: "Not yet", focused: true }, ["Cat: Food?New"], null]);
     await hers.click("Reply and reopen");
     await hers.boxIs(null);
     await hers.shows("Cat: Food?", "You: Not yet");
@@ -345,8 +345,8 @@ void it("shared-page#acceptance-circle-draft: Escape from every control in the f
     for (const control of [".close", ".main"]) await leaves("Ask Exo", null, "Plan the evening", control, "Ask Exo");
     await hers.click(draft);
     assert.ok((await exo.act({ do: "remove", ref: "lunch" })).ok);
-    await hers.wait(`document.querySelector(".asking .off") !== null`);
-    await hers.browser.evaluate(`document.querySelector(".asking .off").focus()`);
+    await hers.wait(`document.querySelector(".asking .take-off") !== null`);
+    await hers.browser.evaluate(`document.querySelector(".asking .take-off").focus()`);
     await hers.escape();
     await hers.boxIs(null);
     await hers.wait(`document.activeElement.matches(".asking .go")`);

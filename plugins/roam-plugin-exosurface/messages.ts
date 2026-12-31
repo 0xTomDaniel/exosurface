@@ -40,6 +40,7 @@ export const messages = surfacesPlugin.messages({
     useHere: "Use it here",
     notKept: "This browser cannot keep what you sent. Leave this page open until it has arrived.",
     exoPaused: "Exo is paused. It still answers when you write @Exo.",
+    exoFinishes: "Exo is finishing. Then it pauses.",
     exoWaits: "Waiting for you to finish…",
     exoNothing: "Exo looked and had nothing to add.",
     exoChanged: "Exo looked and changed the surface.",
@@ -62,6 +63,7 @@ export const messages = surfacesPlugin.messages({
     barWaits: (names: string) => `More. Waiting there: ${names}`,
     barWhole: "Show all of it",
     exoWorks: "Exo is working",
+    exoFinishing: "Exo is finishing",
     exoRests: "Exo is at rest",
     exoRestsPaused: "Exo is paused",
     exo: "Exo",
@@ -109,6 +111,7 @@ export const messages = surfacesPlugin.messages({
     goOnWith: (model: string) => `Go on with ${model}`,
     tryAgain: "Try again",
     /** The live line. `name`: whose act it is, when it is not the reader's. */
+    doingFinishes: (what: string) => `Finishing: ${what}`,
     doingHas: "Exo has your request",
     doingHasOf: (name: string) => `Exo has ${name}’s request`,
     doingLooks: "Looking at your change",

@@ -55,6 +55,8 @@ export const ExoConversation = surfacesPlugin.remote("exo-conversation", {
     goOn: method(obj({ next: str<CauseId>() }), obj({ did: oneOf("asked", "busy", "nothing") })),
     /** Answers once nothing of before a Delete can go on (home/trash/worker.ts): what is sent after it is no part of what is stopped. */
     free: method(obj({}), obj({})),
+    /** Takes out of Pi Roam's queue every look that is to be called back (looks-back.ts), and answers once the server has that saved. */
+    looksBack: method(obj({}), obj({})),
     /** The acts that the turn under way answers: none without one, or when someone's own words are in it too. It only reads. */
     underWay: method(obj({}), obj({ causes: arr(str<CauseId>()) })),
     /**
@@ -204,8 +206,8 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
   admission: obj({}),
   methods: {
     /**
-     * Pauses Exo on the surface, or resumes it, for whoever may edit. What was changed meanwhile is not sent on
-     * resuming. `page` as in every act. Which it is, `SurfaceReport` says.
+     * Pauses Exo on the surface, or resumes it, for whoever may edit. A look that Exo has not begun by then is called back, and
+     * neither that nor what was changed meanwhile is sent on resuming. `page` as in every act. Which it is, `SurfaceReport` says.
      */
     pause: method(obj({ page: byPerson.page, paused: bool() }), Acted),
     /** Keeps the press of button `ref`, with the values it offers as saved. */
@@ -266,6 +268,10 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
     ended: method(Ended, obj({ kept: bool(), open: nullable(arr(OpenAct)) })),
     /** Exo began a round that answers these acts. Told again it changes nothing. `kept` as above. */
     began: method(obj({ causes: arr(str<CauseId>()) }), obj({ kept: bool() })),
+    /** The looks that Exo is not to begin, or not any more, since it is or was paused, as far as the server knows; mostly none. null: to be asked again in a moment. */
+    looksToCallBack: method(obj({}), obj({ looks: nullable(arr(str<CauseId>())) })),
+    /** What the worker found of those: `back` never come, Exo is at the `begun`, and the turn of the `over` is over. `kept` as above. */
+    looksFound: method(obj({ back: arr(str<CauseId>()), begun: arr(str<CauseId>()), over: arr(str<CauseId>()) }), obj({ kept: bool() })),
     /** That round is over, and so is each of its acts, once: told again it changes nothing. `kept` as above. */
     over: method(Over, obj({ kept: bool() })),
   },

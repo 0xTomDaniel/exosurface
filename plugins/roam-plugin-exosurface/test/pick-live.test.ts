@@ -87,7 +87,7 @@ void it("acceptance-choice: a pick goes to Exo at once, also while it is paused,
     await screen.click("Pick: Fish");
     await shows("Fish");
     assert.deepEqual(await picks(1), [["Fish", ""]]);
-    await circle("Exo is working");
+    await circle("Exo is finishing");
     free();
     await circle("Exo is paused");
     await screen.click("Resume Exo");

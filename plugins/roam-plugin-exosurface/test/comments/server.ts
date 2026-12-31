@@ -21,7 +21,7 @@ const rowsOf = (self: RowsSelf) => {
   const notes = self.table(Notes);
   const pages = openPagesOf(self);
   const threads = threadsOf(self);
-  return { notes, pages, threads, live: { ...pages.live, ...cursorsOf(self).live, ...pausesOf(self).live, ...dispatchesOf(self).live, undelivered: turnsOf(self).undelivered, ...threads.live }, forget: (tx: ServerTx, session: SessionId) => { threads.forget(tx, session); } };
+  return { notes, pages, threads, live: { ...pages.live, ...cursorsOf(self).live, ...pausesOf(self).live, ...dispatchesOf(self, pausesOf(self).standing).live, undelivered: turnsOf(self).undelivered, ...threads.live }, forget: (tx: ServerTx, session: SessionId) => { threads.forget(tx, session); } };
 };
 const stillOpen: StillOpen<ReturnType<typeof rowsOf>> = (tx, { pages }, page) => pages.stillOpen(tx, page);
 

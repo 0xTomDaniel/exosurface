@@ -12,8 +12,8 @@
 .asking .box>textarea{flex:0 1 auto}
 /* What the words are about is cut, never what they are. */
 .asking .what{display:flex;max-width:100%}
-.asking .what:has(.off) .pill{border-right:0;border-radius:14px 0 0 14px}
-.asking .off{flex:none;width:34px;padding:0;border-left:0;border-radius:0 14px 14px 0;border-color:color-mix(in srgb,var(--pi) 45%,var(--line));background:var(--pass);color:var(--pi);font-size:18px;line-height:20px}
+.asking .what:has(.take-off) .pill{border-right:0;border-radius:14px 0 0 14px}
+.asking .take-off{flex:none;width:34px;padding:0;border-left:0;border-radius:0 14px 14px 0;border-color:color-mix(in srgb,var(--pi) 45%,var(--line));background:var(--pass);color:var(--pi);font-size:18px;line-height:20px}
 .asking .pill{min-width:0;border-radius:14px;border-color:color-mix(in srgb,var(--pi) 45%,var(--line));background:var(--pass);color:var(--pi);font-weight:600;line-height:20px;padding:3px 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .asking textarea{display:block;width:100%;resize:none;field-sizing:content;min-height:24px;max-height:min(38vh,260px);font:inherit;font-size:16px;line-height:1.5;color:inherit;background:none;border:0;padding:0 4px;outline:none}
 .asking textarea::placeholder{color:var(--dim);opacity:1}

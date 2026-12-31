@@ -64,7 +64,7 @@ export async function exoInSteps() {
       const drawn = await page.act(...["museum", "lunch", "tram", "dinner"].map((ref) => insert(ref, plain, { "": `${ref} one` })), insert("go", button, { "": "Book it" }));
       assert.ok(drawn.ok, JSON.stringify(drawn));
       const client = await server.client(ann, context);
-      const { look, comment, request, press } = await client.get(SurfaceActs, { session }, context);
+      const { look, comment, request, press, pause } = await client.get(SurfaceActs, { session }, context);
       const document = await client.get(SurfaceDocument, { session }, context);
       const report = await follow(server, ann, session);
       const by = (cause: string) => ({ cause, page: "a page" });
@@ -99,6 +99,9 @@ export async function exoInSteps() {
           assert.deepEqual(await comment({ ...by(cause), message: `m ${cause}`, text, on: { thread } }, context), { ok: true });
           await has(cause);
         },
+        /** Ann does it without waiting for more than its answer. */
+        sent: (kind: Kind, cause: string) => acts[kind](cause),
+        pause: (paused: boolean) => pause({ page: "a page", paused }, context),
         /** The next request of the model that no one took yet. */
         step: async (within = 30_000): Promise<Step> => {
           const over = Date.now() + within;
