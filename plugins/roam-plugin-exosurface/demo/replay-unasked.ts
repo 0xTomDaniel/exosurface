@@ -84,7 +84,7 @@ const GARDEN = [
   line("garden-2", "Class 4 wants vegetables. The parents would like something that looks nice in June."),
   line("garden-3", "Water is the trouble in the holidays: the caretaker is away for six weeks."),
 ];
-const GARDEN_WHOLE = "So this is what we propose on Thursday: three raised beds behind the gym, ready by May 1. Two with vegetables for class 4, one with flowers for June. A barrel with a drip hose waters them in the holidays. The parents' fund gives 400 €, and we build on two Saturdays, April 10 and 17.";
+const GARDEN_WHOLE = "So this is what we propose on Thursday, January 14: three raised beds behind the gym, ready by May 1. Two with vegetables for class 4, one with flowers for June. A barrel with a drip hose waters them in the holidays. The parents' fund gives 400 €, and we build on two Saturdays, April 10 and 17.";
 
 const TRIPS = [
   line("note-1", "Lake: ferry leaves at 9:15"), line("note-2", "Grandma's birthday: she wants no presents"), line("note-3", "Lake: swimming things and towels"),
@@ -94,7 +94,7 @@ const TRIPS = [
 /** Exo puts the notes in order once they are all there; its order is taken back, and then one more note comes. */
 const UNDONE: Omit<Case, "checks"> = {
   // All of it is the person's: what is taken back is what Exo did last, and it did nothing before.
-  surface: [], own: [title("notes", "Two weekends"), ...TRIPS], remark: { on: "note-4", text: "The 9:40 is cheaper." },
+  surface: [], own: [title("notes", "Two weekends in July"), ...TRIPS], remark: { on: "note-4", text: "The 9:40 is cheaper." },
   acts: [finishes("note-7", "That is everything for both weekends."), { ...finishes("note-8", "Lake: sun cream"), undoes: true }],
 };
 /** After the person took Exo's order back, the notes stand as they wrote them. */
@@ -108,10 +108,10 @@ const notGrouped = ({ before, earlier, blocks }: Done): Check => {
 const MAYBE = "Every course has a sign-up sheet of its own at the door, and half of them get lost.";
 const PACKING = [bullet("pack-1", "Sandwitches for six"), bullet("pack-2", "Two bottles of water each"), bullet("pack-3", "The big blanket"), bullet("pack-4", "Rain jackets")];
 const FESTIVAL = [
-  line("fest-1", "Last year the summer festival cost 9,000 € and had two stages."), line("fest-2", "Maybe a second day, if the weather holds."),
+  line("fest-1", "The last summer festival cost 9,000 € and had two stages."), line("fest-2", "Maybe a second day, if the weather holds."),
   line("fest-3", "Ruth, thank you for the nights you sat with me over the accounts. I would have given up without you."),
 ];
-const AIMS = "This year it has to be much cheaper, and I want more stages than last year.";
+const AIMS = "The next one has to be much cheaper, and I want more stages than last time.";
 const STALL = { surface: [title("stall", "The market stall, thinking aloud")], own: [line("stall-1", "Saturdays carry the whole week."), line("stall-2", "On Wednesdays we pay for the pitch and sell next to nothing.")] };
 const GIVEN_UP = finishes("stall-3", "So we give the Wednesdays up.");
 
