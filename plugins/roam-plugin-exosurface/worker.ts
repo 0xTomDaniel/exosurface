@@ -13,6 +13,7 @@ import { Change, Comment, FoundAndSaid, GUIDE, Insert, listed, LookOrList, Mark,
 import { isSurface, keptFromExo } from "./home/stays/exo.ts";
 import { seeingModels, serveAsking } from "./naming/worker.ts";
 import { type Held, heldAfterTrash } from "./home/trash/worker.ts";
+import { callLooksBackFirst } from "./looks-back.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { showingThings } from "./presenting.ts";
 import { cursorIn, saidWith } from "./said.ts";
@@ -72,7 +73,11 @@ export default defineFacet((host) => {
     held.resolve(afterTrash);
     self.onLive((context) => {
       context.abortSignal?.addEventListener("abort", () => { life.cancel(new Error("the worker's part is over")); }, { once: true });
-      return afterTrash.free(context);
+      return afterTrash.free(context).then(() => callLooksBackFirst(runtime.value.session, async (ctx) => {
+        const id = await mainOnceKnown(ctx);
+        const open = await until(harness, (one) => one !== undefined, ctx);
+        return open && id && { durable: open.durable, id };
+      }, withChordHost(runtime.value.host, life.context)));
     });
     self.contribute(HarnessPlugins, [
       afterTrash.extension,

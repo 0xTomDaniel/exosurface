@@ -31,7 +31,8 @@ const plugin = defineFacet((host) => {
   servePlace(host, serveSurfaces(host, (self) => {
     const pages = openPagesOf(self);
     const turns = turnsOf(self);
-    return { pages, live: { ...pages.live, ...cursorsOf(self).live, ...pausesOf(self).live, ...dispatchesOf(self).live, undelivered: turns.undelivered, ...threadsOf(self).live }, forget: () => undefined };
+    const pauses = pausesOf(self);
+    return { pages, live: { ...pages.live, ...cursorsOf(self).live, ...pauses.live, ...dispatchesOf(self, pauses.standing).live, undelivered: turns.undelivered, ...threadsOf(self).live }, forget: () => undefined };
   }, (tx, { pages }, page) => pages.stillOpen(tx, page)));
 });
 

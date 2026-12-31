@@ -6,7 +6,7 @@ import { Keeper } from "./keeper.ts";
 export default defineFacet((host) => {
   serveDispatch(host);
   host.serve(Keeper, (_params, self) => {
-    const dispatches = dispatchesOf(self);
+    const dispatches = dispatchesOf(self, () => Promise.resolve(false));
     return {
       keep: ({ ref, thread, text, ...act }, ctx) =>
         self.tx((tx) => dispatches.keep(tx, act, () => Promise.resolve({ ref, thread, text })), ctx),

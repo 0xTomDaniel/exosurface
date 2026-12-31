@@ -11,33 +11,41 @@ import { SurfaceActs, SurfaceReport } from "../contract.ts";
 import { mainOf, startSession, TOOLS } from "../demo/estimate.ts";
 import { scriptedModel, wordsOf } from "../demo/scripted-model.ts";
 import { EarlierChat } from "../earlier-chat/contract.ts";
-import { exoOf, opened, personAt } from "./support.ts";
+import { exoOf, namedAct, opened, personAt } from "./support.ts";
 import { startRoam } from "./support/roam-window.ts";
 
+/** A script for one act. `at`: how many messages the request had that got it; its answer stands behind them. */
+interface Script { readonly run: string; at?: number; gave?: string }
 interface Answered { readonly found: readonly { readonly entry?: number; readonly who?: string; readonly at?: string; readonly by?: string; readonly words: string; readonly question?: string }[] }
 
 void it("shared-page#acceptance-answers-found: what a person answered in the sheet of Exo's question is found by its words and by the question's, both together, with who and when; also after a compaction and a restart, and by nobody on another surface", async () => {
-  let run: string | undefined;
-  let gave = "";
+  // By act: what a person answers in a sheet starts a turn too, which gets no script, and an act may come into that turn.
+  const scripts = new Map<unknown, Script>();
   const model = await scriptedModel(({ messages }) => {
-    const last = messages.at(-1);
-    if (last?.role === "tool") gave = wordsOf(last);
-    const now = run;
-    run = undefined;
-    return now === undefined ? { say: "" } : { run: now };
+    const its = messages.flatMap((message) => scripts.get(message.role === "user" ? namedAct(wordsOf(message))?.["act"] : undefined) ?? []);
+    for (const script of its) {
+      const told = script.at === undefined ? undefined : messages.slice(script.at).find(({ role }) => role === "tool");
+      if (told !== undefined) script.gave ??= wordsOf(told);
+    }
+    const next = its.find(({ at }) => at === undefined);
+    if (next === undefined) return { say: "" };
+    next.at = messages.length;
+    return { run: next.run };
   }, () => ({ say: "SUMMEDUP" }));
   let server = await startRoam({ everything: true });
   try {
     const me = await personAt(server, "Ann");
     const [session, other] = [await startSession(server, me, model), await startSession(server, me, model)];
-    const exo = async (on: SessionId, script: string): Promise<string> => {
+    const exo = async (on: SessionId, run: string): Promise<string> => {
       const client = await server.client(me, context), cause = randomUUID();
       await opened(client, on, "a page");
-      [run, gave] = [script, ""];
+      const script: Script = { run };
+      scripts.set(cause, script);
       assert.ok((await (await client.get(SurfaceActs, { session: on }, context)).request({ cause, page: "a page", text: "Please do.", ref: null }, context)).ok);
       const { exo: report } = await client.get(SurfaceReport, { session: on }, context);
       await until(report, ({ working, causes }) => !working && causes.some((one) => one.cause === cause && one.ended !== undefined), within("the end", context));
-      return gave;
+      assert.ok(script.gave !== undefined, "Exo ran the script of this act");
+      return script.gave;
     };
     const entries = async () => {
       const client = await server.client(me, context);

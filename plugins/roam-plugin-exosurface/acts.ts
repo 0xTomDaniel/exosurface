@@ -36,13 +36,14 @@ type Words = SaveNow["words"];
 
 /** The rows that are saved with a change of the surface, or in a save of their own beside it. */
 const rowsOf = (self: RowsSelf) => {
+  const pauses = pausesOf(self);
   /** Every helper whose rows are a session's own: what is named here goes when the session is deleted. */
   const own = {
     cursors: cursorsOf(self),
-    dispatches: dispatchesOf(self, async (session, ctx) => (await (await ctx.get(TrashStore, {})).due({ session }, ctx)) !== null),
+    dispatches: dispatchesOf(self, pauses.standing, async (session, ctx) => (await (await ctx.get(TrashStore, {})).due({ session }, ctx)) !== null),
     known: knownOf(self),
     pages: openPagesOf(self),
-    pauses: pausesOf(self),
+    pauses,
     turns: turnsOf(self),
     threads: threadsOf(self),
   };
@@ -303,9 +304,14 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           const { person } = caller;
           const told = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, rows) => {
             if (!(await stillOpen(tx, rows, { session, person, page }))) throw new Elsewhere();
+            if (!paused && (await rows.pauses.standing(tx, session))) await rows.dispatches.giveUp(tx, session);
             rows.pauses.set(tx, session, paused);
+            return (paused ? await rows.dispatches.looksNotBegun(tx, session) : await rows.dispatches.toCallBack(tx, session))?.length !== 0;
           });
-          return told.ok ? { ok: true } : refused(told);
+          if (!told.ok) return refused(told);
+          // Beside the answer, which waits for it a moment only: the session's worker may be slow, or start anew.
+          if (told.value) await dispatches?.callBack(session, ctx);
+          return { ok: true };
         },
         look: ({ cause, page, ...before }, ctx) =>
           byCaller(async (by) => (await keepFinished({ kind: "edit", cause, ...by, page }, before, {
@@ -540,6 +546,12 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           return { kept: told.kept, open: told.kept ? told.value : null };
         },
         began: async ({ causes }, ctx) => ({ kept: (await ofTurn(async (tx, { cursors, dispatches }) => { cursors.put(tx, session, await dispatches.began(tx, session, causes), "reading"); }, ctx)).kept }),
+        looksToCallBack: async (_asked, ctx) => {
+          const told = await ofTurn((tx, { dispatches }) => dispatches.toCallBack(tx, session), ctx);
+          return { looks: told.kept ? told.value : null };
+        },
+        looksFound: async (found, ctx) =>
+          ({ kept: (await ofTurn(async (tx, { cursors, dispatches }) => { cursors.put(tx, session, await dispatches.looksFound(tx, session, found), "reading"); }, ctx)).kept }),
         over: async (over, ctx) =>
           ({ kept: (await ofTurn((tx, { dispatches, turns }) => dispatches.over(tx, session, over, (act) => turns.answerTo(tx, session, over.round, act)), ctx)).kept }),
       };

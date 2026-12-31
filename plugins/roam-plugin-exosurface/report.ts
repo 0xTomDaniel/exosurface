@@ -4,7 +4,7 @@ import { allow, deny } from "@earendil-works/pi-roam/v1";
 import { letIn } from "./access.ts";
 import { type Ended, type Report, SurfaceReport } from "./contract.ts";
 import type { ExoPlace } from "./exo-cursor.ts";
-import { type Failed, isFailed, type Reported } from "./dispatch.ts";
+import { type Failed, isFailed, isGivenUp, type Reported } from "./dispatch.ts";
 import type { ServerHost } from "./server-host.ts";
 import { StoreObject } from "./surface-store.ts";
 
@@ -57,7 +57,7 @@ export function serveReport(host: ServerHost): void {
       const left = self.liveQuery(undelivered.ofSession, { session }, { first: MANY });
       const paused = self.liveQuery(pauses.of, { session }, { first: 1 });
       const place = self.liveQuery(exoCursors.of, { session }, { first: 1 });
-      return { exo: self.derive([listed, left, paused, place], ([{ rows }, words, pause, cursor]) => reportOf(rows, words.rows, pause.rows[0]?.paused === true, cursor.rows[0])) };
+      return { exo: self.derive([listed, left, paused, place], ([{ rows }, words, pause, cursor]) => reportOf(rows.filter((act) => !isGivenUp(act)), words.rows, pause.rows[0]?.paused === true, cursor.rows[0])) };
     },
     {
       admit: ({ session }, caller, self) =>
