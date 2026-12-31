@@ -54,6 +54,7 @@ const WORDS = `(() => {
 const KEYS = {
   Enter: { code: "Enter", windowsVirtualKeyCode: 13, text: "\r" },
   Backspace: { code: "Backspace", windowsVirtualKeyCode: 8, text: undefined },
+  Delete: { code: "Delete", windowsVirtualKeyCode: 46, text: undefined },
   ArrowUp: { code: "ArrowUp", windowsVirtualKeyCode: 38, text: undefined },
   ArrowDown: { code: "ArrowDown", windowsVirtualKeyCode: 40, text: undefined },
   Tab: { code: "Tab", windowsVirtualKeyCode: 9, text: undefined },

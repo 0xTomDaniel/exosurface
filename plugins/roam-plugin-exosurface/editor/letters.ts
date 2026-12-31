@@ -159,6 +159,8 @@ export class Letters {
    * change nothing.
    */
   readonly #answered = new Set<string>();
+  /** The letters, by number, that an act took out of a line and put in another: is it refused, they are in theirs. Not stored: a later page has that line no more, and offers them. */
+  readonly #again = new Set<number>();
   /** The acts the document took. */
   readonly #landed = new Set<string>();
 
@@ -261,7 +263,7 @@ export class Letters {
     }
   }
   /** All that was typed in a line that the act `until` makes or changes, before the line's text has what the act does; without an act, before the text was open. */
-  typedEarly(ref: string, until: string | undefined, steps: readonly { readonly near: string; readonly cut: string; readonly words: string }[]): void {
+  typedEarly(ref: string, until: string | undefined, steps: readonly { readonly near: string; readonly cut: string; readonly words: string; readonly again?: true }[]): void {
     this.together(() => {
       const before = this.#early.get(ref);
       if (before !== undefined) this.end(before);
@@ -273,8 +275,9 @@ export class Letters {
       // No text gave these letters names yet: whoever brings them home finds their place by the words before it.
       const nowhere: Id = ["", "", 0];
       let count = 0;
-      for (const { near, cut, words } of steps) {
+      for (const { near, cut, words, again } of steps) {
         if (cut !== "") this.typed(key, { from: nowhere, to: nowhere, near, cut });
+        if (words !== "" && again) this.#again.add(this.#now.last + 1);
         if (words !== "") this.typed(key, { after: near === "" ? null : nowhere, near, id: ["", ref, count], text: words });
         count += words.length + 1;
       }
@@ -312,7 +315,7 @@ export class Letters {
     this.together(() => {
       if (words !== "") this.#offer({ ref: "", slot: "" }, words, "refused");
       for (const { key, ref, acts } of this.#now.sittings.filter((one) => one.early && one.until === act)) {
-        this.offer(key, acts, "refused");
+        this.offer(key, acts.filter(({ n }) => !this.#again.has(n)), "refused");
         this.end(key);
         this.#early.delete(ref);
       }
