@@ -25,7 +25,7 @@ jobs:
   webkit:
     name: webkit (tells, does not block)
     runs-on: ubuntu-24.04
-    timeout-minutes: 70
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
@@ -33,7 +33,7 @@ jobs:
         timeout-minutes: 12
       - name: Playwright and its WebKit, on this runner alone
         continue-on-error: true
-        timeout-minutes: 12
+        timeout-minutes: 25 # It took nearly 16 once.
         run: |
           echo "WEBKIT_DRIVER=$RUNNER_TEMP/webkit" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/webkit"
