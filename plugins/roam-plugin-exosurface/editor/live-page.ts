@@ -29,7 +29,7 @@ import { keyInRow } from "./rows.tsx";
 import { cellEdits, followControls, followField, type NotDone, type NotRead, suggestedEdits, type ValueEdit, valueEdits } from "./values.ts";
 import { openSlashList } from "./slash-list.ts";
 import { type Did, type NamedText, type Sent, Undoing } from "./undoing.ts";
-import { type Act, type Edit, picksFor, type Selection, write } from "./writing.ts";
+import { type Act, type Edit, picksFor, type Selection, takeOut, write } from "./writing.ts";
 import { whileSeen } from "./seen.ts";
 
 /** A block whose texts are to be open, all of them. */
@@ -310,10 +310,10 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     return result;
   };
   const refsOf = (edits: readonly (Edit | ValueEdit)[]) =>
-    edits.flatMap((edit) => (edit.do === "undo" ? [] : edit.do === "insert" ? [edit.block.ref] : edit.do === "split" ? [edit.ref, edit.made] : edit.do === "join" ? [edit.ref, edit.into] : [edit.ref]));
+    edits.flatMap((edit) => (edit.do === "undo" ? [] : edit.do === "insert" ? [edit.block.ref] : edit.do === "split" ? [edit.ref, edit.made] : edit.do === "join" ? [edit.ref, edit.into, ...(edit.between ?? [])] : [edit.ref]));
   /** The blocks whose words the edits write or take away. */
   const writtenBy = (edits: readonly (Edit | ValueEdit)[]) =>
-    edits.flatMap((edit) => (edit.do === "remove" ? withHeld([edit.ref]) : edit.do === "value" ? (edit.words ?? []).map(({ ref = edit.ref }) => ref) : edit.do === "move" || edit.do === "keep" || edit.do === "priority" || (edit.do === "turn" && edit.block.text && edit.words === undefined) ? [] : refsOf([edit])));
+    edits.flatMap((edit) => (edit.do === "remove" || edit.do === "join" ? withHeld(refsOf([edit])) : edit.do === "value" ? (edit.words ?? []).map(({ ref = edit.ref }) => ref) : edit.do === "move" || edit.do === "keep" || edit.do === "priority" || (edit.do === "turn" && edit.block.text && edit.words === undefined) ? [] : refsOf([edit])));
   const drawField = (ref: Ref) => {
     const field = fields.get(ref);
     if (!field) return;
@@ -633,6 +633,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     for (const edit of edits) {
       if (edit.do === "insert" && edit.block.text) lines.set(edit.block.ref, { line: made ?? line(edit.block.ref, edit.words[""] ?? ""), opens: true });
       else if (edit.do === "remove") lines.set(edit.ref, undefined);
+      else if (edit.do === "text" && (edit.slot ?? "") !== "") continue; // A cell shows it once its open text has it.
       else if (edit.do === "text") lines.set(edit.ref, { line: line(edit.ref, words(edit.ref, "").replace(edit.old, () => edit.new)), opens: false });
       else if (edit.do === "turn" && !edit.block.text) lines.set(edit.ref, undefined);
       else if (edit.do === "split") {
@@ -641,9 +642,9 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
         lines.set(edit.made, { line: line(edit.made, all.slice(edit.at)), opens: true });
       } else if (edit.do === "join") {
         const [into, joined] = [now(edit.into), now(edit.ref)];
-        lines.set(edit.ref, undefined);
+        for (const ref of [edit.ref, ...(edit.between ?? [])]) lines.set(ref, undefined);
         waitsFor.set(edit.into, id);
-        lines.set(edit.into, { line: into.with(joined, (steps) => { typedIn(edit.into, steps); }), opens: false });
+        lines.set(edit.into, { line: into.with(joined, (steps) => { typedIn(edit.into, steps); }, edit.without), opens: false });
       }
     }
     return lines;
@@ -877,7 +878,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     // Nothing is offered for what cannot be seen.
     folds.open(chosen.map(({ ref }) => ref));
     return itemsOfSeveral(chosen, menuPage);
-  }, signal: life.signal });
+  }, takeOut: (how) => takeWords(how), signal: life.signal });
   // What is selected goes with one key while nobody types, by the rule of its menu.
   document.addEventListener("keydown", whileSeen(() => box, (event: KeyboardEvent) => {
     const { target, key } = event;
@@ -947,6 +948,92 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     }
     if (done.caret.part === "words") putCaret(done.caret.ref, done.caret.at);
     else drawing.frames.get(done.caret.ref)?.p?.when.focus();
+    return true;
+  };
+  /** The line that was typed in and whose letters no text has yet: no act can name those. */
+  const typedLine = (ref: Ref) => {
+    const line = early.get(ref)?.line;
+    return line?.typed ? line : undefined;
+  };
+  /** Takes those letters out as typing, so that an undo of what is done to the line next has them again; nothing: it has none. */
+  const untype = (ref: Ref) => {
+    const line = typedLine(ref);
+    if (!line) return undefined;
+    const [now, { base }] = [line.now(), line];
+    const change = editOf(now, base);
+    undoing.typed({ ref, slot: "" }, change.from, change.to, change.words, () => { line.untype(); });
+    return { now, base, change };
+  };
+  /**
+   * The join without the letters that no text has yet: those are taken out as typing before it, and what stays of them, `put`, is to be typed
+   * at letter `at` after it. In this order all of it can be undone: the document takes no join back that was typed in since.
+   */
+  const joinUntyped = (join: Extract<Edit, { do: "join" }>, at: number) => {
+    const without = { into: "", ref: "", ...join.without };
+    let [put, from] = ["", at];
+    for (const side of ["into", "ref"] as const) {
+      const ref = join[side];
+      const untyped = untype(ref);
+      if (!untyped) continue;
+      const { now, base, change } = untyped;
+      if (side === "into") {
+        from = Math.min(change.from, at);
+        without.into = base.slice(from);
+        put += now.slice(from, at);
+      } else {
+        const start = without.ref.length;
+        const same = Math.min(now.length - change.to, now.length - start);
+        without.ref = base.slice(0, base.length - same);
+        put += now.slice(start, now.length - same);
+      }
+    }
+    const edit: Edit = { do: "join", ref: join.ref, into: join.into, ...(join.between && { between: join.between }), ...(without.into + without.ref !== "" && { without }) };
+    return { edit, put, from };
+  };
+  /** Takes out the words selected over several lines, as one act; false: nothing goes. */
+  const takeWords = (how: "delete" | "type"): boolean => {
+    if (!mayType) return false;
+    for (const typing of typings.values()) typing.hear();
+    for (const { ref } of several.wordParts()) showAll(ref);
+    const done = takeOut({ blocks: shown, words }, several.wordParts());
+    if (done === "kept") notDone("keptStays");
+    if (done === null || done === "kept") return false;
+    const { caret } = done;
+    several.end();
+    const isDone = byPerson(withHeld(refsOf(done.edits)), () => {
+      const gone = withHeld(done.edits.flatMap((edit) => (edit.do === "remove" ? [edit.ref] : edit.do === "join" ? edit.between ?? [] : [])));
+      const isTyped = [...refsOf(done.edits), ...gone].some((ref) => typedLine(ref));
+      let after: ReturnType<typeof joinUntyped> | undefined;
+      const isSent = undoing.together(() => {
+        for (const ref of gone) untype(ref);
+        const edits = done.edits.flatMap((edit): Edit[] => {
+          if (edit.do === "join") return [(after = joinUntyped(edit, caret.at)).edit];
+          const line = edit.do === "text" && (edit.slot ?? "") === "" ? typedLine(edit.ref) : undefined;
+          if (edit.do !== "text" || !line) return [edit];
+          const { from, to } = editOf(line.now(), line.now().replace(edit.old, () => edit.new));
+          undoing.typed({ ref: edit.ref, slot: "" }, from, to, "", () => { line.edit(from, to, ""); });
+          redraw(edit.ref, "");
+          return [];
+        });
+        return edits.length === 0 || did(edits) !== undefined;
+      });
+      if (!isSent) {
+        // What was taken out as typing comes back.
+        if (isTyped) undoing.undo();
+        return false;
+      }
+      show();
+      if (after && after.put !== "") {
+        const { put, from } = after;
+        undoing.goesOnIn(caret);
+        undoing.typed(caret, from, from, put, () => { early.get(caret.ref)?.line.edit(from, from, put); });
+        redraw(caret.ref, "");
+      }
+      return true;
+    });
+    if (!isDone) return false;
+    if (how === "type") undoing.goesOnIn(caret);
+    putCaret(caret.ref, caret.at, caret.slot);
     return true;
   };
   /** Makes the marker that the person typed in the line its tag; `at`: where the cursor stays, without it the line is left. False: there is none, or not yet. */
