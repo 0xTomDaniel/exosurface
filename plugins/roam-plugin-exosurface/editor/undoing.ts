@@ -112,6 +112,8 @@ export class Undoing {
   #now: Part[] | undefined;
   /** The newest step takes more typing. */
   #goesOn = false;
+  /** What is typed next in this text belongs to this act. */
+  #takes: { readonly step: Step; readonly key: string } | undefined;
   readonly #known = new Map<string, Known>();
   readonly #asked: ("undo" | "redo")[] = [];
   #busy = false;
@@ -152,12 +154,21 @@ export class Undoing {
       last.at = Date.now();
       return;
     }
-    this.together(() => {
+    const begin = (parts: Part[]) => {
       const all = this.#look(place, true)?.letters ?? [];
       const typed: TypedPart = { place, was: [...all], is: [...all] };
-      this.#now?.push(typed);
+      parts.push(typed);
       this.#type(typed, from, to, words, edit);
-    });
+    };
+    if (this.#now === undefined && this.#goesOn && last && this.#takes?.step === last && this.#takes.key === keyOf(place) && Date.now() - last.at < PAUSE_MS) {
+      begin(last.parts);
+      last.at = Date.now();
+    } else this.together(() => { begin(this.#now ?? []); });
+  }
+  /** What the person types next in that text is one step with what they did last. */
+  goesOnIn(place: TextPlace): void {
+    const step = this.#undo.at(-1);
+    this.#takes = step && { step, key: keyOf(place) };
   }
   #type(part: TypedPart, from: number, to: number, words: string, edit: () => void): void {
     const known = this.#look(part.place);

@@ -9,6 +9,7 @@
 import type { Ref } from "./blocks.ts";
 import { letterAt } from "./marked-lines.ts";
 import { editOf } from "./typed.ts";
+import type { SelectedPart } from "./writing.ts";
 
 export interface DragWordsOptions {
   /** Holds the drawn blocks. */
@@ -19,6 +20,8 @@ export interface DragWordsOptions {
   readonly choose: (one: Ref, other: Ref) => void;
   /** They are in one line now, and touch no block; or they are selected no more. */
   readonly none: () => void;
+  /** The person takes the selected words out; "type": to have the letter that comes now in their place, where the cursor is to be then. False: nothing goes. */
+  readonly takeOut: (how: "delete" | "type") => boolean;
   /** Ends with the page. */
   readonly signal: AbortSignal;
 }
@@ -27,6 +30,8 @@ export interface DragWords {
   begin(event: PointerEvent): void;
   /** Whether words of several lines are selected. */
   has(): boolean;
+  /** What is selected of each text, in reading order, as they are drawn now; none: of several lines no words are. */
+  parts(): readonly SelectedPart[];
   /** Selects no words, and has the lines typed in again; the blocks are left to the caller. */
   end(): void;
   /** The same, and a drag that goes on selects nothing more. */
@@ -63,7 +68,7 @@ function nodeAt(line: HTMLElement, at: number): readonly [Node, number] {
   return last ? [last, last.textContent?.length ?? 0] : [line, 0];
 }
 
-export function openDragWords({ box, isBlock, choose, none, signal }: DragWordsOptions): DragWords {
+export function openDragWords({ box, isBlock, choose, none, takeOut, signal }: DragWordsOptions): DragWords {
   let selected: Selected | undefined;
   /** The lines are not edited: from when a drag leaves its line until the selection ends. */
   let isOver = false;
@@ -244,32 +249,58 @@ export function openDragWords({ box, isBlock, choose, none, signal }: DragWordsO
     event.stopImmediatePropagation();
     (event.target as HTMLElement).blur();
   }, { capture: true, signal });
+  /** For the selected words, and for no field. The keys go to the page itself while no line is edited. */
+  const isForWords = (event: Event) => isOver && box.checkVisibility() && (isAtLine(event) || (event.target instanceof Element && event.target.contains(box)));
+  const hasWords = () => isOver && selected !== undefined && !isOne(selected);
   document.addEventListener("keydown", (event) => {
-    const { key, ctrlKey, metaKey, shiftKey } = event;
+    const { key, ctrlKey, metaKey, altKey, shiftKey, isComposing } = event;
+    // What the key right of the space bar types on many keyboards comes with Ctrl and Alt.
+    const isPlain = (!ctrlKey && !metaKey && !altKey) || event.getModifierState("AltGraph");
+    // An input method, or an accent that waits for its letter, tells no letter.
+    const how = key === "Backspace" || (key === "Delete" && !shiftKey) ? "delete" : /^.$/u.test(key) || key === "Process" || key === "Dead" ? "type" : undefined;
+    if (how && isPlain && !isComposing && !press && isForWords(event) && hasWords()) {
+      // The browser puts the letter itself where the cursor is by then.
+      if (takeOut(how) && how === "type") return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     if (!isOver || !isAtLine(event) || ctrlKey || metaKey) return;
     if (key.length > 1 && !["Enter", "Delete", "Backspace"].includes(key) && (shiftKey || !key.startsWith("Arrow"))) return;
     event.preventDefault();
     event.stopImmediatePropagation();
   }, { capture: true, signal });
-  for (const what of ["beforeinput", "cut"] as const) document.addEventListener(what, (event) => {
+  for (const what of ["beforeinput", "paste"] as const) document.addEventListener(what, (event) => {
     if (!isOver || !isAtLine(event)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
   }, { capture: true, signal });
-  /** The selected words with their marks, one line for each block; the cells of a row have a tab between them. */
-  const said = ({ first, last }: Selected): string => {
+  // Where nothing is edited some browsers cut only when told by this that the page does it.
+  document.addEventListener("beforecut", (event) => { if (isForWords(event) && hasWords()) event.preventDefault(); }, { capture: true, signal });
+  document.addEventListener("cut", (event) => {
+    if (!isForWords(event)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (press) return;
+    selected = read();
+    if (!selected || isOne(selected)) return;
+    const words = said(selected);
+    if (takeOut("delete")) event.clipboardData?.setData("text/plain", words);
+  }, { capture: true, signal });
+  /** The selected part of each line, in reading order. */
+  const partsOf = ({ first, last }: Selected) => {
     const lines = document.createTreeWalker(box, NodeFilter.SHOW_ELEMENT, (one) => (one instanceof HTMLElement && one.matches(".txt") && lineOf(one) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP));
-    const all: { readonly ref: Ref; words: string }[] = [];
+    const all: (SelectedPart & { readonly words: string })[] = [];
     lines.currentNode = first.line;
     for (let one: Node | null = first.line; one; one = one === last.line ? null : lines.nextNode()) {
       const [ref, words] = [lineOf(one)?.ref ?? "", one.textContent ?? ""];
-      const part = words.slice(one === first.line ? first.at : 0, one === last.line ? last.at : undefined);
-      const before = all.at(-1);
-      if (before?.ref === ref) before.words += `\t${part}`;
-      else all.push({ ref, words: part });
+      const [from, to] = [one === first.line ? first.at : 0, one === last.line ? last.at : words.length];
+      all.push({ ref, slot: lineOf(one)?.slot ?? "", from, to, words: words.slice(from, to) });
     }
-    return all.map(({ words }) => words).join("\n");
+    return all;
   };
+  /** The selected words with their marks, one line for each block; the cells of a row have a tab between them. */
+  const said = (its: Selected): string => partsOf(its).map(({ ref, words }, n, all) => (n === 0 ? "" : all[n - 1]?.ref === ref ? "\t" : "\n") + words).join("");
   signal.addEventListener("abort", () => {
     press?.abort();
     end();
@@ -310,7 +341,12 @@ export function openDragWords({ box, isBlock, choose, none, signal }: DragWordsO
         breakOff();
       }, during);
     },
-    has: () => isOver && selected !== undefined && !isOne(selected),
+    has: hasWords,
+    parts() {
+      // The lines may have changed just now, before the page is told.
+      const [first, last] = selected && hasWords() ? [still(selected.first, "first"), still(selected.last, "last")] : [];
+      return selected && first && last ? partsOf({ ...selected, first, last }) : [];
+    },
     end,
     cancel: breakOff,
   };

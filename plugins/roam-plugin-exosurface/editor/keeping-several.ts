@@ -6,7 +6,7 @@
 import { type MenuBlock, type MenuItem, openBlockMenu } from "./block-menu.ts";
 import type { Ref } from "./blocks.ts";
 import { openDragOver } from "./dragging-over.ts";
-import { openDragWords } from "./dragging-words.ts";
+import { type DragWords, type DragWordsOptions, openDragWords } from "./dragging-words.ts";
 import { isColumns } from "./moving-ahead.ts";
 import { whileSeen } from "./seen.ts";
 
@@ -22,6 +22,8 @@ export interface SeveralOptions {
   readonly mayChange: () => boolean;
   /** What the menu has for the chosen blocks, in reading order. */
   readonly offered: (chosen: readonly MenuBlock[]) => readonly MenuItem[];
+  /** The person takes out the words selected over several lines, as `DragWordsOptions` has it. */
+  readonly takeOut: DragWordsOptions["takeOut"];
   /** Ends with the page. */
   readonly signal: AbortSignal;
 }
@@ -36,6 +38,8 @@ export interface Several {
   dragWords(event: PointerEvent): void;
   /** Whether words of several lines are selected, and the blocks chosen by them. */
   hasWords(): boolean;
+  /** The selected part of each of their texts. */
+  wordParts: DragWords["parts"];
   /** Selects no words any more; the blocks stay chosen. */
   endWords(): void;
   /** The chosen blocks, in reading order; empty: none is chosen. */
@@ -87,7 +91,7 @@ const blocksIn = (run: Run | undefined): readonly MenuBlock[] => run?.beside.sli
 /** Those of the one that are not in the other, of the same blocks: no others are looked at. */
 const only = ({ beside, from, to }: Run, other: Run): readonly MenuBlock[] => [...beside.slice(from, Math.min(to + 1, other.from)), ...beside.slice(Math.max(from, other.to + 1), to + 1)];
 
-export function openSeveral({ box, scroller, frames, blocks, mayChange, offered, signal }: SeveralOptions): Several {
+export function openSeveral({ box, scroller, frames, blocks, mayChange, offered, takeOut, signal }: SeveralOptions): Several {
   const menu = openBlockMenu(box, signal);
   const told = document.createElement("div");
   told.className = "vh";
@@ -145,7 +149,7 @@ export function openSeveral({ box, scroller, frames, blocks, mayChange, offered,
     draw();
   };
   const words = openDragWords({
-    box, none, signal,
+    box, none, takeOut, signal,
     isBlock: (ref) => places().has(ref),
     choose(one, other) {
       // Out of one column into another: the set of them, as one.
@@ -251,6 +255,7 @@ export function openSeveral({ box, scroller, frames, blocks, mayChange, offered,
     drag(event) { if (mayChange()) over.begin(event); },
     dragWords(event) { if (mayChange()) words.begin(event); },
     hasWords: () => words.has(),
+    wordParts: () => words.parts(),
     endWords() { words.end(); },
     chosen: () => blocksIn(chosen).map(({ ref }) => ref),
     end() {
