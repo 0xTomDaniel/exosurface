@@ -1,0 +1,19 @@
+/* Exo's helpers, helpers.tsx, in the colors of page.css: a row of their own right above Exo's circle, so that the live line above it may change its words and nothing to be pressed moves. */
+@scope (.exo-editor){
+.foot:has(.helpers){margin-top:-68px}
+.asking .doing:has(.helpers){height:68px}
+.doing:has(.helpers) p{bottom:42px}
+.helpers{position:absolute;bottom:6px;left:50%;transform:translateX(-50%);width:100%;display:flex;justify-content:center}
+.helpers>button{pointer-events:auto;min-height:28px;padding:2px 12px;border-radius:14px;border-color:color-mix(in srgb,var(--pi) 45%,var(--line));background:var(--bg);box-shadow:0 1px 8px var(--sh);color:var(--pi);font-size:13px;font-weight:600;line-height:20px;white-space:nowrap}
+.helpers>button::after{content:"";display:inline-block;width:6px;height:6px;margin:0 1px 3px 8px;border:solid currentColor;border-width:2px 0 0 2px;transform:translateY(3px) rotate(45deg)}
+.helpers>button[aria-expanded=true]::after{transform:translateY(-1px) rotate(225deg)}
+.helpers-list{pointer-events:auto;position:absolute;bottom:calc(100% + 6px);z-index:2;box-sizing:border-box;width:min(340px,100%);padding:6px 14px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:12px;box-shadow:0 4px 20px var(--sh);font-size:14px;line-height:1.4}
+.helpers-list.raised{bottom:calc(100% + 42px)}
+.helpers-list ul{list-style:none;margin:0;padding:0;max-height:min(280px,40dvh);overflow-y:auto;overscroll-behavior:contain}
+.helpers-list li{padding:8px 0;overflow-wrap:anywhere}
+.helpers-list li+li{border-top:1px solid var(--line)}
+.helpers-list b{display:block;font-weight:600}
+.helpers-list span,.helpers-list p{color:var(--dim);font-size:13px}
+.helpers-list p{position:static;transform:none;width:auto;margin:8px 0;padding:0;box-shadow:none;font-weight:400;text-align:left}
+.helpers-list .failed span{color:var(--no)}
+}

@@ -1,5 +1,5 @@
-// roam-page-turns#acceptance-working: a page that has the report open once hears what becomes of each act, and nothing of the
-// session's own work. On a real Pi Roam server, with only the model scripted.
+// roam-page-turns#acceptance-working: a page that has the report open once hears what becomes of each act, and of the
+// session's own work only that Exo works. On a real Pi Roam server, with only the model scripted.
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
@@ -44,7 +44,7 @@ void it("tells an open page that a press is saved, taken when Exo begins and don
   }
 });
 
-void it("gives each act of a turn its own state and end, says how the turn ended, and leaves the session's own work out", { skip }, async () => {
+void it("gives each act of a turn its own state and end, says how the turn ended, and has the session's own work as work alone", { skip }, async () => {
   let does: "draws" | "nothing" | "breaks" | "words" = "draws";
   const estimate = await openEstimate("light", (request): Answer => {
     const last = request.messages.at(-1);
@@ -67,13 +67,13 @@ void it("gives each act of a turn its own state and end, says how the turn ended
       return page.hears("the end of a press", ({ causes }) => causes.some((one) => one.cause === cause && one.ended !== undefined));
     };
 
-    // The session's own chat: Exo works, and nothing is taken here.
+    // The session's own chat: Exo works, in a turn that no act here began.
     let free = model.hold();
     await estimate.chat("How are you?");
     await estimate.received(2);
     const behind = [await pressBehind(estimate), await pressBehind(estimate)];
-    const waiting = await page.hears("two presses", ({ causes }) => causes.length === 2);
-    assert.deepEqual([waiting.working, words(waiting)], [false, ["saved", "saved"]]);
+    const waiting = await page.hears("two presses, and that Exo works", ({ working, causes }) => working && causes.length === 2);
+    assert.deepEqual(words(waiting), ["saved", "saved"]);
     free();
     await page.hears("both taken", ({ working, causes }) => working && causes.every(({ state }) => state === "taken"));
     const both = await page.hears("both ended", ({ causes }) => causes.length === 2 && causes.every(({ ended }) => ended !== undefined));
