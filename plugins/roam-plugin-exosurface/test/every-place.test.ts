@@ -162,3 +162,29 @@ void it("shared-page#acceptance-answer-blocks: a timeline saved in a bullet, as 
     await surface.close();
   }
 });
+
+void it("shared-page#acceptance-answer-timeline: at 390 the words of a step have most of its width, on the page and in a bullet, with time and state above them; at 1100 time, words and state stand in one row", { skip }, async () => {
+  const steps = (by: string, parent: Ref | null) => [
+    drawing(by, "timeline", [{ id: "t", holds: "time" }, { id: "s", holds: "state" }], `${by} weekend`, parent),
+    ...(["now", "next", "later"] as const).map((state, at) => rowOf(by, `${by}-${state}`, "Let it dry for six hours, then wait until 07:00 to paint the second coat", { t: { time: ["Sat 14:00", "Sat 17:00", "Sun 7:00"][at] ?? "" }, s: { state } })),
+  ];
+  const surface = await openSurface([...steps("page", null), insert("front", text({ as: "bullet" }), { "": "Repaint the front" }), ...steps("bullet", "front")], WIDE);
+  try {
+    const { browser } = surface;
+    const places = () => browser.evaluate<readonly { readonly share: number; readonly time: number; readonly state: number; readonly lines: number }[]>(`[...document.querySelectorAll(".sheet .b[data-type=step]")].map((step) => {
+      const [words, time, state] = [".txt", ".when", ".exo-tl-state"].map((part) => step.querySelector(part).getBoundingClientRect());
+      return { share: words.width / step.getBoundingClientRect().width, time: words.top - time.bottom, state: words.top - state.bottom, lines: time.height };
+    })`);
+    const wide = await places();
+    assert.equal(wide.length, 6);
+    assert.ok(wide.every(({ time, state }) => time < 0 && state < 0), `one row at 1100: ${JSON.stringify(wide)}`);
+    await browser.size(NARROW);
+    const narrow = await places();
+    assert.ok(narrow.every(({ share }) => share > 0.7), `the words' share at 390: ${JSON.stringify(narrow)}`);
+    assert.ok(narrow.every(({ lines }) => lines < 30), `a time in one line at 390: ${JSON.stringify(narrow)}`);
+    assert.ok(narrow.every(({ time, state }) => time > -4 && state > -4), `above the words at 390: ${JSON.stringify(narrow)}`);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
