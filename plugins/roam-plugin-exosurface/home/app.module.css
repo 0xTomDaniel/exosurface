@@ -51,6 +51,18 @@
   font-weight: 600;
 }
 
+/* A surface's row and its menu. */
+.line {
+  display: flex;
+  align-items: center;
+}
+
+.line > .row {
+  flex: 1;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
 .icon {
   display: inline-flex;
 }
@@ -86,5 +98,10 @@
     inline-size: auto;
     max-block-size: 40%;
     border-inline-end: none;
+  }
+
+  /* While somebody reads what they deleted, or what is in Trash, the surface leaves it more room. */
+  .sidebar:has([data-exo-deleted], [data-exo-trash][aria-expanded="true"]) {
+    max-block-size: 80%;
   }
 }

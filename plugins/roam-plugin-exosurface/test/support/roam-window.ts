@@ -314,6 +314,13 @@ export class RoamWindow {
     await this.enter();
   }
 
+  /** Opens what is said on the line `line` of the surface in view, with the mouse. */
+  async openComments(line: string): Promise<void> {
+    const button = `[aria-label=${JSON.stringify(`Comments on ${line}`)}]`;
+    await this.#shows(`document.querySelector(${JSON.stringify(button)})?.checkVisibility() === true`);
+    await this.browser.click(button);
+  }
+
   /** Presses Enter. */
   async enter(): Promise<void> {
     for (const type of ["keyDown", "keyUp"]) await this.browser.call("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
@@ -329,6 +336,51 @@ export class RoamWindow {
   /** Chooses `session`'s row in the sidebar, with the mouse. */
   choose(session: string): Promise<void> {
     return this.browser.click(`[data-exo-row="${session}"]`);
+  }
+
+  /** Opens the menu of `session`'s row, with the mouse, and gives what it offers; undefined when the row, which is there, has none. */
+  async rowMenu(session: string): Promise<readonly string[] | undefined> {
+    const row = `[data-exo-row="${session}"]`;
+    await this.#shows(`document.querySelector('${row}')?.checkVisibility() === true`);
+    if (!(await this.browser.evaluate<boolean>(`document.querySelector('${row} + [data-exo-row-menu]') !== null`))) return undefined;
+    await this.browser.click(`${row} + [data-exo-row-menu]`);
+    await this.#shows(`document.querySelector("[role=menu]")?.checkVisibility() === true`);
+    return this.browser.evaluate(`[...document.querySelectorAll("[role=menuitem]")].map((item) => item.innerText.trim())`);
+  }
+
+  /** Deletes `session` from the menu of its row, with the mouse, and gives what Exo then says of it, but for its button. */
+  async deleteSurface(session: string): Promise<string> {
+    await this.#shows(`document.querySelector('[data-exo-row="${session}"] + [data-exo-row-menu]')?.checkVisibility() === true`);
+    await this.rowMenu(session);
+    await this.browser.click("[data-exo-delete]");
+    await this.#shows(`document.querySelector('[data-exo-deleted="${session}"]')?.checkVisibility() === true && document.querySelector('[data-exo-row="${session}"]') === null`);
+    return this.browser.evaluate(`document.querySelector('[data-exo-deleted="${session}"]').firstChild.textContent`);
+  }
+
+  /** Presses Undo beside what Exo says of a deletion, and gives what the window shows once the rows are `names`. */
+  async undoDelete(...names: readonly string[]): Promise<Shown> {
+    await this.browser.click("[data-exo-undo]");
+    const shown = await this.listing(...names);
+    await this.#shows(`document.querySelector("[data-exo-undo]") === null`);
+    return shown;
+  }
+
+  /** Waits until the window says, in place of `session`, that it is in Trash until `until`. */
+  async inTrash(session: string, until: string): Promise<void> {
+    await this.#shows(`document.querySelector('[data-exo-trashed="${session}"] [role=status]')?.textContent.includes(${JSON.stringify(`in Trash. It is gone for good on ${until}.`)}) === true`);
+  }
+
+  /** Opens Trash in the sidebar unless it is open, and gives what it lists once that is `count` surfaces: name, what is said, and its button. */
+  async trash(count: number): Promise<readonly (readonly string[])[]> {
+    if (!(await this.browser.evaluate<boolean>(`document.querySelector("[data-exo-trash]")?.ariaExpanded === "true"`))) await this.browser.click("[data-exo-trash]");
+    await this.#shows(`document.querySelectorAll("[data-exo-in-trash]").length === ${String(count)}`);
+    return this.browser.evaluate(`[...document.querySelectorAll("[data-exo-in-trash]")].map((row) => [...row.children].map((part) => part.innerText))`);
+  }
+
+  /** Presses Restore in the row of `session` in Trash, which is open, with the mouse, and waits until it is not listed any more. */
+  async restore(session: string): Promise<void> {
+    await this.browser.click(`[data-exo-in-trash="${session}"] [data-exo-restore]`);
+    await this.#shows(`document.querySelector('[data-exo-in-trash="${session}"]') === null`);
   }
 
   /** Presses New surface in the sidebar, with the mouse. */

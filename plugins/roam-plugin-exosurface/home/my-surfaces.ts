@@ -3,7 +3,7 @@
 // Being able to open a surface is not enough: an owner of the Pi can open everybody's. What counts is a role set on the
 // surface itself, for the person or a group of theirs; whoever makes a surface has one. This hides, it locks nothing: who
 // may open what is Pi Roam's to say. Everything is asked as the person, so nothing they may not see gets here.
-import { awaitWithContext, isChordError, NO_THING, type PartyKey, partyKey, Person, type PersonId, PI_WORKSPACE, type Reference, RolePlaces, type SessionId, sessionOf, ShareList, until, type WorkspaceId, type Writable } from "@earendil-works/pi-roam/v1";
+import { awaitWithContext, isChordError, NO_THING, type PartyKey, partyKey, Person, type PersonId, PI_WORKSPACE, type Reference, RolePlaces, type SessionId, sessionOf, ShareList, until, withTicks, Workspace, type WorkspaceId, type Writable } from "@earendil-works/pi-roam/v1";
 import { RolePersons } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { ServerCtx } from "../server-host.ts";
@@ -16,6 +16,8 @@ export interface Listed {
   readonly place: WorkspaceId;
   /** Exo is working there now, as Pi Roam's live status of the session says. */
   readonly working: boolean;
+  /** Pi Roam gives the person Move on its place, so they may delete it. */
+  readonly mayDelete: boolean;
 }
 
 /** Runs one reading as the person whose list it is; what it took hold of is let go when it ends. */
@@ -69,7 +71,9 @@ export async function followListed(person: PersonId, refreshes: Writable<number>
     const surfaces = await surfacesAmong(rows, places, store, ctx);
     known = await sharesOn(surfaces, known, asPerson);
     const mine = new Set([partyKey({ kind: "person", person }), ...groups.value.rows.map(({ group }) => partyKey({ kind: "group", group }))]);
-    publish(surfaces.filter(({ session }) => known.get(session)?.parties.some((party) => mine.has(party)) === true));
+    const listed = surfaces.filter(({ session }) => known.get(session)?.parties.some((party) => mine.has(party)) === true);
+    const open = await placesToDeleteIn(new Set(listed.map(({ place }) => place)), asPerson);
+    publish(listed.map((surface) => ({ ...surface, mayDelete: open.has(surface.place) })));
     await awaitWithContext(changed.promise, ctx);
   }
 }
@@ -83,7 +87,7 @@ function reachOf(ctx: ServerCtx): Promise<Reference<typeof RolePlaces> | undefin
 type Reached = Reference<typeof RolePlaces>["list"]["value"]["rows"][number];
 
 /** A surface, and its row as Pi Roam gave it, to tell when it changed; without whether Exo works there, which moves no role. */
-interface Surface extends Listed {
+interface Surface extends Omit<Listed, "mayDelete"> {
   readonly row: string;
 }
 
@@ -130,6 +134,20 @@ async function sharesOn(surfaces: readonly Surface[], known: ReadonlyMap<Session
     ),
   );
   return now;
+}
+
+/** Those of `places` where Pi Roam gives the person Move. */
+async function placesToDeleteIn(places: ReadonlySet<WorkspaceId>, asPerson: ReadAsPerson): Promise<ReadonlySet<WorkspaceId>> {
+  const open = new Set<WorkspaceId>();
+  await asPerson((ctx) =>
+    Promise.all(
+      [...places].map(async (workspace) => {
+        const held = await unlessRefused(ctx.get(Workspace, { workspace }));
+        if (held !== undefined && withTicks(held, "move") !== undefined) open.add(workspace);
+      }),
+    ),
+  );
+  return open;
 }
 
 /** What `asked` gives; undefined when Pi Roam refuses it to the person. */

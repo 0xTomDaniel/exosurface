@@ -10,7 +10,7 @@ import { StoreObject } from "../surface-store.ts";
 import { FORGETTING } from "./beside/contract.ts";
 import { insert, plain } from "./every-kind.ts";
 import { comers, filled, gone, pressedSurface, removeSession, SENDING, setArchived } from "./removal.ts";
-import { ownPlacesOf, refuseWords, storedRows } from "./stored.ts";
+import { addDeletion, addStop, ownPlacesOf, refuseWords, storedRows } from "./stored.ts";
 import { twoModels } from "./support/two-models.ts";
 import { clientOf, newSurface, personAt, startServer, WITH_CALLER } from "./support.ts";
 
@@ -50,6 +50,10 @@ void it("rule: a session with a row in every table is deleted while a person typ
     await roam.offers();
     const { mine, typist } = await filled(server, ann, deleted);
     await filled(server, bea, archived);
+    // Only a surface in Trash has this row, and what is in Trash cannot be written on.
+    addDeletion(server.dataDir, { session: deleted, place: "", person: ann.person, stamp: 0, until: Date.now() + 1e9 });
+    // And only one deleted after Exo had been at work there has this one.
+    addStop(server.dataDir, deleted);
     const filledNow = ownPlacesOf(server.dataDir, deleted);
     assert.deepEqual(DECLARED.filter((name) => !filledNow.includes(name)), [], "every table and document holds something of the session");
     const kept = storedRows(server.dataDir, archived);

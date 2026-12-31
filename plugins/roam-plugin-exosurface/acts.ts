@@ -20,6 +20,10 @@ import { openPagesOf } from "./open-page.ts";
 import { pausesOf } from "./pause.ts";
 import type { ServerHost, ServerTx } from "./server-host.ts";
 import { SAYS } from "./report.ts";
+import { WayBack } from "./way-back/server.ts";
+import { StoppedActs } from "./home/trash/stopped-acts.ts";
+import { TrashStore } from "./home/trash/store.ts";
+import { serveTrashedPage } from "./home/trash/trashed-page.ts";
 import { servePlace } from "./surface-place.ts";
 import { type CallersSave, Elsewhere, type RowsSelf, type SaveNow } from "./surface-store.ts";
 import { serveSurfaces, type StillOpen, type SurfaceEdit, type Surfaces } from "./surfaces.ts";
@@ -35,7 +39,7 @@ const rowsOf = (self: RowsSelf) => {
   /** Every helper whose rows are a session's own: what is named here goes when the session is deleted. */
   const own = {
     cursors: cursorsOf(self),
-    dispatches: dispatchesOf(self),
+    dispatches: dispatchesOf(self, async (session, ctx) => (await (await ctx.get(TrashStore, {})).due({ session }, ctx)) !== null),
     known: knownOf(self),
     pages: openPagesOf(self),
     pauses: pausesOf(self),
@@ -74,12 +78,23 @@ const lastOf = (edits: readonly SurfaceEdit[]) => editedBy(edits.filter((edit) =
 export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
   /** The running store's, for what is kept outside a save of it. */
   let cursors: ReturnType<typeof cursorsOf> | undefined;
+  let dispatches: ReturnType<typeof dispatchesOf> | undefined;
+  let pages: ReturnType<typeof openPagesOf> | undefined;
   const surfaces = serveSurfaces(host, (self) => {
     const rows = rowsOf(self);
-    ({ cursors } = rows);
+    ({ cursors, dispatches, pages } = rows);
     return rows;
   }, stillOpen);
   servePlace(host, surfaces);
+  serveTrashedPage(host, surfaces);
+  host.serve(StoppedActs, () => ({
+    stop: async ({ session }, ctx) => {
+      await dispatches?.stopAll(session, ctx);
+      await (await ctx.get(WayBack, {})).stop({ session }, ctx);
+      return null;
+    },
+    people: async ({ session }, ctx) => (await pages?.people(session, ctx)) ?? [],
+  }));
   serveThreads(host, surfaces, stillOpen);
   host.serve(
     SurfaceActs,

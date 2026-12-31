@@ -57,8 +57,8 @@ export const MySurfaces = surfacesPlugin.remote("my-surfaces", {
   hostAddress: () => Server(),
   admission: obj({}),
   state: {
-    /** Null until they are first known. `working`: Exo is working there now. */
-    surfaces: union([arr(obj({ session: SessionId, name: str(), working: bool() })), nul()]),
+    /** Null until they are first known. `working`: Exo is working there now. `mayDelete`: Pi Roam lets the person delete it. */
+    surfaces: union([arr(obj({ session: SessionId, name: str(), working: bool(), mayDelete: bool() })), nul()]),
     /** Exo is working on the person's own Home now. */
     homeWorking: bool(),
     /** Following them failed: `surfaces` are the last ones known. It is started again by itself. */

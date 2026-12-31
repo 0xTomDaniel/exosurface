@@ -53,6 +53,10 @@ export function operateCall(send: Operate, page: string, letters: Pick<Letters, 
       if (answer.ok) letters.landed(act.id);
       return answer;
     },
-    dropped: ({ id, edits }) => { letters.notTaken(id, wordsOf(edits as unknown as readonly SentEdit[])); },
+    ...operateDropped(letters),
   };
 }
+/** Gives the person the words of an act that no one takes. */
+export const operateDropped = (letters: Pick<Letters, "notTaken">): Pick<OperateCall, "dropped"> => ({
+  dropped: ({ id, edits }) => { letters.notTaken(id, wordsOf(edits as unknown as readonly SentEdit[])); },
+});

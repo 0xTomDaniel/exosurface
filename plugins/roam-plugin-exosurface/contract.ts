@@ -53,6 +53,8 @@ export const ExoConversation = surfacesPlugin.remote("exo-conversation", {
      * under way, and `nothing`: none waits, so nothing is said to Exo.
      */
     goOn: method(obj({ next: str<CauseId>() }), obj({ did: oneOf("asked", "busy", "nothing") })),
+    /** Answers once nothing of before a Delete can go on (home/trash/worker.ts): what is sent after it is no part of what is stopped. */
+    free: method(obj({}), obj({})),
     /** The acts that the turn under way answers: none without one, or when someone's own words are in it too. It only reads. */
     underWay: method(obj({}), obj({ causes: arr(str<CauseId>()) })),
     /**
