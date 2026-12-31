@@ -280,7 +280,7 @@ look() {
   if [[ -n $SYSTEM ]]; then ok "system: $kind"; else no "a Mac with Apple silicon, or Linux on x64: this is $kind"; return; fi
   local t n most=108 pis=.local/share/pi/pis s; for t in curl tar awk git; do command -v $t >/dev/null || no "$t: install it"; done
   if [[ -n $MAC ]] && ! xcode-select -p >/dev/null 2>&1; then no "git: run xcode-select --install"; elif git -C "$CLONE" rev-parse HEAD >/dev/null 2>&1; then ok "this clone is at $(git -C "$CLONE" rev-parse --short HEAD); what is not committed is not installed"; else no "a clone made by git: this folder is none"; fi
-  n=$(free_mb); if [[ -e $A/live ]] || ((n >= 4000)); then ok "disk: $n MB free"; else no "disk: $n MB free, and an install takes about 3000"; fi
+  n=$(free_mb); if [[ -e $A/live ]] || ((n >= 4000)); then ok "disk: $n MB free"; else no "disk: $n MB free, and an install wants 4000"; fi
   if ours; then ok "place: $A, made by this command"; elif [[ -e $A || -L $A ]]; then no "place: $A is there and this command did not make it. It stays as it is; name another: set PLACE=FOLDER"; elif [[ -d ${A%/*} ]]; then ok "place: $A, not made yet"; else no "place: the folder ${A%/*} is not there"; fi
   if ! taken; then ok "port $PORT is free"; elif ours && [[ -e $ROAM ]] && runs; then ok "port $PORT is this Exo's"; else no "port $PORT is in use: set PORT=NUMBER"; fi
   [[ -z $MAC ]] || { most=103; pis="Library/Application Support/Pi/pis"; }

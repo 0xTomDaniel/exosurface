@@ -6,18 +6,21 @@ For a Mac with Apple silicon first. On Linux (x64) Exo only reads files, and doe
 
 ## 1. Ask these at once
 
-An agent asks the person all of them in one message, then needs little more.
+An agent gets the repository and runs `look` first (part 2), then asks the person all of these in one message. It needs little more, and need not read the script:
+
+- **It writes only** in `PLACE`, `BACKUPS` and `~/.config/exo-setup`, on a Mac also two files in `~/Library/LaunchAgents`, and in `EXOCORTEX` only when that folder is not there yet.
+- **It wants 4 GB free.** On Linux, Exo then took 1.4 GB, and `install` 10 seconds on a fast connection.
 
 | Question | Setting | If you say nothing |
 | --- | --- | --- |
-| Do you have an Exocortex, the private folder with your `AGENTS.md` and notes? Where? | `EXOCORTEX` | `~/Exocortex` |
+| Do you have an Exocortex, the private folder with your `AGENTS.md` and notes? Where? On Linux, or with `HANDS=no`, Exo finds only the notes that are named to it, file by file: in `AGENTS.md`, or by you when you ask. | `EXOCORTEX` | `~/Exocortex` |
 | Is it at a git address and not on this machine yet? Which address? | `EXOCORTEX_FROM` | none |
-| What is your name, and your time zone, such as `America/Denver`? | `NAME`, `TIMEZONE` | empty |
-| May Exo change files and run commands? Read [what the wall holds](#what-the-wall-holds) first. | `HANDS`: `yes` or `no` | `yes` on a Mac |
+| Only if you have no Exocortex yet: what is your name, and your time zone, such as `America/Denver`? They go into the new one. | `NAME`, `TIMEZONE` | empty |
+| Only on a Mac: may Exo change files and run commands? Read [what the wall holds](#what-the-wall-holds) first. | `HANDS`: `yes` or `no` | `yes` on a Mac, always `no` on Linux |
 | Where do backups go? Another drive is better. | `BACKUPS` | `~/Exosurface-backups` |
-| Which model provider do you have an account with: ChatGPT, Claude, OpenRouter, another? | you sign in at step 5 | |
+| Which model provider do you have an account with: ChatGPT, Claude, OpenRouter, another, or a server with its own address? | you sign in at step 5 | |
 
-`PLACE` (`~/exosurface-app`) and `PORT` (`43620`) say where Exo itself goes. Change them only if `look` says so, and keep `PLACE` short.
+`PLACE` (`~/exosurface-app`) and `PORT` (`43620`) say where Exo itself goes. Change them only if `look` says so: any free port will do, and keep `PLACE` short.
 
 ## 2. Get the repository, keep the answers, look
 
@@ -28,7 +31,7 @@ git clone https://github.com/0xTomDaniel/exosurface.git ~/exosurface
 cd ~/exosurface
 ```
 
-Put your answers in, and leave out what you have no answer to:
+Put your answers in, and leave out what you have no answer to, and `HANDS` on Linux:
 
 ```sh
 scripts/exo-setup set EXOCORTEX="$HOME/Exocortex" NAME="Your Name" TIMEZONE=America/Denver HANDS=yes
@@ -62,7 +65,9 @@ An Exocortex is yours and private. Nothing of it belongs in this repository.
 scripts/exo-setup start
 ```
 
-**You:** open the link it prints, in a browser on this machine. It signs you in as the owner. It works once and not for long: `scripts/exo-setup link` prints a new one.
+**You:** open the link it prints, in a browser on this machine. It signs you in as the owner. It works once and not for long: `scripts/exo-setup link` prints a new one. `check` uses it up too, so make a new one after a `check`.
+
+On Linux, Exo goes on in the background when the command has ended. After a restart of the machine, run `start` again.
 
 On a Mac, Exo now also starts at login. If macOS asks whether it may read a folder, such as Documents or iCloud Drive, **You:** press Allow. If you missed the window: System Settings, Privacy & Security, Files and Folders.
 
@@ -74,7 +79,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:43620/
 
 ## 5. Sign in to a model
 
-**You:** go to Pi Roam's Home. Under **Pick a model provider** choose yours, or **All model providers** for the rest, and sign in the way it offers, until it says **Connected**.
+**You:** go to Pi Roam's Home. Under **Pick a model provider** choose yours, or **All model providers** for the rest, and sign in the way it offers, until it says **Connected**. For a server with its own address, take **Compatible endpoint** there, give its address, its API and its key, and then add its model in that provider's settings, by **Add model**.
 
 Then see which models that gives, and choose one:
 
@@ -84,7 +89,7 @@ scripts/exo-setup set MODEL=ONE-FROM-THE-LIST THINKING=low
 scripts/exo-setup model
 ```
 
-**It worked when** you press Exo's circle, ask for something that only your notes say, and the answer comes on the page. On Linux, or with `HANDS=no`, name the note in your question, such as `notes/start-here.md`: Exo can't look for it there.
+**It worked when** you press Exo's circle, ask for something that only your notes say, and the answer comes on the page. On Linux, or with `HANDS=no`, name the note in your question, by its path in your Exocortex, such as `notes/garden.md`: Exo can't look for it there.
 
 ## 6. Switch the backup on, and check
 
@@ -145,6 +150,7 @@ On a Mac, also delete Exo's files in `~/Library/LaunchAgents`: `grep -l exosurfa
 ## What was not tried
 
 - **macOS as a whole:** the script, the wall, the start at login and the windows macOS shows were not run on a Mac for this page.
-- **Signing in to a model:** one real question was answered, on Linux, on Home, from a note named in the question. The provider was an entry in `models.json`, so signing in on Pi Roam's screen was not tried.
+- **By an agent that knew only this repository:** done once, on Linux, with an Exocortex that was there. Exo answered from a note, and the answer was still there after a stop and a start. The agent read the script and Pi Roam's documentation too; this page has been mended since where it had to.
+- **Signing in to a model:** one real question was answered, on Linux, on Home, from a note named in the question. The provider was an entry in `models.json`, so signing in on Pi Roam's screen was not tried, nor **Compatible endpoint**.
 - **The clicks:** they are written from Pi Roam 1.11.0's documentation and code.
 - **Under Later:** a restore, Tailscale and taking it away. Stop, start and the update were run on Linux.
