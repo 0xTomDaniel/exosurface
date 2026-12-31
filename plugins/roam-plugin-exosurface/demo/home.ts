@@ -6,10 +6,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { owner, person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { owner, type PagePerson, person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { requireChromium } from "./chromium.ts";
+import { TOOLS } from "./estimate.ts";
 import { closing, limited, runDemo } from "./limits.ts";
+import { type ScriptedModel, scriptedModel } from "./scripted-model.ts";
+import { NARROW, WIDE } from "./surface-page.ts";
 import { placeAndSession, RoamWindow, setStartApp, type Shown, startRoam } from "../test/support/roam-window.ts";
+import { addModel, needed, notNeeded, openSignIn, signIn, signInClosed } from "../test/support/sign-in.ts";
 
 /** The longest all the steps take together. */
 const STEPS_MS = 150_000;
@@ -26,10 +30,62 @@ function onlyHome(shown: Shown): void {
   assert.deepEqual(shown.roamScreens, [], "none of Pi Roam's own screens was drawn on the way");
 }
 
-async function play(server: TestServer): Promise<void> {
-  const tom = await owner(server, context);
-  await setStartApp(server, tom);
+/** Where QC keeps a demo's proof. */
+const PROOF = process.env["QC_SCREENSHOTS"];
+async function picture({ browser }: RoamWindow, name: string): Promise<void> {
+  if (PROOF === undefined || PROOF === "") return;
+  await browser.screenshot(join(PROOF, name));
+  console.log(`  picture: ${join(PROOF, name)}`);
+}
+/** Pictures at both widths, in light and dark. */
+async function pictures(window: RoamWindow, name: string): Promise<void> {
+  if (PROOF === undefined || PROOF === "") return;
+  for (const [width, viewport] of [["1100", WIDE], ["390", NARROW]] as const) {
+    await window.browser.size(viewport);
+    for (const colors of ["light", "dark"] as const) {
+      await window.browser.colorScheme(colors);
+      await picture(window, `roam-home-${name}-${width}-${colors}.png`);
+    }
+  }
+  await window.browser.colorScheme("light");
+  await window.browser.size(WIDE);
+}
+
+/** What Exo answers the first request with, on the surface. */
+const HELLO = "Hello, I can answer now.";
+
+/** From a fresh Exo without a model to one that answers, on one page that is never loaded again (#833). */
+async function firstModel(server: TestServer, tom: PagePerson, window: RoamWindow, model: ScriptedModel): Promise<void> {
+  const { session } = await window.surface();
+  const { says, buttons } = await needed(window);
+  console.log(`no model yet\n  Exo says: ${says.join(" ")}\n  button: ${buttons.join(", ")}`);
+  assert.deepEqual(buttons, ["Sign in to a model"]);
+  await pictures(window, "no-model");
+  await openSignIn(window);
+  console.log("its button pressed: Pi Roam's own sign-in, over the page");
+  await pictures(window, "sign-in");
+  await window.browser.click("[data-sheet-close]");
+  await signInClosed(window);
+  assert.equal(show("closed without signing in", await window.surface()).session, session, "the person is back on the same surface");
+  await needed(window);
+  await openSignIn(window);
+  await signIn(window, model.baseUrl);
+  await signInClosed(window);
+  await addModel(server, tom, "scripted");
+  await notNeeded(window);
+  assert.equal(show("signed in, and there is a model: nothing of it stands, without a reload", await window.surface()).session, session, "the same surface");
+  await pictures(window, "with-model");
+  await window.ask("Say hello.");
+  await window.browser.wait(`document.querySelector("[data-exo-surface]").innerText.includes(${JSON.stringify(HELLO)})`);
+  console.log(`asked to say hello\n  the model asked: ${String(model.requests[0]?.model)}\n  on the surface: ${HELLO}`);
+  await picture(window, "roam-home-answered.png");
+}
+
+async function play(server: TestServer, model: ScriptedModel): Promise<void> {
+  await setStartApp(server, await owner(server, context));
   const things = await thingsStore(server.host, context);
+  // A made-up person: the machine's owner has the name of the account, which would stand in every picture.
+  const tom = await person(server, { name: "Tom", in: [things.pi], role: "admin" }, context);
   const decoy = await things.makeWorkspace(
     { workspace: things.pi, kind: SessionWorkspace.name, name: "Home", input: {}, by: { kind: "person", person: tom.person } },
     context,
@@ -40,14 +96,9 @@ async function play(server: TestServer): Promise<void> {
   await window.open();
   const first = show("first open of /", await window.surface());
   onlyHome(first);
-  // Where QC keeps a demo's proof.
-  const proof = process.env["QC_SCREENSHOTS"];
-  if (proof !== undefined && proof !== "") {
-    const picture = join(proof, "roam-home.png");
-    await window.browser.screenshot(picture);
-    console.log(`  picture: ${picture}`);
-  }
+  await picture(window, "roam-home.png");
   assert.notEqual(first.session, decoy, "the decoy is not taken for Home");
+  await firstModel(server, tom, window, model);
   await window.close();
 
   const again = await RoamWindow.signedIn(server, tom);
@@ -82,16 +133,18 @@ requireChromium();
 runDemo(async () => {
   const work = await mkdtemp(join(tmpdir(), "exo-home-demo-"));
   let starting: Promise<TestServer> | undefined;
+  const answers = [{ run: `const { revision } = await tools.${TOOLS}__read({}); return await tools.${TOOLS}__insert({ revision, blocks: [{ ref: "hello", type: "text", value: { as: "plain" }, words: { "": ${JSON.stringify(HELLO)} } }] });` }];
+  const model = await scriptedModel(() => answers.shift() ?? { say: "" });
   closing("the windows, the server and its data", async () => {
     // Each is tried, also when one before it failed.
     const ended = [];
-    for (const end of [() => RoamWindow.closeAll(), async () => (await starting)?.close(context), () => rm(work, { recursive: true, force: true })]) {
+    for (const end of [() => RoamWindow.closeAll(), async () => (await starting)?.close(context), () => model.close(), () => rm(work, { recursive: true, force: true })]) {
       ended.push(...(await Promise.allSettled([end()])));
     }
     const failed = ended.flatMap((one) => (one.status === "rejected" ? [one.reason as unknown] : []));
     if (failed.length > 0) throw new AggregateError(failed, "the demo did not clean up");
   });
   const server = await limited("Pi Roam's start", () => (starting = startRoam({ everything: true, dataDir: join(work, "data") })));
-  await limited("the demo's steps", () => play(server), undefined, STEPS_MS);
+  await limited("the demo's steps", () => play(server, model), undefined, STEPS_MS);
   console.log("home: ok");
 });
