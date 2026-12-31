@@ -1,0 +1,288 @@
+// shared-page#acceptance-helpers: a person sees how many helpers Exo has at work, and by a press which, with those that failed and
+// why; and what they see of a failed helper that Exo sent for their comment. In a browser on Pi Roam's offline test server, with real
+// helpers in real session workers; only the model is scripted, one request at a time.
+import assert from "node:assert/strict";
+import { after, before, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { follow } from "../demo/report-follower.ts";
+import type { Answer } from "../demo/scripted-model.ts";
+import { NARROW, WIDE } from "../demo/surface-page.ts";
+import { screenOf } from "./comments/screen.ts";
+import { ends, exoInSteps, reads, replies } from "./exo-steps.ts";
+import { skip } from "./one-server.ts";
+import { personAt } from "./support.ts";
+
+let exo: Awaited<ReturnType<typeof exoInSteps>>;
+before(async () => { if (skip === false) exo = await exoInSteps(); });
+after(async () => { if (skip === false) await exo.close(); });
+
+type Surface = Awaited<ReturnType<typeof exo.surface>>;
+type Step = Awaited<ReturnType<Surface["step"]>>;
+type Screen = Awaited<ReturnType<typeof screenOf>>;
+const TASK = "HELPERTASK";
+const sends = (...names: readonly string[]): Answer => ({ run: `${names.map((name) => `await tools.pi__subagents__tools__spawn(${JSON.stringify({ name, task: `${TASK} ${name}` })});`).join(" ")} return {};` });
+/** A path and a key that nobody has. */
+const [PATH, KEY] = ["/srv/made-up/trip.env", "sk-made-up-4f9a1c77e2b0"];
+
+/** Exo's next requests, one of its own and one of each helper, in whichever order they come: its own first. */
+async function stepsOf(surface: Surface, ...names: readonly string[]): Promise<readonly Step[]> {
+  const all: Step[] = [];
+  while (all.length <= names.length) all.push(await surface.step());
+  const of = (name: string) => all.find((step) => step.acts.length === 0 && step.words.some((words) => words.endsWith(`${TASK} ${name}`))) ?? assert.fail(`no request of ${name}`);
+  const helpers = names.map(of);
+  return [all.find((step) => !helpers.includes(step)) ?? assert.fail("no request of Exo's own"), ...helpers];
+}
+/** Ends all that Exo and its helpers are still asked on this surface: every test's requests come to the one model. */
+async function settled(surface: Surface): Promise<void> {
+  for (;;) {
+    const { working, helpers = [] } = surface.report.heard.at(-1) ?? assert.fail("no report");
+    const step = await surface.step(500).catch(() => undefined);
+    step?.answer(ends);
+    if (step === undefined && !working && helpers.every(({ failed }) => failed !== undefined)) return;
+  }
+}
+async function pageOf(surface: Surface, who: string, viewport = WIDE): Promise<Screen> {
+  return screenOf(exo.server, await personAt(exo.server, who), surface.session, viewport);
+}
+/** The row's words, null when it is not there; what the open list says, null when it is closed; and what a screen reader was told of helpers last. */
+const ROW = `[document.querySelector(".helpers>button")?.innerText ?? null, document.querySelector(".helpers-list") && [...document.querySelectorAll(".helpers-list li, .helpers-list p")].map((one) => one.innerText.replace("\\n", ": ")), [...document.querySelectorAll(".asking .doing [role=status]")].at(-1).textContent]`;
+const rowIs = async (page: Screen, words: string | null, list: readonly string[] | null, heard: string) => {
+  await page.wait(`JSON.stringify(${ROW}) === ${JSON.stringify(JSON.stringify([words, list, heard]))}`).catch(async (error: unknown) => {
+    throw new Error(`the row is ${JSON.stringify(await page.browser.evaluate(ROW))}, not ${JSON.stringify([words, list, heard])}`, { cause: error });
+  });
+};
+const [BEGAN, DONE] = ["Exo’s helpers are at work", "Exo’s helpers are done"];
+const line = (page: Screen, words: string | null) => page.wait(`(document.querySelector(".asking .doing>p")?.innerText ?? null) === ${JSON.stringify(words)}`);
+const PILL = `document.querySelector(".helpers>button")`;
+const place = (page: Screen, what: string) => page.browser.evaluate<string>(`JSON.stringify(${what}.getBoundingClientRect())`);
+const key = async (page: Screen, name: string, code: number, modifiers = 0) => {
+  for (const type of ["keyDown", "keyUp"]) await page.browser.call("Input.dispatchKeyEvent", { type, key: name, code: name, windowsVirtualKeyCode: code, modifiers });
+};
+
+void it("shared-page#acceptance-helpers: the row counts those at work beside the live line, also once Exo is at rest and after a reload; a press lists them and the failed one with why, by mouse and by keys; none at work, no row", { skip }, async () => {
+  const surface = await exo.surface();
+  const pages = [await pageOf(surface, "Bob"), await pageOf(surface, "Cleo", NARROW)];
+  const each = async (does: (page: Screen) => Promise<unknown>) => { for (const page of pages) await does(page); };
+  try {
+    await each((page) => rowIs(page, null, null, ""));
+    await surface.act("request", "first");
+    (await surface.step()).answer(sends("compare-trams", "castle-hours", "book-table-2"));
+    const [own, trams, castle, table] = await stepsOf(surface, "compare-trams", "castle-hours", "book-table-2");
+    assert.ok(own && trams && castle && table);
+    await each((page) => rowIs(page, "3 helpers at work", null, BEGAN));
+    await each((page) => line(page, "Working"));
+    castle.answer({ refuse: `${KEY} may not read ${PATH}` });
+    await each((page) => rowIs(page, "2 helpers at work", null, BEGAN));
+    const list = ["book table 2: At work", "castle hours: Failed. Its model did not work.", "compare trams: At work"];
+    await each(async (page) => {
+      await page.click("2 helpers at work");
+      await rowIs(page, "2 helpers at work", list, BEGAN);
+      await line(page, "Working");
+      assert.ok(await page.browser.evaluate(`(() => { const list = document.querySelector(".helpers-list").getBoundingClientRect(), line = document.querySelector(".asking .doing>p").getBoundingClientRect(); return list.bottom <= line.top && list.left >= 0 && list.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth; })()`), "the list is whole, and the live line in sight under it");
+      await page.escape();
+      await rowIs(page, "2 helpers at work", null, BEGAN);
+    });
+    own.answer(ends);
+    // What the failed one reports comes to Exo in the same turn or in one of its own.
+    const more = await surface.step();
+    more.answer(ends);
+    await each((page) => page.wait(`document.querySelector(".exo-circle [role=img]").ariaLabel === "Exo is at rest"`));
+    await each((page) => rowIs(page, "2 helpers at work", null, BEGAN));
+
+    // By keys alone: the row is right before the circle, Enter opens and closes, and Escape closes it.
+    await each(async (page) => {
+      await page.reload();
+      await rowIs(page, "2 helpers at work", null, BEGAN);
+      await page.browser.evaluate(`document.querySelector(".asking .go").focus()`);
+      await key(page, "Tab", 9, 8);
+      assert.ok(await page.browser.evaluate(`document.activeElement === ${PILL}`), "Tab leads to it");
+      await page.enter();
+      await rowIs(page, "2 helpers at work", list, BEGAN);
+      assert.equal(await page.browser.evaluate(`${PILL}.ariaExpanded`), "true");
+      await page.escape();
+      await rowIs(page, "2 helpers at work", null, BEGAN);
+      assert.ok(await page.browser.evaluate(`document.activeElement === ${PILL}`));
+      assert.equal(await page.browser.evaluate(`document.querySelectorAll(".helpers a, .helpers-list button").length`), 0, "no way to a chat, no Stop");
+    });
+
+    // Open as the last one ends, it stays under the finger until it is closed.
+    const [first, second] = pages;
+    assert.ok(first && second);
+    await first.click("2 helpers at work");
+    trams.answer({ say: "Tram 22." });
+    (await surface.step()).answer(ends);
+    await rowIs(second, "1 helper at work", null, BEGAN);
+    table.answer({ say: "At eight." });
+    (await surface.step()).answer(ends);
+    await rowIs(second, null, null, DONE);
+    await rowIs(first, DONE, ["castle hours: Failed. Its model did not work."], DONE);
+    await first.escape();
+    await rowIs(first, null, null, DONE);
+    await first.reload();
+    await rowIs(first, null, null, "");
+    assert.deepEqual(pages.flatMap((page) => page.errors()), []);
+  } finally {
+    await each((page) => page.close());
+  }
+});
+
+void it("shared-page#acceptance-helpers: no path, key or command stands in the list or is sent to the page, not from a helper's name nor from its failure", { skip }, async () => {
+  const surface = await exo.surface();
+  const page = await pageOf(surface, "Dora");
+  try {
+    // All that this page gets from here on, as it comes over the line.
+    await page.browser.call("Page.addScriptToEvaluateOnNewDocument", { source: `{
+      window.came = [];
+      const Its = window.WebSocket;
+      window.WebSocket = class extends Its { constructor(...of) { super(...of); this.addEventListener("message", ({ data }) => { window.came.push(typeof data === "string" ? data : new TextDecoder().decode(data)); }); } };
+    }` });
+    await page.reload();
+    await surface.act("request", "first");
+    (await surface.step()).answer(sends(PATH, KEY, "plain-words"));
+    const [own, path, key, plain] = await stepsOf(surface, PATH, KEY, "plain-words");
+    path?.answer({ refuse: `cat ${PATH} --with ${KEY}` });
+    await page.click("2 helpers at work");
+    await rowIs(page, "2 helpers at work", ["plain words: At work", "A helper: At work", "A helper: Failed. Its model did not work."], BEGAN);
+    const came = await page.browser.evaluate<string>("window.came.join()");
+    assert.ok(came.includes("plain words"), "what came is seen here");
+    for (const secret of [PATH, KEY, "trip.env", "made-up", "--with", "cat "]) assert.equal(came.includes(secret), false, secret);
+    const { helpers } = await (await follow(exo.server, exo.ann, surface.session)).hears("the helpers", ({ helpers = [] }) => helpers.length === 3);
+    assert.deepEqual(helpers, [{ name: "plain words" }, { name: null }, { name: null, failed: "Its model did not work." }]);
+    for (const step of [own, key, plain]) step?.answer(ends);
+    await settled(surface);
+  } finally {
+    await page.close();
+  }
+});
+
+void it("shared-page#acceptance-helpers: nothing moves while a person types as helpers begin and end, nor the row as the live line comes and goes", { skip }, async () => {
+  for (const viewport of [WIDE, NARROW]) {
+    const surface = await exo.surface();
+    const page = await pageOf(surface, "Eve", viewport);
+    try {
+      await page.clickLine("museum");
+      await page.end();
+      await page.type(", then");
+      const typed = `document.querySelector('.b[data-id="museum"]')`;
+      const at = await place(page, typed);
+      const goesOn = async (words: string) => {
+        await page.type(words);
+        assert.equal(await place(page, typed), at);
+        assert.ok(await page.browser.evaluate(`document.activeElement === ${typed}.querySelector(".txt")`), "the cursor stays");
+      };
+      await surface.act("request", "first");
+      (await surface.step()).answer(sends("scout"));
+      const [own, scout] = await stepsOf(surface, "scout");
+      await rowIs(page, "1 helper at work", null, BEGAN);
+      await goesOn(" the");
+      const row = await place(page, PILL);
+      own?.answer(reads);
+      const next = await surface.step();
+      await line(page, "Reading the surface");
+      assert.equal(await place(page, PILL), row);
+      await page.click("1 helper at work");
+      await rowIs(page, "1 helper at work", ["scout: At work"], BEGAN);
+      await goesOn(" park");
+      next.answer(ends);
+      await line(page, null);
+      assert.equal(await place(page, PILL), row);
+      // A press beside it closes it.
+      await page.clickLine("museum");
+      await rowIs(page, "1 helper at work", null, BEGAN);
+      scout?.answer({ say: "Nothing." });
+      await rowIs(page, null, null, DONE);
+      (await surface.step()).answer(ends);
+      assert.equal(await place(page, typed), at);
+      assert.deepEqual(page.errors(), []);
+    } finally {
+      await page.close();
+    }
+  }
+});
+
+for (const [how, answers, sees] of [
+  ["Exo answers in the comment", replies("t ask", "I could not find it out: my helper failed."), "I could not find it out: my helper failed."],
+  ["Exo says it in its chat alone", { say: "My helper failed, so I do not know." }, null],
+  ["Exo says nothing", ends, null],
+] as const)
+  void it(`a helper that Exo sent for a person's comment fails once the comment's turn is over: what the person sees when ${how}`, { skip }, async () => {
+    const surface = await exo.surface();
+    const page = await screenOf(exo.server, await personAt(exo.server, "Fay"), surface.session, WIDE);
+    try {
+      await surface.act("comment", "ask");
+      (await surface.step()).answer(sends("scout"));
+      const [own, scout] = await stepsOf(surface, "scout");
+      own?.answer(replies("t ask", "I am having it looked up."));
+      (await surface.step()).answer(ends);
+      assert.deepEqual(await surface.ended("ask"), { ask: "answered" });
+      scout?.answer({ refuse: "out of order" });
+      const told = await surface.step();
+      assert.match(told.words.at(-1) ?? "", /out of order/, "the failure reaches Exo");
+      told.answer(answers);
+      if (sees !== null) (await surface.step()).answer(ends);
+      await surface.report.hears("Exo at rest", ({ working, helpers = [] }) => !working && helpers.every(({ failed }) => failed !== undefined));
+      const { undelivered, causes } = await (await follow(exo.server, exo.ann, surface.session)).hears("the report", () => true);
+      assert.deepEqual([undelivered, causes.map(({ state }) => state)], [[], ["answered"]], "the report has nothing of it");
+      for (const reload of [false, true]) {
+        if (reload) await page.reload();
+        const count = `[...document.querySelectorAll(".marks .bub")].find((one) => one.ariaLabel.startsWith("Comments on lunch one"))`;
+        await page.wait(`${count} !== undefined`);
+        if (await page.browser.evaluate(`${count}.ariaExpanded !== "true"`)) await page.click(await page.browser.evaluate<string>(`${count}.ariaLabel`));
+        const shown = ["About ask", "I am having it looked up.", ...(sees === null ? [] : [sees])];
+        await page.wait(`${JSON.stringify(shown)}.every((words) => document.querySelector(".exo-editor").innerText.includes(words))`);
+        assert.equal(await page.browser.evaluate(`document.querySelector(".exo-editor").innerText.includes("helper failed")`), sees !== null);
+        assert.equal(await page.browser.evaluate(`${PILL} === null`), true);
+      }
+    } finally {
+      await page.close();
+    }
+  });
+
+void it("shared-page#acceptance-helpers: over a restart of the server the row says again what is at work, and goes once that is done", { skip }, async () => {
+  const surface = await exo.surface();
+  await surface.act("request", "first");
+  (await surface.step()).answer(sends("scout", "guide"));
+  const [own, , guide] = await stepsOf(surface, "scout", "guide");
+  own?.answer(ends);
+  await surface.ended("first");
+  guide?.answer({ refuse: "out of order" });
+  (await surface.step()).answer(ends);
+  await exo.restart();
+  const page = await screenOf(exo.server, exo.ann, surface.session, WIDE);
+  try {
+    await rowIs(page, "1 helper at work", null, BEGAN);
+    await page.click("1 helper at work");
+    await rowIs(page, "1 helper at work", ["guide: Failed. Its model did not work.", "scout: At work"], BEGAN);
+    await page.escape();
+    // Longer than a session without a worker counts as at work.
+    await sleep(12_000);
+    await rowIs(page, "1 helper at work", null, BEGAN);
+    // Asked anew by the worker that goes on with it; what the one before asked has nobody any more.
+    (await surface.step()).answer({ say: "Tram 22." });
+    (await surface.step()).answer(ends);
+    await rowIs(page, null, null, DONE);
+    assert.deepEqual(page.errors(), []);
+  } finally {
+    await page.close();
+  }
+});
+
+void it("shared-page#acceptance-helpers: while Exo asks a person something the row stays, and the question comes before it in reading and by Tab", { skip }, async () => {
+  const surface = await exo.surface();
+  const page = await screenOf(exo.server, exo.ann, surface.session, NARROW);
+  try {
+    await surface.act("request", "first");
+    (await surface.step()).answer(sends("scout"));
+    const [own, scout] = await stepsOf(surface, "scout");
+    own?.answer({ run: `return await tools.pi__things__workspace__ask({ question: "Which day?" });` });
+    await page.wait(`document.querySelector(".exo-bar .asks") !== null`);
+    await rowIs(page, "1 helper at work", null, BEGAN);
+    const order = await page.browser.evaluate<readonly string[]>(`[...document.querySelectorAll("button")].filter((one) => one.checkVisibility() && one.tabIndex === 0 && one.matches(".exo-bar .asks, .helpers>button")).map((one) => one.matches(".asks") ? "question" : "helpers")`);
+    assert.deepEqual(order, ["question", "helpers"]);
+    assert.ok(await page.browser.evaluate(`[...document.querySelectorAll("[tabindex]")].every((one) => one.tabIndex <= 0)`), "nothing changes the order of the page");
+    // The question stands, so Exo's turn does too: this test is the last on its server.
+    scout?.answer(ends);
+  } finally {
+    await page.close();
+  }
+});

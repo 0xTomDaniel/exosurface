@@ -25,7 +25,7 @@ const SENDS = { run: `return await tools.pi__subagents__tools__spawn({ name: "sc
 const isHelpers = (step: Step) => step.acts.length === 0 && step.words.some((words) => words.includes(TASK));
 const isOpen = ({ causes }: ExoOnSurface) => causes.some(({ ended }) => ended === undefined);
 /** Something of Exo's goes on yet, its helpers' work too: what the page calls finishing in a pause. */
-const finishes = ({ working, helpers }: ExoOnSurface) => working || helpers !== undefined;
+const finishes = ({ working, helpers = [] }: ExoOnSurface) => working || helpers.some(({ failed }) => failed === undefined);
 
 /** Exo has sent a helper, which works, and has ended the turn that Ann's request began. */
 async function helped(surface: Surface): Promise<Step> {

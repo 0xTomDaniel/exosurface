@@ -17,6 +17,7 @@ What came from the working prototype of the shared page, as it was at `487f5512b
 | Exo's words that appear as if typed | `editor/playing.ts` | `test/words-play.test.ts`, `test/words-pace.test.ts`, `demo/surface words` |
 | Exo's cursor and Find Exo | `editor/exo-cursor.ts`, `editor/exo-cursor-live.tsx`, `editor/exo-cursor.css`; where it is: `exo-cursor.ts` | `test/exo-cursor.test.ts`, `demo/surface presence` |
 | the live line above the circle: what Exo is doing | `editor/doing-line.tsx`, `editor/doing-line.css`; what Exo is at: `exo-activity.ts`, `plain-words.ts` | `test/exo-doing.test.ts`, `demo/surface presence`, `demo/surface pause` |
+| the row above the circle: Exo's helpers at work, and their list | `editor/helpers.tsx`, `editor/helpers.css`; where they come from: `report.ts` | `test/helpers.test.ts`, `demo/surface helpers` |
 
 New here, with no original: `threads-store.ts`, `surface-threads.ts` and `editor/live-threads.ts` save the comments beside a live surface and tell them live. Proved by `test/comments.test.ts` and `demo/comments`.
 

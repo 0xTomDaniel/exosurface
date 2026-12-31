@@ -32,6 +32,8 @@
 //          dark (surface-presence.ts).
 //   pause  Exo is paused in the middle of a turn: what the bar, the line and the circle say on two pages until it rests, and after Resume;
 //          a look that waited does not come (surface-pause.ts). Pictures at both widths.
+//   helpers  Exo has two helpers at work, one of which fails: how many are at work stands above the circle on two pages, while Exo works,
+//          rests and is paused, and a press shows which (surface-helpers.ts). Pictures at both widths.
 //   asked  a person asks Exo in comments and by a line; it works in real turns with its own tools, and what it did is marked, goes
 //          back by one press, and leaves what is kept as it is: demo/surface-asked.ts.
 //   responses  Exo answers two comments in one round: two responses, each shown from its comment and taken back by itself, also
@@ -68,6 +70,7 @@ import { openItinerary } from "./itinerary.ts";
 import { answers } from "./surface-answers.ts";
 import { begins } from "./surface-begins.ts";
 import { dragging } from "./surface-dragging.ts";
+import { helpers } from "./surface-helpers.ts";
 import { keeping } from "./surface-keeping.ts";
 import { looks } from "./surface-looks.ts";
 import { menu } from "./surface-menu.ts";
@@ -338,7 +341,7 @@ async function exo(): Promise<void> {
   }
 }
 
-const STEPS: Readonly<Record<string, () => Promise<void>>> = { pause: () => pause(pictures), presence: () => presence(pictures), open, comments, exo, values, typing, writing: () => writing(pictures), dragging: () => dragging(pictures), title: () => title(pictures), blank: () => blank(pictures), asked: () => asked(pictures), answers: () => answers(pictures), ask: () => ask(pictures), circle: () => circle(pictures), keep: () => keeping(pictures), looks: () => looks(pictures), menu: () => menu(pictures), range: () => range(pictures), outline: () => outline(pictures), rounds: async () => rounds(pictures), begins: () => begins(pictures), rows: () => rows(pictures), suggestion: () => suggestion(pictures), responses: () => responses(pictures), words: () => words(pictures), undo: () => undoing(pictures), versions: () => versions(pictures) };
+const STEPS: Readonly<Record<string, () => Promise<void>>> = { helpers: () => helpers(pictures), pause: () => pause(pictures), presence: () => presence(pictures), open, comments, exo, values, typing, writing: () => writing(pictures), dragging: () => dragging(pictures), title: () => title(pictures), blank: () => blank(pictures), asked: () => asked(pictures), answers: () => answers(pictures), ask: () => ask(pictures), circle: () => circle(pictures), keep: () => keeping(pictures), looks: () => looks(pictures), menu: () => menu(pictures), range: () => range(pictures), outline: () => outline(pictures), rounds: async () => rounds(pictures), begins: () => begins(pictures), rows: () => rows(pictures), suggestion: () => suggestion(pictures), responses: () => responses(pictures), words: () => words(pictures), undo: () => undoing(pictures), versions: () => versions(pictures) };
 const step = STEPS[process.argv[2] ?? ""];
 if (step === undefined) {
   console.error(`surface: one of ${Object.keys(STEPS).join(", ")}`);

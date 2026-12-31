@@ -11,6 +11,7 @@ import "./doing-line.css";
 import type { CauseState, ExoOnSurface } from "./exo-on-surface.ts";
 import { isBusy, isFinishing, isLooking } from "./exo-status.tsx";
 import type { OutlineEntry } from "./folding.ts";
+import { Helpers } from "./helpers.tsx";
 import type { LivePage } from "./live-page.ts";
 import { withoutMarks } from "./word-marks.ts";
 
@@ -160,6 +161,7 @@ export function DoingLine(now: Now) {
       {words !== undefined && <p>{words}</p>}
       {/* A screen reader is told that Exo starts and that it is done, not each change of the line. */}
       <span className="vh" role="status">{isAtIt ? t(paused ? "exoFinishing" : "exoWorks") : wasAtIt ? t(paused ? "exoRestsPaused" : "exoRests") : ""}</span>
+      <Helpers helpers={exo.helpers} hasLine={words !== undefined} />
     </div>
   );
 }

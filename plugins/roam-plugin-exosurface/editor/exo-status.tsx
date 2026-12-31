@@ -26,8 +26,10 @@ export const isLooking = ({ exo: { causes }, sending }: Pick<Shown, "exo" | "sen
 /** At work while Exo works, also on what it remembers, or has yet to pick up what a person asked it. */
 export const isBusy = ({ exo: { working, causes }, shortens }: Pick<Shown, "exo" | "shortens">): boolean =>
   working || shortens || causes.some(({ kind, state }) => kind !== "edit" && state === "saved");
+/** How many helpers of Exo's are at work. */
+export const helpersAtWork = ({ helpers = [] }: Pick<ExoOnSurface, "helpers">): number => helpers.filter(({ failed }) => failed === undefined).length;
 /** Paused, Exo still is at something, or will be: a helper's report comes back to it. The bar, the live line and the circle all go by this. */
-export const isFinishing = (now: Pick<Shown, "exo" | "shortens">): boolean => now.exo.paused && (isBusy(now) || now.exo.helpers !== undefined);
+export const isFinishing = (now: Pick<Shown, "exo" | "shortens">): boolean => now.exo.paused && (isBusy(now) || helpersAtWork(now.exo) > 0);
 
 function lineOf({ exo, sending, shortens, waiting, t }: Shown): string {
   if (exo.paused) return t(isFinishing({ exo, shortens }) ? "exoFinishes" : "exoPaused");

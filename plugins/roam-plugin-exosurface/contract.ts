@@ -125,11 +125,15 @@ export const ExoActivity = surfacesPlugin.remote("exo-activity", {
   // Pi Roam's page would hold it for 30 s more, and the worker awake with it.
 }, { linger: false });
 
+/** Exo's helpers at work, and those that failed, with why in `failed`. `name`: null when Exo gave one that may not stand on a page. */
+export const Helpers = arr(obj({ name: nullable(str()), failed: opt(str()) }));
+export type Helpers = Readonly<Static<typeof Helpers>>;
+
 /** What Exo is doing on a surface: `ExoOnSurface` of editor/exo-on-surface.ts, which says what each part means. */
 const Report = obj({
   working: bool(),
   paused: bool(),
-  helpers: opt(int()),
+  helpers: opt(Helpers),
   at: nullable(obj({ ref: str(), doing: oneOf("reading", "writing"), since: str() })),
   causes: arr(obj({
     cause: str<CauseState["cause"]>(),

@@ -1,14 +1,15 @@
 // What becomes of each act on a surface, served live to whoever may read it (editor/exo-on-surface.ts has the form and its rules).
 // It is made of saved rows alone, so it is the same after a reload or a restart. Whether Exo works in a turn that no act began, and
-// how many helpers it has at work, is in the rows that Pi Roam keeps of the session's agent: read here, as the server, so that a
-// page gets no more of them than stands in the report.
-import { allow, awaitWithContext, bool, deny, epochNow, idOf, int, NO_TIME, SessionId, ThingsList, until } from "@earendil-works/pi-roam/v1";
+// which helpers it has, is in the rows that Pi Roam keeps of the session's agent: read here, as the server, so that a page gets no
+// more of them than stands in the report: no failure's own words, no folder, no name that is no plain words.
+import { allow, awaitWithContext, bool, deny, epochNow, idOf, NO_TIME, SessionId, ThingsList, until } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
-import { AgentKind, type ConversationInfo } from "@earendil-works/pi-roam/v1/sessions";
+import { AgentKind, type ConversationInfo, type SubagentRow } from "@earendil-works/pi-roam/v1/sessions";
 import { letIn } from "./access.ts";
-import { type Ended, type Report, SurfaceReport } from "./contract.ts";
+import { type Ended, Helpers, type Report, SurfaceReport } from "./contract.ts";
 import type { ExoPlace } from "./exo-cursor.ts";
 import { type Failed, isFailed, isGivenUp, type Reported } from "./dispatch.ts";
+import { mayShow } from "./plain-words.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { endingAfter, type ServerCtx, type ServerHost } from "./server-host.ts";
 import { StoreObject } from "./surface-store.ts";
@@ -20,6 +21,15 @@ export const SAYS: Readonly<Record<Failed, string>> = {
   broke: "Exo stopped before it finished. What it already changed is still here. Try again.",
   undelivered: "Exo answered, but its answer is not on the surface.",
 };
+
+/** The same of a helper of Exo's, by Pi Roam's code for how it broke. What came with that code is never shown: it may hold anything. */
+const HELPER_SAYS: Readonly<Record<string, string>> = {
+  model_error: "Its model did not work.",
+  no_model: "It had no model to work with.",
+  overflow: "It had more to read than its model can take.",
+  restart_limit: "Pi Roam stopped too often while it worked.",
+};
+const HELPER_BROKE = "It stopped before it finished.";
 
 const at = (time: number): string => new Date(time).toISOString();
 
@@ -37,7 +47,7 @@ function reportOf(acts: readonly Reported[], left: readonly Ended[], paused: boo
   return {
     working: own.works || acts.some(isTaken),
     paused,
-    ...(own.helpers > 0 && { helpers: own.helpers }),
+    ...(own.helpers.length > 0 && { helpers: [...own.helpers] }),
     at: place === undefined ? null : { ref: place.ref, doing: place.doing, since: at(place.at) },
     causes: acts.map((act) => {
       const { cause, kind, person, name, ref, thread, savedAt, endedAt } = act;
@@ -60,11 +70,11 @@ const MANY = 1_000;
 interface AtWork {
   /** It works in a turn that no act is taken in, or is about to: a helper has ended, and its report begins one. */
   readonly works: boolean;
-  /** How many helpers of its own are at work. */
-  readonly helpers: number;
+  /** Those at work and those that failed, as Pi Roam has them: the newest first. */
+  readonly helpers: Helpers;
 }
 /** One for all who have the report of a surface open. */
-const ExoAtWork = surfacesPlugin.local("exo-at-work", { version: 1, params: { session: SessionId }, members: { works: bool(), helpers: int() } });
+const ExoAtWork = surfacesPlugin.local("exo-at-work", { version: 1, params: { session: SessionId }, members: { works: bool(), helpers: Helpers } });
 
 /** So long the server may take to hear that an act of a turn began, or that its turn is over: until then the turn is that act's. */
 const HEARS_MS = 1_000;
@@ -72,6 +82,12 @@ const HEARS_MS = 1_000;
 const REPORTS_MS = 3_000;
 /** So long the session may be without a worker, as while that starts anew, before what it last said counts for nothing, and how often that is looked at. */
 const [GONE_MS, LOOKS_MS] = [10_000, 2_000];
+
+/** A hyphen or an underscore in a helper's name joins plain words, as in "check-prices-2"; then it is read as those words. */
+function nameShown(name: string): string | null {
+  const plain = /^\p{L}+(?:[-_ ](?:\p{L}+|\d{1,3}))*$/u.test(name) ? name.replaceAll(/[-_]/g, " ") : name;
+  return mayShow(plain) ? plain : null;
+}
 
 const isAtWork = ({ run, lastActivityAt }: ConversationInfo): boolean => run.kind === "busy" || (run.kind === "idle" && lastActivityAt === NO_TIME); // The second: it starts.
 
@@ -95,18 +111,23 @@ async function followAgent(session: SessionId, ctx: ServerCtx, isUp: () => Promi
     changed = Promise.withResolvers();
     const now = epochNow();
     const run = conversations.value.rows.find(({ conversation }) => conversation === main.value)?.run;
-    const atWork = new Set<string>(subagents.value.rows.filter(isAtWork).map(({ conversation }) => conversation));
+    const helpers = subagents.value.rows;
+    const atWork = new Set(helpers.filter(isAtWork).map(({ conversation }) => conversation));
     const isBusy = run?.kind === "busy";
     // To a turn that goes on already a report is no new one.
     if (isBusy) endedAt = 0;
-    else if ([...before].some((one) => !atWork.has(one))) endedAt = now;
+    else if ([...before].some((one) => !atWork.has(one as SubagentRow["conversation"]))) endedAt = now;
     before = atWork;
     if ((!isBusy && atWork.size === 0) || (await isUp())) upAt = now;
     const isGone = now - upAt > GONE_MS;
     const begins = isBusy ? beginsAt(run.work?.startedAt ?? 0, acts.value()) : Infinity;
     publish({
       works: !isGone && (now >= begins || now < endedAt + REPORTS_MS),
-      helpers: isGone ? 0 : atWork.size,
+      helpers: helpers.flatMap((one) => {
+        const name = nameShown(one.name);
+        if (one.run.kind === "failed") return [{ name, failed: HELPER_SAYS[one.run.reason] ?? HELPER_BROKE }];
+        return !isGone && atWork.has(one.conversation) ? [{ name }] : [];
+      }),
     });
     const next = [begins, endedAt + REPORTS_MS, isBusy || atWork.size > 0 ? now + LOOKS_MS : Infinity].filter((time) => time > now && time < Infinity);
     const timer = next.length > 0 ? setTimeout(() => { void wake(); }, Math.min(...next) - now) : undefined;
@@ -129,14 +150,14 @@ function serveAtWork(host: ServerHost): void {
   host.serve(ExoAtWork, ({ session }, self) => {
     const runtime = self.registry(ServerRuntime);
     const listed = self.liveQuery(self.get(StoreObject, {}).acts.listed, { session }, { first: MANY });
-    const now = self.writable<AtWork>({ works: false, helpers: 0 });
+    const now = self.writable<AtWork>({ works: false, helpers: [] });
     let wake: () => void = () => undefined;
     self.on(listed, () => { wake(); });
     const isUp = async (ctx: ServerCtx) => (await runtime.value.runner(ctx))?.state()[session]?.status === "running";
     self.onLive((ctx) => endingAfter(ctx, (own) => runtime.value.host.root((server) => followAgent(session, server, () => isUp(server),
       { value: () => listed.value.rows.filter((act) => !isGivenUp(act)), onChange: (tell) => { wake = tell; } },
       (next) => { if (JSON.stringify(next) !== JSON.stringify(now.value)) now.set(next); }), own)));
-    return { works: self.derive([now], ([{ works }]) => works), helpers: self.derive([now], ([{ helpers }]) => helpers) };
+    return { works: self.derive([now], ([{ works }]) => works), helpers: self.derive([now], ([{ helpers }]) => [...helpers]) };
   });
 }
 
