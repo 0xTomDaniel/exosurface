@@ -6,8 +6,9 @@ import { type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1
 import { SurfaceActs } from "../contract.ts";
 import { MyHome } from "../home/contract.ts";
 import { SurfaceName } from "../naming/contract.ts";
+import { SurfaceThreads } from "../surface-threads-contract.ts";
 import { insert, plain } from "./every-kind.ts";
-import { addThreadMarks, ownPlacesOf } from "./stored.ts";
+import { ownPlacesOf } from "./stored.ts";
 import { clientOf, exoOf, type personAt, type Server } from "./support.ts";
 
 const placeOf = (session: SessionId) => session as string as WorkspaceId;
@@ -32,7 +33,7 @@ export async function pressedSurface(server: Server, who: Awaited<ReturnType<typ
   return { session, place };
 }
 
-/** Blocks with words, one of them changed and removed, one of Exo's, a version, a press, a look, a pause, a comment with its marks and Exo's reply, words of Exo's beside the surface, and a name. `typist` goes on in the line. */
+/** Blocks with words, one of them changed and removed, one of Exo's, a version, a press, a look, a pause, a comment with Exo's reply, one of Exo's that is resolved, words of Exo's beside the surface, and a name. `typist` goes on in the line. */
 export async function filled(server: Pick<TestServer, "client" | "dataDir" | "host">, who: Awaited<ReturnType<typeof personAt>>, session: SessionId) {
   const mine = await clientOf(server, who, session);
   assert.ok((await mine.act(insert("line", plain, { "": "private words" }), insert("old", plain, { "": "old words" }))).ok);
@@ -52,11 +53,16 @@ export async function filled(server: Pick<TestServer, "client" | "dataDir" | "ho
   assert.deepEqual(await press({ cause: "press", ref: "go", page: "a page" }, context), { ok: true });
   assert.deepEqual(await look({ cause: "looked", page: "a page", at: 0, finished: ["go"] }, context), { ok: true });
   assert.deepEqual(await comment({ cause: "commented", page: "a page", message: "m1", text: "a private comment", on: { block: "line", thread: "t1" } }, context), { ok: true });
-  // Whoever replies has read what they reply to: the read mark the other two are made from.
+  // Whoever replies has read what they reply to.
   assert.deepEqual(await comment({ cause: "replied", page: "a page", message: "m2", text: "a private reply", on: { thread: "t1" } }, context), { ok: true });
   const exo = await acts(exoOf(session));
   assert.deepEqual(await exo.reply({ id: "r1", round: 1, causes: ["replied"], asked: { thread: "t1", text: "a private answer" } }, context), { thread: "t1" });
-  addThreadMarks(server.dataDir, session);
+  assert.deepEqual(await exo.commentByExo({ id: "t2", round: 1, asked: { ref: "exos", text: "a private remark" } }, context), { thread: "t2" });
+  const threads = await (await server.client(who, context)).get(SurfaceThreads, { session }, context);
+  // Known once it is saved that they opened the comments.
+  await until(threads.mine, (known) => known !== null, within("the comments opened", context));
+  assert.deepEqual(await threads.resolve({ act: "resolved", page: "a page", thread: "t2" }, context), { ok: true });
+  threads.release();
   assert.deepEqual(await pause({ page: "a page", paused: true }, context), { ok: true });
   assert.deepEqual(await exo.ended({ round: 1, causes: ["press"], text: "said beside it" }, context), { kept: true, open: [{ kind: "press", ref: "go" }] });
   return { mine, typist: await (await mine.text("line")).typist() };
