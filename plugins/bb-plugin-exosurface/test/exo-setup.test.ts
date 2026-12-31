@@ -1,8 +1,9 @@
 // scripts/exo-setup, the command that sets an Exo up on Pi Roam: its output, exit code and files. What is played: exo-setup.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { z } from 'zod';
 import { exoSetup, onlyLinux, privateRepository } from './exo-setup.ts';
 
 void test('exo-setup: each step that uses the sign-in link up ends with one that works', onlyLinux, async (t) => {
@@ -41,4 +42,45 @@ void test("exo-setup: a private Exocortex is cloned by the person's own git sign
   assert.equal(read('Exocortex/AGENTS.md'), '# From afar\n');
   assert.ok(has('Exocortex/.git'));
   assert.deepEqual(readdirSync(home).filter((name) => name.startsWith('Exocortex')), ['Exocortex']);
+});
+
+void test("exo-setup: the Exocortex's AGENTS.md reaches Exo by the folder alone, also after an update", onlyLinux, async (t) => {
+  const { home, install, ok, read, has } = await exoSetup(t);
+  install();
+  // As the script left it until 4c2bedcf: Pi Roam read this one too, and gave Exo the same words twice.
+  const link = 'exosurface-app/home/.config/pi/AGENTS.md';
+  mkdirSync(join(home, 'exosurface-app/home/.config/pi'), { recursive: true });
+  symlinkSync(join(home, 'Exocortex/AGENTS.md'), join(home, link));
+  ok('start');
+  assert.equal(has(link), false);
+  assert.equal(read('Exocortex/AGENTS.md'), '# Mine\n');
+  const { kinds } = z.object({ kinds: z.record(z.string(), z.object({ value: z.unknown() })) }).parse(JSON.parse(read('exosurface-app/data/pi.json')));
+  assert.deepEqual(kinds['pi.prompt.agents-files']?.value, { serverGlobal: false, machineGlobal: false, workingFolder: true });
+  assert.deepEqual(kinds['pi.sessions.defaults']?.value, { location: { kind: 'folder', location: { machine: { thing: 'pi.environments.this-device' }, folder: join(home, 'Exocortex') } } });
+});
+
+void test('exo-setup: when the Exocortex is another folder, start goes on moving the surfaces until all are moved', onlyLinux, async (t) => {
+  const { home, install, ok, run, goodLink, ownerEnds, movedFrom } = await exoSetup(t);
+  install();
+  const [first, link, second, third] = ['Exocortex', 'link', 'Second', 'Third'].map((name) => join(home, name)) as [string, string, string, string];
+  mkdirSync(second); mkdirSync(third);
+  symlinkSync(first, link);
+  const start = (exocortex: string, ends: number) => { run('stop'); ok('set', `EXOCORTEX=${exocortex}`); ownerEnds(ends); return run('start'); };
+  start(first, 0);
+  assert.deepEqual(movedFrom(), [], 'nothing before the first');
+  start(link, 0);
+  assert.deepEqual(movedFrom(), [], 'the same folder by a link');
+
+  const cut = start(second, 1);
+  assert.equal(cut.code, 1);
+  assert.deepEqual(movedFrom(), [link, first]);
+  const stuck = start(second, 3);
+  assert.deepEqual(movedFrom(), [link, first], 'asked again');
+  assert.equal(stuck.code, 1);
+  assert.match(stuck.out, /^MISSING +Exo runs, but not all is moved/mu);
+  assert.equal(stuck.out.trimEnd().split('\n').at(-1), goodLink(), 'Exo runs, with a link');
+  start(third, 0);
+  assert.deepEqual([...new Set(movedFrom())], [link, first, second], 'some stand on the first, some on the second');
+  start(third, 0);
+  assert.deepEqual(movedFrom(), [], 'all moved');
 });

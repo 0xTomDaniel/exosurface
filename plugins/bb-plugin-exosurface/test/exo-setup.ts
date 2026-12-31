@@ -1,7 +1,8 @@
 // scripts/exo-setup in a throwaway home, for its tests: the real script, run as a person runs it, with no network and
 // no install. What `install` would have made is laid out by hand, and Pi Roam in it is played: it starts, stops, and
 // gives a sign-in link that is good once and ends the one before, as the real one does. The owner's own calls to it
-// (the script's TypeScript) are played too, so what they do is not shown here, only that they use the link up.
+// (the script's TypeScript) are played too, so what they do is not shown here, only that they use the link up, which
+// folders they are asked to move the surfaces from, and what the script makes of how they end.
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -20,7 +21,7 @@ const played = (place: string) => `#!/bin/sh
 cd '${place}/played' || exit 1
 case " $* " in
   *' -e '*) exec '${process.execPath}' "$@" ;;
-  *' --input-type=module-typescript '*) [ "$LINK" = "$(cat link)" ] && : > link ;;
+  *' --input-type=module-typescript '*) [ "$LINK" = "$(cat link)" ] && : > link; printf %s "$WAS" > was; exit "$(cat owner 2>/dev/null || echo 0)" ;;
   *'/pi-roam.js server '*) : > runs ;;
   *'/pi-roam.js stop '*) rm -f runs ;;
   *'/pi-roam.js status '*) if [ -e runs ]; then echo running; else echo stopped; fi ;;
@@ -67,7 +68,11 @@ export async function exoSetup(t: TestContext) {
   const read = (file: string) => readFileSync(join(home, file), 'utf8');
   /** The one sign-in link that Pi Roam still takes; none once it is used. */
   const goodLink = () => { const link = read('exosurface-app/played/link').trim(); return link === '' ? undefined : `http://127.0.0.1:${String(port)}${link}`; };
-  return { home, place, port, run, runWith, ok, install, read, goodLink, has: (file: string) => existsSync(join(home, file)) };
+  /** How the owner's own calls end from now on: 0 all done, 3 not every surface could be moved, 1 broken off. */
+  const ownerEnds = (code: number) => { writeFileSync(join(place, 'played/owner'), String(code)); };
+  /** The folders the last of those calls was asked to move the surfaces from. */
+  const movedFrom = () => read('exosurface-app/played/was').split('\n').filter(Boolean);
+  return { ownerEnds, movedFrom, home, place, port, run, runWith, ok, install, read, goodLink, has: (file: string) => existsSync(join(home, file)) };
 }
 
 const server = `

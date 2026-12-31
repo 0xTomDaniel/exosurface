@@ -59,6 +59,10 @@ scripts/exo-setup exocortex
 - It is not there and you named somebody else's source: you get a new one, of the parts that source's list names.
 - None of these: you get a small plain start, an `AGENTS.md` and a notes folder. **You:** write something about yourself in it.
 
+Exo also gets an `AGENTS.md` or `CLAUDE.md` from each folder above the Exocortex, such as your home folder. On a Mac with `HANDS=no` the wall should keep those in your home folder from it; that was not tried.
+
+If your Exocortex is another folder later: `set EXOCORTEX=FOLDER`, `stop`, `start`. Home and each surface that worked in the old one then work in the new one; a surface you put elsewhere stays there.
+
 An Exocortex is yours and private. Nothing of it belongs in this repository.
 
 **It worked when** both end without an error and your Exocortex folder holds an `AGENTS.md`.
