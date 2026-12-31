@@ -103,11 +103,13 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:43620/
 
 ## 5. Sign in to a model
 
-**This sign-in belongs to this Exo alone,** at its own address, `http://127.0.0.1:43620` (with your own `PORT`; `check` names it). If you signed in to ChatGPT or another provider in another Pi Roam on this machine, this Exo has nothing of it: sign in here once more.
+**You:** on Exo's page, in the browser that opened Exo's link, press **Sign in to a model**, choose your provider, and sign in the way it offers. ChatGPT is under OpenAI, Claude under Anthropic. You stay on Exo's page, and the button goes once there is a model. If the page says instead that an owner needs to sign in, this browser is not signed in as the owner: open a new link, from `scripts/exo-setup link`.
 
-**You:** in the browser that opened Exo's link, go to Pi Roam's Home at this address: `http://127.0.0.1:43620/?app=pi.home.app`. Under **Pick a model provider** choose yours, or **All model providers** for the rest, and sign in the way it offers, until it says **Connected**. For a server with its own address, take **Compatible endpoint** there, give its address, its API and its key, and then add its model in that provider's settings, by **Add model**. To come back to Exo, open the address without `?app=pi.home.app`.
+**This sign-in belongs to this Exo alone,** at its own address, `http://127.0.0.1:43620` (with your own `PORT`; `check` names it). If you signed in to ChatGPT or another provider in another Pi Roam on this machine, it does not count here: sign in once more.
 
-Then see which models that gives, and choose one:
+**The other way** is Pi Roam's Home, `http://127.0.0.1:43620/?app=pi.home.app`: under **Pick a model provider** choose yours, or **All model providers** for the rest, until it says **Connected**. For a server with its own address, take **Compatible endpoint** there, give its address, its API and its key, and then add its model in that provider's settings, by **Add model**. To come back to Exo, open the address without `?app=pi.home.app`.
+
+**Choose the model before you ask Exo anything.** Without a choice, Exo takes the first by name that Pi Roam offers, which can be an expensive one. See which there are, and take one:
 
 ```sh
 scripts/exo-setup model
@@ -189,7 +191,7 @@ For whoever offers one: `new-owner.txt` says what a new owner gets, and stands i
 
 - **On a Mac, by us:** nothing. An agent on a real Mac with Apple silicon reported that commit `7da4d2eb` installed there, that with `HANDS=yes` Exo wrote in the Exocortex's vault and ran a command, and that signing in with ChatGPT on Pi Roam's Home worked. It did not report on the start at login after a restart, the windows macOS shows, or `HANDS=no`.
 - **By an agent that knew only this repository:** done once, on Linux, with an Exocortex that was there. Exo answered from a note, and the answer was still there after a stop and a start. The agent read the script and Pi Roam's documentation too; this page has been mended since where it had to.
-- **Signing in to a model:** one real question was answered, on Linux, on Home, from a note named in the question. The provider was an entry in `models.json`, so we did not try signing in on Pi Roam's screen, nor **Compatible endpoint**. ChatGPT there is reported to work, see above; no other provider is.
+- **Signing in to a model:** one real question was answered, on Linux, on Home, from a note named in the question. The provider was an entry in `models.json`, so we did not sign in to a real provider, on Exo's page or on Pi Roam's Home, nor try **Compatible endpoint**. **Sign in to a model** on Exo's page was tried with a made-up provider on Pi Roam's test server. ChatGPT on Pi Roam's Home is reported to work, see above; no other provider is.
 - **A source to begin from:** tried on Linux. A pinned skill from a private address was fetched by git's own sign-in; `BEGIN_FROM` itself at a private address was not tried, nor that a talk uses a skill that came.
 - **The clicks:** they are written from Pi Roam 1.11.0's documentation and code.
 - **Under Later:** a restore, Tailscale and taking it away. Stop, start and the update were run on Linux.
