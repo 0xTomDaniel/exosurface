@@ -1,7 +1,7 @@
 // scripts/exo-setup, the command that sets an Exo up on Pi Roam: its output, exit code and files. What is played: exo-setup.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { exoSetup, onlyLinux, privateRepository } from './exo-setup.ts';
@@ -83,4 +83,27 @@ void test('exo-setup: when the Exocortex is another folder, start goes on moving
   assert.deepEqual([...new Set(movedFrom())], [link, first, second], 'some stand on the first, some on the second');
   start(third, 0);
   assert.deepEqual(movedFrom(), [], 'all moved');
+});
+
+void test('exo-setup: start asks for the folder before only where one is written down whole', onlyLinux, async (t) => {
+  const { home, place, install, ok, read, movedFrom } = await exoSetup(t);
+  install();
+  const [note, settings] = [join(place, 'exocortex-was'), join(place, 'data/pi.json')];
+  const before = JSON.stringify({ kinds: { 'pi.sessions.defaults': { value: { location: { kind: 'folder', location: { folder: '/before' } } } } } });
+  for (const [what, was, pi, asked] of [
+    ['an earlier version, which has it in pi.json', undefined, before, ['/before']],
+    ['pi.json without the entry', undefined, '{"kinds":{}}', []],
+    ['pi.json that is no JSON', undefined, '{"kinds":', []],
+    ['an empty note', '', before, ['/before']],
+    ['a note cut off', '/bef', before, ['/before']],
+    ['an empty note and nothing in pi.json', '', '{}', []],
+  ] as const) {
+    ok('stop');
+    rmSync(note, { force: true });
+    if (was !== undefined) writeFileSync(note, was);
+    writeFileSync(settings, pi);
+    ok('start');
+    assert.deepEqual(movedFrom(), asked, what);
+    assert.deepEqual([...new Set(read('exosurface-app/exocortex-was').split('\n'))], [join(home, 'Exocortex'), ''], what);
+  }
 });

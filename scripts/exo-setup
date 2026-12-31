@@ -352,20 +352,22 @@ X
     } > "$t/AGENTS.md"
     printf '# Start here\n\nNotes go into this folder, one file for each subject. Every note is named here, with a few words on what is in it, so that Exo finds it:\n\n- `start-here.md`: this list\n' > "$t/notes/start-here.md"; mv "$t" "$EXOCORTEX"; ok "a plain start was made in $EXOCORTEX"; fi
   EXOCORTEX=$(cd "$EXOCORTEX" && pwd -P); echo "next: scripts/exo-setup start"; }
+stand_on() { printf '%s\n%s\n' "$1" "$EXOCORTEX" > "$A/exocortex-was.new"; mv "$A/exocortex-was.new" "$A/exocortex-was"; } # whole or not at all
 start() {
   installed; [[ -d $EXOCORTEX ]] || stop_ "no Exocortex at $EXOCORTEX yet. First: scripts/exo-setup exocortex"; alone
+  # exocortex-was: the folders surfaces may stand on, a line each, as said and as it is; the ones before go only when all is moved.
+  # An earlier version has the folder in pi.json alone, so this comes before config
+  local d rc=0 was=(); WAS=
+  if [[ -e $A/exocortex-was ]]; then while IFS= read -r d; do [[ $d != /* ]] || was+=("$d"); done < "$A/exocortex-was"; fi # a line cut off is not read
+  if ((${#was[@]} == 0)); then d=$("$NODE" -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).kinds["pi.sessions.defaults"].value.location.location.folder)' "$A/data/pi.json" 2>/dev/null || true); [[ $d != /* ]] || was=("$d"); fi
+  for d in ${was[@]+"${was[@]}"}; do [[ $(cd "$d" 2>/dev/null && pwd -P || echo "$d") == "$EXOCORTEX" ]] || WAS="$WAS$d"$'\n'; done
+  stand_on "$WAS$SAID"
   if ! runs; then walls; hands; mkdir -p "$B/live"
     rm -f "$A/home/.config/pi/AGENTS.md" # an earlier version's link to the Exocortex's own, which Pi Roam reads by the surfaces' folder: Exo got it twice
-    # before config: an earlier version has the surfaces' folder in pi.json alone
-    [[ -e $A/exocortex-was || ! -e $A/data/pi.json ]] || "$NODE" -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).kinds["pi.sessions.defaults"].value.location.location.folder)' "$A/data/pi.json" > "$A/exocortex-was"
     config; fi
   on || stop_ "Exo does not start; its log: $A/logs/server.err and $A/data/logs/server.log"
-  # the folders surfaces may stand on, each as it was said and as it is; the ones before go only when all is moved
-  local d rc=0; WAS=
-  if [[ -e $A/exocortex-was ]]; then while IFS= read -r d; do [[ $(cd "$d" 2>/dev/null && pwd -P || echo "$d") == "$EXOCORTEX" ]] || WAS="$WAS$d"$'\n'; done < "$A/exocortex-was"; fi
-  printf '%s%s\n%s\n' "$WAS" "$SAID" "$EXOCORTEX" > "$A/exocortex-was"
   as_owner set || rc=$?
-  case $rc in 0) printf '%s\n%s\n' "$SAID" "$EXOCORTEX" > "$A/exocortex-was" ;; 3) no "Exo runs, but not all is moved to $EXOCORTEX yet: stop and start again" ;; *) stop_ "Exo runs, but is not set up as it should be. Run start again" ;; esac; }
+  case $rc in 0) stand_on "$SAID" ;; 3) no "Exo runs, but not all is moved to $EXOCORTEX yet: stop and start again" ;; *) stop_ "Exo runs, but is not set up as it should be. Run start again" ;; esac; }
 link() { local l; l=$(new_link); [[ -n $l ]] || stop_ "Pi Roam gives no link"; echo "to sign a browser on this machine in, open this in it, once, within ten minutes:"; echo "http://127.0.0.1:$PORT$l"; }
 check() {
   if ! ours || [[ ! -e $ROAM || ! -x $NODE ]]; then no "Exo in $A: scripts/exo-setup install"; return; fi
