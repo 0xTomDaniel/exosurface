@@ -138,7 +138,7 @@ void it("shared-page#acceptance-draft: a thread is resolved, the last open one o
     await anns.click("Reply: Which stop?");
     await anns.escape();
     await anns.click("Resolve this thread");
-    await anns.shows("Resolved · Which stop?");
+    await anns.shows("Resolved by you · Which stop?");
     await anns.marked("tram", "Draft");
     assert.deepEqual((await anns.under()).about, ["tram"], "they are open");
     assert.deepEqual([anns.errors(), turns.server.errors], [[], []]);

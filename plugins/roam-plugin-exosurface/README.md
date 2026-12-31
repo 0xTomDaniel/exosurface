@@ -119,8 +119,10 @@ A session's surface is its view `Surface`. People type in its lines, several in 
 - `demo/surface title` shows the surface's name above its lines to two people, renames it there and from outside, refuses a rename, and prints each check. The rename comes from whoever hosts the surface (`editor/surface-editor.ts`): in Exo's app and in the session's own view that is `naming/rename.ts`, and for the refusals the demo has a stand-in. Same needs.
 - `demo/surface answers` has two people comment and the scripted Exo answer, and prints each check: the receipt from Seen to Done, and that Exo's comment opens by itself unread, takes no focus, and waits while someone types or reads other comments. Same needs.
 - `demo/surface begins` has Exo, after a finished change, begin a comment, keep a line and set a priority by itself, has the person answer the comment and take the rest back, and prints what the page shows of each. Same needs.
+- `demo/surface resolves` has Exo resolve a comment of its own that no longer holds, try a person's thread after an edit and be refused, and resolve it once she asks there, and prints what two open pages show of each. Same needs.
 - `demo/surface keep` keeps blocks by the handle's menu, has Exo and another person change what they may, clears all but the kept and puts the others back, keeps four blocks as one group, lets Exo fill its open line and makes a blank copy. What the page offers and shows of Keep: `editor/keeping.ts`; what a Keep holds is the live document's to say. Same needs.
 - `demo/surface menu` has two people, one with a mouse and keys and one with a finger, comment on a block, turn a line into another kind and duplicate a block by the handle's menu, and prints each check. What it makes of a block: `editor/turning.ts`. Same needs.
+- `demo/surface drag` has two people, one in a wide window and one in a window 390 wide, drag with the mouse from empty space over three of five lines, turn back, delete them with a key, undo it and move them; then drag over the words of the same lines, copy them, delete, cut and type over them, are refused with a kept line between, move their blocks and type again; and prints each check. The drags: `editor/dragging-over.ts`, `editor/dragging-words.ts`; what is selected: `editor/keeping-several.ts`; what goes with the words, and when two lines become one: `takeOut` in `editor/writing.ts`. Same needs.
 - `demo/surface ask` asks Exo at the circle, about a line and about the whole surface, and by "@Exo" in a line, has it shorten three selected lines at both widths while a reply waits, and prints where the question and Exo's answer stand. Same needs.
 - `demo/surface circle` types on a long surface where Exo's circle stands, and prints how far above it the line ends: after a tap on a line under it, as the line grows, after Enter, and in a window as low as over a phone's keyboard. Same needs.
 - `demo/letters` types in a field on a real Roam server, leaves in the turn of the last letter in each way (reload, close, Roam silent, its answers lost), comes back, and prints how many letters were lost, there twice or out of order, with and without `editor/kept-text.tsx`, the module a field types through (`KeptLetters` stands inside `OwnPage`, own-page.tsx). Same needs.
@@ -191,5 +193,13 @@ From the repository root, after `just setup`:
 - `pnpm --dir plugins/roam-plugin-exosurface test` runs the tests on Pi Roam's offline test server.
 
 All take the Chromium that `CHROMIUM_BIN` names, else Playwright's headless shell (`PLAYWRIGHT_BROWSERS_PATH`, or its usual folder). `demo/watched-chromium` starts it, so that a run that is killed leaves no Chromium and no profile behind.
+
+### In WebKit
+
+WebKit is the engine of Safari. On every pull request `.github/workflows/webkit.yml` runs the same tests and demos in it and says in the run's summary, case by case, `held`, `not held` or `not tried` with the reason. It blocks nothing. It is WebKit built for Linux, not Safari on a Mac or an iPhone.
+
+- What is tried: `TESTS` and `DEMOS` in `demo/in-webkit.ts`. More cases in a file named there come along by themselves.
+- `demo/webkit.ts` stands in Chromium's place (`CHROMIUM_BIN`): it answers Pi Roam's browser driver as a Chromium would and does what is asked in Playwright's WebKit, so no case is written twice. A call it was not taught it refuses with the reason, and the case is then `not tried`: a finger that drags, a phone's page, counted work, a letter by an input method. Teach it one in `pageWays`.
+- The version of both is `PLAYWRIGHT` in the workflow. They are fetched there alone. Where they are installed, `WEBKIT_DRIVER=FOLDER node demo/in-webkit.ts [TEST FILE...]` does the same; FOLDER holds `node_modules/playwright-core`.
 
 A new demo's launcher starts its command through `demo/in-own-root`, which lets Pi Roam's server start in the QC sandbox too.

@@ -1,7 +1,7 @@
 // The comments on a session's surface, as a person's page holds them. Data only.
 import { arr, bool, int, lit, method, nullable, obj, Server, SessionId, str, union } from "@earendil-works/pi-roam/v1";
 import { surfacesPlugin } from "./plugin.ts";
-import { ThreadMessage, ThreadTime } from "./threads-contract.ts";
+import { ThreadMessage, ThreadResolved, ThreadTime } from "./threads-contract.ts";
 
 /** `again`: it could not be saved now, and the same act may be sent again. `code` is "elsewhere" for a page that lost the surface. */
 const Answer = union([obj({ ok: lit(true) }), obj({ ok: lit(false), code: str(), again: bool(), say: str() })]);
@@ -20,8 +20,8 @@ export const SurfaceThreads = surfacesPlugin.remote("surface-threads", {
   state: {
     /** Every message, oldest first. */
     messages: arr(ThreadMessage),
-    /** The resolved threads, and since when. */
-    resolved: arr(ThreadTime),
+    /** The resolved threads, since when, and who resolved each where that is kept. */
+    resolved: arr(ThreadResolved),
     /** The lines that are joined to another now, and to which: a comment keeps the line it was written on, and is shown on that one. */
     joined: arr(obj({ ref: str(), into: str() })),
     /** What the caller alone has read: up to `since` nothing is new to them, nor in a thread up to its time. null: not known yet. */
