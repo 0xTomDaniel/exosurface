@@ -208,6 +208,27 @@ void it("goes on after a kill inside the correction of an answer beside the surf
   assert.deepEqual([causes.map(inWord), undelivered], [["failed: undelivered"], [{ cause: "one", text: "It is 42." }]]);
 });
 
+void it("goes on after a kill once words that nobody asked for were sent back: sent back once, and what Exo then says is kept for nobody: it had nothing to add", async () => {
+  const back = Promise.withResolvers<undefined>();
+  let asked = 0;
+  exo = () => {
+    if (++asked !== 2) return { say: "I will wait." };
+    back.resolve(undefined);
+    return never();
+  };
+  const saved = await page.act({ do: "text", ref: "budget", old: "900", new: "950" });
+  assert.ok(saved.ok);
+  assert.deepEqual(await (await acts()).look({ cause: "one", page: "a page", at: saved.revision, finished: ["budget"] }, context), { ok: true });
+  await back.promise;
+  await kill();
+  await eventually("the turn's end", () => requests().length === 3);
+  await letGo();
+  assert.equal(requests().length, 3);
+  assert.deepEqual(turns().map((words) => words.startsWith("Nobody asked for an answer in this turn")), [false, true], "the edit, and once sent back");
+  const { causes, undelivered } = await reopened();
+  assert.deepEqual([causes.map(inWord), undelivered], [["nothingToAdd"], []]);
+});
+
 void it("starts a worker that is killed every time three times, tells its act as failed, and goes on with the act behind it", async () => {
   const thinks = Promise.withResolvers<undefined>();
   exo = ({ messages }) => {

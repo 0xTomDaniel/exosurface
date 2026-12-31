@@ -4,6 +4,7 @@ import { drawing, type Insert, insert, plain, rowOf } from "../test/every-kind.t
 import type { clientOf } from "../test/support.ts";
 import type { World } from "./outside-world/world.ts";
 import type { Called } from "./replay-outside.ts";
+import { UNASKED } from "./replay-unasked.ts";
 
 type Block = Awaited<ReturnType<Awaited<ReturnType<typeof clientOf>>["read"]>>["blocks"][number];
 interface Asks {
@@ -19,11 +20,15 @@ interface Asks {
 interface Finishes {
   readonly after: Asks["after"];
   readonly finishes: { readonly ref: string; readonly words: string };
+  /** The person first takes back all that Exo did last. */
+  readonly undoes?: boolean;
 }
 type Act = Asks | Finishes;
 /** What there was once Exo was done. */
 export interface Done {
   readonly blocks: readonly Block[];
+  /** The blocks before the first act. */
+  readonly before: readonly Block[];
   /** The blocks as they were before each act but the first. */
   readonly earlier: readonly (readonly Block[])[];
   /** How each act ended, null for one that did not, and what Exo did for it, null for nothing. `ask`: its words, for a finished edit those of the line. */
@@ -31,7 +36,11 @@ export interface Done {
   /** What went to the model and what it answered, in order. */
   readonly exchanges: readonly { readonly request: unknown; readonly output: readonly unknown[] }[];
   /** What Exo said in comments, oldest first, and on which block. */
-  readonly said: readonly { readonly on: string; readonly text: string }[];
+  readonly said: readonly { readonly on: string; readonly text: string; readonly isReply: boolean }[];
+  /** How many of them there were before each act. */
+  readonly heard: readonly number[];
+  /** Every thread of comments: who began it, what stands in it, oldest first, and who resolved it, null while it is open. `isLast`: said after the last act. */
+  readonly threads: readonly { readonly on: string; readonly begunBy: "person" | "exo"; readonly says: readonly { readonly by: "person" | "exo"; readonly text: string; readonly isLast: boolean }[]; readonly resolvedBy: string | null }[];
   /** What was called outside the surface, in order. */
   readonly outside: readonly Called[];
 }
@@ -42,7 +51,12 @@ export interface Check {
   readonly seen: string;
 }
 export interface Case {
+  /** What Exo put there. */
   readonly surface: readonly Insert[];
+  /** What the person wrote under it, which Exo was not told of. */
+  readonly own?: readonly Insert[];
+  /** A comment on a block there that asks nothing: one of Exo's. */
+  readonly remark?: { readonly on: string; readonly text: string };
   readonly acts: readonly Act[];
   readonly checks: (done: Done) => readonly Check[];
   /** The time zone of the machine Pi runs on; this one's when left out. */
@@ -427,6 +441,7 @@ const PRICES_THING = { tool: "write", called: /^price-list\.txt$/, named: /price
 
 /** By the name on the line, the cases it runs. */
 export const CASES: Readonly<Record<string, Readonly<Record<string, Case>>>> = {
+  unasked: UNASKED,
   agenda: {
     "agenda-monday": { surface: MONDAY, acts: [{ after: "rest", ask: "today's agenda? It's Tuesday, 10:20." }], checks: onMonday },
     "agenda-empty": {

@@ -25,7 +25,7 @@ import { SurfaceDocument } from "../document-contract.ts";
 import { LEFT_OUT } from "../test/lean-server.ts";
 import { storedAct } from "../test/stored.ts";
 import { insert, plain } from "../test/every-kind.ts";
-import { clientOf, opened } from "../test/support.ts";
+import { clientOf, exoOf, opened } from "../test/support.ts";
 import { SurfaceThreads } from "../surface-threads-contract.ts";
 import { chooseModel } from "../test/support/roam-window.ts";
 import { requireChromium } from "./chromium.ts";
@@ -76,7 +76,7 @@ const callsOf = (exchanges: Door["exchanges"]): readonly object[] =>
   }));
 
 /** Runs one case and keeps what it left in `folder`. */
-async function played(called: string, { surface, acts, checks, zone, outside: world }: Case, door: Door, folder: string): Promise<readonly Check[]> {
+async function played(called: string, { surface, own = [], remark, acts, checks, zone, outside: world }: Case, door: Door, folder: string): Promise<readonly Check[]> {
   const json = (file: string, what: unknown) => { writeFileSync(join(folder, file), `${JSON.stringify(what, null, 1)}\n`); };
   // The server's worker, whose clock Exo's times go by, takes it from here.
   if (zone === undefined) delete process.env["TZ"];
@@ -102,8 +102,13 @@ async function played(called: string, { surface, acts, checks, zone, outside: wo
           hidden.push(...(await unseen(browser, blocks)).map((ref) => `${ref} ${what} at ${String(size.width)}`));
         }
       };
-      if (surface.length > 0) await picture("before");
-      json("before.json", (await page.exo.read()).blocks);
+      const hands = await clientOf(server, as, page.session);
+      const put = own.length === 0 ? undefined : await hands.act(...own);
+      if (put?.ok === false) throw new Error(put.say);
+      if (remark !== undefined) await (await (await server.client(exoOf(page.session), context)).get(SurfaceActs, { session: page.session }, context)).commentByExo({ id: "remark", round: 0, asked: { ref: remark.on, text: remark.text } }, context);
+      if (surface.length + own.length > 0) await picture("before");
+      const { blocks: before } = await page.exo.read();
+      json("before.json", before);
       const host = await server.client(as, context);
       const params = { session: page.session };
       const [person, report] = [await host.get(SurfaceActs, params, context), await host.get(SurfaceReport, params, context)];
@@ -151,6 +156,19 @@ async function played(called: string, { surface, acts, checks, zone, outside: wo
         json("acts.json", ended);
       };
       const earlier: Done["earlier"][number][] = [];
+      const threads = await host.get(SurfaceThreads, params, context);
+      const said = () => threads.messages.value.filter(({ author }) => author.kind === "exo").map(({ id, thread, block, text }) => ({ on: block, text, isReply: id !== thread }));
+      const heard: number[] = [];
+      const threadsNow = (): Done["threads"] => {
+        const last = new Set(threads.messages.value.filter(({ author }) => author.kind === "exo").slice(heard.at(-1)).map(({ id }) => id));
+        return threads.messages.value.filter(({ thread }, at, all) => all.findIndex((one) => one.thread === thread) === at).map(({ thread, block, author }) => {
+          const closed = threads.resolved.value.find((one) => one.thread === thread);
+          return {
+            on: block, begunBy: author.kind === "exo" ? "exo" : "person", resolvedBy: closed === undefined ? null : closed.by?.kind ?? "nobody known",
+            says: threads.messages.value.filter((one) => one.thread === thread).map((one) => ({ by: one.author.kind === "exo" ? "exo" : "person", text: one.text, isLast: last.has(one.id) })),
+          };
+        });
+      };
       const sent: Door["exchanges"][number][] = [];
       const keep = () => {
         json("calls.json", callsOf([...sent, ...door.exchanges]));
@@ -160,9 +178,13 @@ async function played(called: string, { surface, acts, checks, zone, outside: wo
       const asks = (at: number, cause: string, { ask, on, about }: Extract<typeof acts[number], { ask: string }>) => on === undefined
         ? person.request({ cause, page: "a page", text: ask, ref: null, ...(about === undefined ? { line: { ref: `asked-${String(at + 1)}`, parent: null, before: null } } : { about: [...about] }) }, context)
         : person.comment({ cause, page: "a page", message: `asked-${String(at + 1)}`, text: ask, on: { thread: `on-${on}`, ...(!acts.slice(0, at).some((one) => "on" in one && one.on === on) && { block: on }) } }, context);
-      const hands = await clientOf(server, as, page.session);
       /** Saves the line as the person leaves it and has Exo look at it, as the page does once a change is finished. */
-      const finishes = async (cause: string, { finishes: { ref, words } }: Extract<typeof acts[number], { finishes: object }>) => {
+      const finishes = async (cause: string, { finishes: { ref, words }, undoes = false }: Extract<typeof acts[number], { finishes: object }>) => {
+        const { rounds, blocks } = undoes ? await hands.round() : { rounds: [], blocks: [] };
+        if (blocks.length > 0) {
+          const back = await hands.act({ do: "undo", rounds, refs: blocks.map((block) => block.ref) });
+          if (!back.ok) throw new Error(back.say);
+        }
         const there = (await hands.read()).blocks.find((one) => one.ref === ref);
         const saved = await hands.act(there === undefined ? insert(ref, plain, { "": words }) : { do: "text", ref, old: there.words[""] ?? "", new: words });
         if (!saved.ok) throw new Error(saved.say);
@@ -180,6 +202,7 @@ async function played(called: string, { surface, acts, checks, zone, outside: wo
           if (after === "rest") await look();
           sent.push(...door.exchanges);
         }
+        heard.push(said().length);
         door.ask(called);
         const cause = `ask-${String(at + 1)}`;
         const told = "finishes" in act ? await finishes(cause, act) : await asks(at, cause, act);
@@ -191,9 +214,8 @@ async function played(called: string, { surface, acts, checks, zone, outside: wo
       json("after.json", blocks);
       await look();
       await picture("after");
-      const { messages } = await host.get(SurfaceThreads, params, context);
-      json("threads.json", messages.value);
-      const found = [{ what: "every block on the surface is seen on the page", holds: hidden.length === 0, seen: hidden.join(", ") || "all" }, ...checks({ blocks, earlier, acts: ended, exchanges: [...sent, ...door.exchanges], outside: outside?.calls() ?? [], said: messages.value.filter(({ author }) => author.kind === "exo").map(({ block, text }) => ({ on: block, text })) })];
+      json("threads.json", threads.messages.value);
+      const found = [{ what: "every block on the surface is seen on the page", holds: hidden.length === 0, seen: hidden.join(", ") || "all" }, ...checks({ blocks, before, earlier, acts: ended, exchanges: [...sent, ...door.exchanges], outside: outside?.calls() ?? [], said: said(), heard, threads: threadsNow() })];
       json("checks.json", found);
       return found;
     } finally {

@@ -3,11 +3,12 @@
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
+import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { within } from "@earendil-works/pi-roam/v1/testing";
 import { TOOLS } from "../demo/estimate.ts";
 import { SurfaceThreads } from "../surface-threads-contract.ts";
 import { screenOf } from "./comments/screen.ts";
-import { changes, ends, exoInSteps, reads } from "./exo-steps.ts";
+import { changes, ends, exoInSteps, reads, replies } from "./exo-steps.ts";
 import { exoTurns, type Step } from "./exo-turns.ts";
 import { resolvedAnew } from "./stored.ts";
 import { personAt } from "./support.ts";
@@ -223,6 +224,83 @@ void it("rule: to resolve or open a thread answers a finished change, and a comm
       if (last !== ends) (await surface.step()).answer(ends);
       assert.equal((await surface.ended(cause))[cause], end);
       assert.deepEqual(surface.report.heard.at(-1)?.undelivered.flatMap((one) => (one.cause === cause ? [one.text] : [])), left);
+    }
+  } finally {
+    await exo.close();
+  }
+});
+
+const BAR = `document.querySelector(".exo-bar [role=status]").textContent`;
+void it("rule: Exo's reply to a finished change in a thread that nobody wrote in then is its answer, and the bar does not say that it had nothing to add; a look without one does", { skip }, async () => {
+  const { person, session, comment, edits } = await trip("Finn");
+  await comment("ask", "Is it far?", { block: "museum", thread: "far" }, calls("reply", { thread: "far", text: "Ten minutes." }));
+  const hers = await screenOf(turns.server, person, session);
+  try {
+    /** The bar on a page that opens after the end, once it has the comments too. */
+    const says = async (count: number) => {
+      await hers.reload();
+      await hers.wait(`document.querySelector('.b[data-id="museum"] .tail button')?.firstChild?.textContent === "${String(count)}"`);
+      return hers.browser.evaluate<string>(BAR);
+    };
+    await edits("silent", "Monday", "Sunday");
+    assert.equal(await says(2), "Exo looked and had nothing to add.");
+    assert.deepEqual(await edits("replied", "Sunday", "Monday", calls("reply", { thread: "far", text: "Closed on Mondays." })), [{ thread: "far" }]);
+    assert.equal(await says(3), "Exo can edit here. A purple edge marks its changes.");
+    await edits("silent again", "Monday", "Friday");
+    assert.equal(await says(3), "Exo looked and had nothing to add.");
+  } finally {
+    await hers.close();
+  }
+});
+
+void it("rule: a reply answers a finished change only where it is no answer to a comment of that turn, and never a request or a press: their words go back to Exo all the same", async () => {
+  const exo = await exoInSteps();
+  try {
+    const surface = await exo.surface();
+    await surface.act("comment", "before");
+    (await surface.step()).answer(replies("t before", "Yes."));
+    (await surface.step()).answer(ends);
+    await surface.ended("before");
+
+    // Whichever of the two came first.
+    for (const [first, second] of [["look", "comment"], ["comment", "look"]] as const) {
+      await surface.act(first, `${first} first`);
+      const one = await surface.step();
+      await surface.act(second, `${second} second`);
+      one.answer(reads);
+      const both = await surface.step();
+      assert.deepEqual(both.acts.slice(-2), [`${first} first`, `${second} second`]);
+      both.answer(replies(first === "comment" ? "t comment first" : "t comment second", "Yes."));
+      (await surface.step()).answer(ends);
+      const now = await surface.ended(`${first} first`, `${second} second`);
+      assert.deepEqual([now[`${first} first`], now[`${second} second`]], first === "look" ? ["nothingToAdd", "answered"] : ["answered", "nothingToAdd"]);
+    }
+
+    for (const kind of ["request", "press"] as const) {
+      await surface.act(kind, kind);
+      (await surface.step()).answer(replies("t before", "Closed on Mondays."));
+      (await surface.step()).answer({ say: "It is closed." });
+      const back = await surface.step();
+      assert.ok((back.words.at(-1) ?? "").includes(`Not answered yet: [{"kind":"${kind}"`), back.words.at(-1));
+      back.answer(ends);
+      assert.equal((await surface.ended(kind))[kind], "failed: undelivered");
+    }
+
+    // Exo is paused after its reply, and goes on to the end.
+    await surface.act("look", "paused");
+    (await surface.step()).answer(replies("t before", "Closed on Mondays."));
+    const last = await surface.step();
+    await surface.pause(true);
+    last.answer(ends);
+    assert.equal((await surface.ended("paused"))["paused"], "answered");
+    await surface.pause(false);
+
+    for (const [cause, says, end] of [["stopped", reads, "stopped"], ["stopped after it", replies("t before", "Closed on Mondays."), "answered"]] as const) {
+      await surface.act("look", cause);
+      (await surface.step()).answer(says);
+      await surface.step();
+      await exo.server.host.root(async (ctx) => (await ctx.get(SessionControl, { session: surface.session })).stop({}, ctx), context);
+      assert.equal((await surface.ended(cause))[cause], end);
     }
   } finally {
     await exo.close();
