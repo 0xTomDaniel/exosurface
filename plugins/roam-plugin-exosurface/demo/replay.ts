@@ -159,6 +159,16 @@ async function played(called: string, { surface, own = [], remark, acts, checks,
       const threads = await host.get(SurfaceThreads, params, context);
       const said = () => threads.messages.value.filter(({ author }) => author.kind === "exo").map(({ id, thread, block, text }) => ({ on: block, text, isReply: id !== thread }));
       const heard: number[] = [];
+      const threadsNow = (): Done["threads"] => {
+        const last = new Set(threads.messages.value.filter(({ author }) => author.kind === "exo").slice(heard.at(-1)).map(({ id }) => id));
+        return threads.messages.value.filter(({ thread }, at, all) => all.findIndex((one) => one.thread === thread) === at).map(({ thread, block, author }) => {
+          const closed = threads.resolved.value.find((one) => one.thread === thread);
+          return {
+            on: block, begunBy: author.kind === "exo" ? "exo" : "person", resolvedBy: closed === undefined ? null : closed.by?.kind ?? "nobody known",
+            says: threads.messages.value.filter((one) => one.thread === thread).map((one) => ({ by: one.author.kind === "exo" ? "exo" : "person", text: one.text, isLast: last.has(one.id) })),
+          };
+        });
+      };
       const sent: Door["exchanges"][number][] = [];
       const keep = () => {
         json("calls.json", callsOf([...sent, ...door.exchanges]));
@@ -205,7 +215,7 @@ async function played(called: string, { surface, own = [], remark, acts, checks,
       await look();
       await picture("after");
       json("threads.json", threads.messages.value);
-      const found = [{ what: "every block on the surface is seen on the page", holds: hidden.length === 0, seen: hidden.join(", ") || "all" }, ...checks({ blocks, before, earlier, acts: ended, exchanges: [...sent, ...door.exchanges], outside: outside?.calls() ?? [], said: said(), heard })];
+      const found = [{ what: "every block on the surface is seen on the page", holds: hidden.length === 0, seen: hidden.join(", ") || "all" }, ...checks({ blocks, before, earlier, acts: ended, exchanges: [...sent, ...door.exchanges], outside: outside?.calls() ?? [], said: said(), heard, threads: threadsNow() })];
       json("checks.json", found);
       return found;
     } finally {

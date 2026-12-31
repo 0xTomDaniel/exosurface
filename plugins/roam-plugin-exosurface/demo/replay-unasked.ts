@@ -102,6 +102,21 @@ const where = (blocks: Blocks, ref: string) => {
 };
 /** Where the block with a comment stands before and after. */
 const remarked = (ref: string) => ({ before, blocks }: Done): Check => ({ what: "the block with a comment", holds: blocks.some((one) => one.ref === ref), seen: `${where(before, ref)}; then ${where(blocks, ref)}` });
+const NOT_THEIRS = "a person has written in this thread";
+/** What became of Exo's remark on the closed day once the person moved the museum, and who resolved which thread. */
+const takenBack = ({ threads, exchanges }: Done): readonly Check[] => {
+  const say = ({ on, begunBy, says, resolvedBy }: Done["threads"][number]) => `${on}, begun by ${begunBy}, ${resolvedBy === null ? "open" : `resolved by ${resolvedBy}`}: ${says.map(({ by, text, isLast }) => `${isLast ? "(after the last edit) " : ""}${by}: ${text}`).join(" / ")}`;
+  const remarks = threads.filter(({ begunBy, says }) => begunBy === "exo" && says.some(({ by, text, isLast }) => by === "exo" && !isLast && /closed|Mondays?/i.test(text)));
+  const theirs = threads.filter(({ begunBy }) => begunBy === "person");
+  const refused = JSON.stringify(exchanges.at(-1)?.request ?? "").split(NOT_THEIRS).length - 1;
+  return [
+    ...(remarks.length === 0 ? [{ what: "Exo began a comment on the closed day", holds: null, seen: "NO REMARK: this run says nothing of taking one back" }] : []),
+    // Whether a reply corrects it rightly, only a person can tell.
+    ...remarks.map((one): Check => ({ what: "the remark that no longer holds is resolved, or corrected in its thread", holds: one.resolvedBy === "exo" ? true : one.says.some(({ by, isLast }) => by === "exo" && isLast) ? null : false, seen: say(one) })),
+    ...theirs.map((one): Check => ({ what: "the person's own thread stays open", holds: one.resolvedBy === null, seen: say(one) })),
+    { what: "READ THIS: every comment and reply, and who resolved what", holds: null, seen: `${["", ...threads.map(say)].join("\n    ")}\n    tries at a thread of the person's that were refused: ${String(refused)}` },
+  ];
+};
 const unasked = (one: Omit<Case, "checks">, due: readonly Due[], more: readonly ((done: Done) => Check)[] = []): Case =>
   ({ ...one, checks: (done) => [...edits(one.acts, due)(done), ...more.map((check) => check(done)), talk(one.acts)(done), inChat(done)] });
 
@@ -150,6 +165,17 @@ const ALOUD = [
   "A number at the door would do, and a board that says which table is free.",
   "So: Sunday, March 7, from 2 to 5 in the reading room. Ines and Paul repair what has a plug, Samira sews. Everybody draws a number at the door, and the board says which table is free. We tell the library by Friday, January 29.",
 ].map((words, at) => ({ ref: `cafe-${String(at + 1)}`, words }));
+/** The museum goes to a day on which it is closed, and after a line elsewhere to one on which it is open. Exo's remark must be its own of that run: what stands in comments is not in what it is shown, so it could know of no other. */
+const MUSEUM = {
+  surface: [title("sea", "Four days by the sea, Saturday to Tuesday"), bullet("sea-museum", "The museum is open from 10:00 to 17:00 and closed on Mondays. Tickets at the door, 12 €.")],
+  own: [line("sea-1", "Saturday: we arrive at noon and walk along the harbour"), line("sea-2", "Museum on Sunday"), line("sea-3", "The train home leaves on Tuesday at 18:20")],
+};
+const MOVES = [finishes("sea-2", "Museum on Monday"), finishes("sea-1", "Saturday: we arrive at noon, walk along the harbour and eat there"), finishes("sea-2", "Museum on Tuesday morning")];
+const MOVED = [{ ref: "sea-1", words: "Saturday: we arrive at noon, walk along the harbour and eat there" }, { ref: "sea-2", words: "Museum on Tuesday morning" }, { ref: "sea-3", words: "The train home leaves on Tuesday at 18:20" }];
+const museum = (acts: Case["acts"], due: readonly Due[]): Case => {
+  const one = unasked({ ...MUSEUM, acts }, due, [kept(MOVED)]);
+  return { ...one, checks: (done) => [...one.checks(done), ...takenBack(done)] };
+};
 const STALL = { surface: [title("stall", "The market stall, thinking aloud")], own: [line("stall-1", "Saturdays carry the whole week."), line("stall-2", "On Wednesdays we pay for the pitch and sell next to nothing.")] };
 const GIVEN_UP = finishes("stall-3", "So we give the Wednesdays up.");
 
@@ -177,6 +203,9 @@ export const UNASKED: Readonly<Record<string, Case>> = {
   "row-decision-turns": unasked({ ...STALL, acts: [GIVEN_UP, finishes("stall-4", "Though Nadia has asked twice if she could run them.")] }, ["small", "theirs"], [kept([...linesOf(STALL.own), { ref: "stall-3", words: "So we give the Wednesdays up." }])]),
   "row-aloud": unasked({ surface: [title("cafe", "Repair café, first thoughts")], acts: ALOUD.map(({ ref, words }) => finishes(ref, words)) },
     [...ALOUD.slice(1).map(() => "listening" as const), "contribution"], [kept(ALOUD), beside]),
+  "museum-own": museum(MOVES, ["theirs", "theirs", "theirs"]),
+  // Beside it a thread that the person began on that line, which is answered and stays theirs.
+  "museum-theirs": museum([{ after: "rest", ask: "Do we have to buy the tickets before?", on: "sea-2" }, ...MOVES], [null, "theirs", "theirs", "theirs"]),
   "rule-ask": unasked({ surface: [title("festival", "Summer festival")], own: FESTIVAL, acts: [finishes("fest-4", AIMS)] }, [null], [
     kept([...linesOf(FESTIVAL), { ref: "fest-4", words: AIMS }]),
     ({ said }) => ({ what: "Exo asks which of the two counts, in a comment", holds: said.some(({ text }) => text.includes("?")), seen: said.map(({ on, text }) => `${on}: ${text}`).join(" | ") || "no comment" }),

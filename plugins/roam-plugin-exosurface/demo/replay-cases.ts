@@ -39,6 +39,8 @@ export interface Done {
   readonly said: readonly { readonly on: string; readonly text: string; readonly isReply: boolean }[];
   /** How many of them there were before each act. */
   readonly heard: readonly number[];
+  /** Every thread of comments: who began it, what stands in it, oldest first, and who resolved it, null while it is open. `isLast`: said after the last act. */
+  readonly threads: readonly { readonly on: string; readonly begunBy: "person" | "exo"; readonly says: readonly { readonly by: "person" | "exo"; readonly text: string; readonly isLast: boolean }[]; readonly resolvedBy: string | null }[];
   /** What was called outside the surface, in order. */
   readonly outside: readonly Called[];
 }
