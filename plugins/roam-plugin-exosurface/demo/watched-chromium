@@ -30,7 +30,8 @@ wait "$chromium"
 code=$?
 
 now
-if gone; then
+# Told to end, Chromium may be quicker than the caller, whose last act that was. A caller that stays needs the profile no more either.
+if gone || [[ -n $asked ]]; then
   kill -KILL -- "-$chromium" 2>/dev/null
   for word in "$@"; do
     # Only a profile Pi Roam's driver made, never a caller's own.

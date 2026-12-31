@@ -9,8 +9,9 @@ import { messages } from "../messages.ts";
 import type { Ref } from "./blocks.ts";
 import "./doing-line.css";
 import type { CauseState, ExoOnSurface } from "./exo-on-surface.ts";
-import { isFinishing, isLooking } from "./exo-status.tsx";
+import { isBusy, isFinishing, isLooking } from "./exo-status.tsx";
 import type { OutlineEntry } from "./folding.ts";
+import { Helpers } from "./helpers.tsx";
 import type { LivePage } from "./live-page.ts";
 import { withoutMarks } from "./word-marks.ts";
 
@@ -84,7 +85,7 @@ function saidOf({ kind, says, ref }: Activity, page: Page | undefined, t: Texts)
 }
 
 interface Now {
-  readonly exo: Pick<ExoOnSurface, "working" | "paused" | "causes">;
+  readonly exo: Pick<ExoOnSurface, "working" | "paused" | "causes" | "helpers">;
   readonly activity: Activity | undefined;
   /** Its model has sent nothing for too long: `activity` is then what it did before that. */
   readonly isSilent: boolean;
@@ -99,8 +100,8 @@ interface Now {
 /** Chooses the line's words, with `wordsAtWork` here alone; undefined: Exo is idle, and there is no line. `said`: what Exo is at, in words. */
 function wordsOf(now: Now, said: string | undefined, t: Texts): string | undefined {
   const { exo } = now, shortens = now.activity?.kind === "shortens";
-  // Paused, a look alone is none that Exo will begin.
-  if (exo.paused && !isFinishing({ exo, shortens })) return undefined;
+  // Paused, a look alone is none that Exo will begin. Nor is it at anything itself while only its helpers work.
+  if (exo.paused && !isBusy({ exo, shortens })) return undefined;
   const words = wordsAtWork(now, said, t);
   return words !== undefined && exo.paused && (exo.working || shortens) ? t("doingFinishes", words) : words;
 }
@@ -126,7 +127,9 @@ function wordsAtWork({ exo, activity, isSilent, sending, person }: Now, said: st
     return name === undefined ? t("doingHas") : t("doingHasOf", name);
   }
   // Whose change it looks at says more than that it works or thinks.
-  const isLook = causes.every(({ kind, state }) => kind === "edit" || state !== "taken");
+  const taken = causes.filter(({ state }) => state === "taken");
+  // In a turn that no act began it looks at nobody's.
+  const isLook = taken.length > 0 && taken.every(({ kind }) => kind === "edit");
   if (isLook && (activity === undefined || activity.kind === "works" || (activity.kind === "thinks" && activity.says === undefined))) return looks();
   return said ?? t("doingWorks");
 }
@@ -146,20 +149,21 @@ function useSteady(words: string | undefined): string | undefined {
 
 export function DoingLine(now: Now) {
   const t = useTexts();
-  const { activity, on, exo: { paused } } = now;
+  const { activity, on, exo } = now, { paused } = exo;
   /** The page has its blocks a moment after it is there. */
   const isDrawn = useSyncExternalStore(on?.subscribe ?? NEVER, () => on !== undefined && on.lines.order().length > 0);
   // As the block said it when Exo came to it: it may be another, or gone, a moment later.
   const said = useMemo(() => activity && saidOf(activity, isDrawn ? on : undefined, t), [activity, on, isDrawn, t]);
   const words = useSteady(wordsOf(now, said, t));
-  const isBusy = words !== undefined;
-  const [wasBusy, setWasBusy] = useState(isBusy);
-  if (isBusy && !wasBusy) setWasBusy(true);
+  const isAtIt = words !== undefined || isFinishing({ exo, shortens: activity?.kind === "shortens" });
+  const [wasAtIt, setWasAtIt] = useState(isAtIt);
+  if (isAtIt && !wasAtIt) setWasAtIt(true);
   return (
     <div className="doing">
-      {isBusy && <p>{words}</p>}
+      {words !== undefined && <p>{words}</p>}
       {/* A screen reader is told that Exo starts and that it is done, not each change of the line. */}
-      <span className="vh" role="status">{isBusy ? t(paused ? "exoFinishing" : "exoWorks") : wasBusy ? t(paused ? "exoRestsPaused" : "exoRests") : ""}</span>
+      <span className="vh" role="status">{isAtIt ? t(paused ? "exoFinishing" : "exoWorks") : wasAtIt ? t(paused ? "exoRestsPaused" : "exoRests") : ""}</span>
+      <Helpers helpers={exo.helpers} hasLine={words !== undefined} />
     </div>
   );
 }

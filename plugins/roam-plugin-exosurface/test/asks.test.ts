@@ -604,7 +604,8 @@ void it("rule: a no to what another act asked, or a turn that began by itself, s
   await sends("Another?");
   await told("Sent");
   itself.go();
-  await says(`Exo asks you: ${RUN}`);
+  // Exo works in that turn, so the comment waits for it.
+  await says(`Exo asks you: ${RUN} · 1 more request waits its turn.`);
   await answers("No", "Hotel: two");
   await toldAlone("Done in under a minute");
   await rests();
