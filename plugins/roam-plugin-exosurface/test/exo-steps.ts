@@ -43,11 +43,11 @@ class Step {
   }
 }
 
-/** `beside`: folders of other plugins Exo has. */
-export async function exoInSteps(beside: readonly string[] = []) {
+/** `beside`: folders of other plugins Exo has; `facets` as `startServer` has them. */
+export async function exoInSteps(beside: readonly string[] = [], facets?: Readonly<Record<string, string>>) {
   const open: Step[] = [];
   const model = await scriptedModel((request) => new Promise<Answer>((answer) => { open.push(new Step(request, answer)); }));
-  let server = await startServer({ beside }).catch(async (error: unknown) => { await model.close(); throw error; });
+  let server = await startServer({ beside, ...(facets && { facets }) }).catch(async (error: unknown) => { await model.close(); throw error; });
   const ann = await personAt(server, "Ann");
   return {
     ann, model,
@@ -65,7 +65,7 @@ export async function exoInSteps(beside: readonly string[] = []) {
       const drawn = await page.act(...["museum", "lunch", "tram", "dinner"].map((ref) => insert(ref, plain, { "": `${ref} one` })), insert("go", button, { "": "Book it" }));
       assert.ok(drawn.ok, JSON.stringify(drawn));
       const client = await server.client(ann, context);
-      const { look, comment, request, press } = await client.get(SurfaceActs, { session }, context);
+      const { look, comment, request, press, pause } = await client.get(SurfaceActs, { session }, context);
       const document = await client.get(SurfaceDocument, { session }, context);
       const report = await follow(server, ann, session);
       const by = (cause: string) => ({ cause, page: "a page" });
@@ -100,6 +100,9 @@ export async function exoInSteps(beside: readonly string[] = []) {
           assert.deepEqual(await comment({ ...by(cause), message: `m ${cause}`, text, on: { thread } }, context), { ok: true });
           await has(cause);
         },
+        /** Ann does it without waiting for more than its answer. */
+        sent: (kind: Kind, cause: string) => acts[kind](cause),
+        pause: (paused: boolean) => pause({ page: "a page", paused }, context),
         /** The next request of the model that no one took yet. */
         step: async (within = 30_000): Promise<Step> => {
           const over = Date.now() + within;

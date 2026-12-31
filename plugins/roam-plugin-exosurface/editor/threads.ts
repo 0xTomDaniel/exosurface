@@ -26,6 +26,8 @@ export interface Threads {
   readonly messages: readonly Message[];
   /** When a thread was last resolved. A later message opens it again. */
   readonly resolved: ReadonlyMap<ThreadId, Time>;
+  /** Who resolved a thread, where that is known. */
+  readonly resolvers?: ReadonlyMap<ThreadId, Author>;
   readonly readers: ReadonlyMap<PersonId, Reader>;
   /** What each act did, by `actKey`: how a repeated act is known. */
   readonly acts: ReadonlyMap<string, Done>;
@@ -101,6 +103,8 @@ export interface Thread {
   /** Oldest first, never empty. */
   readonly messages: readonly [Message, ...Message[]];
   readonly resolved: boolean;
+  /** Who resolved it; undefined on an open one, and where nobody knows. */
+  readonly resolvedBy?: Author;
 }
 
 /** Decides an act on the threads as they are now. Changes nothing. */
@@ -169,7 +173,7 @@ export function draftOn(threads: Threads, drafts: Drafts, block: Ref, replies: R
   return places.find((place) => (drafts.get(draftKey(place)) ?? "").trim() !== "") ?? null;
 }
 
-export function isBy(message: Message, person: PersonId): boolean {
+export function isBy(message: Pick<Message, "author">, person: PersonId): boolean {
   return message.author.kind === "person" && message.author.person === person;
 }
 
@@ -237,12 +241,11 @@ function group(threads: Threads, messages: readonly Message[]): readonly Thread[
     if (there) there.push(message);
     else byThread.set(message.thread, [message]);
   }
-  return [...byThread].map(([id, inThread]) => ({
-    id,
-    block: inThread[0].block,
-    messages: inThread,
-    resolved: (threads.resolved.get(id) ?? -Infinity) >= newest({ messages: inThread }).at,
-  }));
+  return [...byThread].map(([id, inThread]) => {
+    const resolved = (threads.resolved.get(id) ?? -Infinity) >= newest({ messages: inThread }).at;
+    const by = resolved ? threads.resolvers?.get(id) : undefined;
+    return { id, block: inThread[0].block, messages: inThread, resolved, ...(by && { resolvedBy: by }) };
+  });
 }
 
 function newest({ messages }: Pick<Thread, "messages">): Message {

@@ -122,8 +122,13 @@ export type Edit =
    * the end. The only edit of its operation, as a join is.
    */
   | {do: 'split'; ref: Ref; at: Json; made: Ref}
-  /** Puts the words of `ref` at the end of `into`; `ref` goes, and what it held stays where it was. */
-  | {do: 'join'; ref: Ref; into: Ref}
+  /**
+   * Puts the words of `ref` at the end of `into`; `ref` goes, and what it held stays where it was. `without`: the words left out
+   * where the two meet, those that `into` ends with and those that `ref` begins with; refused when they do not stand there any
+   * more. `between`: blocks that stand between the two and are removed with it, each with all it holds. With one of these neither
+   * line may be kept or hold a kept block.
+   */
+  | {do: 'join'; ref: Ref; into: Ref; without?: {into: string; ref: string}; between?: readonly Ref[]}
   /** Takes back the operation of that id, `known.act`. The only edit of its operation. Undoing an undo is redo. */
   | {do: 'undo'; operation: string}
   /**
@@ -618,17 +623,31 @@ class Working {
     // After the last one of a group too: whoever goes on writing there is still in it.
     if (keep?.group !== undefined) this.#keepIn(made, keep.group, keep.by, 'untyped');
   }
-  #join({ref, into}: Extract<Edit, {do: 'join'}>): void {
+  #join({ref, into, without, between = []}: Extract<Edit, {do: 'join'}>): void {
     const block = this.at(ref), other = this.at(into);
     if (!isOnlyWords(block)) throw new Refused('invalid', `The block ${ref} is more than a line of words, so joining it to another would lose the rest.`);
     if (secondPart(other) === null) throw new Refused('invalid', `The block ${into} is no line that another can be joined to.`);
     this.#mayChangeWords(other);
-    const text = this.#words(into, '') + this.#words(ref, '');
+    if (without !== undefined || between.length > 0) this.#places.unkept([into, ref].flatMap(one => this.#places.whole(one)), 'join it to another');
+    this.#removeBetween(between, into, ref);
+    const [first, last] = [this.#words(into, ''), this.#words(ref, '')], {into: end, ref: start} = without ?? {into: '', ref: ''};
+    if (!first.endsWith(end) || !last.startsWith(start)) this.#refusal ??= changedMeanwhile(first.endsWith(end) ? ref : into);
+    const text = first.slice(0, first.length - end.length) + last.slice(start.length);
     join(this.#places, ref, into);
     this.#into = into;
     this.#put(this.at(into), {}, {slot: ''});
     this.#rewrite(into, '', text);
     this.#writtenIn(into, '');
+  }
+  #removeBetween(refs: readonly Ref[], first: Ref, last: Ref): void {
+    for (const ref of refs) {
+      this.at(ref);
+      const {order} = this.#places, whole = this.#places.whole(ref), at = order.indexOf(ref), end = at + whole.length;
+      if (at <= order.indexOf(first) || end > order.indexOf(last)) throw new Refused('place', `The block ${ref} does not stand between ${first} and ${last}.`);
+      // Asked for before a refusal that rests on words ends the act: a host that learns here which words it needs learns all at once.
+      for (const one of whole) for (const slot of this.at(one).slots) this.#words(one, slot);
+      remove(this.#places, ref);
+    }
   }
   #mayChangeWords(block: Block): void {
     if (this.#operation.author.kind !== 'exo') return;

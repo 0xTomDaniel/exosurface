@@ -5,6 +5,7 @@
 import {
   and,
   arr,
+  BACKGROUND_CONTEXT,
   bool,
   type Context,
   type Ctx,
@@ -137,6 +138,13 @@ const FAILED: ReadonlySet<End> = new Set<Failed>(["broke", "undelivered", "noAcc
 export const isFailed = (end: End | undefined): end is Failed => end !== undefined && FAILED.has(end);
 /** A failure a later act clears; words that are not on the surface stay until they are. */
 const isCleared = ({ end }: Dispatch): boolean => isFailed(end) && end !== "undelivered";
+/**
+ * A look of before a Pause that was not called back yet as Exo was resumed: it is over, and Pi Roam may still have it. It stays among
+ * the listed until the session's worker says what became of it, and nobody is told of it.
+ */
+export const isGivenUp = ({ kind, begun, end }: Pick<Dispatch, "kind" | "begun" | "end">): boolean => kind === "edit" && !begun && end === "stopped";
+/** Whether an act is over for Exo: it ended, and was not only given up. Exo may be at one that was, its begin not told yet: it goes on to its end. */
+const isOver = (act: Pick<Dispatch, "kind" | "begun" | "end" | "endedAt">): boolean => act.endedAt !== undefined && !isGivenUp(act);
 /** Where the newest ended act takes the place of the one before: a person's in a thread, or the surface outside all threads. */
 const placeOf = ({ thread, person }: Dispatch): string => (thread === undefined ? "" : JSON.stringify([thread, person]));
 
@@ -202,8 +210,11 @@ type RowStore = Pick<StoreSelf, "table" | "queries" | "tx" | "registry"> & {
 /** Whether something of Exo's on the session is still to be stopped before anything new begins there, as the server has it saved. */
 type StopIsDue = (session: SessionId, ctx: RunCtx) => Promise<boolean>;
 
+/** Whether Exo is paused on the session's surface, in that very save (pause.ts). */
+type IsPaused = (tx: Tx, session: SessionId) => Promise<boolean>;
+
 /** The rows, for the store that keeps the surface: it keeps an act in its own transaction, and that sends it. `stopIsDue`: none is, where nobody says. */
-export function dispatchesOf(self: RowStore, stopIsDue: StopIsDue = () => Promise.resolve(false)) {
+export function dispatchesOf(self: RowStore, isPaused: IsPaused, stopIsDue: StopIsDue = () => Promise.resolve(false)) {
   const rows = self.table(Dispatches);
   const runtime = self.registry(ServerRuntime);
   const firstWaiting = async (tx: Tx, session: SessionId): Promise<Dispatch | undefined> => {
@@ -219,17 +230,40 @@ export function dispatchesOf(self: RowStore, stopIsDue: StopIsDue = () => Promis
   };
   const unlist = (tx: Tx, { session, cause }: Dispatch) => { tx.update(rows, { session, cause }, { listed: false }); };
   const openOf = async (tx: Tx, session: SessionId, causes: readonly CauseId[]): Promise<Dispatch[]> =>
-    (await Promise.all(causes.map((cause) => tx.get(rows, { session, cause })))).flatMap((row) => (row && row.endedAt === undefined ? [row] : []));
+    (await Promise.all(causes.map((cause) => tx.get(rows, { session, cause })))).flatMap((row) => (row && !isOver(row) ? [row] : []));
   /** Ends these acts at one moment; the ones that ended in their place before leave the report. */
   const end = async (tx: Tx, session: SessionId, acts: readonly Dispatch[], howOf: (act: Dispatch) => End): Promise<void> => {
     const endedAt = epochNow();
     const places = new Set(acts.map(placeOf));
-    for (const row of await listed(tx, session)) if (row.endedAt !== undefined && !isFailed(row.end) && places.has(placeOf(row))) unlist(tx, row);
+    for (const row of await listed(tx, session)) if (isOver(row) && !isFailed(row.end) && places.has(placeOf(row))) unlist(tx, row);
     for (const act of acts) tx.update(rows, { session, cause: act.cause }, { end: howOf(act), endedAt, listed: true });
   };
   /** The accepted acts that have no end yet, in the order Exo gets them. */
   const accepted = async (tx: Tx, session: SessionId): Promise<Dispatch[]> =>
     (await listed(tx, session)).filter(({ acceptedAt, endedAt }) => acceptedAt !== undefined && endedAt === undefined);
+  /** The looks that Exo has not begun, as far as it is told: paused, it is not to begin them. */
+  const looksNotBegun = async (tx: Tx, session: SessionId): Promise<Dispatch[]> =>
+    (await listed(tx, session)).filter(({ kind, begun, endedAt }) => kind === "edit" && !begun && endedAt === undefined);
+  /** The looks to be called back, also those a Resume gave up. */
+  const looksToCallBack = async (tx: Tx, session: SessionId): Promise<Dispatch[]> =>
+    [...((await isPaused(tx, session)) ? await looksNotBegun(tx, session) : []), ...(await listed(tx, session)).filter(isGivenUp)];
+  /** The sessions with a look that is just being handed to Pi Roam: until it is known what became of that, it cannot be called back. */
+  const handing = new Set<SessionId>();
+  /** Hands the look `row` over by `start`, unless Exo was paused before: then it is false, and the look stays to be called back. */
+  const handOver = async ({ session, cause }: Dispatch, start: () => Promise<void>, ctx: Context): Promise<boolean> => {
+    try {
+      const mayGo = await self.tx(async (tx) => {
+        const now = await tx.get(rows, { session, cause });
+        const may = now?.waiting === true && (now.begun || !(await isPaused(tx, session)));
+        if (may) handing.add(session);
+        return may;
+      }, ctx);
+      if (mayGo) await start();
+      return mayGo;
+    } finally {
+      handing.delete(session);
+    }
+  };
   const watching = self.job(Watching, {
     run: ({ session }, ctx) => watch(runtime.value, session, {
       first: () => self.tx(async (tx) => (await accepted(tx, session))[0]?.cause, ctx),
@@ -241,6 +275,7 @@ export function dispatchesOf(self: RowStore, stopIsDue: StopIsDue = () => Promis
       }, ctx),
       next: () => self.tx(async (tx) => (await accepted(tx, session)).find(({ begun }) => !begun)?.cause, ctx),
       letGo: () => self.tx(async (tx) => { await end(tx, session, await accepted(tx, session), () => "broke"); }, ctx),
+      isToCallBack: () => self.tx(async (tx) => (await looksToCallBack(tx, session)).length > 0, ctx),
     }, ctx),
     // An act accepted after the run's last look joined this run, and has no end yet.
     finish: async (ended, tx) => {
@@ -250,11 +285,22 @@ export function dispatchesOf(self: RowStore, stopIsDue: StopIsDue = () => Promis
       if ((await accepted(tx, args.session)).some(isLater)) tx.start(watching, args, { key: args.session });
     },
   });
+  /** Exo began the turn that answers these acts. Again, it changes nothing. Gives the block the first new one with one is about. */
+  const began = async (tx: Tx, session: SessionId, causes: readonly CauseId[]): Promise<string | undefined> => {
+    const acts = await openOf(tx, session, causes);
+    const before = await listed(tx, session);
+    // Exo looks at the whole surface again: whoever's changes it did not get to before are in this look.
+    const look = Math.max(0, ...acts.filter(({ kind }) => kind === "edit").map(({ place }) => place));
+    for (const row of before) if (isCleared(row) && row.kind === "edit" && row.place < look) unlist(tx, row);
+    for (const { cause } of acts) tx.update(rows, { session, cause }, { begun: true, listed: true, end: undefined, endedAt: undefined });
+    if (acts.some(isGivenUp)) tx.start(watching, { session }, { key: session });
+    return acts.find(({ begun, ref }) => !begun && ref !== null)?.ref ?? undefined;
+  };
   /** Whether the last turn before `row` broke: when its worker died at every start, Pi Roam takes that turn up again with the next input. */
   const isBehindBroken = async (tx: Tx, { session, place }: Dispatch): Promise<boolean> => {
     const before = query(Dispatches).where((row) => eq(row.session, session)).orderBy((row) => row.place, "desc");
     for await (const row of tx.rows(rows, before))
-      if (row.place < place && row.acceptedAt !== undefined && (row.begun || row.endedAt !== undefined)) return row.end === "broke";
+      if (row.place < place && row.acceptedAt !== undefined && !isGivenUp(row) && (row.begun || row.endedAt !== undefined)) return row.end === "broke";
     return false;
   };
   /** The acts told as failed that Pi Roam still has waiting, as far as the rows tell: it has no way to take them out, and gives them to Exo in one turn with `row`. */
@@ -262,7 +308,7 @@ export function dispatchesOf(self: RowStore, stopIsDue: StopIsDue = () => Promis
     const over: CauseId[] = [];
     const before = query(Dispatches).where((row) => eq(row.session, session)).orderBy((row) => row.place, "desc");
     for await (const row of tx.rows(rows, before)) {
-      if (row.place >= place || row.acceptedAt === undefined) continue;
+      if (row.place >= place || row.acceptedAt === undefined || isGivenUp(row)) continue;
       if (row.begun || (row.end !== undefined && row.end !== "broke")) break; // Exo had this one, and so each before it.
       if (row.end !== undefined) over.unshift(row.cause);
     }
@@ -270,8 +316,13 @@ export function dispatchesOf(self: RowStore, stopIsDue: StopIsDue = () => Promis
   };
   /** The sessions with an act on its way to Pi Roam just now. */
   const underWay = new Set<SessionId>();
-  /** Whether `stopAll` called it back. Its end does not tell: a turn can be over before it is saved that Pi Roam took its act. */
+  /** Whether `stopAll` or a Resume called it back. Its end does not tell: a turn can be over before it is saved that Pi Roam took its act. */
   const isCalledBack = (tx: Tx, { session, cause }: Dispatch) => tx.get(rows, { session, cause }).then((row) => row?.waiting === false);
+  /** The same for one on its way: a look that was given up as it was handed over is `landing`, and may still get there. */
+  const calledBack = async (tx: Tx, { session, cause }: Dispatch): Promise<CalledBack> => {
+    const row = await tx.get(rows, { session, cause });
+    return row?.waiting !== false ? "no" : isGivenUp(row) && handing.has(session) ? "landing" : "yes";
+  };
   const sending = self.job(Sending, {
     run: async ({ session }, ctx) => {
       for (;;) {
@@ -282,7 +333,7 @@ export function dispatchesOf(self: RowStore, stopIsDue: StopIsDue = () => Promis
         const asked = over.length === 0 ? row : { ...row, text: withData(row.text, "surface-over", { acts: over, say: OVER }) };
         const areOver = async (causes: readonly CauseId[]) => (await self.tx((tx) => openOf(tx, session, causes), ctx)).length === 0;
         underWay.add(session);
-        const passed = await unlessDying(runtime.value, session, (own, wakes) => passOn(runtime.value, asked, isBehind ? areOver : undefined, stopIsDue, wakes, own), () => self.tx((tx) => isCalledBack(tx, row), ctx), ctx)
+        const passed = await unlessDying(runtime.value, session, (own, wakes) => passOn(runtime.value, asked, isBehind ? areOver : undefined, stopIsDue, (start) => handOver(row, start, own), wakes, own), () => self.tx((tx) => calledBack(tx, row), ctx), ctx)
           .finally(() => { underWay.delete(session); });
         if (passed === "called back") continue;
         if (passed.dropped === undefined) await firstWords(row, ctx);
@@ -355,16 +406,7 @@ export function dispatchesOf(self: RowStore, stopIsDue: StopIsDue = () => Promis
       tx.start(sending, { session }, { key: session });
       return row;
     },
-    /** Exo began the turn that answers these acts. Again, it changes nothing. Gives the block the first new one with one is about. */
-    began: async (tx: Tx, session: SessionId, causes: readonly CauseId[]): Promise<string | undefined> => {
-      const acts = await openOf(tx, session, causes);
-      const before = await listed(tx, session);
-      // Exo looks at the whole surface again: whoever's changes it did not get to before are in this look.
-      const look = Math.max(0, ...acts.filter(({ kind }) => kind === "edit").map(({ place }) => place));
-      for (const row of before) if (isCleared(row) && row.kind === "edit" && row.place < look) unlist(tx, row);
-      for (const { cause } of acts) tx.update(rows, { session, cause }, { begun: true, listed: true });
-      return acts.find(({ begun, ref }) => !begun && ref !== null)?.ref ?? undefined;
-    },
+    began,
     /** Has Exo go on with what it was at when nobody watched its session, as after it was archived and taken back. */
     goOn: async (tx: Tx, session: SessionId): Promise<void> => {
       if ((await accepted(tx, session)).length > 0) tx.start(watching, { session }, { key: session });
@@ -375,7 +417,7 @@ export function dispatchesOf(self: RowStore, stopIsDue: StopIsDue = () => Promis
      */
     stopAll: async (session: SessionId, ctx: Context): Promise<void> => {
       await self.tx(async (tx) => {
-        const open = (await listed(tx, session)).filter(({ endedAt }) => endedAt === undefined);
+        const open = (await listed(tx, session)).filter((act) => !isOver(act));
         // Also one whose turn is over already and that is still on its way: it would be waited for below.
         const waiting = query(Dispatches).where((row) => and(eq(row.session, session), eq(row.waiting, true)));
         const back: CauseId[] = [];
@@ -385,11 +427,37 @@ export function dispatchesOf(self: RowStore, stopIsDue: StopIsDue = () => Promis
       }, ctx);
       while (underWay.has(session)) await sleep(SETTLES, ctx);
     },
+    looksNotBegun,
+    /** Those to be called back, on the session's worker (looks-back.ts); null while one is on its way there. */
+    toCallBack: async (tx: Tx, session: SessionId): Promise<CauseId[] | null> => {
+      const looks = await looksToCallBack(tx, session);
+      return looks.length > 0 && handing.has(session) ? null : looks.map(({ cause }) => cause);
+    },
+    /** Exo is resumed: those it has not begun are over, and no look that is kept from now on is taken for one of them. */
+    giveUp: async (tx: Tx, session: SessionId): Promise<void> => {
+      const endedAt = epochNow();
+      // Whether Pi Roam has one that waits is not known here, so it counts as accepted until the worker says.
+      for (const { cause, acceptedAt = endedAt } of await looksNotBegun(tx, session)) tx.update(rows, { session, cause }, { end: "stopped", endedAt, waiting: false, acceptedAt });
+    },
+    /** What became of looks that were to be called back. Those that are `back` leave the report, as if never made. Gives what `began` does. */
+    looksFound: async (tx: Tx, session: SessionId, { back, begun, over }: Readonly<Record<"back" | "begun" | "over", readonly CauseId[]>>): Promise<string | undefined> => {
+      const looks = await looksToCallBack(tx, session);
+      const of = (causes: readonly CauseId[]) => looks.filter(({ cause }) => causes.includes(cause));
+      const gone = { end: "stopped", waiting: false, acceptedAt: undefined, listed: false } as const;
+      for (const { cause, endedAt = epochNow() } of [...of(back), ...of(over).filter(isGivenUp)]) tx.update(rows, { session, cause }, { ...gone, endedAt });
+      // How the turn of one that is not given up ended is told as ever.
+      return began(tx, session, [...of(begun), ...of(over).filter((look) => !isGivenUp(look))].map(({ cause }) => cause));
+    },
+    /** Has the worker call back what is to be, and waits `LONGEST_ASKED` for it at most. Should the worker die over it, its next start does it first. */
+    callBack: async (session: SessionId, ctx: Context): Promise<void> => {
+      await Promise.race([callBack(runtime.value, session, BACKGROUND_CONTEXT).catch(() => undefined), sleep(LONGEST_ASKED, ctx)]);
+    },
     /** Those of a turn's acts that are not over, in the order Exo got them. */
     openOf,
     /** Refuses what Exo does for an act that is over, in the save that would keep it: a turn whose worker died at every start may be taken up again after its act was told as failed and tried again. */
     stillOn: async (tx: Tx, session: SessionId, cause: CauseId): Promise<void> => {
-      if ((await tx.get(rows, { session, cause }))?.endedAt !== undefined) throw invalid("args", "Nothing was changed: this turn is over. End it now, without any words.");
+      const row = await tx.get(rows, { session, cause });
+      if (row && isOver(row)) throw invalid("args", "Nothing was changed: this turn is over. End it now, without any words.");
     },
     /** Exo changed the surface for this act, in the transaction that keeps the change. */
     drew: (tx: Tx, session: SessionId, cause: CauseId): void => {
@@ -411,6 +479,8 @@ export function dispatchesOf(self: RowStore, stopIsDue: StopIsDue = () => Promis
         const answer = await answerTo(act);
         ends.set(act.cause, answer === "words" ? "undelivered" : answer === "reply" && !(act.changed && how === "ended") ? "answered" : restOf(act));
       }
+      // Exo was at this one, though its begin was never told.
+      for (const { cause } of acts.filter(isGivenUp)) tx.update(rows, { session, cause }, { begun: true });
       await end(tx, session, acts, (act) => ends.get(act.cause) ?? restOf(act));
     },
     live: {
@@ -465,15 +535,16 @@ const FOR_GOOD: ReadonlySet<string> = new Set(["invalid", "forbidden", "too_larg
 /** How often an input may break the session's own code before the acts behind it go on without it. */
 const BREAKS = 5;
 
-/** Has Pi Roam accept the row, however often a reply is lost or the session cannot be reached, or says why it never will. `areOver`: given behind a turn that broke. */
+/** Has Pi Roam accept the row, however often a reply is lost or the session cannot be reached, or says why it never will. `areOver`: given behind a turn that broke. `handOver`: hands a look over, unless Exo is paused. */
 async function passOn(
   runtime: Pick<ServerRuntime, "host">,
   row: Dispatch,
   areOver: ((causes: readonly CauseId[]) => Promise<boolean>) | undefined,
   stopIsDue: StopIsDue,
+  handOver: (start: () => Promise<void>) => Promise<boolean>,
   wakes: () => void,
   ctx: Context,
-): Promise<Pick<Dispatch, "acceptedAt" | "dropped">> {
+): Promise<Pick<Dispatch, "acceptedAt" | "dropped"> | "called back"> {
   let breaks = 0;
   for (let wait = 1_000; ; wait = Math.min(wait * 2, LONGEST_WAIT)) {
     try {
@@ -488,8 +559,13 @@ async function passOn(
       }
       if (areOver) await stopLeft(runtime, row.session, areOver, ctx);
       // Wakes the session's worker as the stop does, so it stays behind `wakes`, which counts its deaths.
-      if (row.repeats !== undefined) await takeBack(runtime, row.session, { cause: row.cause, acts: [...row.repeats] }, ctx);
-      await start(runtime, row, ctx);
+      // A look has it up first, with nothing to take out: handed to a worker that is starting, it could not be called back for seconds.
+      if (row.repeats !== undefined || row.kind === "edit") await takeBack(runtime, row.session, { cause: row.cause, acts: [...(row.repeats ?? [])] }, ctx);
+      if (row.kind !== "edit") await start(runtime, row, ctx);
+      else if (!(await handOver(() => start(runtime, row, ctx)))) {
+        await callBack(runtime, row.session, ctx);
+        return "called back";
+      }
       return { acceptedAt: epochNow() };
     } catch (error) {
       if (ctx.abortSignal?.aborted) throw error; // The server stops, and the run goes on when it is back; or `unlessDying` gave up.
@@ -533,6 +609,11 @@ async function takeBack({ host }: Pick<ServerRuntime, "host">, session: SessionI
   await host.root(async (root) => { await (await root.get(ExoConversation, { session })).askedAgain(again, root); }, context);
 }
 
+/** Has the session's worker call back the looks that are to be (looks-back.ts). */
+async function callBack({ host }: Pick<ServerRuntime, "host">, session: SessionId, context: Context): Promise<void> {
+  await host.root(async (root) => { await (await root.get(ExoConversation, { session })).looksBack({}, root); }, context);
+}
+
 /** What Exo is told of the acts in its turn that were told as failed before it got them. */
 const OVER = "These acts are over: the person was told that they failed. Do nothing for them, even where they stand in this turn. Answer only the others.";
 
@@ -574,6 +655,8 @@ const SETTLES = 20;
 const LONGEST_GONE = 90_000;
 /** How long an act waits for what is of before a Delete to be stopped. */
 const LONGEST_HELD = 90_000;
+/** How long Pause and Resume wait for the looks of before to be called back. */
+const LONGEST_ASKED = 1_000;
 
 /**
  * Counts the deaths of the session's worker until `ctx` ends, by a hold: Pi Roam starts a held worker again, and each death
@@ -611,20 +694,27 @@ function deathsOf({ host, runner }: Pick<ServerRuntime, "host" | "runner">, sess
   return { count: () => deaths, isGone: () => goneSince !== undefined && performance.now() - goneSince > LONGEST_GONE };
 }
 
-/** Passes an act on, until it `isCalledBack`, and gives up at the fourth death of the session's worker since it `wakes` it, or once that is gone for too long, as in one turn that is let go: held, it would be started again for ever. */
+/** Whether an act on its way was called back: `landing` is one that may still get to Pi Roam, which is waited for. */
+type CalledBack = "no" | "landing" | "yes";
+
+/** Passes an act on, until it is `calledBack`, and gives up at the fourth death of the session's worker since it `wakes` it, or once that is gone for too long, as in one turn that is let go: held, it would be started again for ever. */
 async function unlessDying(
   runtime: Pick<ServerRuntime, "host" | "runner">,
   session: SessionId,
   pass: (ctx: Context, wakes: () => void) => ReturnType<typeof passOn>,
-  isCalledBack: () => Promise<boolean>,
+  calledBack: () => Promise<CalledBack>,
   ctx: Context,
 ): Promise<Awaited<ReturnType<typeof passOn>> | "called back"> {
   const { context, cancel } = withCancel(ctx);
   let deaths: ReturnType<typeof deathsOf> | undefined;
   const dying = async (): ReturnType<typeof unlessDying> => {
+    let known = 0;
     while (!deaths?.isGone() && (deaths?.count() ?? 0) <= STARTS) {
       await sleep(LOOK_EVERY, context);
-      if (await isCalledBack()) return "called back";
+      const isBack = await calledBack();
+      if (isBack === "no") known = deaths?.count() ?? 0;
+      // The worker it was sent to is dead: that one has it or never will, and no other is to get it.
+      else if (isBack === "yes" || (deaths?.count() ?? 0) > known) return "called back";
     }
     return { dropped: "notStarted" };
   };
@@ -645,6 +735,8 @@ interface Acts {
   next(): Promise<CauseId | undefined>;
   /** Every accepted act without an end failed: nothing goes on with them. */
   letGo(): Promise<void>;
+  /** Whether a look is to be called back. */
+  isToCallBack(): Promise<boolean>;
 }
 
 /**
@@ -683,6 +775,7 @@ function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: Session
     };
     const ask = async () => {
       const looked = epochNow();
+      if (await acts.isToCallBack()) await callBack(runtime, session, root);
       control ??= await hold();
       if (died === STARTS) {
         await control.stop({}, root); // Answered once nothing is under way.

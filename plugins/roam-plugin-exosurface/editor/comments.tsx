@@ -74,7 +74,7 @@ export function Comments(props: CommentsProps): ReactNode {
               {isWhole(view.thread) ? (
                 <OpenThread view={view} person={person} agent={agent} onReply={onReply} onResolve={onResolve} onReopen={onReopen} onAgain={onAgain} />
               ) : view.thread.resolved ? (
-                <ResolvedLine thread={view.thread} onOpen={onOpen} />
+                <ResolvedLine thread={view.thread} person={person} agent={agent} onOpen={onOpen} />
               ) : (
                 <FoldedThread view={view} person={person} agent={agent} onOpen={onOpen} onReply={onReply} onResolve={onResolve} />
               )}
@@ -135,7 +135,7 @@ function OpenThread({
         message === newest && !thread.resolved && refused,
       ])}
       <div className="side">
-        {thread.resolved && <span className="dim">Resolved</span>}
+        {thread.resolved && <span className="dim">{resolvedWords(thread, person, agent)}</span>}
         <button
           type="button"
           className="answer"
@@ -175,24 +175,27 @@ function OpenThread({
 
 function ResolvedLine({
   thread,
+  person,
+  agent,
   onOpen,
 }: {
   readonly thread: Thread;
   readonly onOpen: (thread: ThreadId) => void;
-}): ReactNode {
+} & Reader): ReactNode {
+  const resolved = resolvedWords(thread, person, agent);
   const first = short(thread.messages[0].text);
   const replies = thread.messages.length - 1;
   return (
     <button
       type="button"
       className="fold res"
-      aria-label={`Resolved: ${first}`}
+      aria-label={`${resolved}: ${first}`}
       title={replies > 0 ? counted(replies) : ""}
       onClick={() => {
         onOpen(thread.id);
       }}
     >
-      <b>Resolved</b>
+      <b>{resolved}</b>
       {` · ${first}`}
     </button>
   );
@@ -311,13 +314,20 @@ export function Bubble({
   );
 }
 
-function isMine(message: Message, person: PersonId | null): boolean {
+function isMine(message: Pick<Message, "author">, person: PersonId | null): boolean {
   return person === null ? message.author.kind === "person" : isBy(message, person);
 }
 
 function nameOf(message: Message, person: PersonId | null, agent: string): string {
   if (message.author.kind === "exo") return agent;
   return isMine(message, person) ? "You" : message.author.name || "Someone";
+}
+
+/** Who resolved it, where that is known: never a guess. */
+function resolvedWords({ resolvedBy: by }: Thread, person: PersonId | null, agent: string): string {
+  if (by === undefined) return "Resolved";
+  if (by.kind === "exo") return `Resolved by ${agent}`;
+  return `Resolved by ${isMine({ author: by }, person) ? "you" : by.name || "someone"}`;
 }
 
 function counted(replies: number): string {

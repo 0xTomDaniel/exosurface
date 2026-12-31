@@ -194,7 +194,7 @@ async function leaveDevice(own: Own): Promise<string> {
     await keeps("that a thread is resolved", waits("resolve"));
     await hers.clickLine("dinner");
     await hers.commentHere();
-    await hers.click("Resolved: Which place?");
+    await hers.click("Resolved by you: Which place?");
     await hers.click("Reopen this thread");
     await keeps("that a thread is opened again", waits("reopen"));
     await hers.clickLine("lunch");
