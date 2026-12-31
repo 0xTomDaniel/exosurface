@@ -451,26 +451,25 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       if (kept !== null) tx.put(earlier, { ...place, ...kept });
       tx.put(texts, { ...place, words, ...change });
     };
-    /** The words of every text of the surface as this save finds them, those of a removed block too. `typed` gets those that were typed last, not set by an operation. */
-    const savedWords = async (tx: ServerTx, session: SessionId, typed: (Rewording & Pick<TextPlace, "ref" | "slot"> & { readonly words: string })[] = []) => {
+    /** The words of every text of the surface as this save finds them, those of a removed block too. `typed` gets those someone is typing in just now, and the one that was typed in last. */
+    const savedWords = async (tx: ServerTx, session: SessionId, typed?: { readonly now: number; readonly typing: MidTyping[]; last?: Rewording & { readonly ref: string } }) => {
       const words = new Map<string, string>();
       for await (const row of tx.rows(texts, query(StoredTexts).where((text) => eq(text.session, session)))) {
         words.set(nameOf(row), row.words);
-        if (row.typed) typed.push(row);
+        if (typed === undefined || !row.typed) continue;
+        if (isMidTyping(row, typed.now)) typed.typing.push({ ref: row.ref, slot: row.slot, sum: sumOf(row.words) });
+        if (typed.last === undefined || row.revision > typed.last.revision) typed.last = row;
       }
       return wordsIn(session, (place) => words.get(nameOf(place)) ?? "");
     };
     const shownIn = async (tx: ServerTx, session: SessionId) => {
       const { revision, order, blocks: all } = await surfaceIn(tx, session);
-      const typed: NonNullable<Parameters<typeof savedWords>[2]> = [];
+      const typed: NonNullable<Parameters<typeof savedWords>[2]> = { now: Date.now(), typing: [] };
       const words = await savedWords(tx, session, typed);
-      const now = Date.now();
-      const typing = typed.filter((row) => isMidTyping(row, now)).map((row): MidTyping => ({ ref: row.ref, slot: row.slot, sum: sumOf(row.words) }));
       const shown = (block: Block): Shown => ({ ...block, words: Object.fromEntries(block.slots.map((slot) => [slot, words(block.ref, slot)])) });
-      return { revision, blocks: order.flatMap((ref) => all.get(ref) ?? []).map(shown), typing, ...lastTyped(typed, all, now) };
+      return { revision, blocks: order.flatMap((ref) => all.get(ref) ?? []).map(shown), typing: typed.typing, ...lastTyped(typed, all) };
     };
-    const lastTyped = (typed: readonly (Rewording & { readonly ref: string })[], all: Surface["blocks"], now: number): { readonly typed?: LastTyped } => {
-      const last = typed.reduce<(typeof typed)[number] | undefined>((newest, row) => (newest !== undefined && newest.revision > row.revision ? newest : row), undefined);
+    const lastTyped = ({ last, now }: NonNullable<Parameters<typeof savedWords>[2]>, all: Surface["blocks"]): { readonly typed?: LastTyped } => {
       const block = last && all.get(last.ref);
       if (last === undefined || block === undefined) return {};
       // All since the newest change by someone else is by one, and that one's own; what came before those two nobody says.

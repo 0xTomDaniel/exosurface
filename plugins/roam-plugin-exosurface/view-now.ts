@@ -23,7 +23,9 @@ const RECENT_MS = 5 * 60_000;
 /** Who types where, or typed there last; undefined when that is long ago, or not known. */
 function typedLine({ typed }: Viewed): string | undefined {
   if (typed === undefined || typed.ago >= RECENT_MS) return undefined;
-  const { ref, by = "The person", ago, isNow } = typed, seconds = Math.max(0, Math.floor(ago / 1_000));
+  const { ref, ago, isNow } = typed, seconds = Math.max(0, Math.floor(ago / 1_000));
+  // A person gives their name as they like: here it stays within its line.
+  const name = (typed.by ?? "").replace(/\s+/g, " ").trim(), by = name === "" ? "The person" : name;
   if (isNow) return `${by} is typing now, in ${ref}.`;
   return `${by} last typed ${seconds < 60 ? `${String(seconds)} s` : `${String(Math.floor(seconds / 60))} min`} ago, in ${ref}.`;
 }
