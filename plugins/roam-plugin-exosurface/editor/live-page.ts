@@ -684,13 +684,15 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       if (revision !== null) done.saved(revision);
       else done.refused();
       for (const [ref, one] of lines) {
-        if (one === undefined || early.get(ref) !== one) continue;
-        if (revision === null) {
+        if (one === undefined) continue;
+        const isHere = early.get(ref) === one;
+        if (revision === null && isHere) {
           early.delete(ref);
           part(keyOf(ref, ""));
         } else {
-          one.saved = revision;
-          if (!one.opens) again.set(ref, (again.get(ref) ?? 0) + 1);
+          // Not here: a later act has the line, and may give it back (`takeWords`).
+          one.saved = revision ?? 0;
+          if (!one.opens && isHere) again.set(ref, (again.get(ref) ?? 0) + 1);
           one.opens = true;
         }
       }
@@ -955,27 +957,28 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     const line = early.get(ref)?.line;
     return line?.typed ? line : undefined;
   };
-  /** Takes those letters out as typing, so that an undo of what is done to the line next has them again; nothing: it has none. */
+  /** Takes those letters out as typing, so that an undo of what is done to the line next has them again; nothing: it has none. `back` brings them in again. */
   const untype = (ref: Ref) => {
     const line = typedLine(ref);
     if (!line) return undefined;
     const [now, { base }] = [line.now(), line];
     const change = editOf(now, base);
-    undoing.typed({ ref, slot: "" }, change.from, change.to, change.words, () => { line.untype(); });
-    return { now, base, change };
+    let back = (): void => undefined;
+    undoing.typed({ ref, slot: "" }, change.from, change.to, change.words, () => { back = line.untype(); });
+    return { now, base, change, back };
   };
   /**
    * The join without the letters that no text has yet: those are taken out as typing before it, and what stays of them, `put`, is to be typed
    * at letter `at` after it. In this order all of it can be undone: the document takes no join back that was typed in since.
    */
-  const joinUntyped = (join: Extract<Edit, { do: "join" }>, at: number) => {
+  const joinUntyped = (join: Extract<Edit, { do: "join" }>, at: number, untyped: ReadonlyMap<Ref, ReturnType<typeof untype>>) => {
     const without = { into: "", ref: "", ...join.without };
     let [put, from] = ["", at];
     for (const side of ["into", "ref"] as const) {
       const ref = join[side];
-      const untyped = untype(ref);
-      if (!untyped) continue;
-      const { now, base, change } = untyped;
+      const typed = untyped.get(ref);
+      if (!typed) continue;
+      const { now, base, change } = typed;
       if (side === "into") {
         from = Math.min(change.from, at);
         without.into = base.slice(from);
@@ -990,6 +993,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     const edit: Edit = { do: "join", ref: join.ref, into: join.into, ...(join.between && { between: join.between }), ...(without.into + without.ref !== "" && { without }) };
     return { edit, put, from };
   };
+  /** What the page had of a line before a refused act of `takeWords` put this in its place. */
+  const insteadOf = new WeakMap<Early, { readonly one: Early | undefined; readonly until: string | undefined }>();
   /** Takes out the words selected over several lines, as one act; false: nothing goes. */
   const takeWords = (how: "delete" | "type"): boolean => {
     if (!mayType) return false;
@@ -1000,33 +1005,63 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     if (done === null || done === "kept") return false;
     const { caret } = done;
     several.end();
-    const isDone = byPerson(withHeld(refsOf(done.edits)), () => {
-      const gone = withHeld(done.edits.flatMap((edit) => (edit.do === "remove" ? [edit.ref] : edit.do === "join" ? edit.between ?? [] : [])));
-      const isTyped = [...refsOf(done.edits), ...gone].some((ref) => typedLine(ref));
+    const all = withHeld(refsOf(done.edits));
+    // No act can name the words of a line that no text has: where it stays a line, they go as typing.
+    const typedHere = new Set(done.edits.flatMap((edit) => (edit.do === "text" && (edit.slot ?? "") === "" && typedLine(edit.ref) ? [edit.ref] : [])));
+    const refs = all.filter((ref) => !typedHere.has(ref));
+    const were = new Map(refs.map((ref) => [ref, { one: early.get(ref), until: waitsFor.get(ref) }]));
+    const isDone = byPerson(all, () => {
+      const untyped = new Map<Ref, ReturnType<typeof untype>>();
       let after: ReturnType<typeof joinUntyped> | undefined;
-      const isSent = undoing.together(() => {
-        for (const ref of gone) untype(ref);
+      const { result: sent, refused } = undoing.trying(refs, () => {
+        for (const ref of refs) untyped.set(ref, untype(ref));
         const edits = done.edits.flatMap((edit): Edit[] => {
-          if (edit.do === "join") return [(after = joinUntyped(edit, caret.at)).edit];
-          const line = edit.do === "text" && (edit.slot ?? "") === "" ? typedLine(edit.ref) : undefined;
-          if (edit.do !== "text" || !line) return [edit];
+          if (edit.do === "join") return [(after = joinUntyped(edit, caret.at, untyped)).edit];
+          if (edit.do !== "text" || !typedHere.has(edit.ref)) return [edit];
+          const line = typedLine(edit.ref);
+          if (!line) return [];
           const { from, to } = editOf(line.now(), line.now().replace(edit.old, () => edit.new));
           undoing.typed({ ref: edit.ref, slot: "" }, from, to, "", () => { line.edit(from, to, ""); });
           redraw(edit.ref, "");
           return [];
         });
-        return edits.length === 0 || did(edits) !== undefined;
+        return edits.length === 0 ? "typed" : did(edits);
       });
-      if (!isSent) {
-        // What was taken out as typing comes back.
-        if (isTyped) undoing.undo();
+      const its = new Map(refs.map((ref) => [ref, early.get(ref)]));
+      /** Nothing goes: each line is as it was, with the letters that no text has yet. */
+      const giveBack = () => {
+        const back = new Set<Ref>();
+        for (const [ref, was] of were) {
+          untyped.get(ref)?.back();
+          const [one, now] = [its.get(ref), early.get(ref)];
+          if (one && one !== was.one) insteadOf.set(one, was);
+          // A later act has the line: is that refused too, it gives back what is given here.
+          if (now !== undefined && now !== one) continue;
+          back.add(ref);
+          let { one: line, until } = was;
+          for (let next = line && insteadOf.get(line); next; next = line && insteadOf.get(line)) ({ one: line, until } = next);
+          if (!line) continue;
+          early.set(ref, line);
+          if (until === undefined) waitsFor.delete(ref);
+          else waitsFor.set(ref, until);
+          line.line.tell();
+          // Its text may have opened meanwhile.
+          if (line.opens) again.set(ref, (again.get(ref) ?? 0) + 1);
+        }
+        byPerson([...typedHere], () => { refused(back); }, { typing: true });
+        for (const ref of typedHere) redraw(ref, "");
+        show();
+      };
+      if (sent === undefined) {
+        giveBack();
         return false;
       }
+      if (sent !== "typed") void sent.saved.then((revision) => { if (revision === null && !closed()) giveBack(); });
       show();
       if (after && after.put !== "") {
         const { put, from } = after;
         undoing.goesOnIn(caret);
-        undoing.typed(caret, from, from, put, () => { early.get(caret.ref)?.line.edit(from, from, put); });
+        undoing.typed(caret, from, from, put, () => { early.get(caret.ref)?.line.edit(from, from, put, true); });
         redraw(caret.ref, "");
       }
       return true;

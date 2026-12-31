@@ -17,7 +17,7 @@ import { oneServer, skip } from "./one-server.ts";
 import { clientOf, exoOf, personAt } from "./support.ts";
 import { makeSession, placeAndSession, RoamWindow, setStartApp, startRoam } from "./support/roam-window.ts";
 import { undoingOn } from "./undoing-hands.ts";
-import { hold } from "./writing-live.ts";
+import { hold, offeredBy } from "./writing-live.ts";
 
 const line = (ref: string, words: string, parent: string | null = null) => insert(ref, plain, { "": words }, parent);
 const WORDS = ["Pack the bags", "Book the train", "Lock the door", "Leave the keys", "Go home now"];
@@ -224,7 +224,7 @@ async function openTwo(t: TestContext, blocks: readonly Insert[]) {
     ...on, bob,
     both: async (lines: readonly string[]) => {
       for (const { browser } of [on.ann, bob]) await keepingOn(browser).shows(lines);
-      await on.ann.saved((now) => { assert.deepEqual([...now.values()].flatMap(({ words }) => (words[""] === undefined || words[""] === "" ? [] : [words[""]])).filter((one) => lines.includes(one)), lines.filter((one) => one !== "")); });
+      await on.ann.saved((now) => { assert.deepEqual([...now.values()].flatMap(({ words }) => Object.values(words)), lines); });
     },
     states: () => bob.browser.evaluate<readonly string[]>("window.states"),
     cutWords: () => on.ann.browser.evaluate<string | null>("window.cut ?? null"),
@@ -441,6 +441,117 @@ void it("block-range-join: from a line whose letters are not saved yet to a late
   await both(["Pack the bags", "Book  the keys", "Buy milk", "Go home now"]);
   await undo();
   await both(["Pack the bags", "Book the train", "Buy salt", "Buy bread", "Lock the door", "Leave the keys", "Buy milk", "Go home now"]);
+  noErrors();
+});
+
+for (const [where, after, from, to, bobs, letter] of [
+  ["first", "b", null, MID_D, "d", undefined], ["last", "d", MID_B, null, "b", "x"], ["between", "b", MID_B, MID_D, "d", undefined],
+] as const) void it(`block-range-join: another person types in an end meanwhile and the act is refused: every line stays, also the ${where} with letters not saved yet, and Undo and Redo do what they did before`, { skip }, async (t) => {
+  const { ann, bob, mouse, both, undo, redo, noErrors } = await openTwo(t, FIVE);
+  await ann.putCaret("e");
+  await ann.typeEach("!");
+  await ann.saved((now) => { assert.equal(now.get("e")?.words[""], "Go home now!"); });
+  await ann.putCaret(after);
+  const { release } = await hold(ann);
+  await ann.press("Enter");
+  await ann.typeEach("Buy bread");
+  const made: Letter = [await ann.browser.evaluate<string>(`document.activeElement.closest(".b").dataset.id`), 4];
+  // Something to redo.
+  await undo();
+  await redo();
+  await undo();
+  await ann.wait(`!document.querySelector(".sheet").textContent.includes("Buy")`);
+  await redo();
+  await ann.wait(`document.querySelector(".sheet").textContent.includes("Buy bread")`);
+  await mouse.selects([from ?? made, to ?? made]);
+  if (letter) await mouse.letter(letter);
+  else await ann.press("Delete");
+  await bob.putCaret(bobs, bobs === "d" ? 3 : 7);
+  await bob.typeEach("s");
+  const all = WORDS.map((words, n) => (n === 4 ? `${words}!` : REFS[n] !== bobs ? words : bobs === "d" ? "Leasve the keys" : "Book thse train"));
+  await ann.saved((now) => { assert.equal(now.get(bobs)?.words[""], all[REFS.indexOf(bobs)]); });
+  await release();
+  const withMade = (words: string) => all.toSpliced(REFS.indexOf(after) + 1, 0, words);
+  await both(withMade("Buy bread"));
+  await ann.shows("Nothing was changed.");
+  assert.deepEqual(await offeredBy(ann), letter ? [letter] : []);
+  await undo();
+  await both(withMade(""));
+  await redo();
+  await both(withMade("Buy bread"));
+  noErrors();
+});
+
+void it("block-range-join: a second act on what the refused one left, and an Undo pressed before the answer: every line comes back once, with its letters", { skip }, async (t) => {
+  const { ann, bob, mouse, both, undo, noErrors } = await openTwo(t, FIVE);
+  await ann.putCaret("b");
+  const { release } = await hold(ann);
+  await ann.press("Enter");
+  await ann.typeEach("Buy bread");
+  const made = await ann.browser.evaluate<string>(`document.activeElement.closest(".b").dataset.id`);
+  await mouse.selects([[made, 4], MID_D]);
+  await ann.press("Delete");
+  await mouse.selects([[made, 2], ["e", 3]]);
+  await ann.press("Delete");
+  await keepingOn(ann.browser).shows(["Pack the bags", "Book the train", "Buhome now"]);
+  await bob.putCaret("d", 3);
+  await bob.typeEach("s");
+  await ann.saved((now) => { assert.equal(now.get("d")?.words[""], "Leasve the keys"); });
+  await release();
+  const all = ["Pack the bags", "Book the train", "Buy bread", "Lock the door", "Leasve the keys", "Go home now"];
+  await both(all);
+  assert.deepEqual(await offeredBy(ann), []);
+  await ann.putCaret("a");
+  const again = await hold(ann);
+  await ann.press("Enter");
+  await ann.typeEach("Buy milk");
+  const milk = await ann.browser.evaluate<string>(`document.activeElement.closest(".b").dataset.id`);
+  await mouse.selects([[milk, 4], MID_D]);
+  await ann.press("Delete");
+  await undo();
+  await bob.typeEach("s");
+  await ann.saved((now) => { assert.equal(now.get("d")?.words[""], "Leassve the keys"); });
+  await again.release();
+  const now = all.toSpliced(1, 0, "Buy milk").with(5, "Leassve the keys");
+  await both(now);
+  await undo();
+  await both(now.with(1, ""));
+  noErrors();
+});
+
+void it("block-range-join: refused where the ends stay two lines, the first with letters not saved yet: it has them again and what was typed since, and a Redo from before the key is still there", { skip }, async (t) => {
+  const { ann, bob, mouse, both, undo, redo, noErrors } = await openTwo(t, FIVE.map((one) => (one.block.ref === "d" ? insert("d", { type: "input", text: true, value: { holds: "check", value: true } }, { "": "Leave the keys" }) : one)));
+  await ann.putCaret("b");
+  const { release } = await hold(ann);
+  await ann.press("Enter");
+  await ann.typeEach("Buy bread");
+  const made = await ann.browser.evaluate<string>(`document.activeElement.closest(".b").dataset.id`);
+  await mouse.selects([[made, 4], MID_D]);
+  await ann.press("Delete");
+  await ann.typeEach("x");
+  await bob.putCaret("c", 4);
+  await bob.typeEach("s");
+  await ann.saved((now) => { assert.equal(now.get("c")?.words[""], "Locks the door"); });
+  await release();
+  const withMade = (words: string) => ["Pack the bags", "Book the train", words, "Locks the door", "Leave the keys", "Go home now"];
+  await both(withMade("Buy breadx"));
+  assert.deepEqual(await offeredBy(ann), []);
+  await undo();
+  await both(withMade("Buy bread"));
+  await undo();
+  await both(withMade(""));
+  // A key that is refused leaves the Redo.
+  await mouse.selects([MID_B, MID_D]);
+  const again = await hold(ann);
+  await ann.press("Delete");
+  await bob.typeEach("s");
+  await ann.saved((now) => { assert.equal(now.get("c")?.words[""], "Lockss the door"); });
+  await again.release();
+  const now = withMade("").with(3, "Lockss the door");
+  await both(now);
+  await ann.shows("Nothing was changed.");
+  await redo();
+  await both(now.with(2, "Buy bread"));
   noErrors();
 });
 
