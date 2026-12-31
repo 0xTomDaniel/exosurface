@@ -71,7 +71,7 @@ const nothing = way(z.unknown(), () => undefined);
 
 /** Answers what comes on this socket, each call as soon as it is done. */
 function answer(socket: Socket, ways: Ways): void {
-  const Call = z.object({ id: z.number(), method: z.string(), params: z.unknown() });
+  const Call = z.strictObject({ id: z.number(), method: z.string(), params: z.unknown() });
   const doOne = async ({ id, method, params }: z.output<typeof Call>) => {
     try {
       const does = ways[method];
@@ -165,6 +165,7 @@ function pageWays(page: Page, tell: (method: string, params: object) => void): W
     "Page.captureScreenshot": way(z.strictObject({ format: z.literal("png") }), async () => ({ data: (await page.screenshot({ type: "png", caret: "initial" })).toString("base64") })),
     "Input.insertText": way(z.strictObject({ text: z.string() }), inTurn(({ text }) => page.keyboard.insertText(text))),
     "Input.dispatchKeyEvent": way(Key, inTurn(async ({ type, key, modifiers }) => {
+      if (key === "Process") throw new Refused("its driver has no input method");
       await hold(modifiers);
       await page.keyboard[type === "keyUp" ? "up" : "down"](key);
       if (type === "keyUp") await hold(0);
