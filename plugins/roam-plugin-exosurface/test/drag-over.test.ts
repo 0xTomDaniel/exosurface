@@ -100,7 +100,23 @@ void it("acceptance-drag-blocks: from between two blocks, from below the last on
   noErrors();
 });
 
-void it("acceptance-drag-blocks: a drag that begins on a handle, a button, a link, a field, a comment, a drawing or words, and a finger's, selects no blocks by this", { skip }, async (t) => {
+void it("acceptance-drag-blocks: a press beside a line that is no drag does what it did: one puts the cursor there, a second one selects the word, and one with Shift selects from the cursor on", { skip }, async (t) => {
+  const { ann, hers, mouse, noErrors } = await open(t, FIVE);
+  const at = await mouse.beside("b");
+  const press = async (clickCount: number, modifiers = 0) => { for (const type of ["mousePressed", "mouseReleased"]) await ann.browser.call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount, modifiers }); };
+  const words = () => ann.browser.evaluate<string>("String(getSelection())");
+  await press(1);
+  assert.equal(await ann.caret(), "b: |Book the train");
+  await press(2);
+  assert.equal(await words(), "Book");
+  await ann.putCaret("b", 8);
+  await press(1, 8);
+  assert.equal(await words(), "Book the");
+  await hers.chosen([]);
+  noErrors();
+});
+
+void it("acceptance-drag-blocks: a drag that begins on a handle, a button, a link, a field, a comment, a drawing or words selects no blocks by this", { skip }, async (t) => {
   const { ann, hers, hand, mouse, noErrors } = await open(t, [
     line("a", "Pack bags"), line("b", "See [the train](https://example.com/train) now"), line("c", "Lock the door"),
     insert("tick", { type: "input", text: true, value: { holds: "check", value: false } }, { "": "Tick" }),
@@ -155,6 +171,15 @@ void it("acceptance-drag-blocks: a drag that begins on a handle, a button, a lin
   assert.equal(await ann.browser.evaluate(`${REACH} === null && document.querySelector(".chosen") === null`), true, "a handle");
   await ann.press("Escape");
   await hand.letGo();
+  // Last: the browser drags a link itself, and the page hears no more of the mouse.
+  await mouse.presses(await hand.middle(`document.querySelector('.b[data-id="b"] a')`));
+  await mouse.goes(last);
+  assert.equal(await ann.browser.evaluate(`${REACH} === null && document.querySelector(".chosen") === null`), true, "a link");
+  noErrors();
+});
+
+void it("acceptance-drag-blocks: a finger's drag from beside a line selects no blocks by this, and the same drag with the mouse does", { skip }, async (t) => {
+  const { ann, hers, mouse, noErrors } = await open(t, FIVE);
   // Behind the lines: before them a handle is too near for a finger to miss.
   const beside = await mouse.beside("a", "right");
   const from = { ...beside, x: beside.x + 40 };
@@ -164,10 +189,6 @@ void it("acceptance-drag-blocks: a drag that begins on a handle, a button, a lin
   // The same drag with the mouse does.
   await mouse.selects(["a", "b"]);
   await hers.chosen(["a", "b"]);
-  // Last: the browser drags a link itself, and the page hears no more of the mouse.
-  await mouse.presses(await hand.middle(`document.querySelector('.b[data-id="b"] a')`));
-  await mouse.goes(last);
-  assert.equal(await ann.browser.evaluate(`${REACH} === null && document.querySelector(".chosen") === null`), true, "a link");
   noErrors();
 });
 
@@ -254,6 +275,12 @@ void it("acceptance-drag-blocks: a move of the pointer over 400 lines runs as mu
   for (const count of [20, 400]) {
     const { ann, hers, mouse, noErrors } = await open(t, Array.from({ length: count }, (_, n) => line(`l${String(n)}`, `Line ${String(n)}`)));
     const { browser } = ann;
+    // On before the page starts: only then does the browser count the turns of a loop too, and not calls alone.
+    const counts = () => browser.call("Profiler.startPreciseCoverage", { callCount: true, detailed: true });
+    await browser.call("Profiler.enable");
+    await counts();
+    await browser.reload();
+    await ann.upToDate();
     await mouse.over(["l2", "l3"]);
     await hers.chosen(["l2", "l3"]);
     // What the browser does for the page is counted by what is asked of it.
@@ -264,18 +291,19 @@ void it("acceptance-drag-blocks: a move of the pointer over 400 lines runs as mu
       // The page's own turns, one a frame, come as often as time goes by.
       window.requestAnimationFrame = () => 0;
     })()`);
-    await browser.call("Profiler.enable");
-    await browser.call("Profiler.startPreciseCoverage", { callCount: true, detailed: true });
     interface Run { readonly result: readonly { readonly url: string; readonly functions: readonly { readonly ranges: readonly { readonly count: number }[] }[] }[] }
     const runs: number[] = [];
     // The same places on the screen, one line further each time; the least of them has nothing else of the page's in it.
     for (let n = 4; n < 12; n++) {
       const to = await mouse.beside(`l${String(n)}`);
       await browser.evaluate("void (window.asked = 0)");
-      await browser.call("Profiler.takePreciseCoverage");
+      // The browser counts no call of a function that it made faster meanwhile. Beginning anew lets go of all it made so; within one
+      // move it does that only to React, whose share (its own file, apart from the plugins') says nothing of the lines and is left out.
+      await counts();
       await handleOn(browser).mouse("mouseMoved", to);
       const { result } = (await browser.call("Profiler.takePreciseCoverage")) as Run;
-      const own = result.filter(({ url }) => url !== "").flatMap(({ functions }) => functions.flatMap(({ ranges }) => ranges.map((range) => range.count)));
+      const own = result.filter(({ url }) => url.includes("/web/plugins.")).flatMap(({ functions }) => functions.flatMap(({ ranges }) => ranges.map((range) => range.count)));
+      assert.ok(own.length > 0, "the page's code is counted");
       runs.push(own.reduce((all, one) => all + one, 0) + (await browser.evaluate<number>("window.asked")));
       await hers.chosen(Array.from({ length: n - 1 }, (_, at) => `l${String(at + 2)}`));
     }
@@ -348,12 +376,22 @@ void it("block-range-drag: while it goes on, lines that someone else adds, remov
   await hers.chosen(["new", "c", "d"]);
   await mouse.goes(await mouse.beside("c"));
   await hers.chosen(["new", "c"]);
+  // They stand as a, new, c, d, e: the last one goes between the two, and then the pointer is at it.
+  assert.ok((await ann.exo.act({ do: "move", ref: "e", parent: null, before: "c" })).ok);
+  await hers.chosen(["new", "e"]);
+  await mouse.goes(await mouse.beside("c"));
+  await hers.chosen(["new", "e", "c"]);
+  // And out of it again: the pointer is where the line below stands now.
+  assert.ok((await ann.exo.act({ do: "move", ref: "e", parent: null, before: null })).ok);
+  await hers.chosen(["new", "c", "d"]);
+  await mouse.goes(await mouse.beside("c"));
+  await hers.chosen(["new", "c"]);
   await mouse.letGo();
   await hers.chosen(["new", "c"]);
   noErrors();
 });
 
-void it("block-range-drag: the page scrolls at its edge and selects on; Escape before letting go ends all of it; a button that came up unheard lets go", { skip }, async (t) => {
+void it("block-range-drag: the page scrolls at its edge and selects on; Escape before letting go ends all of it", { skip }, async (t) => {
   const { ann, hers, mouse, noErrors } = await open(t, Array.from({ length: 60 }, (_, n) => line(`l${String(n)}`, `Line ${String(n)}`)));
   await mouse.over(["l3", "l5"]);
   const { x } = await mouse.beside("l5");
@@ -367,15 +405,19 @@ void it("block-range-drag: the page scrolls at its edge and selects on; Escape b
   await hers.chosen([]);
   await mouse.letGo();
   assert.equal(await ann.browser.evaluate(`document.activeElement.matches(".txt")`), false);
-  await ann.browser.evaluate(`document.querySelector('[data-id="l0"]').scrollIntoView({ block: "center" })`);
-  await mouse.over(["l3", "l5"]);
-  await handleOn(ann.browser).mouse("mouseMoved", await mouse.beside("l8"), 0);
-  await hers.chosen(["l3", "l4", "l5"]);
+  noErrors();
+});
+
+void it("block-range-drag: a button that came up unheard lets go, and a line can be typed in after it", { skip }, async (t) => {
+  const { ann, hers, hand, mouse, noErrors } = await open(t, FIVE);
+  await mouse.over(["b", "c"]);
+  await hand.mouse("mouseMoved", await mouse.beside("e"), 0);
+  await hers.chosen(["b", "c"]);
   assert.equal(await ann.browser.evaluate(`${REACH} === null`), true);
   await mouse.letGo();
-  await ann.click(ann.part("l1", ".txt"));
+  await ann.click(ann.part("a", ".txt"));
   await ann.typeEach("!");
-  await ann.wait(`document.querySelector('[data-id="l1"] .txt').textContent.includes("!")`);
+  await ann.wait(`document.querySelector('[data-id="a"] .txt').textContent.includes("!")`);
   await hers.chosen([]);
   noErrors();
 });
