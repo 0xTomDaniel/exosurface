@@ -1,9 +1,12 @@
 // The step `drag` of demo/surface: Ann, 1100 pixels wide, and Bob in a window 390 wide, each with a mouse, drag from the empty space
 // beside the lines of one surface of a real Pi Roam server: over three of five lines, either way, and back to two; they delete the
-// three with one key, undo it, are refused with a kept line among them, and move them by a handle. Every check is what both pages show.
+// three with one key, undo it, are refused with a kept line among them, and move them by a handle. Then they drag over the words of the
+// same lines, either way, copy them, move their blocks, and type again after letting go outside the window. Every check is what both pages show.
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { EXO, FIELD } from "../test/asking-hands.ts";
 import { dragOverOn, REACH } from "../test/drag-over-hands.ts";
+import { dragWordsOn } from "../test/drag-words-hands.ts";
 import { insert, plain } from "../test/every-kind.ts";
 import { KEEP, keepingOn, STOP } from "../test/keeping-hands.ts";
 import { handleOn } from "../test/moving-hands.ts";
@@ -96,6 +99,70 @@ export async function drag(pictures: string): Promise<void> {
       await both(ALL);
       await order(before);
       check("acceptance-drag-move", "the handle of one of the three moves them all below the fifth, in their order, for both; one Undo brings them back");
+
+      const words = dragWordsOn(browser);
+      const selected = async (said: string) => { await person.wait(`String(getSelection()).replace(/\\n+/g, "\\n") === ${JSON.stringify(said)}`); };
+      // Undo puts the cursor in the first line it brought back.
+      await person.wait(`document.activeElement === ${person.part("train", ".txt")}`);
+      const saved = (await surface.exo.read()).revision;
+      for (const [from, to] of [[["train", 5], ["keys", 5]], [["keys", 5], ["train", 5]]] as const) {
+        await words.over([from, to]);
+        await selected("the train\nLock the door\nLeave");
+        await page.chosen(CHOSEN);
+        await words.letGo();
+        await selected("the train\nLock the door\nLeave");
+        if (from[0] === "train") await picture("words");
+        await words.copy();
+        await person.click(EXO);
+        await person.wait(`document.activeElement === ${FIELD}`);
+        await words.paste();
+        await person.wait(`${FIELD}.value === ${JSON.stringify("the train\nLock the door\nLeave")}`);
+        await browser.evaluate(`${FIELD}.select()`);
+        await person.press("Backspace");
+        await person.press("Escape");
+        await person.click(person.part("go", ".txt"));
+        await page.chosen([]);
+      }
+      check("acceptance-drag-scope", `${name} drags from the middle of the second line's words to the middle of the fourth's, and the other way: exactly the words between are selected, and the margin shows the three lines`);
+      check("acceptance-drag-copy", "copied and pasted in Exo's field they are the end of the second line, the third, and the start of the fourth");
+      await words.over([["train", 5], ["keys", 5], ["door", 4]]);
+      await page.chosen(["train", "door"]);
+      await words.goes("train", 8);
+      await selected("the");
+      await page.chosen([]);
+      await words.letGo();
+      assert.equal(await words.switched(), false);
+      check("acceptance-drag-scope", "turned back to the third line two are shown, and back in the second its words alone and no line");
+
+      // A press on selected words would drag those.
+      await person.click(person.part("go", ".txt"));
+      await words.selects([["train", 5], ["keys", 5]]);
+      await person.press("Delete");
+      await person.press("Backspace");
+      await both(ALL);
+      assert.equal((await surface.exo.read()).revision, saved);
+      await hand.lift("door", { below: "go" });
+      await hand.letGo();
+      await both(MOVED);
+      await order(["bags", "go", ...CHOSEN]);
+      await page.chosen(CHOSEN);
+      await picture("words-moved");
+      await keys.undo();
+      await both(ALL);
+      await order(before);
+      await person.wait(`document.activeElement === ${person.part("train", ".txt")}`);
+      check("acceptance-drag-words-move", "the handle of one of them moves the whole three below the fifth, for both; one Undo brings them back");
+
+      await words.over([["train", 5], ["keys", 5]]);
+      // The button came up outside the window: the page hears of it by the next move.
+      await hand.mouse("mouseMoved", await words.point("go", 1), 0);
+      await person.click(person.part("bags", ".txt"));
+      await person.putCaret("bags");
+      await person.typeEach("!");
+      await both(["Pack bags!", ...ALL.slice(1)]);
+      await person.press("Backspace");
+      await both(ALL);
+      check("acceptance-drag-types-again", "after a drag let go outside the window the first line takes what is typed, and the others have their words");
     }
     assert.deepEqual(surface.errors(), []);
   } finally {

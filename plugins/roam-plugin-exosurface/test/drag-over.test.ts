@@ -134,9 +134,16 @@ void it("acceptance-drag-blocks: a drag that begins on a handle, a button, a lin
     ["a button", `document.querySelector('.b[data-id="go"] .a2ui-button')`], ["a card", `document.querySelector('.b[data-id="card"] .viz')`], ["a drawing", `document.querySelector('.b[data-id="way"] .viz')`],
   ] as const) {
     await ann.wait(`${from} !== null`);
+    // The drag before may have scrolled the page.
+    await ann.browser.evaluate(`${ann.part("a", ".txt")}.scrollIntoView({ block: "center" })`);
     await mouse.presses(await hand.middle(from));
-    await mouse.goes(last);
-    assert.equal(await ann.browser.evaluate(`${REACH} === null && document.querySelector(".chosen") === null`), true, what);
+    await mouse.goes(await mouse.beside("last"));
+    // From words it selects those, and with them the blocks they touch (drag-words.test.ts).
+    if (what === "words") {
+      await mouse.goes(await hand.middle(ann.part("last", ".txt")));
+      assert.equal(await ann.browser.evaluate(`${REACH} === null`), true, what);
+      await hers.chosen(["a", "b", "c", "tick", "time", "go", "card", "way", "last"]);
+    } else assert.equal(await ann.browser.evaluate(`${REACH} === null && document.querySelector(".chosen") === null`), true, what);
     await ann.press("Escape");
     await mouse.letGo();
     // Else the browser drags the words it selected at the next press on them.

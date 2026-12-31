@@ -845,12 +845,14 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     folds.open([ref]);
     const line = lineFor(ref, slot);
     if (!line) return;
+    several.endWords(); // While they are selected no line takes the cursor.
     line.focus({ preventScroll: true });
     getSelection()?.collapse(line.firstChild ?? line, Math.min(at, line.textContent.length));
     line.scrollIntoView({ block: "nearest" });
   };
   /** One act of the handles; `moved`: the blocks it moves, as Exo hears of them. */
   const byHandle = (edits: readonly (Edit | ValueEdit)[], moved: readonly Ref[], caret?: Ref, at = 0) => {
+    several.endWords();
     const isDone = byPerson(toldOf(shown, edits), () => {
       const sent = did(edits);
       show();
@@ -879,6 +881,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     const { target, key } = event;
     if (!["Delete", "Backspace"].includes(key) || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.isComposing || event.defaultPrevented) return;
     if (!(target instanceof Element) || !(box.contains(target) || target.contains(box)) || isField(document.activeElement)) return;
+    if (several.hasWords()) return; // The words are selected, not their whole blocks.
     const refs = new Set(several.chosen());
     if (refs.size === 0) return;
     event.preventDefault();
@@ -1136,9 +1139,11 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     inWords = event.target instanceof Element && box.contains(event.target) && event.target.closest(".txt") !== null;
     beside = lineBeside(event);
   }, { capture: true, signal: life.signal });
-  // A drag from there selects blocks; a finger's scrolls, and a pen's is as it was.
+  // A drag from there selects blocks, and one from a line's words the words; a finger's scrolls, and a pen's is as it was.
   around.addEventListener("pointerdown", whileSeen(() => box, (event: PointerEvent) => {
-    if (event.pointerType === "mouse" && event.button === 0 && !event.ctrlKey && isEmptyAt(box, event)) several.drag(event);
+    if (event.pointerType !== "mouse" || event.button !== 0 || event.ctrlKey) return;
+    if (isEmptyAt(box, event)) several.drag(event);
+    else several.dragWords(event);
   }), { capture: true, signal: life.signal });
   /** A press on the empty part of the page and around it: below the last line it is there to write on, on a blank surface anywhere. */
   around.addEventListener("click", whileSeen(() => box, (event: MouseEvent) => {

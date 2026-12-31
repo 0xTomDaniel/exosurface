@@ -13,7 +13,8 @@
 //          and 112 days is written in by both, with a restart: every entry is there, and how long a letter, its save and a reload take.
 //   dragging  demo/surface-dragging.ts: Ann drags lines, a section and columns, and Bob sees it; each kind of drag is pictured.
 //   drag   demo/surface-drag.ts: with the mouse Ann and Bob drag from empty space over three of five lines, turn back, delete them with a key,
-//          undo it, are refused with a kept line among them, and move them. Pictures at both widths, in light and dark.
+//          undo it, are refused with a kept line among them, and move them; then over the words of the same lines, which they copy, move the
+//          blocks of, and type in again. Pictures at both widths, in light and dark.
 //   undo   Ann types, splits, drags into columns and removes while Bob types; Ctrl+Z takes all of it back and Shift+Ctrl+Z does it
 //          again (surface-undo.ts).
 //   versions  demo/surface-versions.ts: Ann finds an old version in the list, looks at it while Bob types, and brings one line and then all of it

@@ -1,10 +1,13 @@
 // Several blocks chosen, for a menu that is about all of them: by Shift and a press on a second handle, Shift and an arrow on a
-// handle with the focus, taps after "Select more", or a drag of the mouse over them (dragging-over.ts). They always stand next to
+// handle with the focus, taps after "Select more", a drag of the mouse over them (dragging-over.ts), or words selected over several
+// lines, which touch them (dragging-words.ts): then the margin alone shows them, and the words are the browser's. They always stand next to
 // each other in one place. A press elsewhere or Escape ends it, but not at Exo's circle and its field, where what is asked may be
 // about them.
 import { type MenuBlock, type MenuItem, openBlockMenu } from "./block-menu.ts";
 import type { Ref } from "./blocks.ts";
 import { openDragOver } from "./dragging-over.ts";
+import { openDragWords } from "./dragging-words.ts";
+import { isColumns } from "./moving-ahead.ts";
 import { whileSeen } from "./seen.ts";
 
 export interface SeveralOptions {
@@ -29,6 +32,12 @@ export interface Several {
   choose(one: Ref, other: Ref): void;
   /** Chooses the blocks that the mouse is dragged over from this press on; none while it goes no further than a slip of the hand. */
   drag(event: PointerEvent): void;
+  /** A press of the mouse in a line's words: once its drag leaves that line it selects words, and the blocks they touch are chosen. */
+  dragWords(event: PointerEvent): void;
+  /** Whether words of several lines are selected, and the blocks chosen by them. */
+  hasWords(): boolean;
+  /** Selects no words any more; the blocks stay chosen. */
+  endWords(): void;
   /** The chosen blocks, in reading order; empty: none is chosen. */
   chosen(): readonly Ref[];
   /** Chooses none. */
@@ -125,14 +134,30 @@ export function openSeveral({ box, scroller, frames, blocks, mayChange, offered,
     if (!told.isConnected) box.after(told);
   };
   const choose = (one: Ref, other: Ref) => {
+    words.end();
     [from, to] = [one, other];
     draw();
   };
-  const end = () => {
+  const none = () => {
     if (to === undefined) return;
     from = to = undefined;
     menu.close();
     draw();
+  };
+  const words = openDragWords({
+    box, none, signal,
+    isBlock: (ref) => places().has(ref),
+    choose(one, other) {
+      // Out of one column into another: the set of them, as one.
+      const run = between(places(), one, other);
+      const set = run && run.from !== run.to ? places().get(run.beside[run.from]?.parent ?? "")?.block : undefined;
+      [from, to] = set && isColumns(set) ? [set.ref, set.ref] : [one, other];
+      draw();
+    },
+  });
+  const end = () => {
+    words.end();
+    none();
   };
   /** The item, which ends the choice when it does something, as do those of the menu that it opens. */
   const ending = (item: MenuItem): MenuItem => ("run" in item ? { ...item, run: () => { end(); item.run(); } } : { ...item, menu: () => {
@@ -200,7 +225,9 @@ export function openSeveral({ box, scroller, frames, blocks, mayChange, offered,
     end();
     from = undefined;
   }, { signal });
-  document.addEventListener("pointerdown", ({ target }) => {
+  document.addEventListener("pointerdown", ({ target, button, ctrlKey }) => {
+    // The browser's own menu, which copies the words.
+    if (words.has() && (button !== 0 || ctrlKey)) return;
     if (!handleAt(target) && !isBeside(target)) end();
   }, { capture: true, signal });
   // Its keys do not reach the menu from Exo's field, where Ctrl or Cmd with J leads from it.
@@ -222,13 +249,19 @@ export function openSeveral({ box, scroller, frames, blocks, mayChange, offered,
     },
     choose,
     drag(event) { if (mayChange()) over.begin(event); },
+    dragWords(event) { if (mayChange()) words.begin(event); },
+    hasWords: () => words.has(),
+    endWords() { words.end(); },
     chosen: () => blocksIn(chosen).map(({ ref }) => ref),
     end() {
       over.cancel();
       end();
     },
     drawn() {
-      if (!mayChange()) over.cancel();
+      if (!mayChange()) {
+        over.cancel();
+        words.cancel();
+      }
       draw(true);
       over.redrawn();
     },
