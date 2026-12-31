@@ -6,11 +6,11 @@ import { join } from "node:path";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import type { Browser, Viewport } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../contract.ts";
-import { commenter } from "../test/comments/screen.ts";
+import { commentedServer, commenter, screenOf } from "../test/comments/screen.ts";
 import { foldingOn, heading, line } from "../test/folding-hands.ts";
 import { DOTS, keepingOn } from "../test/keeping-hands.ts";
 import { handleOn } from "../test/moving-hands.ts";
-import { exoOf, personAt } from "../test/support.ts";
+import { clientOf, exoOf, personAt } from "../test/support.ts";
 import { NARROW, openSurface, WIDE } from "./surface-page.ts";
 
 const lines = (day: string, ...all: readonly string[]) => all.map((words, n) => line(`${day}-${String(n)}`, words));
@@ -174,12 +174,21 @@ async function opens(name: string, viewport: Viewport, pictures: string): Promis
 /** A button of Exo's bar that is seen, by its name. */
 const barButton = (name: string) => `[...document.querySelectorAll(".exo-bar button")].find((one) => one.checkVisibility() && (one.ariaLabel ?? one.textContent) === ${JSON.stringify(name)})`;
 
-/** The bar on a phone with a reply that is new, before and after Ann pauses Exo from its menu. */
+/** What the bar says of Exo. */
+const SAYS = `document.querySelector(".exo-bar [role=status]").textContent`;
+const isPaused = `${SAYS}.startsWith("Exo is paused.")`;
+
+/** The bar on a phone with a reply that is new, before and after Ann pauses Exo from its menu: while Exo still has the comment, and once it rests. */
 async function phone(pictures: string): Promise<void> {
-  const surface = await openSurface(TRIP, NARROW);
+  const { server, model, session: begin, close } = await commentedServer();
+  let surface: Awaited<ReturnType<typeof screenOf>> | undefined;
   try {
-    const { browser, page: { server }, session } = surface;
+    const ann = await personAt(server, "Ann"), session = await begin(ann);
+    assert.ok((await (await clientOf(server, exoOf(session), session)).act(...TRIP)).ok);
+    surface = await screenOf(server, ann, session, NARROW);
+    const { browser } = surface;
     const { click } = foldingOn(browser);
+    const letExoAnswer = model.hold();
     const replies = await commenter(server, session, await personAt(server, "Bob"));
     await replies.add("boat", "home-0", "Who waters them?");
     await browser.wait(barButton("1 new reply"));
@@ -187,6 +196,11 @@ async function phone(pictures: string): Promise<void> {
     await click(DOTS);
     await click(barButton("Pause Exo"));
     await browser.wait(barButton("Resume Exo"));
+    assert.equal(await browser.evaluate(SAYS), "Exo is finishing. Then it pauses.");
+    await browser.screenshot(join(pictures, "bar-0-phone-finishing-390.png"));
+    console.log("ok   shared-page#acceptance-pause: Ann pauses Exo from the menu of its bar on a phone while Exo has Bob's comment: \"Exo is finishing. Then it pauses.\"");
+    letExoAnswer();
+    await browser.wait(isPaused);
     await browser.screenshot(join(pictures, "bar-0-phone-paused-390.png"));
     await click(DOTS);
     await browser.wait(barButton("1 new reply"));
@@ -199,12 +213,13 @@ async function phone(pictures: string): Promise<void> {
       return { says: say.textContent, row: all.filter(isIn).map(name), menu: all.filter((one) => !isIn(one)).map(name), rows: new Set(middles).size };
     })()`);
     assert.ok(says.startsWith("Exo is paused."), says);
-    assert.deepEqual({ row, menu, rows }, { row: ["Resume Exo", "Outline", "More. Waiting there: 1 new reply"], menu: ["1 new reply", "Versions", "Clear all but kept"], rows: 1 });
+    assert.deepEqual({ row, menu, rows }, { row: ["Resume Exo", "Outline", "More. Waiting there: 1 new reply, Find Exo"], menu: ["1 new reply", "Find Exo", "Versions", "Clear all but kept"], rows: 1 });
     await browser.screenshot(join(pictures, "bar-0-phone-menu-390.png"));
     console.log(`ok   shared-page#acceptance-bar-narrow: Ann pauses Exo from the menu of its bar on a phone and opens the menu again: one row, "Exo is paused.", ${row.join(" | ")}; in the menu ${menu.join(" | ")}`);
-    assert.deepEqual(surface.errors(), []);
+    assert.deepEqual([...surface.errors(), ...server.errors], []);
   } finally {
-    await surface.close();
+    await surface?.close();
+    await close();
   }
 }
 
@@ -237,6 +252,8 @@ async function bar(width: number, pictures: string): Promise<void> {
     await picture("3-replies");
     await hands.bar("Pause Exo");
     await hands.barHas("Resume Exo", true);
+    // Exo ends what it has of Bob's comments first.
+    await browser.wait(isPaused);
     await picture("4-paused");
     if (width < 1100) {
       await foldingOn(browser).click(DOTS);
