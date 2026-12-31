@@ -1,5 +1,7 @@
 # Exosurface
 
+> **This is an old trial, not Exo as it is today.** To set up Exo, go to [Set up Exo on Pi Roam](https://github.com/0xTomDaniel/exosurface/blob/main/docs/setup.md) on `main`. This branch stays only as a record: it was made against Pi Roam 1.10.0 and has a **New page** button in Pi Roam's own Coding screen, not Exo's Home.
+
 A shared, adaptive interface for you and your personal agent: conversation and persistent, interactive pages in stock [BB](https://getbb.app), without a BB fork.
 
 ## Install the current spike on macOS

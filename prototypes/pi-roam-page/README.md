@@ -1,5 +1,7 @@
 # A shared page of blocks, in Pi Roam
 
+> **This is an old trial, not Exo as it is today.** To set up Exo, go to [Set up Exo on Pi Roam](https://github.com/0xTomDaniel/exosurface/blob/main/docs/setup.md) on `main`. This branch stays only as a record: it was made against Pi Roam 1.10.0 and has a **New page** button in Pi Roam's own Coding screen, not Exo's Home.
+
 An evolutionary prototype for moving Exosurface to Pi Roam: one page of blocks that a person and their agent both edit,
 with no separate chat. The owner used it on real work and changed it as he went. The decisions behind it, the acceptance
 criteria and the order of work are in the migration issue. It is not product code yet and passes none of this repo's gates.
