@@ -208,7 +208,7 @@ void it("goes on after a kill inside the correction of an answer beside the surf
   assert.deepEqual([causes.map(inWord), undelivered], [["failed: undelivered"], [{ cause: "one", text: "It is 42." }]]);
 });
 
-void it("goes on after a kill once words that nobody asked for were sent back: sent back once, and silence is nothing to add", async () => {
+void it("goes on after a kill once words that nobody asked for were sent back: sent back once, and what Exo then says is kept for nobody: it had nothing to add", async () => {
   const back = Promise.withResolvers<undefined>();
   let asked = 0;
   exo = () => {

@@ -2,14 +2,17 @@
 // beside the sentence that says so. On a real Pi Roam server in real browsers; only the model is scripted.
 import assert from "node:assert/strict";
 import { after, afterEach, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import type { Viewport } from "@earendil-works/pi-roam/v1/testing";
 import { answersAre, boxesIn, comments, LONG, type Place, SENTENCE, showsAnswer, wordsTrip } from "../demo/in-words.ts";
+import { limited } from "../demo/limits.ts";
 import { follow, inWord } from "../demo/report-follower.ts";
 import { receipt } from "../demo/surface-answers.ts";
 import { NARROW, WIDE } from "../demo/surface-page.ts";
 import { screenOf } from "./comments/screen.ts";
 import { pageClock } from "./page-clock.ts";
+import { storedAct } from "./stored.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
 type Screen = Awaited<ReturnType<typeof screenOf>>;
@@ -179,6 +182,9 @@ void it("rule: words that answer a finished change are at the foot too, once for
   const behind = ({ causes }: typeof report.heard[number]) => causes.filter(({ cause, ended }) => ended === undefined && cause !== first?.cause);
   const both = behind(await report.hears("the look and the press behind it", (now) => ["edit", "press"].every((kind) => behind(now).some((one) => one.kind === kind)))).map(({ cause }) => cause);
   assert.equal(both.length, 2);
+  // Saved is not yet with Exo: only what Pi Roam has as the first turn ends goes into the next one together.
+  const { dataDir } = server;
+  await limited("Pi Roam to have both", async () => { while (!both.every((cause) => typeof storedAct(dataDir, trip.session, cause)?.["acceptedAt"] === "number")) await sleep(20); }, undefined, 20_000);
   free();
   const over = await report.hears("the end of both", (now) => both.every((cause) => now.causes.some((one) => one.cause === cause && one.ended !== undefined)));
   assert.deepEqual(over.causes.filter(({ cause }) => both.includes(cause)).map(inWord), ["failed: undelivered", "failed: undelivered"]);

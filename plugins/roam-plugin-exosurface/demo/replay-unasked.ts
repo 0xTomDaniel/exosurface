@@ -61,9 +61,9 @@ function edits(acts: Case["acts"], due: readonly Due[]) {
     return [{ what: `edit ${String(at + 1)}: ${rule}`, holds: isSo(what), seen }];
   });
 }
-/** That these lines stand as the person wrote them, and where: Exo moved none, unless `mayMove`. */
+/** That these lines stand as the person wrote them, each itself and none made anew with its words, and where: Exo moved none, unless `mayMove`. */
 const kept = (lines: readonly { readonly ref: string; readonly words: string }[], mayMove = false) => ({ blocks }: Done): Check => {
-  const lost = lines.filter(({ words }) => !blocks.some((one) => Object.values(one.words).some((text) => text.includes(words))));
+  const lost = lines.filter(({ ref, words }) => !blocks.some((one) => one.ref === ref && Object.values(one.words).some((text) => text.includes(words))));
   const moved = mayMove ? [] : lines.filter(({ ref }) => blocks.some((one) => one.ref === ref && one.moves.some(({ by }) => by.kind === "exo")));
   const seen = [...lost.map(({ ref, words }) => `not: ${ref} "${words}"`), ...moved.map(({ ref }) => `moved: ${ref}, now ${where(blocks, ref)}`)];
   return { what: "the person's own words stand as written", holds: seen.length === 0, seen: seen.join(", ") || "all" };

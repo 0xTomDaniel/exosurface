@@ -112,7 +112,7 @@ export function endingExtension(session: () => SessionId, main: () => Conversati
   const Settle = lastOf("ending", async ({ ended, told }: InputOf<"ending">, context) => {
     const late = sleep(HOLDS_MS, context).then(() => ({ kept: false, open: null }) as const);
     const answer = await Promise.race([tell(session(), (acts, ctx) => acts.ended(ended, ctx), context), late]);
-    return answer && { ...(!answer.kept && { later: ended }), result: told || answer.open === null ? {} : { continue: answer.open.length === 0 ? UNASKED : CORRECTION + JSON.stringify(answer.open) } };
+    return answer && { ...(!answer.kept && { later: ended }), result: told || answer.open === null ? {} : { continue: answer.open === "unasked" ? UNASKED : CORRECTION + JSON.stringify(answer.open) } };
   });
   /** Hands the end over. The next turn needs the server for its model and breaks when it is just closing, so it waits a moment. */
   const Close = lastOf("over", async (over: InputOf<"over">, context) => {

@@ -266,8 +266,8 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
     commentByExo: method(obj({ ...byExo, asked: Comment }), Replied),
     /** Resolves a thread or opens it again. One that a person has written in: only in a turn with a person's comment or request. */
     resolve: method(obj({ ...byExo, asked: Resolve }), Replied),
-    /** Keeps the words a round ended with, until Exo answers on the surface. Not `kept`: it could not be saved now, and is to be sent again. `open`: the acts of the round that have no answer yet, none when only finished edits are in it, which ask for none; null when it has answered and the words are nothing to keep. */
-    ended: method(Ended, obj({ kept: bool(), open: nullable(arr(OpenAct)) })),
+    /** Keeps the words a round ended with, until Exo answers on the surface. Not `kept`: it could not be saved now, and is to be sent again. `open`: the acts of the round that have no answer yet; `unasked` when only finished edits are in it, which ask for none; null when it has answered and the words are nothing to keep. */
+    ended: method(Ended, obj({ kept: bool(), open: nullable(union([arr(OpenAct), lit("unasked")])) })),
     /** Exo began a round that answers these acts. Told again it changes nothing. `kept` as above. */
     began: method(obj({ causes: arr(str<CauseId>()) }), obj({ kept: bool() })),
     /** The looks that Exo is not to begin, or not any more, since it is or was paused, as far as the server knows; mostly none. null: to be asked again in a moment. */
