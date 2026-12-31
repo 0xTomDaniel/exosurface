@@ -82,9 +82,9 @@ export class FinishedChanges {
     return this.#due;
   }
 
-  /** The surface waits for the person to finish. */
-  get waiting(): boolean {
-    return this.#before.size > 0 || this.#moved.size > 0;
+  /** Whether anything the person changed is still to be looked at. What says again what it said before is not. */
+  waits(now: Pick<Lines, "said">): boolean {
+    return this.#moved.size > 0 || [...this.#before].some(([ref, before]) => !sameSaid(before, now.said(ref)));
   }
 
   changed({ at, refs, before, after, typing = false, moved = [], cleared = false }: Change): void {

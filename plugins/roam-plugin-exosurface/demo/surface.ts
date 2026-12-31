@@ -335,8 +335,9 @@ async function exo(): Promise<void> {
     try {
       await line.putCaret("pack");
       await line.typeEach(" bags and");
-      await shows("Ann", line.browser, "Waiting for you to finish…", "Exo is at rest");
-      console.log("She stops in the middle of a sentence: the page waits for her");
+      await saysLine("Ann", line.browser, "Listening");
+      await shows("Ann", line.browser, "Exo can edit here. A purple edge marks its changes.", "Exo is at rest");
+      console.log("She stops in the middle of a sentence: Exo listens");
       assert.deepEqual(line.errors(), []);
     } finally {
       await line.close();

@@ -187,7 +187,8 @@ void it("shared-page#acceptance-helpers: nothing moves while a person types as h
       await rowIs(page, "1 helper at work", ["scout: At work"], BEGAN);
       await goesOn(" park");
       next.answer(ends);
-      await line(page, null);
+      // Of what she typed.
+      await line(page, "Listening");
       assert.equal(await place(page, PILL), row);
       // A press beside it closes it.
       await page.clickLine("museum");
@@ -322,5 +323,33 @@ void it("shared-page#acceptance-helpers: while Exo asks a person something the r
     scout?.answer(ends);
   } finally {
     await page.close();
+  }
+});
+
+void it("while a helper works and Exo itself rests, a person's first letters say Listening above the row, which stays where it is", { skip }, async () => {
+  const surface = await exo.surface();
+  const page = await pageOf(surface, "Eve", NARROW);
+  try {
+    await surface.act("request", "first");
+    (await surface.step()).answer(sends("compare-trams"));
+    const [own, trams] = await stepsOf(surface, "compare-trams");
+    assert.ok(own && trams);
+    own.answer(ends);
+    await page.wait(`document.querySelector(".exo-circle [role=img]").ariaLabel === "Exo is at rest"`);
+    await rowIs(page, "1 helper at work", null, BEGAN);
+    await line(page, null);
+    const before = await place(page, PILL);
+    await page.wait(`document.querySelector('.b[data-id="museum"] .txt').isContentEditable`);
+    await page.browser.evaluate(`{ const words = document.querySelector('.b[data-id="museum"] .txt'); words.focus(); getSelection().selectAllChildren(words); getSelection().collapseToEnd(); }`);
+    await page.type(" and");
+    await line(page, "Listening");
+    await rowIs(page, "1 helper at work", null, BEGAN);
+    assert.equal(await place(page, PILL), before);
+    assert.ok(await page.browser.evaluate(`document.querySelector(".asking .doing>p").getBoundingClientRect().bottom <= ${PILL}.getBoundingClientRect().top`));
+    trams.answer({ say: "Tram 22." });
+    assert.deepEqual(page.errors(), []);
+  } finally {
+    await page.close();
+    await settled(surface);
   }
 });

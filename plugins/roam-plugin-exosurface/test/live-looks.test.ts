@@ -25,6 +25,18 @@ async function says({ browser }: Hands, words: string): Promise<void> {
     await sleep(50);
   }
 }
+const RESTS = "Exo can edit here. A purple edge marks its changes.";
+/** Exo's own line above its circle, null when there is none, and what a screen reader was told of Exo there. */
+const LINE = `[document.querySelector(".asking .doing>p")?.textContent ?? null, document.querySelector(".asking .doing>[role=status]").textContent]`;
+const lineIs = async ({ browser }: Hands, words: string | null) => {
+  const wanted = JSON.stringify([words, ""]);
+  for (const end = Date.now() + 10_000; ;) {
+    const now = JSON.stringify(await browser.evaluate(LINE));
+    if (now === wanted) return;
+    if (Date.now() > end) assert.fail(`the line and what is heard of it: ${now}, not ${wanted}`);
+    await sleep(20);
+  }
+};
 const press = ({ browser }: Hands, words: string) => browser.evaluate(`[...document.querySelectorAll(".exo-bar button")].find((one) => one.textContent === ${JSON.stringify(words)}).click()`);
 /** The blocks each act kept for Exo tells as changed. */
 const asked = ({ page, session }: Surface) => storedTurns(page.server.dataDir, session).map((words) => changesIn(words).map(({ ref }) => ref));
@@ -83,10 +95,11 @@ void it("shared-page#acceptance-look-waits: at half a sentence the page waits, a
     await surface.typeEach(" hotel");
     await surface.putCaret("b1");
     await surface.typeEach(" bags and");
-    await says(surface, "Waiting for you to finish…");
+    await lineIs(surface, "Listening");
     await pass(8000); // Longer than the pause on a whole thought (6 s).
     assert.deepEqual(asked(surface), []);
-    await says(surface, "Waiting for you to finish…");
+    await lineIs(surface, "Listening");
+    await says(surface, RESTS);
     await surface.putCaret("b2");
     await pass(LEFT);
     await untilAsked(surface, 1);
@@ -179,18 +192,56 @@ void it("shared-page#acceptance-typing-still: two lines Exo adds above leave the
 });
 
 for (const size of [NARROW, WIDE])
-  void it(`what the bar says at rest and while a person writes takes the same room, so that no line moves at the first letter, ${String(size.width)} wide`, { skip }, async () => {
+  void it(`from the first letter Exo's own line says Listening, once, and the bar what it says at rest; no line moves, also with the field open, ${String(size.width)} wide`, { skip }, async () => {
     const surface = await openSurface([line("b1", "pack"), line("b2", "book")], size);
+    const { browser } = surface;
     try {
-      await says(surface, "Exo can edit here. A purple edge marks its changes.");
+      await says(surface, RESTS);
       await surface.putCaret("b2");
-      const high = () => surface.browser.evaluate<number>(`document.querySelector(".exo-bar").offsetHeight`);
-      const before = await high();
+      const stands = () => browser.evaluate(`[...document.querySelectorAll(".exo-bar, .sheet .b")].map((one) => { const { top, height } = one.getBoundingClientRect(); return [top, height]; })`);
+      const before = await stands();
+      await lineIs(surface, null);
+      // Each time the line itself comes, goes or says something else.
+      await browser.evaluate(`{ window.lines = []; new MutationObserver(() => { const now = document.querySelector(".asking .doing>p")?.textContent ?? null; if (window.lines.at(-1) !== now) window.lines.push(now); }).observe(document.querySelector(".asking .doing"), { subtree: true, childList: true, characterData: true }); }`);
       await surface.typeEach(" a room and");
-      await says(surface, "Waiting for you to finish…");
-      assert.equal(await high(), before);
+      await lineIs(surface, "Listening");
+      await says(surface, RESTS);
+      assert.deepEqual([await stands(), await browser.evaluate("window.lines")], [before, ["Listening"]]);
+      // She goes to the field: the line stands above it until the look begins.
+      await browser.evaluate(`document.querySelector(".asking .go").click()`);
+      await browser.wait(`document.activeElement.matches(".asking textarea") && document.querySelector(".asking .box").getAnimations().length === 0`);
+      assert.equal(await browser.evaluate(`((line, box) => line === undefined || line.bottom <= box.top)(document.querySelector(".asking .doing>p")?.getBoundingClientRect(), document.querySelector(".asking .box").getBoundingClientRect())`), true);
+      await untilAsked(surface, 1);
+      const lines = await browser.evaluate<readonly (string | null)[]>("window.lines");
+      assert.deepEqual(lines.slice(0, 2), ["Listening", "Looking at your change"], "it goes over into the look, with no gap");
       assert.deepEqual(surface.errors(), []);
     } finally {
       await surface.close();
     }
   });
+
+void it("Listening goes when what was typed is taken out again, and never stands while Exo is paused, nor on another's page", { skip }, async () => {
+  const surface = await openSurface([line("b1", "pack"), line("b2", "book")]);
+  try {
+    const bob = await surface.another("Bob");
+    await surface.putCaret("b1");
+    await surface.typeEach("ed");
+    await lineIs(surface, "Listening");
+    await bob.says("b1", "packed");
+    assert.equal(await bob.browser.evaluate(`document.querySelector(".asking .doing>p")`), null);
+    await surface.press("Backspace");
+    await surface.press("Backspace");
+    await surface.says("b1", "pack");
+    await lineIs(surface, null);
+    await surface.typeEach("ed");
+    await lineIs(surface, "Listening");
+    await press(bob, "Pause Exo");
+    await lineIs(surface, null);
+    await surface.typeEach(" bags");
+    await bob.says("b1", "packed bags");
+    await lineIs(surface, null);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});

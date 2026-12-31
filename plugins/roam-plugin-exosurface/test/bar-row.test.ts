@@ -16,7 +16,7 @@ import { done, named as versionNamed, versionsPage } from "./versions-page.ts";
 
 const openSurface = await oneServer();
 const PHONE: Viewport = { width: 390, height: 844, phone: true };
-const [RESTS, WAITS, PAUSED] = ["Exo can edit here. A purple edge marks its changes.", "Waiting for you to finish…", "Exo is paused. It still answers when you write @Exo."];
+const [RESTS, PAUSED] = ["Exo can edit here. A purple edge marks its changes.", "Exo is paused. It still answers when you write @Exo."];
 const LINES = [heading("plan", "Itinerary"), ...Array.from({ length: 50 }, (_, n) => line(`l${String(n)}`, `Line ${String(n)}`)), insert("gone", plain, { "": "Boat at noon" })];
 
 /** A button of the bar, or of what hangs from it, that a person sees: by its name. */
@@ -101,7 +101,8 @@ for (const width of [390, 640, 1100])
     await ann.putCaret("l20");
     const before = await stands();
     await ann.typeEach(" and");
-    await says(browser, WAITS);
+    await browser.wait(`document.querySelector(".asking .doing p")?.textContent === "Listening"`);
+    await says(browser, RESTS);
     assert.deepEqual(await stands(), before, "she types");
     assert.deepEqual(ann.errors(), []);
   });

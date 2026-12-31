@@ -555,3 +555,29 @@ void it("rule: a finished change that Exo looks at is in the line, for the other
     await trip.close();
   }
 });
+
+void it("rule: what Exo does stands in the place of Listening at once, though that came a moment before, and Listening never stands over it", { skip }, async () => {
+  const trip = await presence();
+  try {
+    const { ann, goOn } = trip;
+    const types = async (words: string) => {
+      await ann.browser.evaluate(`{ const words = document.querySelector('.b[data-id="l1"] .txt'); words.focus(); getSelection().selectAllChildren(words); getSelection().collapseToEnd(); }`);
+      await ann.type(words);
+    };
+    await ann.wait(`document.querySelector('.b[data-id="l1"] .txt').isContentEditable`);
+    // By the page's clock no time passes from here on, so a line that is to stand its second stands for good.
+    await ann.browser.evaluate(`{ const at = performance.now(), set = window.setTimeout; performance.now = () => at; window.setTimeout = (does, ms, ...given) => set(does, ms > 100 && ms <= 1000 ? 1e8 : ms, ...given); }`);
+    await types(" and");
+    await lineIs(ann, "Listening", "");
+    await trip.asks("When does the castle open?");
+    const others = `(document.querySelector(".asking .doing>p")?.textContent ?? "Listening") !== "Listening"`;
+    await ann.wait(others);
+    await types(" then");
+    await ann.wait(`document.querySelector('.b[data-id="l1"]').innerText.includes("and then")`);
+    assert.equal(await ann.browser.evaluate(others), true);
+    goOn("ends");
+    assert.deepEqual(trip.errors(), []);
+  } finally {
+    await trip.close();
+  }
+});

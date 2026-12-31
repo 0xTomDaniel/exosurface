@@ -10,8 +10,8 @@ export interface LookingOptions {
   readonly lines: Lines;
   /** The person finished these, in reading order. */
   readonly look: (finished: readonly Ref[]) => void;
-  /** Whether the surface waits for the person to finish, each time that changes. */
-  readonly waits: (waiting: boolean) => void;
+  /** Whether the person changed something that Exo has yet to look at, each time that changes. */
+  readonly listens: (listening: boolean) => void;
 }
 export interface Looking {
   /** What is known of Exo: whether it is paused here, and whether a look is on its way. */
@@ -27,21 +27,22 @@ export interface Looking {
   close(): void;
 }
 
-export function openLooking({ box, lines, look, waits }: LookingOptions): Looking {
+export function openLooking({ box, lines, look, listens }: LookingOptions): Looking {
   const changes = new FinishedChanges();
   const life = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let exo = { paused: false, looking: false };
   let composing = false;
-  let waiting = false;
+  let listening = false;
 
   const arm = () => {
     clearTimeout(timer);
     if (life.signal.aborted) return;
     if (changes.due !== null) timer = setTimeout(ask, Math.max(0, changes.due - Date.now()));
-    if (waiting === changes.waiting) return;
-    waiting = changes.waiting;
-    waits(waiting);
+    const now = changes.waits(lines);
+    if (listening === now) return;
+    listening = now;
+    listens(now);
   };
   const ask = () => {
     const finished = changes.finished(Date.now(), lines, hereIn(box, composing, exo.looking));

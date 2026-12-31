@@ -62,6 +62,9 @@ class Person {
     this.now = end;
   }
 
+  /** Whether something of hers is still to be looked at. */
+  get waits(): boolean { return this.changes.waits(linesOf(this.page)); }
+
   get named(): readonly (readonly string[])[] {
     return this.looks.map(({ refs }) => refs);
   }
@@ -75,12 +78,12 @@ void it("looks 2.5 seconds after a changed line is left, once", () => {
   const person = new Person();
   person.type("anna", " too");
   person.leave();
-  assert.equal(person.changes.waiting, true);
+  assert.equal(person.waits, true);
   person.wait(2499);
   assert.deepEqual(person.looks, []);
   person.wait(60_000);
   assert.deepEqual(person.looks, [{ at: 400 + 2500, refs: ["anna"] }]);
-  assert.equal(person.changes.waiting, false);
+  assert.equal(person.waits, false);
 });
 
 void it("looks 6 seconds after a whole thought, the person still in the line", () => {
@@ -96,7 +99,7 @@ void it("waits 15 seconds at half a sentence, and says so", () => {
     person.type("anna", half);
     person.wait(14_000);
     assert.deepEqual(person.looks, [], half);
-    assert.equal(person.changes.waiting, true, half);
+    assert.equal(person.waits, true, half);
     person.wait(60_000);
     assert.deepEqual(person.looks, [{ at: half.length * 100 + 15_000, refs: ["anna"] }], half);
   }
@@ -118,7 +121,7 @@ void it("holds a line with an open request while the person is in it, and no oth
     person.type("anna", open);
     person.wait(60_000);
     assert.deepEqual(person.named, [["book"]], open);
-    assert.equal(person.changes.waiting, true, open);
+    assert.equal(person.waits, true, open);
     person.leave();
     person.wait(60_000);
     assert.deepEqual(person.named, [["book"], ["anna"]], open);
@@ -181,7 +184,7 @@ void it("names nothing that says again what it said", () => {
   person.act(before);
   person.wait(60_000);
   assert.deepEqual(person.looks, []);
-  assert.equal(person.changes.waiting, false);
+  assert.equal(person.waits, false);
 });
 
 void it("names a line turned into another kind with the same words", () => {
@@ -225,7 +228,7 @@ void it("names nothing for a sort, its undo and its redo", () => {
   const person = new Person();
   for (const page of [PAGE.toReversed(), PAGE, PAGE.toReversed()]) {
     person.act(page);
-    assert.equal(person.changes.waiting, false);
+    assert.equal(person.waits, false);
     person.wait(60_000);
   }
   assert.deepEqual(person.looks, []);
@@ -267,7 +270,7 @@ void it("names nothing while paused, and nothing of it later", () => {
   person.type("anna", " too");
   person.leave();
   person.wait(60_000);
-  assert.equal(person.changes.waiting, false);
+  assert.equal(person.waits, false);
   person.changes.pause(false);
   person.wait(60_000);
   assert.deepEqual(person.looks, []);
@@ -306,4 +309,17 @@ void it("rule: what an act took along and did not tell goes with the next look, 
   person.changes.pause(false);
   person.wait(60_000);
   assert.equal(person.looks.length, 1);
+});
+
+void it("waits for nothing any more once what was typed is taken out again, and for the line again at its next letter", () => {
+  const person = new Person();
+  person.type("anna", " to");
+  assert.equal(person.waits, true);
+  person.act(PAGE, { typing: true });
+  assert.equal(person.waits, false);
+  person.type("anna", "!");
+  assert.equal(person.waits, true);
+  person.leave();
+  person.wait(60_000);
+  assert.deepEqual([person.named, person.waits], [[["anna"]], false]);
 });
