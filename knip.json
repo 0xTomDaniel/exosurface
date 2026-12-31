@@ -101,6 +101,7 @@
         "demo/working.ts",
         "demo/asks.ts",
         "demo/asks-before/{contract,server,web,worker}.{ts,tsx}",
+        "demo/outside-world/worker.ts",
         "demo/home-stays.ts",
         "demo/trash.ts",
         "demo/trash-stops.ts",

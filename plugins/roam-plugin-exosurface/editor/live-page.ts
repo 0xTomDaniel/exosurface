@@ -320,10 +320,12 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     writeField(field, words(ref, "value"));
     field.setAttribute("aria-label", withoutMarks(words(ref, "")));
   };
-  /** Lines and fields take letters once their text is open. */
-  const allow = () => {
-    draws(() => { drawing.allow({ line: (ref, slot = "") => mayType && typings.has(keyOf(ref, slot)), values: mayType }); });
-    for (const [ref, field] of fields) {
+  /** Lines and fields take letters once their text is open. `only`: nothing changed but the texts of that block; each other whose texts did needs a call of its own, or one without it. */
+  const allow = (only?: Ref) => {
+    draws(() => { drawing.allow({ line: (ref, slot = "") => mayType && typings.has(keyOf(ref, slot)), values: mayType }, only); });
+    for (const ref of only === undefined ? fields.keys() : [only]) {
+      const field = fields.get(ref);
+      if (!field) continue;
       // No caret before its text is open: letters typed then would go nowhere.
       field.disabled = !typings.has(keyOf(ref, "value"));
       field.readOnly = !mayType;
@@ -383,7 +385,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     }
     join(ref, "");
     redraw(ref, "");
-    allow();
+    allow(ref);
     if (stays) putCaret(ref, at + typed.length);
   };
   const wholeOf = ({ at, words: before, typed }: LeftCursor) => before.slice(0, at) + typed + before.slice(at);
@@ -529,7 +531,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       fields.set(ref, field);
       drawField(ref);
       join(ref, "value");
-      allow();
+      allow(ref);
     },
   });
   const folds = new Folds({
@@ -767,7 +769,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       redraw(ref, slot);
       const had = slot === "" ? marked.get(ref) : undefined;
       if (had && !markerIn(had, words(ref, ""), at)) marked.delete(ref);
-      allow();
+      allow(ref);
       if (at === undefined || isAway()) return;
       if (slot !== "value") putCaret(ref, at, slot);
       else {
@@ -1092,7 +1094,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     if (!mayType || shut.has(ref) || typings.has(keyOf(ref, "")) || copy.block(ref)?.slots.includes("") !== true) return;
     early.set(ref, { line: new EarlyLine(words(ref, ""), (steps) => { typedEarly(ref, undefined, steps); }), opens: true, saved: 0 });
     join(ref, "");
-    allow();
+    allow(ref);
   };
   // Before the browser looks for a place for the cursor.
   box.addEventListener("mousedown", ({ target }) => {
@@ -1330,7 +1332,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       undoing.heard({ ref, slot }, "opened");
       join(ref, slot);
       if (slot !== "" && slot !== "value") redraw(ref, slot);
-      allow();
+      allow(ref);
       look();
       if (one?.opens) {
         const line = drawing.frames.get(ref)?.p?.t;
@@ -1352,7 +1354,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
           // React may be at work, in the middle of a draw of ours: a letter typed just now would be written over by what was drawn before it.
           queueMicrotask(() => {
             if (closed()) return;
-            allow();
+            allow(ref);
             void catchUp();
           });
         },
@@ -1364,7 +1366,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       if (early.get(ref)?.opens !== true) return;
       giveUp(ref, "refused");
       redraw(ref, slot);
-      allow();
+      allow(ref);
     },
     clear() {
       const { refs, edits } = allButKept(shown);
@@ -1451,7 +1453,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
         if (document.activeElement?.contains(box) !== false) putCaret(ref, at);
       } else {
         backIn = place;
-        allow();
+        allow(ref);
       }
       return true;
     },
