@@ -21,6 +21,7 @@ import {
 import { AgentKind } from "@earendil-works/pi-roam/v1/sessions";
 import { builtInPlugin, kindServer, pluginFacet } from "@earendil-works/pi-roam/v1/testing";
 import { Dispatch, DispatchesV1, DispatchesV2, DispatchesV3, dispatchesOf } from "../dispatch.ts";
+import { pausesOf } from "../pause.ts";
 import type { CauseId } from "../editor/exo-on-surface.ts";
 
 const probe = plugin("exosurface.dispatch-probe");
@@ -39,7 +40,7 @@ const Store = probe.local("store", {
 });
 const facet = defineFacet((host) => {
   host.serve(Store, (_params, self) => {
-    const rows = dispatchesOf(self);
+    const rows = dispatchesOf(self, pausesOf(self).standing);
     return {
       keep: (act, ctx) =>
         self.tx(async (tx) => {

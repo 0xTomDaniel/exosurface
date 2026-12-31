@@ -125,7 +125,7 @@ void it("shared-page#acceptance-comment-draft-resolve, -comment-reply-reopens, -
     await hers.type("Not yet");
     await hers.click("Resolve this thread");
     await hers.noted("This thread is resolved.", "Reply and reopen");
-    assert.deepEqual([await hers.box(), await hers.texts(), await hers.browser.evaluate(`document.querySelector(".asking .off")`)], [{ pill: "Reply to “Food?”", words: "Not yet", focused: true }, ["Cat: Food?New"], null]);
+    assert.deepEqual([await hers.box(), await hers.texts(), await hers.browser.evaluate(`document.querySelector(".asking .take-off")`)], [{ pill: "Reply to “Food?”", words: "Not yet", focused: true }, ["Cat: Food?New"], null]);
     await hers.click("Reply and reopen");
     await hers.boxIs(null);
     await hers.shows("Cat: Food?", "You: Not yet");
@@ -134,7 +134,7 @@ void it("shared-page#acceptance-comment-draft-resolve, -comment-reply-reopens, -
     await cat.add("2", "lunch", "Drinks?");
     await hers.marked("lunch", "3 new 1");
     await hers.click("Resolve this thread");
-    await hers.shows("Resolved · Food?", "Cat: Drinks?");
+    await hers.shows("Resolved by you · Food?", "Cat: Drinks?");
     assert.equal(await hers.box(), null);
     await hers.click("Reply: Drinks?");
     await hers.click("Resolve this thread");
@@ -142,9 +142,9 @@ void it("shared-page#acceptance-comment-draft-resolve, -comment-reply-reopens, -
     await hers.shows();
     await hers.marked("lunch", "");
     await hers.click("Comment on Lunch at one, 2 resolved");
-    await hers.shows("Resolved · Food?", "Resolved · Drinks?");
-    await hers.click("Resolved: Food?");
-    await hers.shows("Cat: Food?", "You: Not yet", "Resolved · Drinks?");
+    await hers.shows("Resolved by you · Food?", "Resolved by you · Drinks?");
+    await hers.click("Resolved by you: Food?");
+    await hers.shows("Cat: Food?", "You: Not yet", "Resolved by you · Drinks?");
     assert.ok(await hers.has("Reopen this thread"));
     assert.equal((await hers.box())?.pill, "Comment on “Lunch at one”", "reading an old thread leaves the new comment as it is");
   } finally {
@@ -345,8 +345,8 @@ void it("shared-page#acceptance-circle-draft: Escape from every control in the f
     for (const control of [".close", ".main"]) await leaves("Ask Exo", null, "Plan the evening", control, "Ask Exo");
     await hers.click(draft);
     assert.ok((await exo.act({ do: "remove", ref: "lunch" })).ok);
-    await hers.wait(`document.querySelector(".asking .off") !== null`);
-    await hers.browser.evaluate(`document.querySelector(".asking .off").focus()`);
+    await hers.wait(`document.querySelector(".asking .take-off") !== null`);
+    await hers.browser.evaluate(`document.querySelector(".asking .take-off").focus()`);
     await hers.escape();
     await hers.boxIs(null);
     await hers.wait(`document.activeElement.matches(".asking .go")`);

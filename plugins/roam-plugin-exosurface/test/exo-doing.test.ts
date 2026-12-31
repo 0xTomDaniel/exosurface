@@ -61,7 +61,7 @@ const isClear = async (one: Screen) => {
 };
 const bar = (one: Screen) => one.browser.evaluate<string>(`document.querySelector(".exo-bar [role=status]").textContent`);
 
-void it("shared-page#acceptance-live-line: from a comment on until Exo is idle the line says on both pages what Exo does, under the headline of its thought once it has one, also after a reload; a screen reader hears the start and the end alone, Exo's bar says none of it, and Pause leaves it until the turn is over", { skip }, async () => {
+void it("shared-page#acceptance-live-line: from a comment on until Exo is idle the line says on both pages what Exo does, under the headline of its thought once it has one, also after a reload; a screen reader hears the start and the end alone, and Exo's bar says none of it", { skip }, async () => {
   const trip = await presence();
   try {
     const { ann, bob, goOn } = trip;
@@ -81,16 +81,56 @@ void it("shared-page#acceptance-live-line: from a comment on until Exo is idle t
     await bob.reload();
     await lineIs(bob, PURPOSE, WORKS);
     await listens(bob);
-    // Pause stops the looks to come, not the turn under way: the line goes on until that is over.
-    await ann.click("Pause Exo");
-    for (const one of [ann, bob]) await one.wait(`document.querySelector(".exo-bar [role=status]").textContent.startsWith("Exo is paused")`);
-    await both(trip, PURPOSE, WORKS);
     goOn("writes");
     await ann.wait(`document.querySelector('.b[data-id="note"]')`);
     await both(trip, WRITES, WORKS);
     goOn("ends");
     await both(trip, null, RESTS);
     assert.deepEqual([await heard(ann), await heard(bob)], [["", WORKS, RESTS], [WORKS, RESTS]]);
+    assert.deepEqual(trip.errors(), []);
+  } finally {
+    await trip.close();
+  }
+});
+
+/** The bar's words, the live line, what a screen reader is told of it, the circle's name, and whether Resume Exo is there: in the bar, or under its three dots. */
+const VOICES = `[document.querySelector(".exo-bar [role=status]").textContent, document.querySelector(".asking .doing p")?.innerText ?? null, document.querySelector(".asking .doing [role=status]").textContent,
+  document.querySelector(".exo-circle [role=img]").ariaLabel, [...document.querySelectorAll(".exo-bar button")].some((one) => one.ariaLabel === "Resume Exo" && one.checkVisibility())]`;
+const PAUSED = "Exo is paused. It still answers when you write @Exo.", FINISHES = "Exo is finishing. Then it pauses.", FINISHING = "Exo is finishing";
+
+void it("shared-page#acceptance-pause, #acceptance-live-line: paused in the middle of a turn, the bar, the line, the circle and a screen reader say at 1100 and 390 wide that Exo is finishing until it rests, then that it is paused, also after a reload; Resume is there all the while, and pressed at any time the words are as ever", { skip }, async () => {
+  const trip = await presence();
+  try {
+    const { ann, bob, goOn } = trip;
+    const say = async (...voices: readonly unknown[]) => {
+      for (const one of [ann, bob]) await one.wait(`JSON.stringify(${VOICES}) === ${JSON.stringify(JSON.stringify(voices))}`).catch(async (error: unknown) => {
+        throw new Error(`they say ${JSON.stringify(await one.browser.evaluate(VOICES))}, not ${JSON.stringify(voices)}`, { cause: error });
+      });
+    };
+    const usual = await bar(ann);
+    /** The circle's size and its corners, on both pages. */
+    const circles = () => Promise.all([ann, bob].map((one) => one.browser.evaluate(`((circle) => { const { width, height } = circle.getBoundingClientRect(), { borderRadius } = getComputedStyle(circle); return { width, height, borderRadius }; })(document.querySelector(".exo-circle [role=img]"))`)));
+    const atRest = { width: 46, height: 46, borderRadius: "50%" };
+    assert.deepEqual(await circles(), [atRest, atRest]);
+    await asks(ann);
+    goOn("runs");
+    await say(usual, RUNS, WORKS, WORKS, false);
+    await ann.click("Pause Exo");
+    await say(FINISHES, `Finishing: ${RUNS}`, FINISHING, FINISHING, true);
+    await ann.click("Resume Exo");
+    await say(usual, RUNS, WORKS, WORKS, false);
+    await ann.click("Pause Exo");
+    goOn("says");
+    await say(FINISHES, `Finishing: ${PURPOSE}`, FINISHING, FINISHING, true);
+    for (const one of [ann, bob]) await one.reload();
+    await say(FINISHES, `Finishing: ${PURPOSE}`, FINISHING, FINISHING, true);
+    goOn("ends");
+    await say(PAUSED, null, "Exo is paused", "Exo is paused", true);
+    assert.deepEqual(await circles(), [atRest, atRest], "paused, the circle is as round and as big as at rest");
+    for (const one of [ann, bob]) await one.reload();
+    await say(PAUSED, null, "", "Exo is paused", true);
+    await ann.click("Resume Exo");
+    await say("Exo looked and changed the surface.", null, "", "Exo is at rest", false);
     assert.deepEqual(trip.errors(), []);
   } finally {
     await trip.close();
@@ -215,6 +255,8 @@ const KINDS: readonly (readonly [string, Steps[string], string])[] = [
   ["inserts", own("insert", { revision: 0, blocks: [{ ref: "l3", type: "text", value: { as: "plain" }, words: { "": "A ref that is taken" }, before: "castle" }] }), "Writing in “Sunday”"],
   ["comments", own("comment", { ref: "castle", text: "A question", answers: "none" }), "Writing a comment in “Sunday”"],
   ["replies", own("reply", { thread: "none", text: "An answer" }), "Answering a comment"],
+  ["resolves", own("resolve", { thread: "none", resolved: true }), "Resolving a comment"],
+  ["reopens", own("resolve", { thread: "none", resolved: false }), "Opening a comment again"],
   ["reads a file", { run: `return await tools.read({ path: "${FOLDER}/budget 2027.csv" });` }, "Reading budget 2027.csv"],
   ["reads a hidden file", { run: `return await tools.read({ path: "${FOLDER}/.env" });` }, "Reading a file"],
   ["reads a file named by a key", { run: `return await tools.read({ path: "${FOLDER}/a.txt" }).catch(() => tools.read({ path: "${FOLDER}/${MADE_UP.key}.txt" }));` }, "Reading a file"],

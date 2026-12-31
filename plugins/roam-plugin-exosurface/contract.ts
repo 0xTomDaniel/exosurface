@@ -18,7 +18,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { ModelChoice, switchSchemas, toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import type { CauseId, CauseState, Undelivered } from "./editor/exo-on-surface.ts";
-import { Change, Comment, Found, Insert, Look, Mark, Move, Reading, Remove, Replied, Reply, Revised, Search, Value, Write } from "./exo-form.ts";
+import { Change, Comment, Found, Insert, Look, Mark, Move, Reading, Remove, Replied, Reply, Resolve, Revised, Search, Value, Write } from "./exo-form.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
 /** The view that shows a session's surface. */
@@ -55,6 +55,8 @@ export const ExoConversation = surfacesPlugin.remote("exo-conversation", {
     goOn: method(obj({ next: str<CauseId>() }), obj({ did: oneOf("asked", "busy", "nothing") })),
     /** Answers once nothing of before a Delete can go on (home/trash/worker.ts): what is sent after it is no part of what is stopped. */
     free: method(obj({}), obj({})),
+    /** Takes out of Pi Roam's queue every look that is to be called back (looks-back.ts), and answers once the server has that saved. */
+    looksBack: method(obj({}), obj({})),
     /** The acts that the turn under way answers: none without one, or when someone's own words are in it too. It only reads. */
     underWay: method(obj({}), obj({ causes: arr(str<CauseId>()) })),
     /**
@@ -105,7 +107,7 @@ export const SurfacePlace = surfacesPlugin.remote("surface-place", {
 const by = union([obj({ kind: lit("person"), person: str(), name: str() }), obj({ kind: lit("exo"), session: SessionId })]);
 const Failure = obj({ failed: oneOf("notStarted", "broke", "undelivered"), say: str() });
 /** The kinds of what Exo is at that the live line has words for (editor/doing-line.tsx). `works`: any other. */
-const ACTIVITIES = ["shortens", "retries", "thinks", "answers", "reads", "searches", "changes", "moves", "removes", "inserts", "comments", "replies", "readsFile", "writesFile", "runs", "issue", "pull", "helper", "sets", "works"] as const;
+const ACTIVITIES = ["shortens", "retries", "thinks", "answers", "reads", "searches", "changes", "moves", "removes", "inserts", "comments", "replies", "resolves", "reopens", "readsFile", "writesFile", "runs", "issue", "pull", "helper", "sets", "works"] as const;
 /** `says`: plain words that go with it, checked where they were read: Exo's own headline, the words sought, a file's name, a number. `ref`: the block it is about, whose words the page has. */
 export const Activity = obj({ kind: oneOf(...ACTIVITIES), says: opt(str()), ref: opt(str()) });
 export type Activity = Static<typeof Activity>;
@@ -204,8 +206,8 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
   admission: obj({}),
   methods: {
     /**
-     * Pauses Exo on the surface, or resumes it, for whoever may edit. What was changed meanwhile is not sent on
-     * resuming. `page` as in every act. Which it is, `SurfaceReport` says.
+     * Pauses Exo on the surface, or resumes it, for whoever may edit. A look that Exo has not begun by then is called back, and
+     * neither that nor what was changed meanwhile is sent on resuming. `page` as in every act. Which it is, `SurfaceReport` says.
      */
     pause: method(obj({ page: byPerson.page, paused: bool() }), Acted),
     /** Keeps the press of button `ref`, with the values it offers as saved. */
@@ -262,10 +264,16 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
     reply: method(obj({ ...byExo, asked: Reply }), Replied),
     /** Begins a thread of Exo's on a block, named by the change's id. It answers an act that is no comment. */
     commentByExo: method(obj({ ...byExo, asked: Comment }), Replied),
+    /** Resolves a thread or opens it again. One that a person has written in: only in a turn with a person's comment or request. */
+    resolve: method(obj({ ...byExo, asked: Resolve }), Replied),
     /** Keeps the words a round ended with, until Exo answers on the surface. Not `kept`: it could not be saved now, and is to be sent again. `open`: the acts of the round that have no answer yet; null when it has answered and the words are nothing to keep. */
     ended: method(Ended, obj({ kept: bool(), open: nullable(arr(OpenAct)) })),
     /** Exo began a round that answers these acts. Told again it changes nothing. `kept` as above. */
     began: method(obj({ causes: arr(str<CauseId>()) }), obj({ kept: bool() })),
+    /** The looks that Exo is not to begin, or not any more, since it is or was paused, as far as the server knows; mostly none. null: to be asked again in a moment. */
+    looksToCallBack: method(obj({}), obj({ looks: nullable(arr(str<CauseId>())) })),
+    /** What the worker found of those: `back` never come, Exo is at the `begun`, and the turn of the `over` is over. `kept` as above. */
+    looksFound: method(obj({ back: arr(str<CauseId>()), begun: arr(str<CauseId>()), over: arr(str<CauseId>()) }), obj({ kept: bool() })),
     /** That round is over, and so is each of its acts, once: told again it changes nothing. `kept` as above. */
     over: method(Over, obj({ kept: bool() })),
   },

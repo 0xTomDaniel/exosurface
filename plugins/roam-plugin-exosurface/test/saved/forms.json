@@ -80,6 +80,9 @@
   "surface-store: thread-resolved": {
     "1": "1532c6ac1954d48b"
   },
+  "surface-store: thread-resolvers": {
+    "1": "85df4f515ef07b62"
+  },
   "surface-store: turn-replies": {
     "1": "90db59e15cedb984"
   },

@@ -384,7 +384,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   const mayAsk = versions.said === undefined || (questions.open.length > 0 && (versions.undo !== null || isRead));
   const looks = waiting.filter(({ kind }) => kind === "look");
   const activity = useActivity(session, exo);
-  const status = { exo, sending: looks.some(({ state }) => state !== "again") };
+  const status = { exo, sending: looks.some(({ state }) => state !== "again"), shortens: activity?.kind === "shortens" };
   // While the page has no delivery, as when it takes the surface back, a look would go nowhere; of a person who may not edit it would be refused.
   const isLookOpen = delivery === undefined || live.mayEdit !== true || looks.length > 0;
   useEffect(() => {
@@ -453,7 +453,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
             posted={(block, thread) => { openThread(block, thread); }}
             line={<DoingLine {...status} activity={activity} isSilent={isSilent} on={page} person={me?.kind === "person" ? me.person : undefined} />}
             ended={(end) => { void pressing.overlap(() => { setSaid(whyNot(end)); return Promise.resolve(); }); }}>
-            <ExoCircle exo={exo} shortens={activity?.kind === "shortens"} t={t} />
+            <ExoCircle exo={exo} shortens={status.shortens} t={t} />
           </AskExo>
           <StatusLine waits={waiting.some(({ kind }) => kind !== "look")} claiming={place.open === null || opening > 0} problem={live.problem} behind={behind} wrong={wrong}>{clearing.offer || ofModel ? <>{clearing.offer}{ofModel}</> : null}</StatusLine>
         </div>
