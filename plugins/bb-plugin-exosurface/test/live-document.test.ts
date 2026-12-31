@@ -451,6 +451,29 @@ void test('acceptance-drag-words-kept: with either line or a block between kept,
   }
 });
 
+const BULLET = {type: 'text', text: true, value: {as: 'bullet'}} as const;
+void test('acceptance-drag-words-kept: with a kept block in either of the two lines the whole act is refused; a join that leaves out nothing is as before', () => {
+  for (const holder of ['b', 'd']) for (const who of [ann, exo]) {
+    const host = five();
+    assert.ok(host.act(ann, {do: 'turn', ref: holder, block: BULLET}, line('in', null, holder), {do: 'keep', ref: 'in', keep: 'words'}).ok);
+    const before = lines(host);
+    const joined = {do: 'join', ref: 'd', into: 'b'} as const;
+    for (const edit of [takenOut, {...joined, without: takenOut.without}, {...joined, between: ['c']}]) assert.match(refused(host, 'kept', () => host.act(who, edit)), /The block in is kept/);
+    assert.deepEqual(lines(host), before);
+  }
+  const plain = five();
+  assert.ok(plain.act(ann, {do: 'turn', ref: 'd', block: BULLET}, line('in', null, 'd'), {do: 'keep', ref: 'in', keep: 'words'}).ok);
+  assert.ok(plain.act(ann, {do: 'join', ref: 'd', into: 'c'}).ok);
+});
+
+void test('rule: a host that knows no words yet is asked at once for those of every block that a join takes with it', () => {
+  const host = five(), asked = new Set<string>();
+  assert.ok(host.act(ann, line('box', 'd', null, 'bullet'), line('in', null, 'box')).ok);
+  const outcome = apply(host.read(), {id: 'out', author: ann, time: TIME, seen: host.read().revision, edits: [{...takenOut, between: ['c', 'box']}]}, {before: null, used: () => false, removed: () => null, cut: null, act: null, later: []}, (ref, slot) => { asked.add(`${ref} ${slot}`); return ''; });
+  assert.equal(outcome.ok, false);
+  assert.deepEqual([...asked].sort(), ['b ', 'box ', 'c ', 'd ', 'in ']);
+});
+
 void test('rule: a block that a join takes with it stands between the two lines and holds neither', () => {
   const host = five();
   assert.ok(host.act(ann, line('box', 'd', null, 'bullet'), {do: 'move', ref: 'd', parent: 'box', before: null}).ok);
