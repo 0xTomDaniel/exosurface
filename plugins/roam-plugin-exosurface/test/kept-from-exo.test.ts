@@ -15,7 +15,7 @@ import { MyHome } from "../home/contract.ts";
 import { Trash } from "../home/trash/contract.ts";
 import { pressNew } from "./removal.ts";
 import { startServer } from "./start-server.ts";
-import { areArchived, DONE, exoTries, GOES_ON, REFUSED, running, runsWhatIsSaid, saidTo } from "./support/exo-tries.ts";
+import { areArchived, DONE, exoTries, GOES_ON, namesHome, REFUSED, running, runsWhatIsSaid, saidTo, toldOfHome } from "./support/exo-tries.ts";
 import { send } from "./support/naming.ts";
 import { archive, childrenOf, copyStoppingBefore, inside, makeSession, moving, putItinerary, setModel, startRoam } from "./support/roam-window.ts";
 import { personAt } from "./support.ts";
@@ -167,6 +167,16 @@ void it("#804: an Exo with no role on a Home reads of it what it reads of any se
     assert.deepEqual(await tries(annsHome), { configure: NAMED, rename: NAMED }, role);
   }
   assert.equal(await nameOfAs(ann, annsHome), "Home");
+});
+
+void it("#804: with the roles a person's Home and the surface beside it come with, Exo on Home reads why Home keeps its name, and Exo on the surface that it has no role there", async () => {
+  const mia = await personAt(server, "Mia");
+  const { session: beside, home: hers } = await pressNew(server, mia, "a press");
+  assert.ok(beside !== null);
+  for (const [its, other] of [[hers, beside], [beside, hers]] as const) {
+    assert.deepEqual(await exoTries({ server, model }, mia, its, { other, more: namesHome(hers) }), { ...REFUSED, ...toldOfHome(hers, its) });
+    assert.equal(await nameOfAs(mia, hers), "Home");
+  }
 });
 
 void it("#670: a session that is no surface stays as Pi Roam has it", async () => {

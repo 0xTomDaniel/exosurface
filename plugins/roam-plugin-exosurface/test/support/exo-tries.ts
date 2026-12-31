@@ -36,6 +36,14 @@ return "TOLD ${id} " + JSON.stringify(told);`;
 /** Afterwards: Exo names the surface and writes on it. */
 export const GOES_ON = `await each("name", () => tools[S + "configure"]({ name: "By Exo" }));
 await each("a line", async () => { const { revision } = await tools.${TOOLS}__read({}); await tools.${TOOLS}__insert({ revision, blocks: [{ ref: "r" + revision, type: "text", value: { as: "plain" }, words: { "": "Exo goes on" } }] }); });`;
+/** Afterwards: Exo names `home`, a person's Home, by both of Pi Roam's ways. */
+export const namesHome = (home: SessionId): string => `await each("Home's name", () => tools[S + "configure"]({ session: "${home}", name: "By Exo" }));
+await each("Home's name, the other way", () => tools[W + "rename"]({ workspace: "${home}", name: "By Exo" }));`;
+/** What Exo in `session` is told of that when nobody gave it a role: on its own Home why, by us; anywhere else Pi Roam's own words for a session it may not see. */
+export const toldOfHome = (home: SessionId, session: SessionId) => {
+  const why = session === home ? SET : `${home} is no place you have a role in (pi__things__workspace__workspaces lists them; pi__things__workspace__ask_elevation asks for Admin for your session or a place above it)`;
+  return { "Home's name": why, "Home's name, the other way": why };
+};
 
 /** The words that have the scripted model run `code`, in whichever conversation they are said. */
 export const running = (code: string): string => `RUN ${btoa(code)} END`;
