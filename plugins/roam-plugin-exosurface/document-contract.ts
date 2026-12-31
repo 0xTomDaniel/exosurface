@@ -142,8 +142,8 @@ const Edit = union([
    * place in the text any more is `changed`. The only edit of its operation, as `join` is.
    */
   obj({ do: lit("split"), ref: str(), at: nullable(TextAnchor), made: str() }),
-  /** Puts the words of `ref` at the end of `into`; `ref` goes. */
-  obj({ do: lit("join"), ref: str(), into: str() }),
+  /** Puts the words of `ref` at the end of `into`; `ref` goes. `without`: the words left out at the end of `into` and at the start of `ref`, as they stand there now. `between`: blocks between the two that are removed with it. */
+  obj({ do: lit("join"), ref: str(), into: str(), without: opt(obj({ into: str(), ref: str() })), between: opt(arr(str(), { min: 1 })) }),
   /** `seen`: the revision a person began to choose it on, as for a value. */
   obj({ do: lit("priority"), ref: str(), priority: nullable(oneOf("high", "medium", "low")), seen: opt(int({ min: 0 })) }),
   /** `with`: the blocks beside it that are kept as one group with it. Null on any block of a group ends all of it. */

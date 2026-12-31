@@ -20,7 +20,7 @@ import { openSeveral } from "./keeping-several.ts";
 import { letterAt, openMarkedLines } from "./marked-lines.ts";
 import { besideMarks, withoutMarks } from "./word-marks.ts";
 import { openHandles } from "./moving-handles.ts";
-import { toldOf } from "./moving-items.ts";
+import { deleteSeveral, toldOf } from "./moving-items.ts";
 import { headsOf } from "./moving.ts";
 import { type Marker, markerBehind, markerIn, markerTyped, openPriorityTags, typedPriority } from "./priority.ts";
 import { suggestibleSaid as valueSaid, type SurfaceBlock } from "./surface-page.ts";
@@ -29,7 +29,7 @@ import { keyInRow } from "./rows.tsx";
 import { cellEdits, followControls, followField, type NotDone, type NotRead, suggestedEdits, type ValueEdit, valueEdits } from "./values.ts";
 import { openSlashList } from "./slash-list.ts";
 import { type Did, type NamedText, type Sent, Undoing } from "./undoing.ts";
-import { type Act, type Edit, picksFor, type Selection, write } from "./writing.ts";
+import { type Act, type Edit, picksFor, type Selection, takeOut, write } from "./writing.ts";
 import { whileSeen } from "./seen.ts";
 
 /** A block whose texts are to be open, all of them. */
@@ -191,6 +191,18 @@ const isRoom = (one: Element): boolean => {
   do around = around.parentElement; while (around instanceof HTMLElement && around.style.display === "contents");
   return around?.matches(".held") === true;
 };
+/** Whether a press there is on empty space, from which a drag selects blocks: beside or between the lines, or around them all, and on no words and no scroll bar. */
+const isEmptyAt = (box: HTMLElement, { target, clientX: x, clientY: y }: MouseEvent): boolean => {
+  if (!(target instanceof HTMLElement)) return false;
+  if (box.contains(target) && (target.closest(".txt") || !isRoom(target))) return false;
+  // Words that are no line's, as what Exo did, are the browser's to select; the dot of a bullet is none.
+  if ([...target.childNodes].some((one) => one instanceof Text && one.data.trim() !== "") && !target.matches(".dotb")) return false;
+  if (!box.contains(target) && !target.contains(box)) return false;
+  const whole = target === document.body || target === document.documentElement;
+  const { left, top } = whole ? { left: 0, top: 0 } : target.getBoundingClientRect();
+  const { clientLeft, clientTop, clientWidth, clientHeight } = whole ? document.documentElement : target;
+  return getComputedStyle(target).display === "inline" || (x < left + clientLeft + clientWidth && y < top + clientTop + clientHeight);
+};
 /** What an open text says and what the server tells of the change come one after the other, by no more than this. */
 const TOGETHER_MS = 50;
 /** Before a line the person was about to begin is tried again. */
@@ -298,10 +310,10 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     return result;
   };
   const refsOf = (edits: readonly (Edit | ValueEdit)[]) =>
-    edits.flatMap((edit) => (edit.do === "undo" ? [] : edit.do === "insert" ? [edit.block.ref] : edit.do === "split" ? [edit.ref, edit.made] : edit.do === "join" ? [edit.ref, edit.into] : [edit.ref]));
+    edits.flatMap((edit) => (edit.do === "undo" ? [] : edit.do === "insert" ? [edit.block.ref] : edit.do === "split" ? [edit.ref, edit.made] : edit.do === "join" ? [edit.ref, edit.into, ...(edit.between ?? [])] : [edit.ref]));
   /** The blocks whose words the edits write or take away. */
   const writtenBy = (edits: readonly (Edit | ValueEdit)[]) =>
-    edits.flatMap((edit) => (edit.do === "remove" ? withHeld([edit.ref]) : edit.do === "value" ? (edit.words ?? []).map(({ ref = edit.ref }) => ref) : edit.do === "move" || edit.do === "keep" || edit.do === "priority" || (edit.do === "turn" && edit.block.text && edit.words === undefined) ? [] : refsOf([edit])));
+    edits.flatMap((edit) => (edit.do === "remove" || edit.do === "join" ? withHeld(refsOf([edit])) : edit.do === "value" ? (edit.words ?? []).map(({ ref = edit.ref }) => ref) : edit.do === "move" || edit.do === "keep" || edit.do === "priority" || (edit.do === "turn" && edit.block.text && edit.words === undefined) ? [] : refsOf([edit])));
   const drawField = (ref: Ref) => {
     const field = fields.get(ref);
     if (!field) return;
@@ -621,6 +633,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     for (const edit of edits) {
       if (edit.do === "insert" && edit.block.text) lines.set(edit.block.ref, { line: made ?? line(edit.block.ref, edit.words[""] ?? ""), opens: true });
       else if (edit.do === "remove") lines.set(edit.ref, undefined);
+      else if (edit.do === "text" && (edit.slot ?? "") !== "") continue; // A cell shows it once its open text has it.
       else if (edit.do === "text") lines.set(edit.ref, { line: line(edit.ref, words(edit.ref, "").replace(edit.old, () => edit.new)), opens: false });
       else if (edit.do === "turn" && !edit.block.text) lines.set(edit.ref, undefined);
       else if (edit.do === "split") {
@@ -629,9 +642,9 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
         lines.set(edit.made, { line: line(edit.made, all.slice(edit.at)), opens: true });
       } else if (edit.do === "join") {
         const [into, joined] = [now(edit.into), now(edit.ref)];
-        lines.set(edit.ref, undefined);
+        for (const ref of [edit.ref, ...(edit.between ?? [])]) lines.set(ref, undefined);
         waitsFor.set(edit.into, id);
-        lines.set(edit.into, { line: into.with(joined, (steps) => { typedIn(edit.into, steps); }), opens: false });
+        lines.set(edit.into, { line: into.with(joined, (steps) => { typedIn(edit.into, steps); }, edit.without), opens: false });
       }
     }
     return lines;
@@ -671,13 +684,15 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       if (revision !== null) done.saved(revision);
       else done.refused();
       for (const [ref, one] of lines) {
-        if (one === undefined || early.get(ref) !== one) continue;
-        if (revision === null) {
+        if (one === undefined) continue;
+        const isHere = early.get(ref) === one;
+        if (revision === null && isHere) {
           early.delete(ref);
           part(keyOf(ref, ""));
         } else {
-          one.saved = revision;
-          if (!one.opens) again.set(ref, (again.get(ref) ?? 0) + 1);
+          // Not here: a later act has the line, and may give it back (`takeWords`).
+          one.saved = revision ?? 0;
+          if (!one.opens && isHere) again.set(ref, (again.get(ref) ?? 0) + 1);
           one.opens = true;
         }
       }
@@ -835,12 +850,14 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     folds.open([ref]);
     const line = lineFor(ref, slot);
     if (!line) return;
+    several.endWords(); // While they are selected no line takes the cursor.
     line.focus({ preventScroll: true });
     getSelection()?.collapse(line.firstChild ?? line, Math.min(at, line.textContent.length));
     line.scrollIntoView({ block: "nearest" });
   };
   /** One act of the handles; `moved`: the blocks it moves, as Exo hears of them. */
   const byHandle = (edits: readonly (Edit | ValueEdit)[], moved: readonly Ref[], caret?: Ref, at = 0) => {
+    several.endWords();
     const isDone = byPerson(toldOf(shown, edits), () => {
       const sent = did(edits);
       show();
@@ -859,11 +876,23 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     act: (edits, caret, at) => { byHandle(edits, [], caret, at); },
     move: (refs, edits, caret) => { byHandle(edits, headsOf(shown, refs), caret); },
   };
-  const several = openSeveral({ box, frames: drawing.frames, blocks: () => shown, mayChange: () => mayType, offered: (chosen) => {
+  const several = openSeveral({ box, scroller, frames: drawing.frames, blocks: () => shown, mayChange: () => mayType, offered: (chosen) => {
     // Nothing is offered for what cannot be seen.
     folds.open(chosen.map(({ ref }) => ref));
     return itemsOfSeveral(chosen, menuPage);
-  }, signal: life.signal });
+  }, takeOut: (how) => takeWords(how), signal: life.signal });
+  // What is selected goes with one key while nobody types, by the rule of its menu.
+  document.addEventListener("keydown", whileSeen(() => box, (event: KeyboardEvent) => {
+    const { target, key } = event;
+    if (!["Delete", "Backspace"].includes(key) || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.isComposing || event.defaultPrevented) return;
+    if (!(target instanceof Element) || !(box.contains(target) || target.contains(box)) || isField(document.activeElement)) return;
+    if (several.hasWords()) return; // The words are selected, not their whole blocks.
+    const refs = new Set(several.chosen());
+    if (refs.size === 0) return;
+    event.preventDefault();
+    several.end();
+    for (const item of deleteSeveral(shown.filter(({ ref }) => refs.has(ref)), menuPage)) if ("run" in item) item.run();
+  }), { signal: life.signal });
   const handles = openHandles({ box, scroller, frames: drawing.frames, chosen: () => several.chosen(), mayChange: () => mayType, signal: life.signal, ...menuPage });
   /** Does what the rules (writing.ts) say of a key, a pick or a paste; false: nothing. */
   const press = (what: Act, selection: Selection): boolean => {
@@ -921,6 +950,125 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     }
     if (done.caret.part === "words") putCaret(done.caret.ref, done.caret.at);
     else drawing.frames.get(done.caret.ref)?.p?.when.focus();
+    return true;
+  };
+  /** The line that was typed in and whose letters no text has yet: no act can name those. */
+  const typedLine = (ref: Ref) => {
+    const line = early.get(ref)?.line;
+    return line?.typed ? line : undefined;
+  };
+  /** Takes those letters out as typing, so that an undo of what is done to the line next has them again; nothing: it has none. `back` brings them in again. */
+  const untype = (ref: Ref) => {
+    const line = typedLine(ref);
+    if (!line) return undefined;
+    const [now, { base }] = [line.now(), line];
+    const change = editOf(now, base);
+    let back = (): void => undefined;
+    undoing.typed({ ref, slot: "" }, change.from, change.to, change.words, () => { back = line.untype(); });
+    return { now, base, change, back };
+  };
+  /**
+   * The join without the letters that no text has yet: those are taken out as typing before it, and what stays of them, `put`, is to be typed
+   * at letter `at` after it. In this order all of it can be undone: the document takes no join back that was typed in since.
+   */
+  const joinUntyped = (join: Extract<Edit, { do: "join" }>, at: number, untyped: ReadonlyMap<Ref, ReturnType<typeof untype>>) => {
+    const without = { into: "", ref: "", ...join.without };
+    let [put, from] = ["", at];
+    for (const side of ["into", "ref"] as const) {
+      const ref = join[side];
+      const typed = untyped.get(ref);
+      if (!typed) continue;
+      const { now, base, change } = typed;
+      if (side === "into") {
+        from = Math.min(change.from, at);
+        without.into = base.slice(from);
+        put += now.slice(from, at);
+      } else {
+        const start = without.ref.length;
+        const same = Math.min(now.length - change.to, now.length - start);
+        without.ref = base.slice(0, base.length - same);
+        put += now.slice(start, now.length - same);
+      }
+    }
+    const edit: Edit = { do: "join", ref: join.ref, into: join.into, ...(join.between && { between: join.between }), ...(without.into + without.ref !== "" && { without }) };
+    return { edit, put, from };
+  };
+  /** What the page had of a line before a refused act of `takeWords` put this in its place. */
+  const insteadOf = new WeakMap<Early, { readonly one: Early | undefined; readonly until: string | undefined }>();
+  /** Takes out the words selected over several lines, as one act; false: nothing goes. */
+  const takeWords = (how: "delete" | "type"): boolean => {
+    if (!mayType) return false;
+    for (const typing of typings.values()) typing.hear();
+    for (const { ref } of several.wordParts()) showAll(ref);
+    const done = takeOut({ blocks: shown, words }, several.wordParts());
+    if (done === "kept") notDone("keptStays");
+    if (done === null || done === "kept") return false;
+    const { caret } = done;
+    several.end();
+    const all = withHeld(refsOf(done.edits));
+    // No act can name the words of a line that no text has: where it stays a line, they go as typing.
+    const typedHere = new Set(done.edits.flatMap((edit) => (edit.do === "text" && (edit.slot ?? "") === "" && typedLine(edit.ref) ? [edit.ref] : [])));
+    const refs = all.filter((ref) => !typedHere.has(ref));
+    const were = new Map(refs.map((ref) => [ref, { one: early.get(ref), until: waitsFor.get(ref) }]));
+    const isDone = byPerson(all, () => {
+      const untyped = new Map<Ref, ReturnType<typeof untype>>();
+      let after: ReturnType<typeof joinUntyped> | undefined;
+      const { result: sent, refused } = undoing.trying(refs, () => {
+        for (const ref of refs) untyped.set(ref, untype(ref));
+        const edits = done.edits.flatMap((edit): Edit[] => {
+          if (edit.do === "join") return [(after = joinUntyped(edit, caret.at, untyped)).edit];
+          if (edit.do !== "text" || !typedHere.has(edit.ref)) return [edit];
+          const line = typedLine(edit.ref);
+          if (!line) return [];
+          const { from, to } = editOf(line.now(), line.now().replace(edit.old, () => edit.new));
+          undoing.typed({ ref: edit.ref, slot: "" }, from, to, "", () => { line.edit(from, to, ""); });
+          redraw(edit.ref, "");
+          return [];
+        });
+        return edits.length === 0 ? "typed" : did(edits);
+      });
+      const its = new Map(refs.map((ref) => [ref, early.get(ref)]));
+      /** Nothing goes: each line is as it was, with the letters that no text has yet. */
+      const giveBack = () => {
+        const back = new Set<Ref>();
+        for (const [ref, was] of were) {
+          untyped.get(ref)?.back();
+          const [one, now] = [its.get(ref), early.get(ref)];
+          if (one && one !== was.one) insteadOf.set(one, was);
+          // A later act has the line: is that refused too, it gives back what is given here.
+          if (now !== undefined && now !== one) continue;
+          back.add(ref);
+          let { one: line, until } = was;
+          for (let next = line && insteadOf.get(line); next; next = line && insteadOf.get(line)) ({ one: line, until } = next);
+          if (!line) continue;
+          early.set(ref, line);
+          if (until === undefined) waitsFor.delete(ref);
+          else waitsFor.set(ref, until);
+          line.line.tell();
+          // Its text may have opened meanwhile.
+          if (line.opens) again.set(ref, (again.get(ref) ?? 0) + 1);
+        }
+        byPerson([...typedHere], () => { refused(back); }, { typing: true });
+        for (const ref of typedHere) redraw(ref, "");
+        show();
+      };
+      if (sent === undefined) {
+        giveBack();
+        return false;
+      }
+      if (sent !== "typed") void sent.saved.then((revision) => { if (revision === null && !closed()) giveBack(); });
+      show();
+      if (after && after.put !== "") {
+        const { put, from } = after;
+        undoing.goesOnIn(caret);
+        undoing.typed(caret, from, from, put, () => { early.get(caret.ref)?.line.edit(from, from, put, true); });
+        redraw(caret.ref, "");
+      }
+      return true;
+    });
+    if (!isDone) return false;
+    if (how === "type") undoing.goesOnIn(caret);
+    putCaret(caret.ref, caret.at, caret.slot);
     return true;
   };
   /** Makes the marker that the person typed in the line its tag; `at`: where the cursor stays, without it the line is left. False: there is none, or not yet. */
@@ -1115,6 +1263,12 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     inWords = event.target instanceof Element && box.contains(event.target) && event.target.closest(".txt") !== null;
     beside = lineBeside(event);
   }, { capture: true, signal: life.signal });
+  // A drag from there selects blocks, and one from a line's words the words; a finger's scrolls, and a pen's is as it was.
+  around.addEventListener("pointerdown", whileSeen(() => box, (event: PointerEvent) => {
+    if (event.pointerType !== "mouse" || event.button !== 0 || event.ctrlKey) return;
+    if (isEmptyAt(box, event)) several.drag(event);
+    else several.dragWords(event);
+  }), { capture: true, signal: life.signal });
   /** A press on the empty part of the page and around it: below the last line it is there to write on, on a blank surface anywhere. */
   around.addEventListener("click", whileSeen(() => box, (event: MouseEvent) => {
     if (!(event.target instanceof Node) || !mayType || !known || inWords) return;

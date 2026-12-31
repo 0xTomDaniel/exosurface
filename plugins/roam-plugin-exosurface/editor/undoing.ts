@@ -112,6 +112,8 @@ export class Undoing {
   #now: Part[] | undefined;
   /** The newest step takes more typing. */
   #goesOn = false;
+  /** What is typed next in this text belongs to this act. */
+  #takes: { readonly step: Step; readonly key: string } | undefined;
   readonly #known = new Map<string, Known>();
   readonly #asked: ("undo" | "redo")[] = [];
   #busy = false;
@@ -134,6 +136,35 @@ export class Undoing {
       if (parts.length > 0) this.#add({ parts: parts.toSorted((one, other) => turn(one) - turn(other)), at: Date.now() });
     }
   }
+  /**
+   * `does` is one step, as with `together`, with an act in it that writes or takes the lines `refs`. `refused` is to be called when
+   * that act is refused and the page has the lines `back` as they were before: nothing of the step counts then, and in any
+   * other line what `does` typed is taken back. What the person typed in `refs` since is no step either; in other lines it is one.
+   */
+  trying<T>(refs: readonly Ref[], does: () => T): { readonly result: T; readonly refused: (back: ReadonlySet<Ref>) => void } {
+    const [was, redo, before] = [this.#lettersIn(refs), this.#redo, this.#undo.at(-1)];
+    // By themselves: any of them may be refused, or done again, before this one is decided.
+    const stood = new Set([...this.#undo, ...this.#redo]);
+    const result = this.together(does);
+    const step = this.#undo.at(-1);
+    if (step === undefined || step === before) return { result, refused: () => undefined };
+    const own = [...step.parts];
+    const refused = (back: ReadonlySet<Ref>) => {
+      for (const [key, letters] of was) {
+        const known = back.has(placeOf(key).ref) ? this.#known.get(key) : undefined;
+        if (known) known.letters = [...letters];
+      }
+      for (const part of own.toReversed()) if (isTyped(part) && !refs.includes(part.place.ref)) this.#change(part.place, part.is, part.was);
+      const since = () => [...this.#undo, ...this.#redo].filter((one) => !stood.has(one));
+      // The step itself too: an undo of it may be under way, and has taken it out.
+      for (const one of new Set([step, ...since()])) one.parts = one.parts.filter((part) => !own.includes(part) && !(isTyped(part) && refs.includes(part.place.ref)));
+      this.#undo = this.#undo.filter(({ parts }) => parts.length > 0);
+      this.#redo = this.#redo.filter(({ parts }) => parts.length > 0);
+      this.#goesOn = false;
+      if (since().length === 0) this.#redo = redo;
+    };
+    return { result, refused };
+  }
   #add(step: Step): void {
     this.#undo.push(step);
     if (this.#undo.length > MOST) this.#undo.shift();
@@ -152,12 +183,21 @@ export class Undoing {
       last.at = Date.now();
       return;
     }
-    this.together(() => {
+    const begin = (parts: Part[]) => {
       const all = this.#look(place, true)?.letters ?? [];
       const typed: TypedPart = { place, was: [...all], is: [...all] };
-      this.#now?.push(typed);
+      parts.push(typed);
       this.#type(typed, from, to, words, edit);
-    });
+    };
+    if (this.#now === undefined && this.#goesOn && last && this.#takes?.step === last && this.#takes.key === keyOf(place) && Date.now() - last.at < PAUSE_MS) {
+      begin(last.parts);
+      last.at = Date.now();
+    } else this.together(() => { begin(this.#now ?? []); });
+  }
+  /** What the person types next in that text is one step with what they did last. */
+  goesOnIn(place: TextPlace): void {
+    const step = this.#undo.at(-1);
+    this.#takes = step && { step, key: keyOf(place) };
   }
   #type(part: TypedPart, from: number, to: number, words: string, edit: () => void): void {
     const known = this.#look(part.place);
@@ -273,7 +313,7 @@ export class Undoing {
         continue;
       }
       // All of a step or none of it.
-      for (const one of turned.reverse()) await (isTyped(one) ? this.#turnTyped(one, !isUndo) : this.#turnAct(one));
+      for (const one of turned.reverse()) if (step.parts.includes(one)) await (isTyped(one) ? this.#turnTyped(one, !isUndo) : this.#turnAct(one));
       if (end === "later") (isUndo ? this.#undo : this.#redo).push(step);
       return;
     }
