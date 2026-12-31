@@ -7,7 +7,7 @@
 #   look               changes nothing: what this machine has and what is missing
 #   install            makes PLACE: Node, pnpm and Pi Roam as this repository pins them, and the commit this clone is at
 #   exocortex          uses the one at EXOCORTEX as it is, or clones EXOCORTEX_FROM, or makes a plain start
-#   start | stop       now, and on macOS at each login too; start prints a sign-in link
+#   start | stop       now, and on macOS at each login too; start prints a sign-in link, and moves the surfaces when EXOCORTEX is another folder now
 #   link               a new sign-in link, good once, for ten minutes. Each step that has used the last one up ends with a new one
 #   model              without MODEL: what your sign-in offers. With it: for new surfaces, and each that has none
 #   backup             switches Pi Roam's own backup to BACKUPS on and waits until all is in it
@@ -67,7 +67,7 @@ OWN_PATH=$PATH # the person's, for own_git alone
 [[ -z $MAC ]] || export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 [[ ! -d ${PLACE%/*} ]] || PLACE=$(cd "${PLACE%/*}" && pwd -P)/${PLACE##*/} # sockets and the wall count the real name
 [[ ! -d ${BACKUPS%/*} ]] || BACKUPS=$(cd "${BACKUPS%/*}" && pwd -P)/${BACKUPS##*/}
-[[ ! -d $EXOCORTEX ]] || EXOCORTEX=$(cd "$EXOCORTEX" && pwd -P)
+SAID=$EXOCORTEX; [[ ! -d $EXOCORTEX ]] || EXOCORTEX=$(cd "$EXOCORTEX" && pwd -P)
 A=$PLACE; B=$BACKUPS; AGENTS=$H/Library/LaunchAgents
 LABEL=org.exo-setup.server.$PORT; HANDLABEL=org.exo-setup.hands.$PORT
 NODE=$A/node/bin/node; ROAM=$A/live/tools/pi-roam/node_modules/@earendil-works/pi-roam/dist/pi-roam.js; PLUGIN=$A/live/plugins/roam-plugin-exosurface
@@ -118,7 +118,7 @@ walls() { # build: the packages; app: the server. Both write only in PLACE and B
 X
     above "$A"; above "$B"; } > "$A/bin/build.sb"
   { cat "$A/bin/build.sb"; above "$EXOCORTEX"
-    if [[ -n $WITH_HANDS ]]; then printf '(allow file-read-metadata (literal "%s"))\n(allow file-read* (literal "%s/AGENTS.md"))\n' "$EXOCORTEX" "$EXOCORTEX"
+    if [[ -n $WITH_HANDS ]]; then printf '(allow file-read-metadata (literal "%s"))\n' "$EXOCORTEX"
     else printf '(allow file-read* (subpath "%s"))\n' "$EXOCORTEX"; fi; } > "$A/bin/app.sb"
   local k d=$H/.exo-setup-wall-test; [[ ! -e $d ]] || stop_ "$d is there; look at it and take it away"
   for k in build app; do
@@ -235,11 +235,12 @@ USED=
 as_owner() { # set|state|model|backup   by the owner's own calls; Pi Roam has one link at a time, and this uses it up: the step ends with a new one
   local l; l=$(new_link); [[ -n $l ]] || stop_ "Pi Roam gives no sign-in link"; USED=1
   owner_ts > "$A/tmp/owner.ts"
-  (cd "$PLUGIN"; IN=$PLUGIN wall app /usr/bin/env "WAY=$1" "PORT=$PORT" "LINK=$l" "MODEL=$MODEL" "THINKING=$THINKING" "$NODE" --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --input-type=module-typescript - < "$A/tmp/owner.ts"); }
+  (cd "$PLUGIN"; IN=$PLUGIN wall app /usr/bin/env "WAY=$1" "PORT=$PORT" "LINK=$l" "MODEL=$MODEL" "THINKING=$THINKING" "EXOCORTEX=$EXOCORTEX" "WAS=${WAS-}" "$NODE" --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --input-type=module-typescript - < "$A/tmp/owner.ts"); }
 owner_ts() { cat <<'TS'
 import * as roam from "@earendil-works/pi-roam/v1"; import { PLUGIN_SWITCHES, PluginToolsKind } from "@earendil-works/pi-roam/v1/control"; import { PLACES_SWITCHES, PlacesToolsKind } from "@earendil-works/pi-roam/v1/harness";
 import { MySignIns, signInOf } from "@earendil-works/pi-roam/v1/sign-in"; import { AgentKind, SessionDefaultsKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions"; import { BackupKind } from "@earendil-works/pi-roam/v1/backup"; import { builtInModelProviders, CompatibleKind } from "@earendil-works/pi-roam/v1/providers";
 import { ExoApp, MyHome } from "./home/contract.ts";
+import { realpathSync } from "node:fs";
 const { BACKGROUND_CONTEXT, createHost, DefaultApp, idOf, PI_WORKSPACE, RolePlaces, sleep, ThingsList, until, webSocketLink, withAbortSignal, withTicks } = roam as any;
 const { WAY: way, PORT: port, MODEL: wanted = "", THINKING: thinking } = process.env, context = withAbortSignal(AbortSignal.timeout(way === "backup" ? 900_000 : 120_000), BACKGROUND_CONTEXT), origin = `http://127.0.0.1:${port}`, providers = `${origin}/?app=pi.home.app`, [path, hash] = process.env["LINK"]!.split("#");
 const answer = await fetch(origin + path, { method: "POST", headers: { "content-type": "application/json", origin }, body: JSON.stringify({ token: hash }) }); if (!answer.ok) throw new Error(`not signed in: ${answer.status}`);
@@ -260,7 +261,19 @@ if (way === "set" || way === "state") {
   if (way === "set") { await start.setApp({ app: ExoApp }, context); await until(start.app, (a: unknown) => a === ExoApp, context); await home.open({}, context); }
   say("Exo is the Start app", await until(start.app, () => true, context) === ExoApp);
 }
+const surfaces = async (): Promise<any[]> => { // Home among them, each as its agent, where the owner may configure it
+  const { list } = await host.get(RolePlaces, { under: PI_WORKSPACE, kind: SessionWorkspace.name, containers: false, makes: "", activity: false }, context) as any; let rows: any[] = [], n = -1; while (rows.length !== n) { n = rows.length; await sleep(2000, context); rows = (await until(list, () => true, context) as any).rows; }
+  return Promise.all(rows.map(async (row) => { const thing = (await until(await things(AgentKind, row.workspace), (l: any) => l.rows.length > 0, context) as any).rows[0]; return { name: row.name, agent: withTicks(await host.get((AgentKind as any).contract, { workspace: row.workspace, thing: idOf(AgentKind as any, thing) }, context), "configure") }; })); };
 const defaults = await only(SessionDefaultsKind, "edit"), modelOf = async () => (await until(defaults.defaults, () => true, context) as any).model;
+const { EXOCORTEX: folder, WAS = "" } = process.env, real = (path: string) => { try { return realpathSync(path); } catch { return path; } }, was = WAS.split("\n").filter(Boolean); let stuck = 0;
+if (way === "set" && was.length > 0) { // the Exocortex is another folder now: what stands on one before it moves, what stands elsewhere stays. New surfaces follow pi.json
+  const before = (path?: string) => path !== undefined && (was.includes(path) || was.includes(real(path))), all = await surfaces(), gone = new Map<string, number>();
+  for (const { name, agent } of all) { const soon = withAbortSignal(AbortSignal.timeout(10_000), context); try {
+    const at = agent === undefined ? null : await until(agent.location, () => true, soon) as any; if (!before(at?.folder)) continue;
+    await agent.moveLocation({ conversation: await until(agent.main, (key: unknown) => key !== null, soon), location: { machine: at.machine, folder } }, soon); gone.set(at.folder, (gone.get(at.folder) ?? 0) + 1);
+  } catch { stuck++; console.log(`MISSING  the surface "${name}" could not be moved to ${folder}`); } }
+  for (const [from, count] of gone) console.log(`ok       surfaces moved: ${count}, from ${from} to ${folder}`);
+}
 if (way === "state") { const now = await modelOf(); say(now === null ? `a model for new surfaces: sign in to a provider at ${providers}, then scripts/exo-setup model` : `model for new surfaces: ${now.model}, thinking ${now.thinking}`, now !== null); }
 if (way === "model") {
   const found = (await Promise.all(([CompatibleKind, ...builtInModelProviders()] as any[]).map(async (Kind) => Promise.all((await until(await things(Kind), () => true, context) as any).rows.map(async (row: any) => {
@@ -271,13 +284,12 @@ if (way === "model") {
   else if (wanted === "") { console.log("your sign-in offers:"); for (const m of found) console.log(`  ${m.id}   (${m.name})`); console.log("take one: scripts/exo-setup set MODEL=NAME, then scripts/exo-setup model"); }
   else { const one = found.find((m) => m.id === wanted); if (one === undefined) { console.log(`MISSING  your sign-in does not offer ${wanted}`); wrong++; } else {
     const want = { provider: one.provider, model: one.id, thinking }; await defaults.setFields({ model: want }, context); say(`new surfaces start with ${one.id}, thinking ${thinking}`, (await until(defaults.defaults, (d: any) => d.model?.model === one.id, context) as any).model.model === one.id);
-    const { list } = await host.get(RolePlaces, { under: PI_WORKSPACE, kind: SessionWorkspace.name, containers: false, makes: "", activity: false }, context) as any; let rows: any[] = [], n = -1; while (rows.length !== n) { n = rows.length; await sleep(2000, context); rows = (await until(list, () => true, context) as any).rows; }
-    let set = 0; for (const row of rows) { const thing = (await until(await things(AgentKind, row.workspace), (l: any) => l.rows.length > 0, context) as any).rows[0], agent = withTicks(await host.get((AgentKind as any).contract, { workspace: row.workspace, thing: idOf(AgentKind as any, thing) }, context), "configure"); if (agent !== undefined && await until(agent.model, () => true, context) === null) { await agent.setModel({ model: want }, context); set++; } }
-    console.log(`ok       set on ${set} of ${rows.length} surfaces, Home among them; the others keep the one they have`); } }
+    const all = await surfaces(); let set = 0; for (const { agent } of all) if (agent !== undefined && await until(agent.model, () => true, context) === null) { await agent.setModel({ model: want }, context); set++; }
+    console.log(`ok       set on ${set} of ${all.length} surfaces, Home among them; the others keep the one they have`); } }
 }
 if (way === "backup") { const b = await only(BackupKind, "manage"); await until(b.server, (now: any) => now?.kind === "synced", context); const counts = await until(b.counts, (c: any) => c.synced > 0 && Object.entries(c).every(([k, v]) => k === "synced" || v === 0), context) as any; console.log(`ok       backed up: Pi Roam's own data and ${counts.synced} surfaces, Home among them`); }
 const mine = signInOf(token); if (mine !== undefined) await host.get(MySignIns, {}, context).then((m: any) => m.revoke({ signIn: mine }, context)).catch(() => undefined);
-process.exit(wrong > 0 ? 1 : 0);
+process.exit(wrong > 0 ? 1 : stuck > 0 ? 3 : 0);
 TS
 }
 
@@ -344,9 +356,16 @@ start() {
   installed; [[ -d $EXOCORTEX ]] || stop_ "no Exocortex at $EXOCORTEX yet. First: scripts/exo-setup exocortex"; alone
   if ! runs; then walls; hands; mkdir -p "$B/live"
     rm -f "$A/home/.config/pi/AGENTS.md" # an earlier version's link to the Exocortex's own, which Pi Roam reads by the surfaces' folder: Exo got it twice
+    # before config: an earlier version has the surfaces' folder in pi.json alone
+    [[ -e $A/exocortex-was || ! -e $A/data/pi.json ]] || "$NODE" -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).kinds["pi.sessions.defaults"].value.location.location.folder)' "$A/data/pi.json" > "$A/exocortex-was"
     config; fi
   on || stop_ "Exo does not start; its log: $A/logs/server.err and $A/data/logs/server.log"
-  as_owner set || stop_ "Exo runs, but is not set up as it should be. Run start again"; }
+  # the folders surfaces may stand on, each as it was said and as it is; the ones before go only when all is moved
+  local d rc=0; WAS=
+  if [[ -e $A/exocortex-was ]]; then while IFS= read -r d; do [[ $(cd "$d" 2>/dev/null && pwd -P || echo "$d") == "$EXOCORTEX" ]] || WAS="$WAS$d"$'\n'; done < "$A/exocortex-was"; fi
+  printf '%s%s\n%s\n' "$WAS" "$SAID" "$EXOCORTEX" > "$A/exocortex-was"
+  as_owner set || rc=$?
+  case $rc in 0) printf '%s\n%s\n' "$SAID" "$EXOCORTEX" > "$A/exocortex-was" ;; 3) no "Exo runs, but not all is moved to $EXOCORTEX yet: stop and start again" ;; *) stop_ "Exo runs, but is not set up as it should be. Run start again" ;; esac; }
 link() { local l; l=$(new_link); [[ -n $l ]] || stop_ "Pi Roam gives no link"; echo "to sign a browser on this machine in, open this in it, once, within ten minutes:"; echo "http://127.0.0.1:$PORT$l"; }
 check() {
   if ! ours || [[ ! -e $ROAM || ! -x $NODE ]]; then no "Exo in $A: scripts/exo-setup install"; return; fi

@@ -58,3 +58,29 @@ void test("exo-setup: the Exocortex's AGENTS.md reaches Exo by the folder alone,
   assert.deepEqual(kinds['pi.prompt.agents-files']?.value, { serverGlobal: false, machineGlobal: false, workingFolder: true });
   assert.deepEqual(kinds['pi.sessions.defaults']?.value, { location: { kind: 'folder', location: { machine: { thing: 'pi.environments.this-device' }, folder: join(home, 'Exocortex') } } });
 });
+
+void test('exo-setup: when the Exocortex is another folder, start goes on moving the surfaces until all are moved', onlyLinux, async (t) => {
+  const { home, install, ok, run, goodLink, ownerEnds, movedFrom } = await exoSetup(t);
+  install();
+  const [first, link, second, third] = ['Exocortex', 'link', 'Second', 'Third'].map((name) => join(home, name)) as [string, string, string, string];
+  mkdirSync(second); mkdirSync(third);
+  symlinkSync(first, link);
+  const start = (exocortex: string, ends: number) => { run('stop'); ok('set', `EXOCORTEX=${exocortex}`); ownerEnds(ends); return run('start'); };
+  start(first, 0);
+  assert.deepEqual(movedFrom(), [], 'nothing before the first');
+  start(link, 0);
+  assert.deepEqual(movedFrom(), [], 'the same folder by a link');
+
+  const cut = start(second, 1);
+  assert.equal(cut.code, 1);
+  assert.deepEqual(movedFrom(), [link, first]);
+  const stuck = start(second, 3);
+  assert.deepEqual(movedFrom(), [link, first], 'asked again');
+  assert.equal(stuck.code, 1);
+  assert.match(stuck.out, /^MISSING +Exo runs, but not all is moved/mu);
+  assert.equal(stuck.out.trimEnd().split('\n').at(-1), goodLink(), 'Exo runs, with a link');
+  start(third, 0);
+  assert.deepEqual([...new Set(movedFrom())], [link, first, second], 'some stand on the first, some on the second');
+  start(third, 0);
+  assert.deepEqual(movedFrom(), [], 'all moved');
+});
