@@ -12,4 +12,6 @@
 :scope:has(>.exo-bar>.dots) .cleared button{display:none}
 .chosen{background:color-mix(in srgb,var(--you) 14%,transparent);border-radius:5px}
 .chosen>.hd{opacity:1;color:var(--you)}
+/* The rectangle of a drag over blocks. */
+.reach{position:fixed;inset:auto;margin:0;padding:0;border:1px solid var(--you);border-radius:3px;background:color-mix(in srgb,var(--you) 8%,transparent);overflow:hidden;pointer-events:none}
 }
