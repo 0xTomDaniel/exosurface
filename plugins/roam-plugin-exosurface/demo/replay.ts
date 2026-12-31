@@ -33,7 +33,8 @@ import { closing, limited, runDemo } from "./limits.ts";
 import { wholePicture } from "./picture.ts";
 import { PLUGIN_FOLDER } from "./plugin-folder.ts";
 import { type Case, CASES, type Check, type Done } from "./replay-cases.ts";
-import { type Door, doorTo, EXOS } from "./replay-model.ts";
+import { type Door, doorTo, EXOS, EXOS_OUTSIDE } from "./replay-model.ts";
+import { outsidePlugin } from "./replay-outside.ts";
 import { NARROW, openSurface, WIDE } from "./surface-page.ts";
 import { unseen } from "./unseen.ts";
 
@@ -44,6 +45,8 @@ import { unseen } from "./unseen.ts";
 const WITHOUT = [...LEFT_OUT, "control", "mcp", "ports"];
 /** The longest Exo may take with one act. */
 const ACT_MS = 600_000;
+/** So long nothing went to the model and Exo did nothing: no helper is at work. */
+const QUIET_MS = 5_000;
 const SHEET = `document.querySelector(".sheet").parentElement`;
 
 const { positionals: [name = ""], values: line } = parseArgs({
@@ -73,12 +76,14 @@ const callsOf = (exchanges: Door["exchanges"]): readonly object[] =>
   }));
 
 /** Runs one case and keeps what it left in `folder`. */
-async function played(called: string, { surface, acts, checks, zone }: Case, door: Door, folder: string): Promise<readonly Check[]> {
+async function played(called: string, { surface, acts, checks, zone, outside: world }: Case, door: Door, folder: string): Promise<readonly Check[]> {
   const json = (file: string, what: unknown) => { writeFileSync(join(folder, file), `${JSON.stringify(what, null, 1)}\n`); };
   // The server's worker, whose clock Exo's times go by, takes it from here.
   if (zone === undefined) delete process.env["TZ"];
   else process.env["TZ"] = zone;
-  const server = await testServer({ plugins: [resolve(line.plugins)], leaveOut: WITHOUT }, context);
+  const outside = world === undefined ? undefined : await outsidePlugin(world, join(folder, "outside.jsonl"));
+  const removeOutside = closing("the outside", async () => outside?.remove());
+  const server = await testServer({ plugins: [resolve(line.plugins), ...(outside === undefined ? [] : [outside.plugin])], leaveOut: WITHOUT }, context);
   const closeServer = closing("Pi Roam", () => server.close(context));
   try {
     const tom = await owner(server, context);
@@ -111,7 +116,12 @@ async function played(called: string, { surface, acts, checks, zone }: Case, doo
           // An act that ended leaves the report when a later one in its place ends, so only the last must stand there.
           return open.length === 0 || (causes.some(({ cause }) => cause === open.at(-1)) && causes.every(({ cause, ended }) => !open.includes(cause) || ended !== undefined));
         };
-        while (door.stopped === undefined && !isOver()) await sleep(100);
+        // A helper may still be at it once the act has ended, and what it tells Exo begins a turn that no act did: over is what stays quiet.
+        let quiet = Date.now();
+        while (door.stopped === undefined && (!isOver() || (outside !== undefined && Date.now() - quiet < QUIET_MS))) {
+          await sleep(100);
+          if (!isOver() || door.busy || report.exo.value.working) quiet = Date.now();
+        }
         if (door.stopped !== undefined) throw new Error(door.stopped);
       }, undefined, ACT_MS);
       const document = await host.get(SurfaceDocument, params, context);
@@ -183,7 +193,7 @@ async function played(called: string, { surface, acts, checks, zone }: Case, doo
       await picture("after");
       const { messages } = await host.get(SurfaceThreads, params, context);
       json("threads.json", messages.value);
-      const found = [{ what: "every block on the surface is seen on the page", holds: hidden.length === 0, seen: hidden.join(", ") || "all" }, ...checks({ blocks, earlier, acts: ended, exchanges: [...sent, ...door.exchanges], said: messages.value.filter(({ author }) => author.kind === "exo").map(({ block, text }) => ({ on: block, text })) })];
+      const found = [{ what: "every block on the surface is seen on the page", holds: hidden.length === 0, seen: hidden.join(", ") || "all" }, ...checks({ blocks, earlier, acts: ended, exchanges: [...sent, ...door.exchanges], outside: outside?.calls() ?? [], said: messages.value.filter(({ author }) => author.kind === "exo").map(({ block, text }) => ({ on: block, text })) })];
       json("checks.json", found);
       return found;
     } finally {
@@ -191,11 +201,12 @@ async function played(called: string, { surface, acts, checks, zone }: Case, doo
     }
   } finally {
     await closeServer();
+    await removeOutside();
   }
 }
 requireChromium();
 runDemo(async () => {
-  const door = await doorTo(model, line.models, { ticket, file: resolve(count), asks: Number(line["most-asks"]), requests: Number(line["most-requests"]), all: Number(line["most-of-all"]) }, EXOS);
+  const door = await doorTo(model, line.models, { ticket, file: resolve(count), asks: Number(line["most-asks"]), requests: Number(line["most-requests"]), all: Number(line["most-of-all"]) }, Object.values(cases).some(({ outside }) => outside !== undefined) ? EXOS_OUTSIDE : EXOS);
   closing("the door to the model", () => door.close());
   let misses = 0;
   try {
