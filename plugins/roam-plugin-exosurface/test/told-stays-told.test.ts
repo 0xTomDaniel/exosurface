@@ -1,18 +1,24 @@
 // #771: a request that its person was told had failed stays so until they press Try again, whatever has changed about the Pi's models
 // since. At the calls a page makes, on Pi Roam's offline test server with real session workers; only the models are scripted.
 import assert from "node:assert/strict";
+import { type EventEmitter, once } from "node:events";
 import { it } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, withTicks } from "@earendil-works/pi-roam/v1";
 import type { ModelId } from "@earendil-works/pi-roam/v1/providers";
+import { limited } from "../demo/limits.ts";
 import { follow, words } from "../demo/report-follower.ts";
 import { type Answer, wordsOf } from "../demo/scripted-model.ts";
+import { SENDS, type Sent } from "./ending-server.ts";
 import { eventually } from "./rounds.ts";
+import { CHOSEN, SETTLES } from "./settling-server.ts";
+import { pluginsWith } from "./start-server.ts";
 import { providerOf } from "./support/compaction.ts";
 import { modelsSetting } from "./support/naming.ts";
 import { inserts, isOver, twoModels } from "./support/two-models.ts";
 
 const NO: Answer = { refuse: "No such model." };
+const said: EventEmitter = process;
+const settling = () => pluginsWith({ "server.ts": "./test/settling-server.ts" });
 type Roam = Awaited<ReturnType<typeof twoModels>>;
 
 /** The model of each request and the acts whose words are in it. */
@@ -55,7 +61,7 @@ for (const [what, { isChosen, on, before, fails, since, asked }] of Object.entri
     });
 
 void it("an act that waits behind a request told as failed is asked alone, also when an Admin chooses a start model just then", async () => {
-  const roam = await twoModels({ isChosen: false });
+  const roam = await twoModels({ isChosen: false, folder: await settling() });
   try {
     const surface = await roam.surfaceOn("other");
     const first = Promise.withResolvers<Answer>();
@@ -64,9 +70,12 @@ void it("an act that waits behind a request told as failed is asked alone, also 
     await modelsSetting(roam.server, roam.tom, async (held) => {
       await surface.ask("a");
       await eventually("the first request", () => surface.asked().length === 1);
+      const sends = once(said, SENDS) as Promise<[Sent]>;
       await surface.ask("b");
+      const [b] = await limited("the second act to be sent", () => sends, undefined, 30_000);
+      b.goOn();
+      await b.landed; // It waits in Pi Roam, behind the first.
       const report = await follow(roam.server, roam.tom, surface.session);
-      await sleep(1_500); // Nothing says that an act waits in Pi Roam; were it not there yet, it would come after the failure.
       first.resolve(NO);
       await report.hears("the end of a", isOver("a"));
       await withTicks(held, "edit")?.setStart({ choice }, context);
@@ -78,3 +87,40 @@ void it("an act that waits behind a request told as failed is asked alone, also 
     await roam.close();
   }
 });
+
+for (const [moment, when, told, asked] of [
+  [SETTLES, "before the start model is chosen", [], ["other a", "other a,b"]],
+  [CHOSEN, "once it is chosen", [{ why: "failed", from: "other", to: "start" }], ["other a", "start a,b"]],
+] as const)
+  for (const restarts of [false, true])
+    void it(`a request told as failed since Exo's worker kept dying as its turn was to go on, ${when}, is not asked again${restarts ? " as the server starts again" : " with the next one"}, and the surface says which model it stays on`, async () => {
+      const roam = await twoModels({ folder: await settling() });
+      // Held each time until the worker is dead, so the way back's row stays open.
+      let held = 0;
+      const hold = () => { held += 1; };
+      try {
+        const surface = await roam.surfaceOn("other");
+        roam.answers["other"] = [NO];
+        said.on(moment, hold);
+        await surface.ask("a");
+        const report = await follow(roam.server, roam.tom, surface.session);
+        const isTold = () => isOver("a")(report.heard.at(-1) ?? assert.fail());
+        for (let deaths = 1; !isTold(); deaths += 1) {
+          await eventually(`the turn to be held for the ${String(deaths)}. time`, () => held >= deaths || isTold());
+          if (isTold()) break;
+          const worker = (await roam.server.workers(context))[surface.session];
+          assert.ok(worker?.status === "running");
+          process.kill(worker.pid, "SIGKILL");
+          if (deaths === 3) await eventually("the end of a", isTold);
+        }
+        assert.deepEqual(words(report.heard.at(-1) ?? assert.fail()), ["failed: broke"]);
+        said.off(moment, hold);
+        if (restarts) await roam.restart();
+        await surface.ask("b");
+        const ended = words(await surface.ends("b"));
+        assert.deepEqual([ended, requests(roam), await surface.told()], [["nothingToAdd"], asked, told]);
+      } finally {
+        said.off(moment, hold);
+        await roam.close();
+      }
+    });

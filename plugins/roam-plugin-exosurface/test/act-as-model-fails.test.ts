@@ -17,7 +17,7 @@ import { SENDS, type Sent } from "./ending-server.ts";
 import { insert, plain } from "./every-kind.ts";
 import { setArchived } from "./removal.ts";
 import { eventually } from "./rounds.ts";
-import { CHOSEN, SETTLES, type Settling } from "./settling-server.ts";
+import { ASKS_OPEN, CHOSEN, SETTLES, type Settling } from "./settling-server.ts";
 import { PACKAGE, pluginsWith } from "./start-server.ts";
 import { clientOf } from "./support.ts";
 import { inserts, twoModels } from "./support/two-models.ts";
@@ -120,6 +120,29 @@ for (const [moment, when] of [[SETTLES, "before the start model is chosen"], [CH
       assert.ok((await surface.lines()).filter((ref) => ref === "one").length === 1);
       assert.deepEqual(await surface.told(), [WENT]);
     });
+
+void it("an act that comes after the failure while the server is busy waits all the same", async () => {
+  const surface = await atSecond();
+  const busy = () => undefined;
+  const asks = next(ASKS_OPEN);
+  (process as EventEmitter).on(ASKS_OPEN, busy);
+  try {
+    const held = next(SETTLES);
+    surface.fails();
+    const { goOn } = await held();
+    await surface.ask("b");
+    await asks();
+    await heldBack(surface);
+    (process as EventEmitter).off(ASKS_OPEN, busy);
+    goOn();
+  } finally {
+    (process as EventEmitter).off(ASKS_OPEN, busy);
+  }
+  const [a, b] = await surface.ends("a", "b");
+  assert.equal(a, "done");
+  answered(b);
+  assert.deepEqual([await surface.lines(), await surface.told()], [["one"], [WENT]]);
+});
 
 void it("two acts that come after the failure land in their order, each answered once", async () => {
   const surface = await atSecond();

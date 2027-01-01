@@ -31,7 +31,7 @@ Also new here: `asked-for.ts` tells which acts a turn is for that no act began, 
 
 `editor/undoing.ts` is the order of a person's own acts for undo and redo. Changed there: only this person's letters go back, wherever they stand, and what the document refuses is left out with its reason. Proved by `test/undoing.test.ts` and `demo/surface undo`.
 
-`way-back/lines.tsx` is what the foot says of the surface's model: that another took over, and that it is silent, with the one button for that, and what Exo set for the whole Pi from there (`settings/`, no part of its own on the screen). Proved by `test/model-line.test.ts`, `test/exo-settings.test.ts` and `test/settings-left.test.ts`; what happens behind it by `test/model-goes-on.test.ts`, `test/act-as-model-fails.test.ts` and `test/model-fails.test.ts`.
+`way-back/lines.tsx` is what the foot says of the surface's model: that another took over, and that it is silent, with the one button for that, and what Exo set for the whole Pi from there (`settings/`, no part of its own on the screen). Proved by `test/model-line.test.ts`, `test/exo-settings.test.ts` and `test/settings-left.test.ts`; what happens behind it by `test/model-goes-on.test.ts`, `test/act-as-model-fails.test.ts`, `test/told-stays-told.test.ts` and `test/model-fails.test.ts`.
 
 Not kept yet: the original's other buttons in that bar.
 

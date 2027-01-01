@@ -132,7 +132,7 @@ export function serveWayBack(host: ServerHost): void {
       const { is } = await conversation.standing({ task: what.task }, server);
       const isOther = what.why !== "changing" && what.from !== what.to.model;
       if (is === "over" && isOther && isDeepStrictEqual((await agentOf(session, server)).model, what.to)) {
-        // A server stopped once the model was chosen, and another turn began since.
+        // A server stopped once the model was chosen, and another turn began since or its acts were told as failed.
         await put(session, { ...what, went: false }, true, server);
         return false;
       }
@@ -160,6 +160,11 @@ export function serveWayBack(host: ServerHost): void {
       await put(session, what, false, server);
       return settle(session, what, server);
     };
+    /** Settles each row of the surface's that was left open, once nothing is being decided there. */
+    const settleOpen = (session: SessionId, ctx: ServerCtx) => inTurn(session, async (server) => {
+      for (const { what } of await rowsOf(session, server)) if (isOpen(what)) await settle(session, what, server);
+      return null;
+    }, ctx);
     return {
       lines: self.queries(rows, { map: ({ id, what }): Line => (what.do === "set" ? { id, do: what.do, what: what.what, name: what.name, more: what.more, canUndo: what.back !== null && what.of === undefined } : { id, do: what.do, why: what.why, from: what.from, to: what.to.model }), reads: ["id", "what"] }, {
         shown: ({ session }: { session: SessionId }) => query(Lines).where((row) => and(eq(row.session, session), eq(row.shown, true))).orderBy((row) => row.at, "asc"),
@@ -206,20 +211,14 @@ export function serveWayBack(host: ServerHost): void {
       }, ctx),
       takeUp: async (_asked, ctx) => {
         const open = await self.tx(async (tx) => {
-          const all = [];
-          for await (const { session, what } of tx.rows(rows, query(Lines))) if (isOpen(what)) all.push({ session, task: what.task });
-          return all;
+          const all = new Set<SessionId>();
+          for await (const { session, what } of tx.rows(rows, query(Lines))) if (isOpen(what)) all.add(session);
+          return [...all];
         }, ctx);
-        await Promise.all(open.map(({ session, task }) => inTurn(session, async (server) => {
-          const what = (await rowsOf(session, server)).map((row) => row.what).find((one) => one.do === "wentOn" && one.task === task);
-          if (what !== undefined && isOpen(what)) await settle(session, what, server);
-        }, ctx)));
+        await Promise.all(open.map((session) => settleOpen(session, ctx)));
         return null;
       },
-      settled: ({ session }, ctx) => inTurn(session, async (server) => {
-        for (const { what } of await rowsOf(session, server)) if (isOpen(what)) await settle(session, what, server);
-        return null;
-      }, ctx),
+      settled: ({ session }, ctx) => settleOpen(session, ctx),
       stop: ({ session }, ctx) => self.tx(async (tx) => {
         for await (const { id, what } of tx.rows(rows, query(Lines).where((row) => eq(row.session, session)))) if (isOpen(what)) tx.update(rows, { session, id }, { what: { ...what, went: false } });
         return null;

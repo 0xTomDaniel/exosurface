@@ -28,7 +28,15 @@ before(async () => {
 after(async () => { try { await server.close(context); } finally { await model.close(); } });
 
 const isOver = ({ causes }: ExoOnSurface) => causes.some(({ cause, ended }) => cause === "one" && ended !== undefined);
-const until = (what: string, so: () => boolean | Promise<boolean>) => limited(what, async () => { while (!(await so())) await sleep(20); }, undefined, 30_000);
+/** Past its limit it looks no more, which would keep this process up for ever. */
+const until = async (what: string, so: () => boolean | Promise<boolean>) => {
+  let isLate = false;
+  try {
+    await limited(what, async () => { while (!isLate && !(await so())) await sleep(20); }, undefined, 30_000);
+  } finally {
+    isLate = true;
+  }
+};
 
 /** Exo at work on a request of a new person's: its model has been asked and does not answer until `free`. */
 async function asked(name: string) {

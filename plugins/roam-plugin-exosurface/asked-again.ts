@@ -81,7 +81,7 @@ export function serveConversation(host: ServerHost, free: Held["free"]): void {
         },
         standing: async ({ task }, ctx) => {
           const own = await opened(ctx);
-          return { is: own === undefined ? "over" : await standingOf(own.open.durable, own.id, task, ctx) };
+          return { is: own === undefined ? "over" : await standingOf(session, own.open.durable, own.id, task, ctx) };
         },
         endSilent: async ({ task }, ctx) => {
           const own = await opened(ctx);
