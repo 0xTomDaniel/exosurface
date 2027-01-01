@@ -1052,7 +1052,17 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
           if (now !== undefined && now !== one) continue;
           back.add(ref);
           let { one: line, until } = was;
-          for (let next = line && insteadOf.get(line); next; next = line && insteadOf.get(line)) ({ one: line, until } = next);
+          const over = one === was.one ? [] : [one];
+          for (let next = line && insteadOf.get(line); next; next = line && insteadOf.get(line)) {
+            over.unshift(line);
+            ({ one: line, until } = next);
+          }
+          // Typed after an act and taken along by a later one: no line has it any more.
+          for (const typed of over.map((gone) => gone?.line.takenOut() ?? [])) {
+            if (typed.length === 0) continue;
+            typedEarly(ref, undefined, typed);
+            neverIn(ref, "refused");
+          }
           if (!line) continue;
           // The refusal joined the line to its text if that was open: it is typed in here until its text is opened anew.
           part(keyOf(ref, ""));
