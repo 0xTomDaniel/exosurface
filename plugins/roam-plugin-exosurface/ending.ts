@@ -127,9 +127,9 @@ export function endingExtension(session: () => SessionId, main: () => Conversati
   /** What a turn is for; a helper's own conversation is for no act. */
   const behind = (api: Pick<HookApi, "conversationId" | "entries">, round: EntryId, last: EntryId | undefined, context: Context): Promise<AskedFor> =>
     api.conversationId === main() ? askedFor((range, next) => api.entries(range, 100, next, context), round, last) : Promise.resolve({ asked: [], late: [], isInChat: false, isUnasked: false });
-  /** The acts whose ends a turn that is over tells of: its own, and by themselves those its reports go back to. */
-  const actsIn = async (api: Pick<HookApi, "conversationId" | "entries">, round: EntryId, last: EntryId | undefined, context: Context): Promise<CauseId[][]> =>
-    [await causesIn(api, round, last, context), [...new Set((await behind(api, round, last, context)).late.flat())]].filter((causes) => causes.length > 0);
+  /** The same of a turn that is over, in whichever conversation. */
+  const actsIn = async (api: Pick<HookApi, "entries">, round: EntryId, last: EntryId | undefined, context: Context): Promise<CauseId[][]> =>
+    actsOfTurn(await askedFor((range, next) => api.entries(range, 100, next, context), round, last));
   /** The acts a turn's words are for, one for each report. Not told in time it is the first that asked: the turn waits for no more. */
   const owed = async (asked: AskedFor["asked"], context: Context): Promise<CauseId[]> => {
     const late = sleep(HOLDS_MS, context).then(() => undefined);
@@ -199,9 +199,8 @@ export async function tellBroken(session: SessionId, conversation: Conversation,
     const { first: round, reason } = runFailure;
     failure = { ...runFailure };
     // In the same step: an act that comes after it is of another turn.
-    const entries: HookApi["entries"] = (range, limit, next) => tx.scanEntries({ ...range, conversationId: conversation.id }, limit, next);
-    const { late } = await askedFor((range, next) => entries(range, 100, next, context), round);
-    return { round, how: howOf(reason), its: [await causesIn({ entries }, round, undefined, context), [...new Set(late.flat())]].filter((causes) => causes.length > 0) };
+    const its = actsOfTurn(await askedFor((range, next) => tx.scanEntries({ ...range, conversationId: conversation.id }, 100, next), round));
+    return { round, how: howOf(reason), its };
   }, context);
   if (failure !== undefined && (await goesOn(session, failure, context))) return { kept: false, broke: false };
   let kept = true;
@@ -404,16 +403,9 @@ const isAway = (error: unknown): boolean =>
 
 export { causeOf, entriesOf } from "./asked-for.ts";
 
-/** The acts a round that is over answered. */
-async function causesIn(api: Pick<HookApi, "entries">, first: EntryId, last: EntryId | undefined, context: Context): Promise<CauseId[]> {
-  const causes: CauseId[] = [];
-  const range = { minEntryId: first, ...(last !== undefined && { maxEntryId: last }), order: "ascending" } as const;
-  for await (const entry of entriesOf((next) => api.entries(range, 100, next, context))) {
-    const cause = causeOf(entry);
-    if (cause !== undefined) causes.push(cause);
-  }
-  return causes;
-}
+/** The acts whose ends a turn that is over tells of: its own, and by themselves those its reports go back to. */
+const actsOfTurn = ({ asked, late }: AskedFor): CauseId[][] =>
+  [asked.filter((one) => typeof one === "string"), [...new Set(late.flat())]].filter((causes) => causes.length > 0);
 
 /** The round under way: its name, the acts it answers, and whether Exo was sent back in it already since the newest of them came. */
 export async function roundOf(api: HookApi, context: Context): Promise<{ round?: EntryId; causes: CauseId[]; told: boolean }> {
