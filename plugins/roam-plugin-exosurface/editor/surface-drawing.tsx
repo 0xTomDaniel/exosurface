@@ -48,7 +48,7 @@ interface Parts {
   readonly viz: HTMLElement;
 }
 /** A block's element: `p` are its parts, which a row of columns and a column without a title have not; `row` those of a step or a table's row beside them; `head` the line of a column's title, whose parts the column has. */
-type Frame = HTMLElement & { p?: Parts; head?: Frame; row?: RowParts; line?: Line; drawnAs?: string; locked?: boolean };
+type Frame = HTMLElement & { p?: Parts; layout?: "cols" | "col"; head?: Frame; row?: RowParts; line?: Line; drawnAs?: string; locked?: boolean };
 
 /** An element of the page's own among the blocks: beside a block, or in a column (null: the page) that holds none. */
 export type Beside = { readonly element: HTMLElement } & ({ readonly before: Ref } | { /** Right under this step or row, where that is drawn. */ readonly under?: Ref; readonly after: Ref } | { readonly in: Ref | null });
@@ -504,10 +504,13 @@ function element<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, className: s
   return made;
 }
 
-function newFrame(ref: Ref, layout?: string, form?: RowForm): Frame {
+function newFrame(ref: Ref, layout?: "cols" | "col", form?: RowForm): Frame {
   const frame: Frame = element(form ? tagOf(form) : "div", layout ?? "b");
   frame.dataset["id"] = ref;
-  if (layout !== undefined) return frame;
+  if (layout !== undefined) {
+    frame.layout = layout;
+    return frame;
+  }
   const parts: Parts = {
     ln: element("div", "ln"), title: element("div", ""), dot: element("span", "dotb"), ck: element("input", "ck"), when: element("input", "when"), t: element("div", "txt"),
     track: element("div", "track"), val: element("input", "val"), rule: element("div", "rule"), viz: element("div", "viz"),
@@ -734,7 +737,8 @@ export function openDrawing({ box, words, framed, picked, moved = () => undefine
 
   const frameOf: Inside["frameOf"] = (ref, layout, form) => {
     const there = frames.get(ref);
-    if (there && there.row?.form === (form && formOf(form))) return there;
+    // A column that is left alone is a block like any other, and the other way round.
+    if (there && there.layout === layout && there.row?.form === (form && formOf(form))) return there;
     const made = newFrame(ref, layout, form);
     frames.set(ref, made);
     if (layout === undefined) framed(ref, made);
@@ -746,8 +750,21 @@ export function openDrawing({ box, words, framed, picked, moved = () => undefine
   let mayType: (ref: Ref, slot?: string) => boolean = () => true;
   /** Those of the lines inside drawings: React holds their places. */
   const inner = new Set<Frame>();
-  /** A title that is emptied keeps its line while the cursor is in it. */
-  const isHeaded = ({ head }: Frame) => head !== undefined && (head.line?.words !== "" || head.contains(document.activeElement));
+  /** Whether a button of the mouse is down: no line moves under it, or the press would miss. */
+  let isPressed = false;
+  /** A title that is emptied keeps its line while the cursor is in it, and under a press. */
+  const isHeaded = ({ head }: Frame) => head !== undefined && (head.line?.words !== "" || head.contains(document.activeElement) || (isPressed && head.isConnected));
+  const headsGo = () => {
+    if (!closed.signal.aborted && [...frames.values()].some((frame) => frame.head && !isHeaded(frame))) arrange();
+  };
+  document.addEventListener("mousedown", () => { isPressed = true; }, first);
+  // One that came up unheard, as after a drag, shows with the next move. The click comes before the line goes.
+  for (const what of ["mouseup", "mousemove"] as const)
+    document.addEventListener(what, ({ buttons }) => {
+      if (!isPressed || buttons !== 0) return;
+      isPressed = false;
+      setTimeout(headsGo);
+    }, first);
   /** Makes a column show its title in a line, the first time that it has one. */
   const settleHead = (column: Frame) => {
     const ref = column.dataset["id"] ?? "";
@@ -758,14 +775,14 @@ export function openDrawing({ box, words, framed, picked, moved = () => undefine
       head = newFrame(ref);
       column.head = head;
       if (head.p) column.p = head.p;
-      head.addEventListener("focusout", () => { queueMicrotask(() => { if (!closed.signal.aborted && !isHeaded(column)) arrange(); }); });
+      head.addEventListener("focusout", () => { queueMicrotask(headsGo); });
       framed(ref, head);
     }
     head.line = { type: "title", words: title };
     settle(head);
   };
   const settle = (frame: Frame) => {
-    if (frame.classList.contains("col")) {
+    if (frame.layout === "col") {
       settleHead(frame);
       return;
     }
@@ -842,6 +859,12 @@ export function openDrawing({ box, words, framed, picked, moved = () => undefine
     walk(box, "root", null);
     for (const [ref, frame] of frames) if (!stand.has(ref) && !inner.has(frame)) frames.delete(ref);
     place(plan);
+    // A title that comes back has a new line: who draws in a line lets go of one that left the page.
+    for (const frame of frames.values())
+      if (frame.head && !isHeaded(frame)) {
+        delete frame.head;
+        delete frame.p;
+      }
     if (was !== shell && outside.every(({ element: own }) => own !== was)) was?.remove();
   }
 

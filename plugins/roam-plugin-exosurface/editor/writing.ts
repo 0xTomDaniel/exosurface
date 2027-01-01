@@ -1,7 +1,7 @@
 // What a key, a pick from the slash list or a paste does to the lines of a surface: the edits of one operation of the live
 // document, and where the cursor is after it. Pure: it knows no page and no host, and changes nothing itself.
 import type { Edit as DocumentEdit } from "../../roam-page-code/built/live-document.js";
-import type { BlockBody, Ref } from "./blocks.ts";
+import { type BlockBody, hasNoLine, type Ref } from "./blocks.ts";
 import { inGroup } from "./keeping.ts";
 import type { SurfaceBlock, Words } from "./surface-page.ts";
 import { timeOf } from "./values.ts";
@@ -95,7 +95,12 @@ export function picksFor(lines: Lines, ref: Ref): readonly Pick[] {
  */
 export function write(lines: Lines, selection: Selection, act: Act, newRef: () => Ref): Written | null {
   const line = lines.blocks.find(({ ref }) => ref === selection.ref);
-  if (line === undefined || !takesLinesBeside(lines, line)) return null;
+  if (line === undefined) return null;
+  if (act.do === "enter" && isColumn(lines, line)) {
+    const { edits, last } = inserted({ ...line, parent: line.ref }, lines.blocks.find(({ parent }) => parent === line.ref)?.ref ?? null, [[PLAIN, ""]], newRef);
+    return { edits, caret: last };
+  }
+  if (!takesLinesBeside(lines, line)) return null;
   /** New lines beside one of a kept group are in it. */
   const beside = (written: Written | null) => written && { ...written, edits: inGroup(line, written.edits) };
   switch (act.do) {
@@ -140,6 +145,9 @@ function backspace(lines: Lines, line: Line, { ref, at, to }: Selection, newRef:
     if (!isPlain(line)) return turned(lines, line, PLAIN, 0, newRef);
   }
   if (before && isDivider(before)) return { edits: [{ do: "remove", ref: before.ref }], caret };
+  const holder = holderOf(lines, line);
+  // As in a card: a title alone would be left.
+  if (holder && isColumn(lines, holder) && !isLayout(lines, holder) && beside(lines, line).length === 1) return null;
   const above = lines.words(ref, "") === "" ? lineAbove(lines, line) : undefined;
   return above ? { edits: [{ do: "remove", ref }], caret: { ref: above.ref, part: "words", at: lines.words(above.ref, "").length } } : null;
 }
@@ -306,23 +314,25 @@ function beforeOf(lines: Lines, line: Line): Line | undefined {
   return all[all.indexOf(line) - 1];
 }
 const holderOf = ({ blocks }: Lines, { parent }: Line) => blocks.find(({ ref }) => ref === parent);
-/** Columns, a column and tabs have no line of their own on the page, but for a column's title. */
-function isLayout(lines: Lines, line: Line): boolean {
-  if (line.type !== "group") return false;
+/** Whether it is one of some columns. */
+const isColumn = (lines: Lines, line: Line): boolean => {
   const holder = holderOf(lines, line);
-  return line.value.as === "columns" || line.value.as === "tabs" || (line.value.as === "stack" && holder?.type === "group" && holder.value.as === "columns");
-}
+  return holder?.type === "group" && holder.value.as === "columns";
+};
+/** Columns, a column without a title and tabs have no line of their own on the page. */
+const isLayout = (lines: Lines, line: Line): boolean => (isColumn(lines, line) ? hasNoLine(line, lines.words(line.ref, "")) : line.type === "group" && (line.value.as === "columns" || line.value.as === "tabs"));
 /** The nearest line above with words, on the page as a person sees it. */
 function lineAbove(lines: Lines, line: Line): Line | undefined {
   const before = beforeOf(lines, line);
   if (before === undefined) {
     const holder = holderOf(lines, line);
-    if (holder && isLayout(lines, holder)) return holder.text && holder.type === "group" && holder.value.as === "stack" && lines.words(holder.ref, "") !== "" ? holder : lineAbove(lines, holder);
+    if (holder && isLayout(lines, holder)) return lineAbove(lines, holder);
     return holder?.type === "group" && ["card", "toggle", "tab"].includes(holder.value.as) ? undefined : holder; // Their titles take no cursor.
   }
   let above = before;
-  while (isLayout(lines, above)) {
+  while (isLayout(lines, above) || isColumn(lines, above)) {
     const inside = lines.blocks.findLast(({ parent }) => parent === above.ref);
+    if (inside === undefined && !isLayout(lines, above)) return above;
     if (inside === undefined) return lineAbove(lines, above);
     above = inside;
   }

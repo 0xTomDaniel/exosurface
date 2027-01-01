@@ -895,3 +895,48 @@ void it("acceptance-drag-scope: a move of the pointer over 400 lines runs as muc
   assert.ok((work[0] ?? 0) > 5, "it is counted");
   assert.equal(work[1], work[0]);
 });
+
+const TITLED = [
+  line("a", "Pack the bags"), insert("set", COLUMNS, {}), insert("left", COLUMN, { "": "Morning" }, "set"), line("p", "Water the plants", "left"), line("q", "Feed the cat", "left"),
+  insert("right", COLUMN, { "": "Evening" }, "set"), line("r", "Take the lamp", "right"), line("z", "Go home"),
+];
+for (const [where, way, left] of [
+  ["from a line above over a column's title into the column", [["a", 5], ["p", 6]], { a: "Pack ", left: "", p: "the plants" }],
+  ["the same in reverse", [["p", 6], ["a", 5]], { a: "Pack ", left: "", p: "the plants" }],
+  ["from a line above into a column's title", [["a", 5], ["left", 3]], { a: "Pack ", left: "ning" }],
+  ["from a column's title into the column", [["left", 3], ["q", 5]], { left: "Mor", p: undefined, q: "the cat" }],
+  ["over the title of the next column", [["q", 5], ["r", 5]], { q: "Feed ", right: "", r: "the lamp" }],
+] as const satisfies readonly (readonly [string, readonly [Letter, Letter], Readonly<Record<string, string | undefined>>])[])
+  void it(`acceptance-drag-words-delete, -undo: ${where}, by Delete and by letters typed over them, the selected words go and no others, also of a title that a person wrote, and one undo brings all back`, { skip }, async (t) => {
+    const { ann, mouse, undo, noErrors } = await open(t, TITLED);
+    const words = async () => Object.fromEntries((await ann.exo.read()).blocks.flatMap((block) => (block.words[""] === undefined ? [] : [[block.ref, block.words[""]]])));
+    const stands = (all: Readonly<Record<string, string | undefined>>) => ann.saved((now) => { assert.deepEqual(Object.fromEntries([...now].flatMap(([ref, one]) => (one.words[""] === undefined ? [] : [[ref, one.words[""]]]))), Object.fromEntries(Object.entries(all).filter(([, said]) => said !== undefined))); });
+    /** What a person sees: an empty title has no line. */
+    const isSeen = async () => {
+      const all = Object.entries(await words()).filter(([ref, said]) => said !== "" || !["left", "right"].includes(ref)).map(([, said]) => said);
+      await ann.wait(`JSON.stringify([...document.querySelectorAll(".sheet .b")].filter((one) => one.checkVisibility({ checkOpacity: true })).map((one) => one.querySelector(".txt").textContent)) === ${JSON.stringify(JSON.stringify(all))}`);
+    };
+    for (const whose of ["Exo's", "a person's"]) {
+      if (whose === "a person's")
+        for (const ref of ["left", "right"]) {
+          // The same letters, so that the same places are selected.
+          await ann.putCaret(ref);
+          await ann.press("Backspace");
+          await ann.typeEach("g");
+        }
+      await ann.saved((now) => { assert.deepEqual(["left", "right"].map((ref) => now.get(ref)?.words[""]), ["Morning", "Evening"].map((one) => (whose === "Exo's" ? one : `${one.slice(0, -1)}g`))); });
+      const before = await words();
+      for (const typed of ["", "xy"]) {
+        await mouse.selects(way);
+        if (typed === "") await ann.press("Delete");
+        for (const letter of typed) await mouse.letter(letter);
+        const [first] = way[0][0] === "p" ? way[1] : way[0];
+        await stands({ ...before, ...left, [first]: `${(left as Readonly<Record<string, string>>)[first] ?? ""}${typed}` });
+        await isSeen();
+        await undo();
+        await stands(before);
+        await isSeen();
+      }
+    }
+    noErrors();
+  });

@@ -162,11 +162,11 @@ void it("a duplicate stands right below its block with the same words and values
     await hers.choose(KEEP);
     await keepingOn(bob.browser).says("day", "kept");
     await his.tap("day", "Duplicate");
-    for (const one of [hers, his]) await one.shows(["Monday", "Monday", "Pack bags", "Book the train", "Lock the door", "Pack bags", "Lock the door"]);
+    for (const one of [hers, his]) await one.shows(["Monday", "Monday", "Pack bags", "Book the train", "Lock the door", "Before", "Pack bags", "Lock the door"]);
     await hers.key("a-columns", "Enter");
     assert.deepEqual(await hers.items(), ["Ask Exo", KEEP, "Duplicate", "Move up", "Delete"]);
     await hers.byKeys(surface.press, "Duplicate");
-    for (const one of [hers, his]) await one.shows(["Monday", "Monday", "Pack bags", "Book the train", "Lock the door", "Pack bags", "Lock the door", "Pack bags", "Lock the door"]);
+    for (const one of [hers, his]) await one.shows(["Monday", "Monday", "Pack bags", "Book the train", "Lock the door", "Before", "Pack bags", "Lock the door", "Before", "Pack bags", "Lock the door"]);
     await surface.saved((blocks) => {
       const [day, copy] = [...blocks.values()];
       assert.deepEqual([day?.keep?.what, copy?.keep, copy?.value, blocks.size], ["words", null, day?.value, 15]);

@@ -507,8 +507,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     picked: (choice, option) => { set(choice, option); },
     moved: (slider, to) => { set(slider, to); },
     framed: (ref, frame) => {
-      // A row whose drawing has other fields now has a new frame: its texts are joined to that.
-      if (frame.row) for (const key of [...typings.keys()]) if (key.startsWith(`${ref} `)) part(key);
+      // A block that is drawn in another way now, as a row whose drawing has other fields, has a new frame: its texts are joined to that.
+      for (const key of [...typings.keys()]) if (frame.row ? key.startsWith(`${ref} `) : key === keyOf(ref, "")) part(key);
       for (const [cell, field] of frame.row?.values ?? []) followField(field, { ...writes(ref, `cell:${cell}`), set: (said) => { set(ref, said, cell); }, done: () => { putCaret(ref, Infinity); } });
       sight.observe(frame);
       keptLook.framed(ref, frame);

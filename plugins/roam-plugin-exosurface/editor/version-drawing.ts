@@ -1,6 +1,6 @@
 // An old version drawn as the surface was, by the page's own drawing: to be read, and nothing else. Beside its lines stands what each is
 // now and what was added since. What that says is version-look.ts's.
-import type { Ref } from "./blocks.ts";
+import { hasNoLine, type Ref } from "./blocks.ts";
 import { type DrawingOptions, type Beside, openDrawing } from "./surface-drawing.tsx";
 import type { SurfaceBlock } from "./surface-page.ts";
 import { writeField } from "./typed.ts";
@@ -64,7 +64,8 @@ export function openVersion({ box, blocks, diagram, bringBack }: VersionDrawingO
   /** Columns, and each one of them without a title: they have no line that could say anything. */
   const isPlace = (ref: Ref): boolean => {
     const block = by.get(ref);
-    return block?.value["as"] === "columns" || (block?.parent != null && words(ref, "") === "" && by.get(block.parent)?.value["as"] === "columns");
+    const inColumns = block?.parent != null && by.get(block.parent)?.value["as"] === "columns";
+    return block !== undefined && (inColumns || block.value["as"] === "columns") && hasNoLine(block, words(ref, ""));
   };
   /** The nearest block with a line that holds `ref`, itself first; undefined: only columns do. */
   const holder = (ref: Ref | null): Ref | undefined => {

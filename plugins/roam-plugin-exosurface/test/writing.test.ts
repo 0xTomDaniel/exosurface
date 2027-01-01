@@ -184,6 +184,23 @@ void it("rule: Backspace in the empty first line of a column goes to the end of 
   assert.deepEqual(page.shows(), ['plain "one"', "columns", '  stack "Morning"', '    plain "left"', "  stack", '    plain "right"']);
 });
 
+void it("rule: Backspace leaves a titled column its only line; Enter in the title makes its first one", () => {
+  const page = open(insert("cols", columns, {}), insert("c1", stack, said("Morning"), "cols"), insert("l", plain, said(""), "c1"), insert("c2", stack, said("Evening"), "cols"));
+  assert.equal(page.act(BACKSPACE, "l"), null);
+  assert.equal(page.act(ENTER, "c1", 3), "new1 0");
+  assert.equal(page.act(ENTER, "c2"), "new2 0");
+  assert.deepEqual(page.shows(), ["columns", '  stack "Morning"', "    plain", "    plain", '  stack "Evening"', "    plain"]);
+  assert.equal(page.act(BACKSPACE, "l"), "new1 0", "not the only one");
+});
+
+void it("rule: under columns the cursor goes to the last line of the last one, or to its title where it holds none", () => {
+  const page = open(insert("cols", columns, {}), insert("c1", stack, said("Morning"), "cols"), insert("l", plain, said("left"), "c1"), insert("c2", stack, said("Evening"), "cols"), insert("r", plain, said("right"), "c2"), insert("e", plain, said("")), insert("e2", plain, said("")));
+  assert.equal(page.act(BACKSPACE, "e2"), "e 0");
+  assert.equal(page.act(BACKSPACE, "e"), "r 5");
+  const empty = open(insert("cols", columns, {}), insert("c1", stack, said("Morning"), "cols"), insert("l", plain, said("left"), "c1"), insert("c2", stack, said("Evening"), "cols"), insert("e", plain, said("")));
+  assert.equal(empty.act(BACKSPACE, "e"), "c2 7");
+});
+
 void it("rule: Backspace in the empty first or only line of a card, a toggle or a tab does nothing: their titles take no cursor", () => {
   const tabs = insert("tabs", { type: "group", text: false, value: { as: "tabs" } }, {});
   for (const holder of [

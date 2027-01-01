@@ -1,7 +1,7 @@
 // What Exo did in its latest round, as the surface shows it: which block carries which mark, what it said before, where a
 // removed one stood, and the summary above the first. Made anew each time from the document's record of that round and the
 // blocks as they stand now, so nothing of it is kept here. It draws nothing and has no clock.
-import type { BlockBody, FieldValue, Ref } from "./blocks.ts";
+import { type BlockBody, type FieldValue, hasNoLine, type Ref } from "./blocks.ts";
 import type { Beside } from "./surface-drawing.tsx";
 import { withoutMarks } from "./word-marks.ts";
 
@@ -122,8 +122,7 @@ export function allSaid({ on, gone }: Pick<Marks, "on" | "gone">): string {
 const levelOf = ({ type, value }: State): number => (type === "text" && value["as"] === "heading" ? Number(value["level"]) : Infinity);
 /** Drawn by the block they are in: they have no line to carry a mark. */
 const PARTS: readonly string[] = ["item", "option", "tab"];
-/** Columns, and a column without a title: they have no line either. */
-const isLayout = ({ type, value, words }: State) => type === "group" && (value["as"] === "columns" || (value["as"] === "stack" && (words[""] ?? "") === ""));
+const isLayout = (block: State) => hasNoLine(block, block.words[""] ?? "");
 
 const because = (why: string | undefined) => (why === undefined ? {} : { why });
 

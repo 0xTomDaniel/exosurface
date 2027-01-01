@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { insert, plain } from "./every-kind.ts";
 import { oneServer } from "./one-server.ts";
-import { drawn, hold, line, same, saved, skip, type Surface, until } from "./writing-live.ts";
+import { drawn, hold, line, offeredBy, same, saved, seen, skip, type Surface, until } from "./writing-live.ts";
 
 const openSurface = await oneServer();
 
@@ -177,6 +177,58 @@ void it("a line split while another types in it and joined again is whole, and t
     for (const one of [surface, bob]) await until("and shown", async () => same(await drawn(one), whole));
     const back = await surface.exo.act({ do: "putBack", ref: made });
     assert.match(back.ok ? "" : back.say, /joined to another/, "nothing to put back");
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+const column = (ref: string, words: string) => insert(ref, { type: "group", text: true, value: { as: "stack" } }, { "": words }, "set");
+const TITLED = [
+  line("a", "Pack"), insert("set", { type: "group", text: false, value: { as: "columns" } }, {}), column("left", "Morning"), insert("p", plain, { "": "Water the plants" }, "left"), column("right", "Evening"), insert("r", plain, { "": "Take the lamp" }, "right"),
+];
+for (const held of [false, true]) void it(`one empties a column's title while another types in it, ${held ? "both at once" : "with the cursor in it"}: what the other typed stands as the title on both pages`, { skip }, async () => {
+  const surface = await openSurface(TITLED);
+  try {
+    const bob = await surface.another("Bob");
+    await surface.putCaret("left");
+    const late = held ? await hold(surface) : undefined;
+    if (held) await surface.typeEach(" at home");
+    await bob.putCaret("left");
+    for (let left = "Morning".length; left > 0; left--) await bob.press("Backspace");
+    await until("it is empty", async () => (await surface.exo.read()).blocks.find(({ ref }) => ref === "left")?.words[""] === "");
+    if (late) await late.release();
+    else {
+      await surface.says("left", "");
+      assert.equal(await surface.caret(), "left: |", "her line stays while the cursor is in it");
+      await surface.typeEach("Early");
+    }
+    const title = held ? " at home" : "Early";
+    await until("it is the title", async () => (await surface.exo.read()).blocks.find(({ ref }) => ref === "left")?.words[""] === title);
+    for (const one of [surface, bob]) await until("both see it", async () => same(await seen(one), ["Pack", title, "Water the plants", "Evening", "Take the lamp"]));
+    assert.equal(await surface.caret(), `left: ${title}|`);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+for (const [what, ref, words, rest] of [["a column", "left", "Morning", ["Pack", "Evening", "Take the lamp"]], ["a line", "a", "Pack", ["Morning", "Water the plants", "Evening", "Take the lamp"]]] as const) void it(`one removes ${what} while another types in ${what === "a column" ? "its title" : "it"}: it is gone on both pages, and the other is offered the words that were not saved`, { skip }, async () => {
+  const surface = await openSurface(TITLED);
+  try {
+    const bob = await surface.another("Bob");
+    await surface.putCaret(ref);
+    const { release } = await hold(surface);
+    await surface.typeEach("Early");
+    await bob.browser.evaluate(`[...document.querySelectorAll("button")].find((one) => one.ariaLabel === ${JSON.stringify(`Remove: ${words}`)}).click()`);
+    /** All a person reads there: a column left alone is drawn as a block. */
+    const reads = ({ browser }: Pick<Surface, "browser">) => browser.evaluate<readonly string[]>(`document.querySelector(".sheet").innerText.split(/\\n+/).map((one) => one.trim()).filter((one) => one !== "").slice(-${String(rest.length)})`);
+    const isGone = async (one: Pick<Surface, "browser">) => same(await reads(one), rest) && !(await one.browser.evaluate<string>(`document.querySelector(".sheet").innerText`)).split("\n").includes(words);
+    await until("he sees it gone", async () => isGone(bob));
+    await release();
+    await until("she sees it gone", async () => isGone(surface));
+    await until("her words are offered", async () => (await offeredBy(surface)).join("") === "Early");
+    assert.equal((await surface.exo.read()).blocks.some((block) => block.ref === ref), false);
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();
