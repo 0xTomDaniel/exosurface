@@ -4,8 +4,13 @@
   "prior_at": "2f1d85a3791c6f866de08e0c85e9c9dec7d476e9",
   "criteria": {
     "acceptance-no-chat": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 585,
+      "record": "20270101T035305Z-e94d913b",
+      "commit": "1b988bf30dd115b07fe03c326e74492193756968",
+      "tests": [
+        "plugins/roam-plugin-exosurface/test/surface-in-app.test.ts"
+      ]
     },
     "acceptance-first-circle": {
       "status": "built",
@@ -839,8 +844,14 @@
       ]
     },
     "acceptance-bar-narrow": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 661,
+      "record": "20270101T035306Z-8495cc5b",
+      "commit": "1b988bf30dd115b07fe03c326e74492193756968",
+      "tests": [
+        "plugins/roam-plugin-exosurface/test/bar-row.test.ts",
+        "plugins/roam-plugin-exosurface/test/bar-buttons.test.ts"
+      ]
     },
     "acceptance-new-page-session": {
       "status": "built",
@@ -852,8 +863,13 @@
       ]
     },
     "acceptance-empty-again": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 612,
+      "record": "20270101T035307Z-16f234f7",
+      "commit": "1b988bf30dd115b07fe03c326e74492193756968",
+      "tests": [
+        "plugins/roam-plugin-exosurface/test/surface-in-app.test.ts"
+      ]
     },
     "acceptance-new-page-here": {
       "status": "built",
@@ -865,8 +881,13 @@
       ]
     },
     "acceptance-page-lasts": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 585,
+      "record": "20270101T035307Z-9c8b1ab4",
+      "commit": "1b988bf30dd115b07fe03c326e74492193756968",
+      "tests": [
+        "plugins/roam-plugin-exosurface/test/surface-in-app.test.ts"
+      ]
     },
     "acceptance-two-type": {
       "status": "built",
@@ -912,8 +933,13 @@
       ]
     },
     "acceptance-outline-jump": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 661,
+      "record": "20270101T035308Z-2f3a61da",
+      "commit": "1b988bf30dd115b07fe03c326e74492193756968",
+      "tests": [
+        "plugins/roam-plugin-exosurface/test/outline-live.test.ts"
+      ]
     },
     "acceptance-outline-order": {
       "status": "built",
