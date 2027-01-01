@@ -65,8 +65,8 @@
     "acceptance-working": {
       "status": "built",
       "pr": 585,
-      "record": "20270101T145849Z-7a93cf6e",
-      "commit": "1febe85e4fbe694df348c61a5465b3defec69dc3",
+      "record": "20270101T161128Z-86859c39",
+      "commit": "759bd576552629dfb0ba12c46b1b5381516fb513",
       "tests": [
         "plugins/roam-plugin-exosurface/test/working.test.ts"
       ]
