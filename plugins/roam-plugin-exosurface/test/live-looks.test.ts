@@ -114,6 +114,32 @@ void it("shared-page#acceptance-look-waits: at half a sentence the page waits, a
   }
 });
 
+void it("shared-page#acceptance-look-sentence: after a full stop Exo looks within 5 seconds, and not after 3.5; without one not after 5, but after 6", { skip }, async () => {
+  const surface = await openSurface([line("b1", "pack"), line("b2", "book")]);
+  try {
+    const { pass } = await pageClock(surface.browser, true);
+    await surface.putCaret("b1");
+    await surface.typeEach(" bags.");
+    await pass(3500);
+    await lineIs(surface, "Listening");
+    assert.deepEqual(asked(surface), []);
+    await pass(1500);
+    await untilAsked(surface, 1);
+    await surface.putCaret("b2");
+    await surface.typeEach(" hotel");
+    await surface.says("b2", "book hotel");
+    await pass(5000);
+    await surface.browser.wait(`document.querySelector(".asking .doing>p")?.textContent === "Listening"`);
+    assert.deepEqual(asked(surface), [["b1"]]);
+    await pass(1000);
+    await untilAsked(surface, 2);
+    assert.deepEqual(asked(surface), [["b1"], ["b2"]]);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
 void it("rule: a tick, a time and a new line are finished changes, told once and together; a tick taken back is none", { skip }, async () => {
   const input = (ref: string, value: InputBlock["value"], words: string) => insert(ref, { type: "input", text: true, value }, { "": words });
   const surface = await openSurface([input("todo", { holds: "check", value: false }, "Pack bags"), input("time", { holds: "time", value: "09:00" }, "Leave"), line("b1", "pack")]);

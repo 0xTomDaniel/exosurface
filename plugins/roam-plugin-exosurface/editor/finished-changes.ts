@@ -49,8 +49,9 @@ export interface Here {
   readonly looking: boolean;
 }
 
-/** After a finished change; after a letter, on a whole thought; after a letter, in the middle of a sentence. */
+/** After a finished change; after a letter: on a finished sentence, on another whole thought, in the middle of a sentence. */
 const DONE = 2500;
+const SAID = 4000;
 const MID = 6000;
 const CUT = 15_000;
 /** Asked again after this long: with a menu, a drag or a word open; with a look on its way. */
@@ -60,8 +61,10 @@ const LOOKING = 4000;
 const NOT_TOLD: Said = { kind: "not told", words: "?" };
 /** A sentence that goes on. */
 const OPEN = /([\s,:;(\u2013\u2014-]|\b(a|an|the|and|or|but|to|of|for|with|in|on|at|from|by|is|are|that|if|when|because|my|your|our))$/i;
-/** A sentence that is over, in any script, with a space behind it. One that ends in dots may still go on. */
-const OVER = /(?<!\.)\p{Sentence_Terminal}["'\p{Pi}\p{Pf}\p{Pe}]*\s+$/u;
+/** A sentence that is over, in any script, also with a space behind it. One that ends in dots may still go on. */
+const OVER = /(?<!\.)\p{Sentence_Terminal}["'\p{Pi}\p{Pf}\p{Pe}]*\s*$/u;
+/** A stop behind a number or a single letter, as in "3." or "e.g.", may end none. Behind a longer word it counts as an end, also in "etc.". */
+const SHORT = /(?<![\p{L}\p{M}\p{N}]|\p{L}['’])(\p{N}+|\p{L}\p{M}*)\.["'\p{Pi}\p{Pf}\p{Pe}]*\s*$/u;
 /** The start of a request. */
 const ASKING = /(^|\s)@(p|e|ex)?$/i;
 
@@ -160,13 +163,17 @@ export class FinishedChanges {
     if (this.#paused) return;
     this.#last = at;
     this.#typing = typing;
-    this.#due = at + (typing ? MID : DONE);
+    this.#due = at + (typing ? SAID : DONE);
   }
 
   /** Until when no look may start. null: it may now. */
   #notBefore(at: Time, { line, busy, looking }: Here): Time | null {
+    const words = line?.words ?? "";
+    // Early only for a finished sentence; else it asks when it always did, so nothing waits longer.
+    const isEarly = this.#typing && at < this.#last + MID;
+    if (isEarly && (busy || looking || !OVER.test(words) || SHORT.test(words))) return this.#last + MID;
     if (busy) return at + BUSY;
-    if (this.#typing && line && line.words.trim() !== "" && OPEN.test(line.words) && !OVER.test(line.words) && at < this.#last + CUT)
+    if (this.#typing && words.trim() !== "" && OPEN.test(words) && !OVER.test(words) && at < this.#last + CUT)
       return this.#last + CUT;
     return looking ? at + LOOKING : null;
   }
