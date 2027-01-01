@@ -373,15 +373,18 @@ function TextView({ props: { text = "", variant }, id, metadata }: TextHeld) {
   if (id.startsWith("source_")) return <Diagram source={text} other={<OtherDiagram id={id} source={text} />} />;
   return variant === "caption" ? <div className="note"><Look words={text} /></div> : <div data-heading={typeof level === "number" ? refOf(id) : undefined}><Look words={text} /></div>;
 }
-/** A diagram the page draws, where it does. */
+/** A diagram the page draws, where it does. Until it is drawn its place is quiet (page.css), as high as what stood there last. */
 function OtherDiagram({ id, source }: { readonly id: string; readonly source: string }) {
   const place = useRef<HTMLDivElement>(null);
   const { diagram } = useDrawing();
   useLayoutEffect(() => {
-    if (place.current) diagram?.(id, { place: place.current, source });
+    if (!place.current) return;
+    const { offsetHeight } = place.current;
+    if (offsetHeight > 0) place.current.style.setProperty("--stood", `${String(offsetHeight)}px`);
+    diagram?.(id, { place: place.current, source });
   }, [id, source, diagram]);
   useLayoutEffect(() => () => { diagram?.(id, null); }, [id, diagram]);
-  return diagram ? <div ref={place} /> : <pre>{source}</pre>;
+  return diagram ? <div className="diagram" ref={place} /> : <pre>{source}</pre>;
 }
 function CalloutView({ props: { text = "", title = "", tone = "note" } }: ViewProps<{ readonly text?: string; readonly title?: string; readonly tone?: string }>) {
   useLine({ type: "callout", words: text, title, tone });
