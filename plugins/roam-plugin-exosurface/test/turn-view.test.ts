@@ -362,22 +362,27 @@ void it("rule: who typed last is named only where that is sure, after Enter too,
   talking(async ({ server, session, requests, asks }) => bySetClock(async (pass) => {
     const [ann, bob] = [await personAt(server, "Ann"), await personAt(server, "Bob")];
     const [anns, bobs] = [await clientOf(server, ann, session), await clientOf(server, bob, session)];
-    const says = async (what: string) => { await asks(what); return besideTime(requests.at(-1) ?? { messages: [] }); };
+    /** Red, it shows all that stood there: whether the server's answer was there without the name, or no answer at all, late or refused. */
+    const says = async (what: string, said: string | undefined) => {
+      await asks(what);
+      const request = requests.at(-1) ?? { messages: [] };
+      assert.equal(besideTime(request), said, `${what}: not ${JSON.stringify(said)} beside the time, in\n${request.view ?? "a request without a view"}`);
+    };
     const edit = async (by: typeof anns, value: number) => { assert.ok((await by.act({ do: "value", ref: "days", field: "level", value })).ok); };
     await types(anns, "days");
     assert.ok((await anns.act({ do: "split", ref: "days", at: null, made: "next" })).ok);
-    assert.equal(await says("she went to the next line"), "Ann is typing now, in days.");
+    await says("she went to the next line", "Ann is typing now, in days.");
     await types(anns, "days");
     await edit(bobs, 2);
     pass(3);
-    assert.equal(await says("Bob changed the block"), "Ann last typed 3 s ago, in days.");
+    await says("Bob changed the block", "Ann last typed 3 s ago, in days.");
     await edit(anns, 3);
     await edit(bobs, 1);
-    assert.equal(await says("both changed it since"), "The person last typed 3 s ago, in days.");
+    await says("both changed it since", "The person last typed 3 s ago, in days.");
     pass(200);
-    assert.equal(await says("later"), "The person last typed 3 min ago, in days.");
+    await says("later", "The person last typed 3 min ago, in days.");
     pass(97);
-    assert.equal(await says("much later"), undefined);
+    await says("much later", undefined);
   })));
 
 const SILENT_SERVER = { facets: { "server.ts": "./test/silent-server.ts" } } as const;
