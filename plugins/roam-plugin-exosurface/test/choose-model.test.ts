@@ -87,6 +87,24 @@ void it("what a person asks before the choice stays, Exo is not said to be at wo
   assert.deepEqual([window.browser.errors, server.errors], [[], []]);
 });
 
+void it("the question does not come while somebody presses, and then comes whole", async () => {
+  const { browser } = await homeOf(tom);
+  const isThere = `document.querySelector("[data-exo-choose]") !== null`;
+  await browser.wait(`document.querySelector("[data-exo-sign-in]") !== null`);
+  // What stands there at the moment it comes.
+  await browser.evaluate(`new MutationObserver((_, own) => { const one = document.querySelector("[data-exo-choose]"); if (one) { window.came = one.querySelector('[data-providers-picker="pick"]') !== null; own.disconnect(); } }).observe(document, { childList: true, subtree: true })`);
+  const mouse = (type: string) => browser.call("Input.dispatchMouseEvent", { type, x: 600, y: 600, button: "left", clickCount: 1 });
+  await mouse("mousePressed");
+  await provide();
+  // Long enough for the page to have heard of it.
+  await new Promise((done) => setTimeout(done, 2_000));
+  assert.equal(await browser.evaluate(isThere), false, "while the button is down");
+  await mouse("mouseReleased");
+  await browser.wait(isThere);
+  assert.equal(await browser.evaluate("window.came"), true);
+  assert.deepEqual([browser.errors, server.errors], [[], []]);
+});
+
 void it("somebody who may not choose reads who can; it goes when an owner chose elsewhere, and who comes later is asked nothing", async () => {
   await provide();
   const window = await homeOf(await person(server, { name: "Mia" }, context));

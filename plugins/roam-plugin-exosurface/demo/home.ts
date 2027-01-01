@@ -1,7 +1,7 @@
 // What a person sees when they open Exo in Pi Roam (roam-home#acceptance-first), printed step by step and checked. Real:
 // Pi Roam's server, sign-in and page, the plugin, Chromium. What is written on a surface: demo/new-surface.
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
@@ -63,6 +63,13 @@ async function firstModel(server: TestServer, tom: PagePerson, window: RoamWindo
   console.log(`no model yet\n  Exo says: ${says.join(" ")}\n  button: ${buttons.join(", ")}`);
   assert.deepEqual(buttons, ["Sign in to a model"]);
   await pictures(window, "no-model");
+  const file = join(server.dataDir, "models.json");
+  await writeFile(file, JSON.stringify({ providers: { Acme: { api: "openai-completions", baseUrl: model.baseUrl, models: [{ id: "acme-one", contextWindow: 200_000, maxTokens: 8_000 }] } } }));
+  await window.browser.wait(`document.querySelector("[data-exo-sign-in] a")?.innerText === "Sign in to Acme"`);
+  console.log(`a provider is there, but not signed in, as when its sign-in ran out\n  Exo says: ${(await needed(window)).says.join(" ")}`);
+  await pictures(window, "signed-out");
+  await rm(file);
+  await window.browser.wait(`document.querySelector("[data-exo-sign-in] button") !== null`);
   await openSignIn(window);
   console.log("its button pressed: Pi Roam's own sign-in, over the page");
   await pictures(window, "sign-in");

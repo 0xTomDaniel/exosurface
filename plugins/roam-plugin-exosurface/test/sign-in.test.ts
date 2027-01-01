@@ -1,13 +1,15 @@
 // #833: what a person reads on Exo's page while there is no model, the way to Pi Roam's own sign-in and back, and that Exo answers
 // after it. In a browser on Pi Roam's offline test server; the model signed in to is a scripted one.
 import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { after, afterEach, before, beforeEach, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, person, type TestServer } from "@earendil-works/pi-roam/v1/testing";
 import { type ScriptedModel, scriptedModel } from "../demo/scripted-model.ts";
 import { NARROW, openSurface, WIDE } from "../demo/surface-page.ts";
 import { line } from "./writing-live.ts";
-import { asksNothing, openModels, pickModel, useIt } from "./support/choosing.ts";
+import { asksNothing, asksWhich, openModels, pickModel, useIt } from "./support/choosing.ts";
 import { RoamWindow, setModel, setStartApp, startRoam } from "./support/roam-window.ts";
 import { providerOf } from "./support/compaction.ts";
 import { addModel, needed, notNeeded, openSignIn, signIn, signInClosed } from "./support/sign-in.ts";
@@ -77,6 +79,36 @@ void it("somebody who may not sign in for this Exo reads who can, with no button
   assert.deepEqual(await needed(window), { says: [`Exo has no model yet. An owner of this Exo, at ${address}, needs to sign in to one.`], buttons: [] });
   await setModel(server, tom, model.baseUrl);
   await notNeeded(window);
+  assert.deepEqual([window.browser.errors, server.errors], [[], []]);
+});
+
+/** The Pi's one provider, which lists a model, with a key or, as when its sign-in has run out, without. */
+const provide = (isSignedIn: boolean) => writeFile(join(server.dataDir, "models.json"), JSON.stringify({ providers: { scripted: {
+  api: "openai-completions", baseUrl: model.baseUrl, ...(isSignedIn && { apiKey: "offline" }), models: [{ id: "only", contextWindow: 200_000, maxTokens: 8_000 }],
+} } }));
+void it("a provider that is there but not signed in is named, with the way to its own sign-in and back, and no model of it is offered for a choice", async () => {
+  await provide(false);
+  const { window, session, address } = await homeOf(tom);
+  assert.deepEqual(await needed(window), { says: ["Exo can't ask a model: scripted is not signed in."], buttons: ["Sign in to scripted"] });
+  const mia = (await homeOf(await person(server, { name: "Mia" }, context))).window;
+  assert.deepEqual(await needed(mia), { says: [`Exo can't ask a model: scripted is not signed in. An owner of this Exo, at ${address}, needs to do that.`], buttons: [] });
+  await window.browser.click("[data-exo-sign-in] a");
+  await window.browser.wait(`document.querySelector("[data-providers-settings] [data-providers-sign-in-again]")?.checkVisibility() === true`);
+  await window.browser.back();
+  assert.equal((await window.surface()).session, session);
+  await provide(true);
+  assert.equal((await asksWhich(window)).says, "Choose a model for Exo");
+  assert.deepEqual([window.browser.errors, server.errors], [[], []]);
+});
+
+void it("when the sign-in of the chosen model's provider runs out the page says so, and it goes once that is signed in again", async () => {
+  await setModel(server, tom, model.baseUrl);
+  const { window } = await homeOf(tom);
+  await asksNothing(window);
+  await provide(false);
+  assert.deepEqual(await needed(window), { says: ["Exo can't ask a model: scripted is not signed in."], buttons: ["Sign in to scripted"] });
+  await provide(true);
+  await asksNothing(window);
   assert.deepEqual([window.browser.errors, server.errors], [[], []]);
 });
 

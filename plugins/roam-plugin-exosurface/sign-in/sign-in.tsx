@@ -3,11 +3,12 @@
 // finished sign-in all leave the person here.
 import { PI_WORKSPACE, type SessionId, ThingKindsView, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { ModelProvider } from "@earendil-works/pi-roam/v1/providers";
-import { AddThing, useHeld, useMessages, useWatch, useWorkspace } from "@earendil-works/pi-roam/v1/web";
+import { AddThing, useHeld, useLinks, useMessages, useWatch, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useMemo, useState } from "react";
 import "../editor/button.css";
 import { useBetweenPresses } from "./between-presses.ts";
 import { Choose, type Defaults, useChoice } from "./choose.tsx";
+import type { SignedOut } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { useModelStep } from "./no-model.ts";
 import styles from "./sign-in.module.css";
@@ -20,6 +21,7 @@ export function SignIn({ session }: { readonly session: SessionId }): ReactNode 
   return (
     <>
       {above?.is === "signIn" && <Needed at={above.at} signIn={setPi} />}
+      {above?.is === "signInTo" && <NeededAgain {...above} />}
       {above?.is === "choose" && <Choose defaults={above.defaults} />}
       {above?.is === "ownerChooses" && <OwnerChooses />}
       {/* Also once a model is there: the sheet ends by itself when its sign-in is done. */}
@@ -29,18 +31,30 @@ export function SignIn({ session }: { readonly session: SessionId }): ReactNode 
 }
 
 /** What stands there, with all that it takes to draw it. */
-type Above = { readonly is: "signIn"; readonly at: SignInPlace } | { readonly is: "choose"; readonly defaults: Defaults } | { readonly is: "ownerChooses" };
+type Above = { readonly is: "signIn"; readonly at: SignInPlace } | ({ readonly is: "signInTo"; readonly may: boolean } & SignedOut) | { readonly is: "choose"; readonly defaults: Defaults } | { readonly is: "ownerChooses" };
 
 /** The same one as long as it says the same. */
 function useAbove(session: SessionId): Above | undefined {
-  const step = useModelStep(session);
+  const { step, signedOut } = useModelStep(session) ?? {};
   const at = useSignInPlace(step === "signIn");
   const choice = useChoice(session, step === "choose");
   return useMemo(() => {
-    if (at !== undefined) return { is: "signIn", at };
+    if (at !== undefined) return signedOut ? { is: "signInTo", may: at !== "an owner's", ...signedOut } : { is: "signIn", at };
     if (choice === undefined) return undefined;
     return choice === "an owner's" ? { is: "ownerChooses" } : { is: "choose", defaults: choice };
-  }, [at, choice]);
+  }, [at, signedOut, choice]);
+}
+
+/** The provider's own settings in Pi Roam, where it is signed in to again: a second one beside it would leave the model that is chosen without. */
+function NeededAgain({ may, provider, at, name }: { readonly may: boolean } & SignedOut): ReactNode {
+  const { t } = useMessages(messages);
+  const links = useLinks();
+  return (
+    <div className={styles["needed"]} data-exo-above="" data-exo-sign-in="">
+      <p>{may ? t("signedOut", name) : t("ownerSignsInTo", name, window.location.host)}</p>
+      {may && <a href={links.href({ kind: "thing", workspace: at, thing: provider }, { kind: "settings" })}>{t("signInTo", name)}</a>}
+    </div>
+  );
 }
 
 function OwnerChooses(): ReactNode {

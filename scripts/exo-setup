@@ -277,7 +277,7 @@ import { McpServerKind } from "@earendil-works/pi-roam/v1/mcp";
 import { ExoApp, MyHome } from "./home/contract.ts";
 import { realpathSync } from "node:fs";
 const { BACKGROUND_CONTEXT, createHost, DefaultApp, idOf, PI_WORKSPACE, RolePlaces, sleep, ThingsList, until, webSocketLink, withAbortSignal, withTicks, Workspace } = roam as any;
-const { WAY: way, PORT: port, MODEL: wanted = "", THINKING: thinking } = process.env, context = withAbortSignal(AbortSignal.timeout(way === "backup" ? 900_000 : 120_000), BACKGROUND_CONTEXT), origin = `http://127.0.0.1:${port}`, button = `on Exo's page, ${origin}, press "Sign in to a model"`, [path, hash] = process.env["LINK"]!.split("#");
+const { WAY: way, PORT: port, MODEL: wanted = "", THINKING: thinking } = process.env, context = withAbortSignal(AbortSignal.timeout(way === "backup" ? 900_000 : 120_000), BACKGROUND_CONTEXT), origin = `http://127.0.0.1:${port}`, button = `on Exo's page, ${origin}, press "Sign in to a model"`, choose = `on Exo's page, ${origin}, under "Choose a model for Exo"`, [path, hash] = process.env["LINK"]!.split("#");
 const answer = await fetch(origin + path, { method: "POST", headers: { "content-type": "application/json", origin }, body: JSON.stringify({ token: hash }) }); if (!answer.ok) throw new Error(`not signed in: ${answer.status}`);
 const { token } = await answer.json() as any, socket = new WebSocket(`${origin.replace("http", "ws")}/chord`, ["chord", `pi.token.${token}`]);
 await new Promise<void>((yes, no) => { socket.onopen = () => yes(); socket.onerror = () => no(new Error("no connection")); });
@@ -315,11 +315,11 @@ const providers = async (): Promise<Provider[]> => (await Promise.all(([Compatib
   let ids = await read(); for (let i = 0; i < 10 && ids.length === 0; i++) { await sleep(500, context); ids = await read(); } // just started, it may still read them
   const { status, catalog } = await until(info, () => true, context) as any; return { id: idOf(Kind, row), name: row.name, isIn: status === "signedIn", why: catalog.kind === "failed" ? ` (${catalog.message})` : "", models: ids }; }))))).flat();
 const offered = (all: Provider[]) => all.filter((p) => p.isIn).flatMap((p) => p.models.map((id) => ({ provider: p.id, name: p.name, id })));
-const toAModel = (all: Provider[]) => { // what helps while nothing is offered. Exo's page has its button only as long as no provider lists a model, signed in or not
+const toAModel = (all: Provider[]) => { // what helps while nothing is offered
   const settings = `in its settings, from Pi Roam's Home, ${origin}/?app=pi.home.app`, empty = all.find((p) => p.isIn), out = all[0];
   return empty !== undefined ? `${empty.name} is signed in, but offers no model${empty.why}: add one ${settings}` : out !== undefined ? `${out.name} is there, but not signed in: do that ${settings}` : button; };
 if (way === "state") { const now = await modelOf(), all = now === null ? await providers() : [];
-  say(now !== null ? `model for new surfaces: ${now.model}, thinking ${now.thinking}` : `a model for new surfaces: ${offered(all).length > 0 ? "you are signed in, none is chosen yet. See them and choose: scripts/exo-setup model" : `${toAModel(all)}, then scripts/exo-setup model`}`, now !== null); }
+  say(now !== null ? `model for new surfaces: ${now.model}, thinking ${now.thinking}` : `a model for new surfaces: ${offered(all).length > 0 ? `you are signed in, none is chosen yet, and Exo asks none before. Choose ${choose}, or see them here: scripts/exo-setup model` : `${toAModel(all)}, then scripts/exo-setup model`}`, now !== null); }
 if (way === "state") for (const entry of (process.env["MCP"] ?? "").split(" ").filter(Boolean)) {
   const name = entry.slice(0, entry.indexOf("=")), url = entry.slice(entry.indexOf("=") + 1); let found: any, id = "";
   for (let i = 0; i < 20 && found === undefined; i++) { if (i > 0) await sleep(500, context); // just started, Pi Roam may still make it
@@ -333,7 +333,7 @@ if (way === "state") for (const entry of (process.env["MCP"] ?? "").split(" ").f
 if (way === "model") {
   const all = await providers(), found = offered(all);
   if (found.length === 0) { console.log(`MISSING  this Exo has no model yet: ${toAModel(all)}, then run this again. If your browser is not signed in yet, open the link below first`); wrong++; }
-  else if (wanted === "") { console.log("your sign-in offers:"); for (const m of found) console.log(`  ${m.id}   (${m.name})`); console.log("take one: scripts/exo-setup set MODEL=NAME, then scripts/exo-setup model"); }
+  else if (wanted === "") { console.log("your sign-in offers:"); for (const m of found) console.log(`  ${m.id}   (${m.name})`); console.log(`take one ${choose}, or here: scripts/exo-setup set MODEL=NAME, then scripts/exo-setup model`); }
   else { const one = found.find((m) => m.id === wanted); if (one === undefined) { console.log(`MISSING  your sign-in does not offer ${wanted}`); wrong++; } else {
     const want = { provider: one.provider, model: one.id, thinking }; await defaults.setFields({ model: want }, context); say(`new surfaces start with ${one.id}, thinking ${thinking}`, (await until(defaults.defaults, (d: any) => d.model?.model === one.id, context) as any).model.model === one.id);
     const every = await surfaces(); let set = 0; for (const { agent } of every) if (agent !== undefined && await until(agent.model, () => true, context) === null) { await agent.setModel({ model: want }, context); set++; }
