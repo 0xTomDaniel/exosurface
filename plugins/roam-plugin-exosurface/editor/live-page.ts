@@ -836,6 +836,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     },
     takeBack: ({ id, refs, moved, cleared }) => {
       const [before, order] = [new Map(refs.map((ref) => [ref, lines.said(ref)])), lines.order()];
+      const at = shown.findIndex(({ ref }) => refs.includes(ref));
       const sent = did([{ do: "undo", operation: id }], undefined, refs);
       const start = performance.now();
       if (sent && cleared === true) {
@@ -856,7 +857,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
           if (first !== undefined && !isAway()) {
             typeEarly(first);
             putCaret(first, Infinity);
-          }
+          } else if (first === undefined && at >= 0 && document.activeElement?.contains(box) !== false) putNear(at); // They went, with the cursor.
           if (comingBack === "lines") comingBack = "row";
           return revision;
         }),
@@ -929,14 +930,40 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     typeEarly(ref);
     putCaret(ref, began?.ref === ref ? Math.min(at, began.at) : at, "", false);
   };
+  /** A finger pressed last, outside a menu, while nothing was being written: a phone's keyboard is closed. */
+  let isShut = false;
+  /** And an act of the menu leaves it so. */
+  let staysShut = false;
+  document.addEventListener("pointerdown", ({ target, pointerType }) => {
+    if (!(target instanceof Element && target.closest(".menu"))) isShut = pointerType !== "mouse" && !isField(document.activeElement);
+  }, { capture: true, signal: life.signal });
+  /** The key pressed last, and the one that deleted blocks: still held, it does nothing in the line where the cursor is then. Where it was let go the page may not hear. */
+  let lastKey: string | undefined, spent: string | undefined;
+  document.addEventListener("keydown", (event) => {
+    isShut = false;
+    if (!event.repeat) {
+      lastKey = event.key;
+      if (spent === lastKey) spent = undefined;
+    } else if (event.key === spent) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, { capture: true, signal: life.signal });
   /** One act of the handles; `moved`: the blocks it moves, as Exo hears of them. */
   const byHandle = (edits: readonly (Edit | ValueEdit)[], moved: readonly Ref[], caret?: Ref, at = 0) => {
     several.endWords();
+    const [first] = edits;
+    const gone = edits.every((edit) => edit.do === "remove") ? shown.findIndex(({ ref }) => first?.do === "remove" && ref === first.ref) : -1;
+    staysShut = gone >= 0 && isShut;
     const isDone = byPerson(toldOf(shown, edits), () => {
       const sent = did(edits);
       show();
       return sent;
     }, { moved });
+    // The menu or the handle that had the focus is gone. The keys work on at once.
+    if (isDone && gone >= 0) spent = lastKey;
+    if (isDone && gone >= 0 && !staysShut) putNear(gone);
+    staysShut = false;
     // What the person chose stands, whatever marker they typed before.
     if (isDone) for (const edit of edits) if (edit.do === "priority") marked.delete(edit.ref);
     if (isDone && caret !== undefined) putCaret(caret, at);
@@ -1443,7 +1470,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     tellWanted();
     // On a surface with nothing on it the cursor is there, unless the person is elsewhere. What opened it, as a row of a sidebar, is not.
     const isElsewhere = isOpening ? isField(document.activeElement) : document.activeElement?.contains(box) === false;
-    if (draft !== undefined && draft !== before && !isElsewhere) putCaret(draft, 0);
+    if (draft !== undefined && draft !== before && !isElsewhere && !staysShut) putCaret(draft, 0);
     if (known && mayType) isOpening = false; // Comments and marks have it drawn before it is known.
     tellReaders();
   };
