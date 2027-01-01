@@ -88,7 +88,7 @@ function OnePage({ session, page, older, children }: KeptLettersProps) {
   );
 }
 
-type LettersCalls = Pick<Letters, "allSaved" | "dismiss" | "typedEarly" | "putAside" | "movedIn" | "neverIn" | "landed" | "notTaken" | "offerField" | "fieldIn">;
+type LettersCalls = Pick<Letters, "allSaved" | "dismiss" | "typedEarly" | "putAside" | "movedIn" | "neverIn" | "landed" | "notTaken" | "offerField" | "fieldIn" | "writes">;
 /** What is not saved, what is offered for copying and why, and the page's calls (letters.ts), for whoever draws it. */
 export function useLetters(): LettersState & LettersCalls {
   const { letters } = useSurface();
@@ -100,6 +100,7 @@ export function useLetters(): LettersState & LettersCalls {
       neverIn: (ref, why) => { letters.neverIn(ref, why); },
       landed: (act) => { letters.landed(act); }, notTaken: (act, words) => { letters.notTaken(act, words); },
       offerField: (ref, words, before) => letters.offerField(ref, words, before), fieldIn: (field) => { letters.fieldIn(field); },
+      writes: (ref, slot, words) => { letters.writes(ref, slot, words); },
     }),
     [letters, unsaved, kept, offered, elsewhere],
   );

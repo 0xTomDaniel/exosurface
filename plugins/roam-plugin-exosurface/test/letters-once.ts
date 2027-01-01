@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { drawn, same, saved, type Surface, until } from "./writing-live.ts";
 
-const OFFERED = `[...document.querySelectorAll('.refused[role="group"] .said')].map((one) => one.textContent)`;
+/** What the page offers with Copy. */
+export const OFFERED = `[...document.querySelectorAll('.refused[role="group"] .said')].map((one) => one.textContent)`;
 /** How much the newest page's record on the device has on its way. */
 const WAITING = `Object.entries(localStorage).filter(([key]) => key.includes("exosurface.surfaces.letters:")).map(([, kept]) => JSON.parse(kept)).sort((one, two) => two.lastUse - one.lastUse)[0]?.value.sittings.length ?? 0`;
 

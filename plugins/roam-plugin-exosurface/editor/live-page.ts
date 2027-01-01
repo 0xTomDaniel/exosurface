@@ -86,6 +86,8 @@ export interface LivePageOptions {
   readonly typedEarly: (ref: Ref, until: string | undefined, steps: readonly Step[]) => void;
   /** The act takes what was typed early out of the line, or of it only the `cut`: the device keeps it until the act is decided (`Letters.putAside`). Without an act: the line has it again. */
   readonly putAside: (ref: Ref, act: string | undefined, how?: PutAside) => void;
+  /** Keeps on the device what stands in the field of a value while the person writes there; "": nothing that would be lost (`Letters.writes`). */
+  readonly keepValue: (ref: Ref, field: string, said: string) => void;
   /** That text is open: `use` types the words there. */
   readonly movedIn: (ref: Ref, use: () => void) => void;
   /** That text will not open: the line was removed, or the server refused it. What was typed early is given back to the person. */
@@ -222,7 +224,7 @@ export const isInEdgeRow = (line: HTMLElement, range: Range, edge: "first" | "la
   return !row || (edge === "first" ? row.top - all.top : all.bottom - row.bottom) < row.height * 0.8;
 };
 
-export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, behind, act, letGo, read, notDone, typedEarly, putAside, movedIn, neverIn, askExo, newRef, above, comments, marks, inked = () => undefined }: LivePageOptions): LivePage {
+export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, behind, act, letGo, read, notDone, typedEarly, putAside, keepValue, movedIn, neverIn, askExo, newRef, above, comments, marks, inked = () => undefined }: LivePageOptions): LivePage {
   const copy = new SurfaceCopy();
   const texts = new Map<string, NamedText>();
   const typings = new Map<string, Typing>();
@@ -715,14 +717,23 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     });
     return { id, saved: answer };
   };
-  /** How the page hears that the person begins to write a value, and gives it up. */
+  /** The edits that give the block, or a row's cell, what the person wrote; none: that changes nothing. */
+  const editsOf = (block: SurfaceBlock, field: string, said: boolean | string | number, began?: SurfaceBlock) =>
+    field === "value" ? valueEdits(block, said, began) : cellEdits(shown, block.ref, field.slice("cell:".length), String(said), began);
+  /** How the page hears that the person begins to write a value, goes on, and gives it up. */
   const writes = (ref: Ref, field: string) => ({
     begins: () => {
       const block = shown.find((one) => one.ref === ref);
       if (block !== undefined) writing.set(keyOf(ref, field), { ref, field, block, since: copy.revision });
     },
+    wrote: (said: string) => {
+      const began = writing.get(keyOf(ref, field)), now = said.trim();
+      const block = shown.find((one) => one.ref === ref);
+      if (began && block) keepValue(ref, field, now === "" || editsOf(block, field, now, began.block).length === 0 ? "" : said);
+    },
     redraw: () => {
       writing.delete(keyOf(ref, field));
+      keepValue(ref, field, "");
       show();
     },
   });
@@ -842,10 +853,12 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   const set = (ref: Ref, said: boolean | string | number, cell?: string) => {
     const block = shown.find((one) => one.ref === ref);
     if (block === undefined || closed()) return;
-    const key = keyOf(ref, cell === undefined ? "value" : `cell:${cell}`);
+    const field = cell === undefined ? "value" : `cell:${cell}`, key = keyOf(ref, field);
     const began = writing.get(key);
     const decided = () => { if (writing.get(key) === began) writing.delete(key); };
-    const edits = cell === undefined ? valueEdits(block, said, began?.block) : cellEdits(shown, ref, cell, String(said), began?.block);
+    const edits = editsOf(block, field, said, began?.block);
+    // Sent, the act is on the device itself; else the field shows the block's value again.
+    if (began) queueMicrotask(() => { keepValue(ref, field, ""); });
     const wrong = typeof edits === "string" ? edits : undefined;
     read(key, wrong);
     if (typeof edits !== "string" && edits.length > 0) {

@@ -191,6 +191,8 @@ export class Letters {
   readonly #answered = new Set<string>();
   /** The sittings put aside whose lines on this page give their letters back themselves when the act is refused. */
   readonly #mine = new Set<number>();
+  /** The offers of what the person still writes in the field of a value, by its place: on the device for the page after this one, and told to nobody here. */
+  readonly #writing = new Map<string, number>();
   /** The acts the document took. */
   readonly #landed = new Set<string>();
 
@@ -232,6 +234,7 @@ export class Letters {
     const gone = new Set(this.#early.values());
     this.#early.clear();
     this.#mine.clear();
+    this.#writing.clear();
     this.#now = { ...this.#now, sittings: this.#now.sittings.map((one) => (gone.has(one.key) ? { ...one, left: true } : one)) };
     this.#copy(older, (page, all) => (page === field?.page ? { ...all, last: Math.min(all.last, field.after), offered: all.offered.filter(({ id }) => id <= field.after) } : all));
   }
@@ -281,6 +284,19 @@ export class Letters {
       this.#offer({ ref, slot: "" }, words, "place");
     });
     return { page: this.#page, after, id: this.#now.last };
+  }
+
+  /** All that stands in the field of a value while the person writes there, in place of what it was told before; "": nothing that would be lost with the page. */
+  writes(ref: string, slot: string, words: string): void {
+    const place = `${ref} ${slot}`, before = this.#writing.get(place);
+    if (before === undefined && words === "") return;
+    this.together(() => {
+      if (before !== undefined) this.dismiss(before);
+      this.#writing.delete(place);
+      if (words === "") return;
+      this.#offer({ ref, slot }, words, "refused");
+      this.#writing.set(place, this.#now.last);
+    });
   }
 
   /** Makes every change of `use` one write. */
@@ -521,8 +537,11 @@ export class Letters {
     const same = left.length === this.#state.left.length && left.every((one, at) => one.key === this.#state.left[at]?.key);
     const unsaved = sittings.length > 0;
     const unsent = sittings.some((one) => !one.early);
-    if (same && unsaved === this.#state.unsaved && unsent === this.#state.unsent && kept === this.#state.kept && next.offered === this.#state.offered) return;
-    this.#state = { ...this.#state, unsaved, unsent, kept, offered: next.offered, left: same ? this.#state.left : left };
+    const written = new Set(this.#writing.values()), before = this.#state.offered;
+    const told = next.offered.filter(({ id }) => !written.has(id));
+    const offered = told.length === before.length && told.every((one, at) => one === before[at]) ? before : told;
+    if (same && unsaved === this.#state.unsaved && unsent === this.#state.unsent && kept === this.#state.kept && offered === before) return;
+    this.#state = { ...this.#state, unsaved, unsent, kept, offered, left: same ? this.#state.left : left };
     for (const changed of this.#followers) changed();
   }
 }

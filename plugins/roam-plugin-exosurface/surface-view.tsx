@@ -361,6 +361,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
         putAside: (ref, by, how) => { letters.current?.putAside(ref, by, how); },
         movedIn: (ref, use) => { if (letters.current) letters.current.movedIn(ref, use); else use(); },
         neverIn: (ref, why) => { letters.current?.neverIn(ref, why); },
+        keepValue: (ref, field, said) => { letters.current?.writes(ref, field, said); },
         diagram: placed,
       });
       looking.current = openLooking({ box, lines: opened.lines, look: (finished) => { look.current(finished); }, waits: setWaits });
