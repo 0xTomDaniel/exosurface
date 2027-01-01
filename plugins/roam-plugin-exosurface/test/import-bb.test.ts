@@ -10,6 +10,7 @@ import { BACKGROUND_CONTEXT as context, type SessionId, until, type WorkspaceId 
 import { owner, type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { z } from "zod";
 import { SurfaceActs, SurfaceReport } from "../contract.ts";
+import { scriptedModel } from "../demo/scripted-model.ts";
 import { SurfaceDocument } from "../document-contract.ts";
 import { readMarks } from "../editor/word-marks.ts";
 import { EarlierChat } from "../earlier-chat/contract.ts";
@@ -28,6 +29,7 @@ import { surfacesPlugin } from "../plugin.ts";
 import { madeUpCopy } from "./bb-copy.ts";
 import { pressedSurface, setArchived } from "./removal.ts";
 import { clientOf, newSurface, opened, personAt, startServer } from "./support.ts";
+import { chooseModel, setModel } from "./support/roam-window.ts";
 
 /** What the page "every" is on a surface, a section of it, written out by hand from test/all-blocks.ts: kind, words, value; indented by what holds it. */
 const EVERY = `
@@ -154,6 +156,22 @@ function through(roam: Connection, { stop, back = false, page }: { readonly stop
 void describe("Pages from BB", () => {
   let server: TestServer;
   let copy: string;
+  /** Exo is asked something on `session`, and is done: of these surfaces that one alone has a model. */
+  const askExo = async (roam: Connection, session: SessionId): Promise<void> => {
+    const model = await scriptedModel(() => ({ say: "" }));
+    const pi = await owner(server, context);
+    try {
+      await setModel(server, pi, model.baseUrl);
+      await (await roam.get(SurfaceActs, { session }, context)).request({ cause: "asked", page: "a page", text: "What is this?", ref: null }, context);
+      const { exo } = await roam.get(SurfaceReport, { session }, context);
+      await until(exo, ({ causes }) => causes.some(({ state }) => state === "nothingToAdd"), within("Exo to be done", context));
+      // Nothing that was brought before there was a model is asked of it now.
+      assert.deepEqual(model.requests.map(({ messages }) => JSON.stringify(messages).includes("What is this?")), [true]);
+    } finally {
+      await chooseModel(server, pi, null, "off");
+      await model.close();
+    }
+  };
   before(async () => {
     copy = mkdtempSync(join(tmpdir(), "bb-copy-"));
     madeUpCopy(copy);
@@ -286,9 +304,7 @@ button call default Guest name | Call`));
     // A surface of its own, where she asks Exo something first.
     const own = await newSurface(server, cat);
     await opened(roam, own, "a page");
-    await (await roam.get(SurfaceActs, { session: own }, context)).request({ cause: "asked", page: "a page", text: "What is this?", ref: null }, context);
-    const { exo } = await roam.get(SurfaceReport, { session: own }, context);
-    await until(exo, ({ causes }) => causes.some(({ state }) => typeof state === "object"), within("Exo to fail, without a model", context));
+    await askExo(roam, own);
     assert.deepEqual(await (await roam.get(EarlierChat, { session: own }, context)).place({ thread: "late" }, context), { thread: null, talked: true });
   });
 
@@ -473,9 +489,7 @@ button call default Guest name | Call`));
     assert.ok(home.kind === "open");
     const { session } = home;
     await opened(roam, session, "a page");
-    await (await roam.get(SurfaceActs, { session }, context)).request({ cause: "asked", page: "a page", text: "What is this?", ref: null }, context);
-    const { exo } = await roam.get(SurfaceReport, { session }, context);
-    await until(exo, ({ causes }) => causes.some(({ state }) => typeof state === "object"), within("Exo to fail, without a model", context));
+    await askExo(roam, session);
     const outcomes = await importSurfaces(roam, [bbHome]);
     assert.ok(outcomes[0]?.kind === "there" && !outcomes[0].placed && outcomes[0].pages.length === 4);
     const { lines, allThere } = report({ unread: [], empty: 0, archived: [], fileless: 0, unknown: 0 }, outcomes, { say: "numbers" });

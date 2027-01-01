@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { after, it } from "node:test";
 import { openRoam, type Roam } from "../demo/letters-roam.ts";
-import { comesBack, named, TYPED, type Way, WAYS } from "../demo/letters-ways.ts";
+import { comesBack, named, offersOf, TYPED, type Way, WAYS } from "../demo/letters-ways.ts";
 
 const skip = { skip: process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)" };
 
@@ -47,8 +47,7 @@ for (const way of WAYS.filter(comesHome))
     const { text, expected, shown, offered } = await comesBack(roam, MODULE, way);
     assert.deepEqual({ text, shown }, { text: expected, shown: expected });
     // Taken before Pi Roam gave all letters new names, the first batch can't be asked for any more: it is offered as well.
-    const isUnsure = way.link === "answers lost" && way.meanwhile === "ids made anew";
-    assert.deepEqual(offered.map(({ why }) => why), isUnsure ? ["unknown"] : []);
+    assert.deepEqual(offered.map(({ why }) => why), offersOf(way));
     assert.ok(TYPED.startsWith(offered[0]?.words ?? ""));
   }));
 
@@ -56,7 +55,7 @@ for (const way of WAYS.filter((one) => !comesHome(one)))
   void it(`a page Pi Roam has forgotten inserts nothing and offers every word it cannot tell of: ${named(way)}`, skip, () => clean(async () => {
     const { text, offered, twice } = await comesBack(roam, MODULE, way);
     const words = offered.map((one) => one.words).join("");
-    assert.deepEqual([twice, offered.map(({ why }) => why)], [0, ["unknown"]]);
+    assert.deepEqual([twice, offered.map(({ why }) => why)], [0, offersOf(way)]);
     // With its answer lost the first batch is saved: its letters are there and offered too, since nobody can tell.
     assert.ok(TYPED.endsWith(words) && Array.from(TYPED).every((letter) => text.includes(letter) || words.includes(letter)));
     if (way.link === "silent") assert.equal(words, TYPED);
