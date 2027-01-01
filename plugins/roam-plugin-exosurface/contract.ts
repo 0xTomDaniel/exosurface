@@ -59,6 +59,8 @@ export const ExoConversation = surfacesPlugin.remote("exo-conversation", {
     looksBack: method(obj({}), obj({})),
     /** The acts that the turn under way answers: none without one, or when someone's own words are in it too. It only reads. */
     underWay: method(obj({}), obj({ causes: arr(str<CauseId>()) })),
+    /** Ends the turn under way if it answers one of these acts and no other, and answers once it is over. Any other turn goes on, also one that begins meanwhile. */
+    endTurnOf: method(obj({ causes: arr(str<CauseId>()) }), obj({})),
     /**
      * Has the last turn go on where its model failed, or where `endSilent` ended it, as the same round and with what it did
      * standing, once the conversation has `model`. `task`: the request it ended at. Once for each, also after a worker or a server starts again. `went`: it goes on by this call.

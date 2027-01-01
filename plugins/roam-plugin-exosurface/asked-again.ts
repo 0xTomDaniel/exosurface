@@ -7,7 +7,7 @@ import { conversationId } from "@earendil-works/pi-roam/v1/harness";
 import type { ContextEdit, Conversation, EntryRecord } from "@earendil-works/pi-roam/v1/worker";
 import { SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ExoConversation, type Repeated } from "./contract.ts";
-import { causeOf, endSilent, goOn, standingOf, tellBroken, underWay, wentOn } from "./ending.ts";
+import { causeOf, endSilent, endTurnOf, goOn, standingOf, tellBroken, underWay, wentOn } from "./ending.ts";
 import type { Held } from "./home/trash/worker.ts";
 import { callLooksBack } from "./looks-back.ts";
 import { surfacesPlugin } from "./plugin.ts";
@@ -59,6 +59,12 @@ export function serveConversation(host: ServerHost, free: Held["free"]): void {
         underWay: async (_asked, ctx) => {
           const own = await opened(ctx);
           return { causes: own === undefined ? [] : await underWay(own.open.durable, own.id, ctx) };
+        },
+        endTurnOf: async ({ causes }, ctx) => {
+          const own = await opened(ctx);
+          await own?.open.ready(ctx); // Pi Roam takes all of the session's work up with it.
+          if (own !== undefined) await endTurnOf(own.open.durable, own.id, causes, ctx);
+          return {};
         },
         wentOn: async ({ task, model }, ctx) => {
           const late = AbortSignal.timeout(CHOSEN_MS);

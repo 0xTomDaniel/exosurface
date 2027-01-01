@@ -271,7 +271,9 @@ export function dispatchesOf(self: RowStore, isPaused: IsPaused, stopIsDue: Stop
         const open = await accepted(tx, session);
         const begun = open.filter((act) => act.begun);
         // A worker that died before it told what it began was at the first.
-        await end(tx, session, begun.length > 0 ? begun : open.slice(0, 1), () => "broke");
+        const failed = begun.length > 0 ? begun : open.slice(0, 1);
+        await end(tx, session, failed, () => "broke");
+        return failed.map(({ cause }) => cause);
       }, ctx),
       next: () => self.tx(async (tx) => (await accepted(tx, session)).find(({ begun }) => !begun)?.cause, ctx),
       letGo: () => self.tx(async (tx) => { await end(tx, session, await accepted(tx, session), () => "broke"); }, ctx),
@@ -729,8 +731,8 @@ async function unlessDying(
 interface Acts {
   /** The first accepted act without an end: one of the turn under way, another once that turn ended. */
   first(): Promise<CauseId | undefined>;
-  /** The acts of the turn under way failed. */
-  broke(): Promise<void>;
+  /** The acts of the turn under way failed: gives them. */
+  broke(): Promise<CauseId[]>;
   /** The first accepted act that Exo has not begun. */
   next(): Promise<CauseId | undefined>;
   /** Every accepted act without an end failed: nothing goes on with them. */
@@ -742,7 +744,7 @@ interface Acts {
 /**
  * Holds the session's worker until Exo has nothing under way. Pi Roam starts a held worker again when it dies, and the turn
  * goes on; one that nobody holds stays dead, its turn "working" for good. A worker that dies at every start is not tried for
- * ever: its turn's acts are told as failed, the last start stops the turn, and Exo goes on with the acts behind it. When that
+ * ever: its turn's acts are told as failed, the last start stops that turn and no other, and Exo goes on with the acts behind it, or is at one sent since. When that
  * start dies too, or no worker lived for too long (`LONGEST_GONE`), the session is let go: the acts behind are told as failed as well, though Pi Roam still has them. An act
  * kept after that tells Exo that they are over, and stops the turn first unless someone's own words are in it (`stopLeft`). One that
  * was on its way already may do neither: it waits behind the old turn if that is taken up again, and only a change that names
@@ -762,6 +764,7 @@ function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: Session
     let conversation: Awaited<ReturnType<typeof talk>> | undefined;
     let died = 0;
     let diedAt: CauseId | undefined;
+    let failed: readonly CauseId[] = [];
     let atRest: EpochMs | undefined;
     let wentOn: CauseId | undefined;
     /** Has Exo go on with the acts it has not begun, once for each that is first; answers whether it is at something then. */
@@ -778,8 +781,10 @@ function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: Session
       if (await acts.isToCallBack()) await callBack(runtime, session, root);
       control ??= await hold();
       if (died === STARTS) {
-        await control.stop({}, root); // Answered once nothing is under way.
-        if (await goOn()) {
+        // That turn alone: an act that came since may have stopped it by itself (`stopLeft`) and be in its own by now.
+        conversation ??= await talk();
+        await conversation.endTurnOf({ causes: [...failed] }, root);
+        if ((await goOn()) || (await acts.first()) !== undefined) {
           died = 0;
           return;
         }
@@ -811,7 +816,7 @@ function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: Session
         const act = died < STARTS ? await acts.first() : diedAt; // From the last start on, its acts have their end.
         died = act === diedAt ? died + 1 : 1;
         diedAt = act;
-        if (died === STARTS) await acts.broke();
+        if (died === STARTS) failed = [...failed, ...(await acts.broke())];
       }
       if (atRest !== undefined) return { looked: atRest };
       if (died > STARTS || deaths?.isGone()) {

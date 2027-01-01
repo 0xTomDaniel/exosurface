@@ -9,6 +9,7 @@ import { follow, inWord } from "../demo/report-follower.ts";
 import { type Answer, type InParts, type ModelRequest, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
 import { SurfaceDocument } from "../document-contract.ts";
 import { insert, plain } from "./every-kind.ts";
+import { pressedSurface } from "./removal.ts";
 import { storedAct } from "./stored.ts";
 import { clientOf, personAt, startServer } from "./support.ts";
 
@@ -56,10 +57,10 @@ export async function exoInSteps(beside: readonly string[] = [], facets?: Readon
     /** Ends the server and starts it again on its data. A surface from before is then known by its session and its steps alone. */
     restart: async () => { server = await server.restart(context); },
     close: async () => { try { await server.close(context); } finally { await model.close(); } },
-    /** A new session with lines and a button on its surface, which Ann has open. */
-    surface: async () => {
+    /** A new session with lines and a button on its surface, which Ann has open. `inHome`: in her own place, so she can delete it. */
+    surface: async ({ inHome = false } = {}) => {
       open.length = 0;
-      const session = await startSession(server, ann, model);
+      const session = await startSession(server, ann, model, inHome ? (await pressedSurface(server, ann)).place : undefined);
       const page = await clientOf(server, ann, session);
       const button = { type: "button", text: true, value: { action: "book", sends: [], look: "primary" } } as const;
       const drawn = await page.act(...["museum", "lunch", "tram", "dinner"].map((ref) => insert(ref, plain, { "": `${ref} one` })), insert("go", button, { "": "Book it" }));
