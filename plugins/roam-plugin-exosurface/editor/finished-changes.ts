@@ -53,7 +53,7 @@ export interface Here {
 const DONE = 2500;
 const SAID = 4000;
 const MID = 6000;
-const CUT = 15_000;
+export const CUT = 15_000;
 /** Asked again after this long: with a menu, a drag or a word open; with a look on its way. */
 const BUSY = 1500;
 const LOOKING = 4000;

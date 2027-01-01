@@ -13,7 +13,7 @@ import { AskExo, type SentAsk, type TargetNow } from "./editor/asking-live.tsx";
 import type { Ref } from "./editor/blocks.ts";
 import { CommentPlaces } from "./editor/comment-places.ts";
 import { SurfaceRemoved, useExoMarks, useRound } from "./editor/exo-marks-live.tsx";
-import { DoingLine, useActivity } from "./editor/doing-line.tsx";
+import { DoingLine, useActivity, useWrites } from "./editor/doing-line.tsx";
 import { useExoCursor } from "./editor/exo-cursor-live.tsx";
 import { BarButton } from "./editor/exo-more.tsx";
 import { askedOf, useQuestions } from "./editor/exo-asks.tsx";
@@ -383,7 +383,8 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   const isRead = useLate(versions.said, READ_MS);
   const mayAsk = versions.said === undefined || (questions.open.length > 0 && (versions.undo !== null || isRead));
   const looks = waiting.filter(({ kind }) => kind === "look");
-  const activity = useActivity(session, exo, listens);
+  const [writes, wrote] = useWrites();
+  const activity = useActivity(session, exo, listens || writes);
   const status = { exo, sending: looks.some(({ state }) => state !== "again"), shortens: activity?.kind === "shortens" };
   // While the page has no delivery, as when it takes the surface back, a look would go nowhere; of a person who may not edit it would be refused.
   const isLookOpen = delivery === undefined || live.mayEdit !== true || looks.length > 0;
@@ -449,7 +450,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
         <GiveLetters into={letters} acts={delivery} />
         {page && wanted.flatMap(({ ref, slots, again }) => slots.map((slot) => <OpenText key={`${ref} ${slot} ${String(again)}`} on={page} block={ref} slot={slot} opening={setOpening} />))}
         <div className="foot" ref={setFoot}>
-          <AskExo session={session} at={field} onAt={setField} now={target} send={sendAsk} newId={uuidv7} takeAlong={() => looking.current?.takeAlong() ?? []}
+          <AskExo session={session} wrote={wrote} at={field} onAt={setField} now={target} send={sendAsk} newId={uuidv7} takeAlong={() => looking.current?.takeAlong() ?? []}
             box={box} page={page} opener={asker} isNew={page !== undefined && mayType && live.revision === 0} asked={(ref) => { looking.current?.asked(ref); }} wordsOf={(ref) => page?.lines.said(ref)?.words ?? ""}
             posted={(block, thread) => { openThread(block, thread); }}
             line={<DoingLine {...status} activity={activity} isSilent={isSilent} listens={listens} on={page} person={me?.kind === "person" ? me.person : undefined} />}

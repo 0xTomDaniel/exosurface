@@ -358,3 +358,33 @@ void it("rule: while Exo listens to what a person types its worker is awake, and
     await surface.close();
   }
 });
+
+void it("rule: while a person writes to Exo in its field its worker is awake, until 15 s after the last letter, and the line says nothing of it; a comment wakes nothing", { skip }, async () => {
+  const surface = await openSurface([line("b1", "pack"), line("b2", "book")]);
+  const press = (label: string) => surface.browser.evaluate(`document.querySelector('button[aria-label="${label}"]').click()`);
+  try {
+    const { pass } = await pageClock(surface.browser);
+    await says(surface, RESTS);
+    await asleep(surface.page.server, surface.session);
+    await press("Comment on book");
+    await surface.typeEach("Which");
+    assert.equal(await surface.browser.evaluate("document.activeElement.value"), "Which");
+    await sleep(2000);
+    assert.equal(await isAwake(surface), false, "a comment woke it");
+    await surface.press("Escape");
+
+    await press("Ask Exo");
+    await surface.typeEach("Find");
+    await awake(surface);
+    await lineIs(surface, null);
+    await pass(16_000);
+    await asleep(surface.page.server, surface.session);
+    await surface.typeEach(" a");
+    await awake(surface);
+    for (let left = "Find a".length; left > 0; left--) await surface.press("Backspace");
+    await asleep(surface.page.server, surface.session);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});

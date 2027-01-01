@@ -3,13 +3,14 @@
 // goes. What Exo is at comes from the session's worker (../exo-activity.ts); that something waits for it, and whose, from its report.
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { type Activity, ExoActivity } from "../contract.ts";
 import { messages } from "../messages.ts";
 import type { Ref } from "./blocks.ts";
 import "./doing-line.css";
 import type { CauseState, ExoOnSurface } from "./exo-on-surface.ts";
 import { isBusy, isFinishing, isLooking } from "./exo-status.tsx";
+import { CUT } from "./finished-changes.ts";
 import type { OutlineEntry } from "./folding.ts";
 import { Helpers } from "./helpers.tsx";
 import type { LivePage } from "./live-page.ts";
@@ -21,16 +22,28 @@ const STANDS_MS = 1_000;
 const LONGEST = 40;
 
 /**
- * What Exo is at now; undefined: nothing, or not known. Held from the moment Exo listens to the reader, or the report says that it works
+ * What Exo is at now; undefined: nothing, or not known. Held from the moment Exo listens to the reader or the reader writes to it, or the report says that it works
  * or has something waiting, until nothing goes on any more: to hold it starts a worker that sleeps, so the look finds it awake.
  */
-export function useActivity(session: SessionId, { working, causes }: Pick<ExoOnSurface, "working" | "causes">, listens: boolean): Activity | undefined {
+export function useActivity(session: SessionId, { working, causes }: Pick<ExoOnSurface, "working" | "causes">, isNear: boolean): Activity | undefined {
   const [goesOn, setGoesOn] = useState(false);
-  const isAwaited = listens || working || causes.some(({ state }) => state === "saved" || state === "taken");
+  const isAwaited = isNear || working || causes.some(({ state }) => state === "saved" || state === "taken");
   const hold = useHeld(ExoActivity, isAwaited || goesOn ? { session } : undefined, ["now"]);
   const now = hold.kind === "ready" ? hold.held.data.now ?? undefined : undefined;
   if ((now !== undefined) !== goesOn) setGoesOn(now !== undefined);
   return now;
+}
+
+/** Whether the person writes to Exo in its field, as long after a letter as at half a sentence; and what to call with the words at each letter. */
+export function useWrites(): readonly [boolean, (words: string) => void] {
+  const [writes, setWrites] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const wrote = useCallback((words: string) => {
+    clearTimeout(timer.current);
+    setWrites(words.trim() !== "");
+    timer.current = setTimeout(() => { setWrites(false); }, CUT);
+  }, []);
+  return [writes, wrote];
 }
 
 const useTexts = () => useMessages(messages).t;
