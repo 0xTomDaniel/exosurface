@@ -279,6 +279,8 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
     ended: method(Ended, obj({ kept: bool(), open: nullable(union([arr(OpenAct), lit("unasked")])) })),
     /** The acts that the words a round ends with are for, in the order given: each that is in the round, and of those that a report goes back to one, the first without an answer of its own, else the first that asked. One of a finished edit asks nothing beside others. */
     owed: method(obj({ asked: arr(union([str<CauseId>(), arr(str<CauseId>())])) }), obj({ causes: arr(str<CauseId>()) })),
+    /** Whether one of these acts of a round is not over. `kept` as above. */
+    isOpen: method(obj({ causes: arr(str<CauseId>()) }), obj({ kept: bool(), open: bool() })),
     /** Exo began a round that answers these acts. Told again it changes nothing. `kept` as above. */
     began: method(obj({ causes: arr(str<CauseId>()) }), obj({ kept: bool() })),
     /** The looks that Exo is not to begin, or not any more, since it is or was paused, as far as the server knows; mostly none. null: to be asked again in a moment. */

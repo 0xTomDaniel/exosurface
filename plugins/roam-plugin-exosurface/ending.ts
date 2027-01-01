@@ -199,13 +199,28 @@ export async function tellBroken(session: SessionId, conversation: Conversation,
     const { first: round, reason } = runFailure;
     failure = { ...runFailure };
     // In the same step: an act that comes after it is of another turn.
-    const its = actsOfTurn(await askedFor((range, next) => tx.scanEntries({ ...range, conversationId: conversation.id }, 100, next), round));
-    return { round, how: howOf(reason), its };
+    const turn = await askedFor((range, next) => tx.scanEntries({ ...range, conversationId: conversation.id }, 100, next), round);
+    return { round, how: howOf(reason), its: actsOfTurn(turn), own: ownOf(turn) };
   }, context);
-  if (failure !== undefined && (await goesOn(session, failure, context))) return { kept: false, broke: false };
+  if (failure !== undefined && !(await wereTold(session, last?.own ?? [], context)) && (await goesOn(session, failure, context))) return { kept: false, broke: false };
   let kept = true;
   if (last !== undefined) for (const causes of last.its) kept = (await (await actsOf(session, context)).over({ round: last.round, how: last.how, causes }, context)).kept && kept;
   return { kept, broke: last?.how === "broke" };
+}
+
+/** The acts that a turn is for by itself, without those that its reports go back to. */
+const ownOf = ({ asked }: AskedFor): CauseId[] => asked.filter((one) => typeof one === "string");
+/**
+ * Whether the person was told how each of these acts of a turn ended. Told as failed it stays so, also when the turn could go on by now: only
+ * its person asks again. A server that is busy is asked until it knows. Of a turn with no act of its own nobody was told.
+ */
+async function wereTold(session: SessionId, own: readonly CauseId[], context: ActsCtx): Promise<boolean> {
+  if (own.length === 0) return false;
+  for (;;) {
+    const { kept, open } = await (await actsOf(session, context)).isOpen({ causes: [...own] }, context);
+    if (kept) return !open;
+    await sleep(AGAIN_MS, context);
+  }
 }
 
 /** What a turn ends with when its model is why. */
@@ -222,16 +237,19 @@ export const wentOn = (conversation: Conversation, task: number, context: Contex
 
 /**
  * How the request `task` stands: it is `running`; it is the one the last turn `failed` at, which can go on; that turn `wentOn` from it; or it is `over`, and
- * nothing goes on from it. One that is being ended is waited for.
+ * nothing goes on from it, as from one whose acts were told as failed. One that is being ended is waited for.
  */
-export async function standingOf(durable: Pick<Harness, "commit" | "waitForTask">, conversationId: ConversationId, task: number, context: Context): Promise<Standing> {
+export async function standingOf(session: SessionId, durable: Pick<Harness, "commit" | "waitForTask">, conversationId: ConversationId, task: number, context: ActsCtx): Promise<Standing> {
   for (;;) {
     const now = await durable.commit(async (tx) => {
       if ((await tx.submissionByRequest(conversationId, `${WENT_ON}:${String(task)}`)) !== undefined) return "wentOn";
       const { run, runFailure } = await tx.doc(LiveDoc, conversationId);
       if (run?.taskId === task) return (await tx.task(task as TaskId))?.abortRequested === true ? "ending" : "running";
-      return run === undefined && runFailure?.taskId === task ? "failed" : "over";
+      if (run !== undefined || runFailure?.taskId !== task) return "over";
+      const { first } = runFailure;
+      return first === undefined ? [] : ownOf(await askedFor((range, next) => tx.scanEntries({ ...range, conversationId }, 100, next), first));
     }, context);
+    if (typeof now !== "string") return (await wereTold(session, now, context)) ? "over" : "failed";
     if (now !== "ending") return now;
     await durable.waitForTask(task as TaskId, context);
   }

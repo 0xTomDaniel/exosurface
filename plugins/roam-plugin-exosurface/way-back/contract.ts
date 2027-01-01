@@ -3,7 +3,7 @@ import { arr, bool, int, lit, method, nul, nullable, obj, oneOf, Server, Session
 import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { surfacesPlugin } from "../plugin.ts";
 
-/** Why a turn went on: its model `failed`; a person had enough of a `silent` one; or a change of the Pi's models was under way or the server was closing, and it went on with the same (`changing`), which nobody is told. */
+/** Why a turn went on: its model `failed`; a person had enough of a `silent` one; or a change of the Pi's models was under way or the server was closing, and it went on with the same, or it had none and took its first (`changing`), which nobody is told. */
 export const Why = oneOf("failed", "silent", "changing");
 export type Why = Static<typeof Why>;
 /** What of this Pi's settings Exo changed (settings/). */

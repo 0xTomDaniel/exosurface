@@ -45,6 +45,7 @@ import { mayLive } from "./access.ts";
 import { changedIn, withData } from "./act-data.ts";
 import { type ActData, ActEntry, ExoConversation, type OpenAct, type Over, Repeated } from "./contract.ts";
 import type { CauseId, CauseState } from "./editor/exo-on-surface.ts";
+import { LONGEST_DECIDED } from "./longest-decided.ts";
 import { firstWords } from "./naming/first-words.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerHost } from "./server-host.ts";
@@ -212,14 +213,17 @@ type RowStore = Pick<StoreSelf, "table" | "queries" | "tx" | "registry"> & {
 /** Whether something of Exo's on the session is still to be stopped before anything new begins there, as the server has it saved. */
 type StopIsDue = (session: SessionId, ctx: RunCtx) => Promise<boolean>;
 
+/** Answers once nothing is being decided any more about how a failed turn of the session's goes on, by what the server knows itself (way-back/). */
+type Settled = (session: SessionId, ctx: RunCtx) => Promise<void>;
+
 /** Whether Exo is paused on the session's surface, in that very save (pause.ts). */
 type IsPaused = (tx: Tx, session: SessionId) => Promise<boolean>;
 
 /** Lets go of the words kept for these acts, in that very save (turns.ts). */
 type LetGo = (tx: Tx, session: SessionId, causes: readonly CauseId[]) => Promise<void>;
 
-/** The rows, for the store that keeps the surface: it keeps an act in its own transaction, and that sends it. `stopIsDue`: none is, where nobody says. `letGo`: nothing, where no words are kept. */
-export function dispatchesOf(self: RowStore, isPaused: IsPaused, stopIsDue: StopIsDue = () => Promise.resolve(false), letGo: LetGo = () => Promise.resolve()) {
+/** The rows, for the store that keeps the surface: it keeps an act in its own transaction, and that sends it. `stopIsDue`: none is, where nobody says. `letGo`: nothing, where no words are kept. `settled`: at once, where nothing is decided. */
+export function dispatchesOf(self: RowStore, isPaused: IsPaused, stopIsDue: StopIsDue = () => Promise.resolve(false), letGo: LetGo = () => Promise.resolve(), settled: Settled = () => Promise.resolve()) {
   const rows = self.table(Dispatches);
   const runtime = self.registry(ServerRuntime);
   const firstWaiting = async (tx: Tx, session: SessionId): Promise<Dispatch | undefined> => {
@@ -344,9 +348,10 @@ export function dispatchesOf(self: RowStore, isPaused: IsPaused, stopIsDue: Stop
         const isBehind = await self.tx((tx) => isBehindBroken(tx, row), ctx);
         const over = await self.tx((tx) => overBefore(tx, row), ctx);
         const asked = over.length === 0 ? row : { ...row, text: withData(row.text, "surface-over", { acts: over, say: OVER }) };
+        const isBehindOpen = (await self.tx((tx) => accepted(tx, session), ctx)).length > 0;
         const areOver = async (causes: readonly CauseId[]) => (await self.tx((tx) => openOf(tx, session, causes), ctx)).length === 0;
         underWay.add(session);
-        const passed = await unlessDying(runtime.value, session, (own, wakes) => passOn(runtime.value, asked, isBehind ? areOver : undefined, stopIsDue, (start) => handOver(row, start, own), wakes, own), () => self.tx((tx) => calledBack(tx, row), ctx), ctx)
+        const passed = await unlessDying(runtime.value, session, (own, wakes) => passOn(runtime.value, asked, isBehind ? areOver : undefined, isBehindOpen ? undefined : settled, stopIsDue, (start) => handOver(row, start, own), wakes, own), () => self.tx((tx) => calledBack(tx, row), ctx), ctx)
           .finally(() => { underWay.delete(session); });
         if (passed === "called back") continue;
         if (passed.dropped === undefined) await firstWords(row, ctx);
@@ -567,17 +572,19 @@ const FOR_GOOD: ReadonlySet<string> = new Set(["invalid", "forbidden", "too_larg
 /** How often an input may break the session's own code before the acts behind it go on without it. */
 const BREAKS = 5;
 
-/** Has Pi Roam accept the row, however often a reply is lost or the session cannot be reached, or says why it never will. `areOver`: given behind a turn that broke. `handOver`: hands a look over, unless Exo is paused. */
+/** Has Pi Roam accept the row, however often a reply is lost or the session cannot be reached, or says why it never will. `areOver`: given behind a turn that broke. `settled`: given when each act before it has its end. `handOver`: hands a look over, unless Exo is paused. */
 async function passOn(
   runtime: Pick<ServerRuntime, "host">,
   row: Dispatch,
   areOver: ((causes: readonly CauseId[]) => Promise<boolean>) | undefined,
+  settled: Settled | undefined,
   stopIsDue: StopIsDue,
   handOver: (start: () => Promise<void>) => Promise<boolean>,
   wakes: () => void,
   ctx: Context,
 ): Promise<Pick<Dispatch, "acceptedAt" | "dropped"> | "called back"> {
   let breaks = 0;
+  const decidedBy = performance.now() + LONGEST_DECIDED;
   for (let wait = 1_000; ; wait = Math.min(wait * 2, LONGEST_WAIT)) {
     try {
       // While Pi Roam does not say, the act waits: only a real no drops it.
@@ -590,6 +597,8 @@ async function passOn(
         return { dropped: "notStarted" };
       }
       if (areOver) await stopLeft(runtime, row.session, areOver, ctx);
+      // Before anything else of the act's gets there: words taken back can begin a turn too, with what waits behind the failed one.
+      await decided(runtime, row.session, settled, decidedBy - performance.now(), ctx);
       // Wakes the session's worker as the stop does, so it stays behind `wakes`, which counts its deaths.
       // A look has it up first, with nothing to take out: handed to a worker that is starting, it could not be called back for seconds.
       if (row.repeats !== undefined || row.kind === "edit") await takeBack(runtime, row.session, { cause: row.cause, acts: [...(row.repeats ?? [])] }, ctx);
@@ -646,6 +655,40 @@ async function callBack({ host }: Pick<ServerRuntime, "host">, session: SessionI
   await host.root(async (root) => { await (await root.get(ExoConversation, { session })).looksBack({}, root); }, context);
 }
 
+/**
+ * Waits until it is decided whether a turn that just failed goes on (way-back/), for `left` ms at most: an act that Pi Roam gets before that begins a
+ * turn of its own, and the failed one is over. With a turn under way, or none that failed, the worker answers at once. One that takes acts but lacks
+ * the plugin's part, as while that does not start, holds the act for `LONGEST_UNSERVED` only. `settled`: no act is open
+ * before it, so what failed was told and is not decided again; only what is being decided just now, as at a helper's late report, is waited for. Once
+ * asked, it goes on also when the act does not wait any more: cut off then, the surface could have another model and no line that says so.
+ */
+async function decided({ host }: Pick<ServerRuntime, "host">, session: SessionId, settled: Settled | undefined, left: number, ctx: Context): Promise<void> {
+  if (left <= 0) return;
+  const { context, cancel } = withCancel(ctx);
+  const question = withCancel(BACKGROUND_CONTEXT);
+  let isAsked = false;
+  const giveUp = () => { if (!isAsked) question.cancel(); };
+  try {
+    await Promise.race([host.root(async (root) => {
+      if (settled !== undefined) {
+        isAsked = true;
+        return settled(session, root);
+      }
+      await root.get(SessionControl, { session }); // The act waits for this much anyway.
+      const conversation = await Promise.race([root.get(ExoConversation, { session }), sleep(LONGEST_UNSERVED, root).then(() => undefined)]);
+      isAsked = conversation !== undefined;
+      await conversation?.tellBroken({}, root);
+    }, question.context), sleep(left, context)]);
+  } catch (error) {
+    // A worker that is away is asked again, as for the act itself. A no to how the turn ended is none to the act.
+    if (ctx.abortSignal?.aborted || (isChordError(error) && !FOR_GOOD.has(error.code))) throw error;
+    reportError("exosurface: the end of a turn was not told", error, ctx);
+  } finally {
+    cancel();
+    giveUp();
+  }
+}
+
 /** What Exo is told of the acts in its turn that were told as failed before it got them. */
 const OVER = "These acts are over: the person was told that they failed. Do nothing for them, even where they stand in this turn. Answer only the others.";
 
@@ -687,6 +730,8 @@ const SETTLES = 20;
 const LONGEST_GONE = 90_000;
 /** How long an act waits for what is of before a Delete to be stopped. */
 const LONGEST_HELD = 90_000;
+/** How long it waits for the plugin's part of a worker that is up. */
+const LONGEST_UNSERVED = 2_000;
 /** How long Pause and Resume wait for the looks of before to be called back. */
 const LONGEST_ASKED = 1_000;
 
