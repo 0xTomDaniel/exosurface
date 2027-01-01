@@ -86,6 +86,8 @@ export interface Delivery<C extends Calls> {
   allSettled(): Promise<ReadonlyMap<string, Settled>>;
   /** The acts waiting now, in order: the same array until something changes. */
   readonly waiting: () => readonly Waits[];
+  /** Whether no act is still to be decided. Not once the page lost the surface: then none waits here, and those left go on elsewhere. */
+  readonly allDecided: () => boolean;
   readonly subscribe: (changed: () => void) => () => void;
 }
 
@@ -222,6 +224,7 @@ export function openDelivery<C extends Calls>(
       new Map(await Promise.all(record.acts.map(async ({ id }) => [id, await settled(id)] as const))),
     waiting: () =>
       (shown ??= over ? [] : record.acts.filter(waitsHere).map(({ id, kind, sent }, at) => ({ id, kind, kept, state: at === 0 ? state : sent ? "again" : "preparing" }))),
+    allDecided: () => !over && !record.acts.some(waitsHere),
     subscribe: (reader) => {
       readers.add(reader);
       return () => { readers.delete(reader); };

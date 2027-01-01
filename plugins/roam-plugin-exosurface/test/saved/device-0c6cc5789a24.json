@@ -1,0 +1,664 @@
+{
+ "person": "01a2d191-9cad-7665-85dc-33bcbcc24b67",
+ "session": "01a2d191-9d10-7665-85dc-33f0a796fe23",
+ "records": {
+  "pi.page-slot:01a2d191-9cad-7665-85dc-33bcbcc24b67:exosurface.surfaces.asks:01a2d191-9d10-7665-85dc-33f0a796fe23": {
+   "version": 1,
+   "lastUse": 1798812326065,
+   "value": {
+    "sent": [
+     {
+      "cause": "01a2d191-d814-70cd-a1a8-46dd193a437b",
+      "block": null,
+      "comment": null,
+      "line": {
+       "ref": "01a2d191-d814-70cd-a1a8-46da442a13cc",
+       "parent": null,
+       "before": "meal"
+      },
+      "text": "Is that late?",
+      "finished": []
+     },
+     {
+      "cause": "01a2d191-d854-70cd-a1a8-46e091bb7e2d",
+      "block": null,
+      "comment": null,
+      "line": {
+       "ref": "01a2d191-d854-70cd-a1a8-46df0fa047eb",
+       "parent": null,
+       "before": "meal"
+      },
+      "text": "What is missing?",
+      "finished": []
+     }
+    ],
+    "met": true,
+    "about": [],
+    "waiting": [],
+    "words": {
+     "": "And the way back"
+    }
+   },
+   "evict": "last"
+  },
+  "pi.page-slot:01a2d191-9cad-7665-85dc-33bcbcc24b67:exosurface.surfaces.browser:": {
+   "version": 1,
+   "lastUse": 1798812320866,
+   "value": "01a2d191-b8a3-7619-afae-9a304bc28f83",
+   "evict": "last"
+  },
+  "pi.page-slot:01a2d191-9cad-7665-85dc-33bcbcc24b67:exosurface.surfaces.letters:01a2d191-9d10-7665-85dc-33f0a796fe23|01a2d191-b8a3-7619-afae-9a324bed7d8f": {
+   "version": 1,
+   "lastUse": 1798812321095,
+   "value": {
+    "last": 22,
+    "taken": {},
+    "sittings": [],
+    "offered": [
+     {
+      "id": 22,
+      "ref": "castle",
+      "slot": "",
+      "words": "abc and lunch at two",
+      "why": "place"
+     }
+    ]
+   },
+   "evict": "last"
+  },
+  "pi.page-slot:01a2d191-9cad-7665-85dc-33bcbcc24b67:exosurface.surfaces.letters:01a2d191-9d10-7665-85dc-33f0a796fe23|01a2d191-c462-70cd-a1a8-46b716293f14": {
+   "version": 1,
+   "lastUse": 1798812326082,
+   "value": {
+    "last": 251,
+    "taken": {
+     "01a2d191-b8a3-7619-afae-9a324bed7d8f": 22
+    },
+    "sittings": [
+     {
+      "key": 2,
+      "ref": "diary",
+      "slot": "",
+      "batches": [
+       {
+        "lineage": "01a2d191-bde3-7665-85dc-34d1fb84ea10",
+        "client": 2,
+        "seq": 1,
+        "mutations": [
+         [
+          2,
+          "0.0",
+          8,
+          "2.0",
+          0,
+          "w"
+         ]
+        ],
+        "acts": [
+         {
+          "after": [
+           "01a2d191-bde3-7665-85dc-34d1fb84ea10",
+           "0.0",
+           8
+          ],
+          "near": "Tuesday: ",
+          "id": [
+           "01a2d191-bde3-7665-85dc-34d1fb84ea10",
+           "2.0",
+           0
+          ],
+          "text": "w",
+          "n": 3
+         }
+        ],
+        "uncertain": true
+       }
+      ],
+      "acts": [
+       {
+        "after": [
+         "01a2d191-bde3-7665-85dc-34d1fb84ea10",
+         "2.0",
+         0
+        ],
+        "near": "Tuesday: w",
+        "id": [
+         "01a2d191-bde3-7665-85dc-34d1fb84ea10",
+         "2.0",
+         1
+        ],
+        "text": "e leave at ten",
+        "n": 4
+       },
+       {
+        "from": [
+         "01a2d191-bde3-7665-85dc-34d1fb84ea10",
+         "2.0",
+         14
+        ],
+        "to": [
+         "01a2d191-bde3-7665-85dc-34d1fb84ea10",
+         "2.0",
+         14
+        ],
+        "near": "Tuesday: we leave at te",
+        "cut": "n",
+        "n": 18
+       },
+       {
+        "from": [
+         "01a2d191-bde3-7665-85dc-34d1fb84ea10",
+         "2.0",
+         13
+        ],
+        "to": [
+         "01a2d191-bde3-7665-85dc-34d1fb84ea10",
+         "2.0",
+         13
+        ],
+        "near": "Tuesday: we leave at t",
+        "cut": "e",
+        "n": 19
+       },
+       {
+        "from": [
+         "01a2d191-bde3-7665-85dc-34d1fb84ea10",
+         "2.0",
+         12
+        ],
+        "to": [
+         "01a2d191-bde3-7665-85dc-34d1fb84ea10",
+         "2.0",
+         12
+        ],
+        "near": "Tuesday: we leave at ",
+        "cut": "t",
+        "n": 20
+       },
+       {
+        "after": [
+         "01a2d191-bde3-7665-85dc-34d1fb84ea10",
+         "2.0",
+         11
+        ],
+        "near": "Tuesday: we leave at ",
+        "id": [
+         "01a2d191-bde3-7665-85dc-34d1fb84ea10",
+         "2.1",
+         0
+        ],
+        "text": "nine",
+        "n": 21
+       }
+      ]
+     },
+     {
+      "key": 79,
+      "ref": "01a2d191-c7d0-70cd-a1a8-46bda6e42a4f",
+      "slot": "",
+      "batches": [],
+      "acts": [
+       {
+        "after": null,
+        "near": "",
+        "id": [
+         "",
+         "01a2d191-c7d0-70cd-a1a8-46bda6e42a4f",
+         0
+        ],
+        "text": "Bring maps",
+        "n": 80
+       }
+      ],
+      "early": true,
+      "until": "01a2d191-c7d0-70cd-a1a8-46bffce05a27"
+     },
+     {
+      "key": 134,
+      "ref": "01a2d191-c86d-70cd-a1a8-46c0865ea6d9",
+      "slot": "",
+      "batches": [],
+      "acts": [
+       {
+        "after": null,
+        "near": "",
+        "id": [
+         "",
+         "01a2d191-c86d-70cd-a1a8-46c0865ea6d9",
+         0
+        ],
+        "text": "Buy bread",
+        "n": 135
+       }
+      ],
+      "early": true,
+      "until": "aside 01a2d191-c922-70cd-a1a8-46c53d99eae1 01a2d191-c86d-70cd-a1a8-46c35cc43d24"
+     },
+     {
+      "key": 144,
+      "ref": "01a2d191-c86d-70cd-a1a8-46c0865ea6d9",
+      "slot": "",
+      "batches": [],
+      "acts": [
+       {
+        "after": null,
+        "near": "",
+        "id": [
+         "",
+         "again 01a2d191-c86d-70cd-a1a8-46c0865ea6d9",
+         0
+        ],
+        "text": "Buy ",
+        "n": 145
+       }
+      ],
+      "early": true,
+      "until": "01a2d191-c922-70cd-a1a8-46c53d99eae1"
+     },
+     {
+      "key": 203,
+      "ref": "01a2d191-c99b-70cd-a1a8-46c64527c7f3",
+      "slot": "",
+      "batches": [],
+      "acts": [
+       {
+        "after": null,
+        "near": "",
+        "id": [
+         "",
+         "01a2d191-c99b-70cd-a1a8-46c64527c7f3",
+         0
+        ],
+        "text": "Get stamps",
+        "n": 204
+       }
+      ],
+      "early": true,
+      "until": "aside 01a2d191-cae2-70cd-a1a8-46cacda8f754 01a2d191-c99b-70cd-a1a8-46c988f786e6"
+     },
+     {
+      "key": 240,
+      "ref": "01a2d191-c99b-70cd-a1a8-46c64527c7f3",
+      "slot": "",
+      "batches": [],
+      "acts": [
+       {
+        "after": null,
+        "near": "",
+        "id": [
+         "",
+         "again 01a2d191-c99b-70cd-a1a8-46c64527c7f3",
+         0
+        ],
+        "text": "Get ",
+        "n": 241
+       },
+       {
+        "after": [
+         "",
+         "",
+         0
+        ],
+        "near": "Get ",
+        "id": [
+         "",
+         "01a2d191-c99b-70cd-a1a8-46c64527c7f3",
+         5
+        ],
+        "text": "two ",
+        "n": 245
+       }
+      ],
+      "early": true,
+      "until": "aside 01a2d191-cba8-70cd-a1a8-46cda0921baf 01a2d191-cae2-70cd-a1a8-46cacda8f754"
+     },
+     {
+      "key": 249,
+      "ref": "01a2d191-c99b-70cd-a1a8-46c64527c7f3",
+      "slot": "",
+      "batches": [],
+      "acts": [
+       {
+        "after": null,
+        "near": "",
+        "id": [
+         "",
+         "again 01a2d191-c99b-70cd-a1a8-46c64527c7f3",
+         0
+        ],
+        "text": "Ge",
+        "n": 250
+       }
+      ],
+      "early": true,
+      "until": "01a2d191-cba8-70cd-a1a8-46cda0921baf"
+     }
+    ],
+    "offered": [
+     {
+      "id": 1,
+      "ref": "castle",
+      "slot": "",
+      "words": "abc and lunch at two",
+      "why": "place"
+     }
+    ]
+   },
+   "evict": "last"
+  },
+  "pi.page-slot:01a2d191-9cad-7665-85dc-33bcbcc24b67:exosurface.surfaces.unsent-comments:01a2d191-9d10-7665-85dc-33f0a796fe23": {
+   "version": 1,
+   "lastUse": 1798812325828,
+   "value": {
+    "sent": [
+     {
+      "cause": "01a2d191-d746-70cd-a1a8-46d4a704b806",
+      "message": "01a2d191-d746-70cd-a1a8-46d7122a32c9",
+      "thread": "01a2d191-d746-70cd-a1a8-46d91a79e0fa",
+      "block": "lunch",
+      "first": true,
+      "text": "Which bag?",
+      "finished": []
+     }
+    ],
+    "words": {
+     "{\"newOn\":\"castle\"}": "Or by tram"
+    }
+   },
+   "evict": "last"
+  },
+  "pi.page-slot:01a2d191-9cad-7665-85dc-33bcbcc24b67:exosurface.surfaces.waiting-acts:01a2d191-9d10-7665-85dc-33f0a796fe23:01a2d191-b8a3-7619-afae-9a324bed7d8f": {
+   "version": 1,
+   "lastUse": 1798812321096,
+   "value": {
+    "last": 0,
+    "acts": [],
+    "taken": {}
+   },
+   "evict": "last"
+  },
+  "pi.page-slot:01a2d191-9cad-7665-85dc-33bcbcc24b67:exosurface.surfaces.waiting-acts:01a2d191-9d10-7665-85dc-33f0a796fe23:01a2d191-b8a3-7619-afae-9a324bed7d8f:comments": {
+   "version": 1,
+   "lastUse": 1798812321110,
+   "value": {
+    "last": 1,
+    "acts": [],
+    "taken": {}
+   },
+   "evict": "last"
+  },
+  "pi.page-slot:01a2d191-9cad-7665-85dc-33bcbcc24b67:exosurface.surfaces.waiting-acts:01a2d191-9d10-7665-85dc-33f0a796fe23:01a2d191-c462-70cd-a1a8-46b716293f14": {
+   "version": 1,
+   "lastUse": 1798812325972,
+   "value": {
+    "last": 11,
+    "acts": [
+     {
+      "n": 1,
+      "id": "01a2d191-c620-70cd-a1a8-46b9e3338db7",
+      "kind": "press",
+      "act": {
+       "cause": "01a2d191-c620-70cd-a1a8-46b9e3338db7",
+       "ref": "go",
+       "finished": [],
+       "at": 2
+      },
+      "sent": true
+     },
+     {
+      "n": 2,
+      "id": "01a2d191-c643-70cd-a1a8-46bad9855dc7",
+      "kind": "pick",
+      "act": {
+       "cause": "01a2d191-c643-70cd-a1a8-46bad9855dc7",
+       "ref": "meal",
+       "picked": [
+        "fish"
+       ],
+       "finished": []
+      }
+     },
+     {
+      "n": 3,
+      "id": "01a2d191-c7d0-70cd-a1a8-46bffce05a27",
+      "kind": "operate",
+      "act": {
+       "id": "01a2d191-c7d0-70cd-a1a8-46bffce05a27",
+       "seen": 2,
+       "edits": [
+        {
+         "do": "insert",
+         "block": {
+          "type": "text",
+          "text": true,
+          "value": {
+           "as": "plain"
+          },
+          "ref": "01a2d191-c7d0-70cd-a1a8-46bda6e42a4f"
+         },
+         "words": {
+          "": ""
+         },
+         "parent": null,
+         "before": "lunch"
+        }
+       ]
+      }
+     },
+     {
+      "n": 4,
+      "id": "01a2d191-c86d-70cd-a1a8-46c35cc43d24",
+      "kind": "operate",
+      "act": {
+       "id": "01a2d191-c86d-70cd-a1a8-46c35cc43d24",
+       "seen": 2,
+       "edits": [
+        {
+         "do": "insert",
+         "block": {
+          "type": "text",
+          "text": true,
+          "value": {
+           "as": "plain"
+          },
+          "ref": "01a2d191-c86d-70cd-a1a8-46c0865ea6d9"
+         },
+         "words": {
+          "": ""
+         },
+         "parent": null,
+         "before": "milk"
+        }
+       ]
+      }
+     },
+     {
+      "n": 5,
+      "id": "01a2d191-c922-70cd-a1a8-46c53d99eae1",
+      "kind": "operate",
+      "act": {
+       "id": "01a2d191-c922-70cd-a1a8-46c53d99eae1",
+       "seen": 2,
+       "edits": [
+        {
+         "do": "join",
+         "ref": "milk",
+         "into": "01a2d191-c86d-70cd-a1a8-46c0865ea6d9",
+         "without": {
+          "into": "",
+          "ref": "Milk "
+         }
+        }
+       ]
+      }
+     },
+     {
+      "n": 6,
+      "id": "01a2d191-c99b-70cd-a1a8-46c988f786e6",
+      "kind": "operate",
+      "act": {
+       "id": "01a2d191-c99b-70cd-a1a8-46c988f786e6",
+       "seen": 2,
+       "edits": [
+        {
+         "do": "insert",
+         "block": {
+          "type": "text",
+          "text": true,
+          "value": {
+           "as": "plain"
+          },
+          "ref": "01a2d191-c99b-70cd-a1a8-46c64527c7f3"
+         },
+         "words": {
+          "": ""
+         },
+         "parent": null,
+         "before": "soap"
+        }
+       ]
+      }
+     },
+     {
+      "n": 7,
+      "id": "01a2d191-cae2-70cd-a1a8-46cacda8f754",
+      "kind": "operate",
+      "act": {
+       "id": "01a2d191-cae2-70cd-a1a8-46cacda8f754",
+       "seen": 2,
+       "edits": [
+        {
+         "do": "join",
+         "ref": "soap",
+         "into": "01a2d191-c99b-70cd-a1a8-46c64527c7f3",
+         "without": {
+          "into": "",
+          "ref": "Soap "
+         }
+        }
+       ]
+      }
+     },
+     {
+      "n": 8,
+      "id": "01a2d191-cba8-70cd-a1a8-46cda0921baf",
+      "kind": "operate",
+      "act": {
+       "id": "01a2d191-cba8-70cd-a1a8-46cda0921baf",
+       "seen": 2,
+       "edits": [
+        {
+         "do": "join",
+         "ref": "pens",
+         "into": "01a2d191-c99b-70cd-a1a8-46c64527c7f3",
+         "without": {
+          "into": "and oil",
+          "ref": "Pens "
+         }
+        }
+       ]
+      }
+     },
+     {
+      "n": 9,
+      "id": "01a2d191-d5dc-70cd-a1a8-46ceb83e8ce0",
+      "kind": "look",
+      "act": {
+       "cause": "01a2d191-d5dc-70cd-a1a8-46ceb83e8ce0",
+       "finished": [
+        "diary",
+        "01a2d191-c7d0-70cd-a1a8-46bda6e42a4f",
+        "01a2d191-c86d-70cd-a1a8-46c0865ea6d9",
+        "milk",
+        "01a2d191-c99b-70cd-a1a8-46c64527c7f3",
+        "soap",
+        "pens"
+       ]
+      }
+     },
+     {
+      "n": 10,
+      "id": "01a2d191-d814-70cd-a1a8-46dd193a437b",
+      "kind": "request",
+      "act": {
+       "cause": "01a2d191-d814-70cd-a1a8-46dd193a437b",
+       "text": "Is that late?",
+       "ref": null,
+       "line": {
+        "ref": "01a2d191-d814-70cd-a1a8-46da442a13cc",
+        "parent": null,
+        "before": "meal"
+       },
+       "finished": []
+      }
+     },
+     {
+      "n": 11,
+      "id": "01a2d191-d854-70cd-a1a8-46e091bb7e2d",
+      "kind": "request",
+      "act": {
+       "cause": "01a2d191-d854-70cd-a1a8-46e091bb7e2d",
+       "text": "What is missing?",
+       "ref": null,
+       "line": {
+        "ref": "01a2d191-d854-70cd-a1a8-46df0fa047eb",
+        "parent": null,
+        "before": "meal"
+       },
+       "finished": []
+      }
+     }
+    ],
+    "taken": {}
+   },
+   "evict": "last"
+  },
+  "pi.page-slot:01a2d191-9cad-7665-85dc-33bcbcc24b67:exosurface.surfaces.waiting-acts:01a2d191-9d10-7665-85dc-33f0a796fe23:01a2d191-c462-70cd-a1a8-46b716293f14:comments": {
+   "version": 1,
+   "lastUse": 1798812325702,
+   "value": {
+    "last": 3,
+    "acts": [
+     {
+      "n": 1,
+      "id": "01a2d191-d613-70cd-a1a8-46d1bb360467",
+      "kind": "resolve",
+      "act": {
+       "act": "01a2d191-d613-70cd-a1a8-46d1bb360467",
+       "thread": "t-one"
+      },
+      "sent": true
+     },
+     {
+      "n": 2,
+      "id": "01a2d191-d6d6-70cd-a1a8-46d34f5b7d56",
+      "kind": "reopen",
+      "act": {
+       "act": "01a2d191-d6d6-70cd-a1a8-46d34f5b7d56",
+       "thread": "t-two"
+      }
+     },
+     {
+      "n": 3,
+      "id": "01a2d191-d746-70cd-a1a8-46d4a704b806",
+      "kind": "comment",
+      "act": {
+       "cause": "01a2d191-d746-70cd-a1a8-46d4a704b806",
+       "message": "01a2d191-d746-70cd-a1a8-46d7122a32c9",
+       "text": "Which bag?",
+       "on": {
+        "block": "lunch",
+        "thread": "01a2d191-d746-70cd-a1a8-46d91a79e0fa"
+       },
+       "finished": []
+      }
+     }
+    ],
+    "taken": {
+     "01a2d191-b8a3-7619-afae-9a324bed7d8f": 1
+    }
+   },
+   "evict": "last"
+  }
+ }
+}
