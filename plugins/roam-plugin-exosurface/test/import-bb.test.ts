@@ -165,6 +165,8 @@ void describe("Pages from BB", () => {
       await (await roam.get(SurfaceActs, { session }, context)).request({ cause: "asked", page: "a page", text: "What is this?", ref: null }, context);
       const { exo } = await roam.get(SurfaceReport, { session }, context);
       await until(exo, ({ causes }) => causes.some(({ state }) => state === "nothingToAdd"), within("Exo to be done", context));
+      // Nothing that was brought before there was a model is asked of it now.
+      assert.deepEqual(model.requests.map(({ messages }) => JSON.stringify(messages).includes("What is this?")), [true]);
     } finally {
       await chooseModel(server, pi, null, "off");
       await model.close();

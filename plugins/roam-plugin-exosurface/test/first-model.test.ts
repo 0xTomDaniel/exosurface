@@ -16,7 +16,8 @@ import { follow, words } from "../demo/report-follower.ts";
 import { wordsOf } from "../demo/scripted-model.ts";
 import type { ExoOnSurface } from "../editor/exo-on-surface.ts";
 import { Place } from "../home/contract.ts";
-import { removeSession } from "./removal.ts";
+import { Trash } from "../home/trash/contract.ts";
+import { pressedSurface, removeSession } from "./removal.ts";
 import { providerOf } from "./support/compaction.ts";
 import { clientOf } from "./support.ts";
 import { chooseModel, copyStoppingBefore } from "./support/roam-window.ts";
@@ -113,10 +114,31 @@ void it("while it waits, a request of somebody who lost the right is dropped, an
   assert.equal(roam.model.requests.length + asides, from);
 });
 
+void it("what waited as its surface went to Trash is over: brought back and with a model chosen it does not go", async () => {
+  const { session } = await pressedSurface(roam.server, roam.tom);
+  const surface = roam.surfaceAt(session);
+  await clientOf(roam.server, roam.tom, session);
+  await surface.ask("a");
+  assert.equal(await waits(surface, "a"), 0);
+  const trash = await (await roam.server.client(roam.tom, context)).get(Trash, {}, context);
+  const { deletion } = await trash.delete({ session }, context);
+  assert.equal(await trash.restore({ session, deletion }, context), "restored");
+  const from = roam.model.requests.length + asides;
+  await chooseModel(roam.server, roam.tom, "start", "off");
+  const { causes } = await surface.ends("a");
+  assert.deepEqual(causes.map(({ state }) => state), [{ failed: "notStarted", say: "Exo did not get this: Pi Roam did not take it. Try again." }]);
+  await sleep(4_000);
+  assert.equal(roam.model.requests.length + asides, from);
+  assert.deepEqual(roam.server.errors, []);
+});
+
 /** The statement at which Pi Roam is asked for a surface's own model. */
 const READS = "  const { list } = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name";
 for (const how of ["fails", "hangs"] as const)
-  void it(`while the read of a surface's own model ${how}, an act on one that has a model goes, and one on a surface without a model asks none and can be tried again`, async () => {
+  void it(`while the read of a surface's own model ${how}, an act on one that has a model goes, and one on a surface without a model asks none and can be tried again`, async (t) => {
+    const told: string[] = [];
+    const { error } = console;
+    t.mock.method(console, "error", (...line: unknown[]) => { told.push(line.map(String).join(" ")); error(...line); });
     const copy = await copyStoppingBefore("way-back/server.ts", READS);
     copy.goOn();
     let more = 0;
@@ -137,6 +159,7 @@ for (const how of ["fails", "hangs"] as const)
       const { causes } = await without.ends("b");
       assert.deepEqual(causes.map(({ cause, state }) => [cause, state]), [["b", { failed: "broke", say: "Exo stopped before it finished. What it already changed is still here. Try again." }]]);
       assert.equal(broken.model.requests.length + more, from);
+      assert.ok(told.some((line) => line.includes("whether a surface has a model is not known")), "it is told in the log");
       // Tried again it waits, and goes after the choice.
       await without.ask("again", "Do b.");
       await (await follow(broken.server, broken.tom, without.session)).hears("that it waits", (now) => now.waitsForModel === true);

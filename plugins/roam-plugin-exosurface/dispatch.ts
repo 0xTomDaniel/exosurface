@@ -553,7 +553,8 @@ async function passOn(
       // While Pi Roam does not say, the act waits: only a real no drops it.
       const given = await runtime.host.root(async (root) =>
         until((await root.get(Right, { session: row.session, person: row.person })).given, (access) => access !== "no answer", root), ctx);
-      if (given === "no") return { dropped: "noAccess" };
+      // Nobody may on a surface that is in Trash or archived: that is no right the person lost.
+      if (given === "no") return { dropped: (await isPutAway(runtime, row.session, ctx)) ? "notStarted" : "noAccess" };
       wakes(); // Not before: nobody without the right starts a worker.
       if (!(await stopped(runtime, row.session, stopIsDue, ctx))) {
         reportError("exosurface: an act starts no turn", "what Exo was at before the surface was deleted is not known to be stopped", ctx);
@@ -579,6 +580,9 @@ async function passOn(
     await sleep(wait, ctx);
   }
 }
+
+const isPutAway = ({ host }: Pick<ServerRuntime, "host">, session: SessionId, ctx: Context): Promise<boolean> =>
+  host.root(async (root) => (await (await root.get(Things, {})).archivedOf({ workspaces: [session] }, root))[0]?.archived === true, ctx);
 
 /**
  * Waits until nothing of before a Delete can go on, so that what is sent next is no part of what is stopped; false when that is
