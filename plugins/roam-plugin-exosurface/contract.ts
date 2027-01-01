@@ -133,6 +133,7 @@ export type Helpers = Readonly<Static<typeof Helpers>>;
 const Report = obj({
   working: bool(),
   paused: bool(),
+  waitsForModel: opt(bool()),
   helpers: opt(Helpers),
   at: nullable(obj({ ref: str(), doing: oneOf("reading", "writing"), since: str() })),
   causes: arr(obj({

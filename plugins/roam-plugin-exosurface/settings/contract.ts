@@ -15,6 +15,10 @@ export const Asked = obj({
 });
 export type Asked = Static<typeof Asked>;
 
+/** Whether Pi Roam runs the servers of the machine's mcp.json for this Exo; `unknown`: it does not say now. */
+export const MachineFile = oneOf("read", "unread", "unknown");
+export type MachineFile = Static<typeof MachineFile>;
+
 /** The settings as they are now. */
 const Now = obj({
   /** The models of the start model's provider that a file of this Pi lists: what can be added to and removed from. */
@@ -23,8 +27,8 @@ const Now = obj({
   offered: opt(nullable(arr(str()))),
   start: nullable(str()),
   default: nullable(obj({ model: str(), thinking: ThinkingLevel })),
-  /** `reach`: its address or program, null for one a person set up in more ways than Exo could: that one Exo leaves alone. */
-  servers: arr(obj({ name: str(), reach: nullable(str()) })),
+  /** `reach`: its address or program, null for one a person set up in more ways than Exo could: that one Exo leaves alone. In words where the file they stand in is not read, or nobody can say: an empty list would say that there are none. */
+  servers: union([arr(obj({ name: str(), reach: nullable(str()) })), str()]),
 });
 export type Now = Static<typeof Now>;
 export const Told = union([obj({ ok: lit(true), done: str(), now: Now }), obj({ ok: lit(false), why: str() })]);
@@ -36,7 +40,7 @@ export const ExoSettings = surfacesPlugin.remote("exo-settings", {
   params: { session: SessionId },
   hostAddress: () => Server(),
   admission: obj({}),
-  methods: { ask: method(Asked, Told) },
+  methods: { ask: method(obj({ asked: Asked, machineFile: MachineFile }), Told) },
 });
 
 /** What Exo reads of the tool. */

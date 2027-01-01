@@ -15,6 +15,8 @@ import { versionsOn } from "./versions-hands.ts";
 import { done, named as versionNamed, versionsPage } from "./versions-page.ts";
 
 const openSurface = await oneServer();
+/** Where Exo can ask a model: it listens there. */
+const withModel = await oneServer(undefined, { hasModel: true });
 const PHONE: Viewport = { width: 390, height: 844, phone: true };
 const [RESTS, PAUSED] = ["Exo can edit here. A purple edge marks its changes.", "Exo is paused. It still answers when you write @Exo."];
 const LINES = [heading("plan", "Itinerary"), ...Array.from({ length: 50 }, (_, n) => line(`l${String(n)}`, `Line ${String(n)}`)), insert("gone", plain, { "": "Boat at noon" })];
@@ -34,8 +36,8 @@ const says = (browser: Browser, words: string) => browser.wait(`document.querySe
 const FOCUS = "(document.activeElement.ariaLabel ?? document.activeElement.textContent)";
 const LIST = "document.querySelector('.vers[role=dialog]') !== null";
 
-async function open(t: TestContext, viewport: Viewport) {
-  const ann = await openSurface(LINES, viewport);
+async function open(t: TestContext, viewport: Viewport, on = openSurface) {
+  const ann = await on(LINES, viewport);
   t.after(() => ann.close());
   const { server } = ann.page;
   const bob = await personAt(server, "Bob");
@@ -52,7 +54,7 @@ async function open(t: TestContext, viewport: Viewport) {
 
 for (const width of [390, 640, 1100])
   void it(`no line moves when a button of the bar comes or goes, or its words change, at the top of the page and further down, ${String(width)} wide`, { skip }, async (t) => {
-    const { ann, browser, his, replies, press } = await open(t, { ...PHONE, width, phone: width === 390 });
+    const { ann, browser, his, replies, press } = await open(t, { ...PHONE, width, phone: width === 390 }, withModel);
     const { bar, barHas } = keepingOn(browser);
     /** Where the bar ends and the title and the lines in sight stand, to a hundredth of a pixel. */
     const stands = () => browser.evaluate(`[document.querySelector(".exo-bar").getBoundingClientRect().bottom, ...[...document.querySelectorAll(".surface-name, .sheet .b")].slice(0, 42).map((one) => one.getBoundingClientRect().top)].map((at) => Math.round(at * 100) / 100)`);

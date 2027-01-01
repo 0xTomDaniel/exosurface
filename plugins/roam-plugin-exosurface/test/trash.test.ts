@@ -17,7 +17,7 @@ import { leanServer } from "./lean-server.ts";
 import { filled, gone, pressNew } from "./removal.ts";
 import { having } from "./silent-server.ts";
 import { addDeletion, ownPlacesOf, storedRows, waitingActs } from "./stored.ts";
-import { agentWithAdmin, archive, copyStoppingBefore, ITS_LINES, livesIn, makeSession, putItinerary, savedAs, startRoam, thingOf } from "./support/roam-window.ts";
+import { agentWithAdmin, archive, copyStoppingBefore, ITS_LINES, livesIn, makeSession, putItinerary, savedAs, setModel, startRoam, thingOf } from "./support/roam-window.ts";
 import { HomeKeeperKind } from "../home/stays/contract.ts";
 import { type ServerClock, serverClock } from "./support/server-clock.ts";
 import { clientOf, exoOf, personAt, startServer } from "./support.ts";
@@ -131,6 +131,7 @@ async function endsAtSend(then: () => Promise<void>): Promise<void> {
 void it("rule: an act that is on its way to Exo as its surface is archived, as Delete does first, is over without an error in the log", async () => {
   server = await startServer();
   const ann = await withSurface("Ann");
+  await setModel(server, await owner(server, context), "http://127.0.0.1:9/nobody"); // Without one the act would wait. None is asked: the act never gets there.
   await clientOf(server, ann.who, ann.session);
   const named = await (await server.client(ann.who, context)).get(SurfaceName, { session: ann.session }, context);
   assert.deepEqual(await named.rename({ name: "Trip" }, context), { ok: true }); // No model is asked for a name.

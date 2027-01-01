@@ -12,7 +12,7 @@ import { oneServer, skip } from "./one-server.ts";
 import { pageClock } from "./page-clock.ts";
 import { storedTurns } from "./stored.ts";
 
-const openSurface = await oneServer();
+const openSurface = await oneServer(undefined, { hasModel: true });
 const line = (ref: string, words: string, before: string | null = null) => insert(ref, plain, { "": words }, null, before);
 type Surface = Awaited<ReturnType<typeof openSurface>>;
 type Hands = Pick<Surface, "browser">;

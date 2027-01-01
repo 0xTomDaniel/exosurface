@@ -18,7 +18,7 @@ import { SurfaceActs } from "../contract.ts";
 import { insert, plain } from "./every-kind.ts";
 import { eventually } from "./rounds.ts";
 import { PACKAGE, pluginsWith } from "./start-server.ts";
-import { storedAct, storedRows } from "./stored.ts";
+import { putLine, storedAct, storedRows } from "./stored.ts";
 import { providerOf } from "./support/compaction.ts";
 import { gone, removeSession, SENDING } from "./removal.ts";
 import { clientOf } from "./support.ts";
@@ -388,6 +388,26 @@ void it("a person's Stop after such a death stays a Stop", async () => {
   assert.deepEqual(words(await surface.ends("a")), ["stopped"]);
   // The other model may be asked anew or not: a Stop can come while the view of the surface is made for it.
   assert.deepEqual([surface.asked().includes("start"), await surface.told(), isKept()], [false, [], false]);
+});
+
+void it("a request that failed on a surface without a model, whose server of an earlier build stopped before it gave it the first by name, goes on with none", async () => {
+  // Only its failure counts here, and that of the start model is final.
+  const surface = await roam.surfaceOn("start");
+  const answer = Promise.withResolvers<Answer>();
+  roam.answers["start"] = [answer.promise];
+  await surface.ask("a");
+  const { task = 0 } = (await silenceOf(surface, 1)) ?? {};
+  answer.resolve(NO);
+  const failed = words(await surface.ends("a"));
+  const line = `model ${String(task)}`;
+  putLine(roam.server.dataDir, surface.session, line, { do: "wentOn", why: "changing", round: 1, task, from: "", to: { provider: await providerOf(roam.server, "other"), model: "other", thinking: "medium" } });
+  await roam.restart();
+  await eventually("the row to be settled", () => !storedRows(roam.server.dataDir, surface.session).has(`lines ${line}`));
+  await sleep(2_000);
+  assert.deepEqual([failed, words(await surface.ends("a")), surface.asked(), await surface.told()], [["failed: broke"], ["failed: broke"], ["start"], []]);
+  await surface.ask("b");
+  await surface.ends("b");
+  assert.equal(surface.asked().at(-1), "start", "its model is as it was");
 });
 
 void it("after such a death a turn that is answered leaves nothing open, and later starts leave the surface its model", async () => {

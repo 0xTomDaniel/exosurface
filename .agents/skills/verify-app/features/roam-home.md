@@ -45,6 +45,9 @@ Drive criterion: `roam-home#acceptance-first`
 - `decoy` a session that is only named Home is never taken for it.
 - `unreadable` a Home that is archived or removed is reported, and no other is made.
 - `stays` nobody deletes or archives a Home or the place it is in, through Pi Roam's own screens or an agent's tools; the same Home opens afterwards with its saved work; nor does Exo itself from inside a Home or a surface, where it moves nothing and changes no model, folder or view either, and never renames a Home ([home-stays](../../../../docs/specs/roam-home.spec.html#home-stays)).
+- `sign-in` while Pi Roam offers a surface no model, the page says above it that Exo needs one, with this Exo's address and one button, which opens Pi Roam's own sign-in over the page; whoever may not add a provider reads that an owner needs to. It goes without a reload once there is a model. The provider of the surface's model is named when it is not signed in, also while another is, with a button to its own settings in Pi Roam; until then what a person asks waits, unless the start model can be asked.
+- `choice` once there are models and nobody chose one, "Choose a model for Exo" stands in the same place: Pi Roam's own picker, and Use this model, which makes the pick the default for new sessions. Until then what a person asks waits, saved, "Exo waits for a model" stands at the circle, and no model is asked; after it, what waited is answered, each once and in order, and of Exo's own looks at finished changes at most one comes.
+- `drawn anew` new page code is applied while a person reads a long surface with no cursor in it: the same lines stand at the same place.
 - `list` the sidebar: what it lists ([listed](../../../../docs/specs/roam-home.spec.html#listed)), in what order ([order](../../../../docs/specs/roam-home.spec.html#order)), and what happens when access ends.
 - `switch` a row, a link, Back and a reload open the surface in the one tab, each with its title and what was written on it; the start address opens Home.
 - `search` a hit of Pi Roam's message search (Ctrl+K) opens a surface as a surface, and a coding session at its message; Pi Roam's Inbox uses the same link. No demo: `plugins/roam-plugin-exosurface/test/search-hits.test.ts` plays it.
@@ -59,7 +62,7 @@ Drive criterion: `roam-home#acceptance-first`
 ## How to get to it (user POV)
 
 - In Pi Roam: an owner picks Exo once as Start app (Preferences, This Pi). From then on, open the Pi's address.
-- On this box: `plugins/roam-plugin-exosurface/demo/home` plays the first five in a real headless Chromium on Pi Roam's offline test server, with the plugin loaded as a Pi loads it. `demo/home-stays` plays `stays`, `demo/navigation list` plays `list`, `demo/navigation saved-work` plays `switch`, `demo/navigation itinerary` plays `itinerary`, `demo/navigation emptied` plays `emptied`, `demo/working` plays `working`, `demo/new-surface refused` and `demo/new-surface new` play `new surface`, `demo/naming name` and `demo/naming rename` play `naming`, `demo/trash` plays `trash`, `demo/trash-stops` plays `trash stops`, `demo/trash-whole` plays `trash` for more than one person.
+- On this box: `plugins/roam-plugin-exosurface/demo/home` plays the first five, `sign-in`, `choice` and `drawn anew` in a real headless Chromium on Pi Roam's offline test server, with the plugin loaded as a Pi loads it. `demo/home-stays` plays `stays`, `demo/navigation list` plays `list`, `demo/navigation saved-work` plays `switch`, `demo/navigation itinerary` plays `itinerary`, `demo/navigation emptied` plays `emptied`, `demo/working` plays `working`, `demo/new-surface refused` and `demo/new-surface new` play `new surface`, `demo/naming name` and `demo/naming rename` play `naming`, `demo/trash` plays `trash`, `demo/trash-stops` plays `trash stops`, `demo/trash-whole` plays `trash` for more than one person.
 - Which model names surfaces: the Pi's setting Exo's models, on Pi Roam's own settings screen; an Admin changes it.
 
 ## Driving it with verify-app
@@ -70,7 +73,7 @@ Preconditions:
 
 Run: `.agents/skills/verify-app/scripts/verify-app drive roam-home`. It runs the demo command qc.toml declares for the criterion. Evidence: `$VERIFY_APP_EVIDENCE_DIR/roam-home/roam-home.{cmd,stdout,stderr,exit,files,procs}` and `summary.txt`.
 
-- **Every step** (`roam-home`). Observe exit 0 and, on stdout, per step the address, the session in view and the sidebar; the last line is `home: ok`.
+- **Every step** (`roam-home`). Observe exit 0 and, on stdout, per step the address, the session in view and the sidebar; the last line is `home: ok`. For `sign-in` and `choice`: what the page says and its button at each step, that no model was asked before the choice, then the model asked and its answer on the surface. The provider and its models are made up. For `drawn anew`: the lines in sight before and after, at 1100 and 390, which are the same. With `QC_SCREENSHOTS=FOLDER`, pictures at 1100 and 390, light and dark.
 - **Side effects.** `.files` and `.procs` are empty: the demo removes its data and stops its server and browser.
 
 `list` is not in this drive: run `plugins/roam-plugin-exosurface/demo/navigation list`, the demo qc.toml declares for `roam-home#acceptance-list`. Observe exit 0, one `ok:` line per check with the sidebar, the session in view and the address below it, and `navigation list: ok` at the end.

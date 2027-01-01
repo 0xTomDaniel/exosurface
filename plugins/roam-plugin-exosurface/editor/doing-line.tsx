@@ -98,7 +98,7 @@ function saidOf({ kind, says, ref }: Activity, page: Page | undefined, t: Texts)
 }
 
 interface Now {
-  readonly exo: Pick<ExoOnSurface, "working" | "paused" | "causes" | "helpers">;
+  readonly exo: Pick<ExoOnSurface, "working" | "paused" | "waitsForModel" | "causes" | "helpers">;
   readonly activity: Activity | undefined;
   /** Its model has sent nothing for too long: `activity` is then what it did before that. */
   readonly isSilent: boolean;
@@ -138,6 +138,7 @@ function wordsAtWork({ exo, activity, isSilent, sending, person }: Now, said: st
   if (!working) {
     const waiting = causes.filter(({ kind, state }) => kind !== "edit" && state === "saved");
     if (waiting.length === 0) return isLooking({ exo, sending }) ? looks() : undefined;
+    if (exo.waitsForModel === true) return t("doingNoModel");
     const name = nameIn(waiting);
     return name === undefined ? t("doingHas") : t("doingHasOf", name);
   }
@@ -170,16 +171,17 @@ export function DoingLine(now: Now) {
   // As the block said it when Exo came to it: it may be another, or gone, a moment later.
   const said = useMemo(() => activity && saidOf(activity, isDrawn ? on : undefined, t), [activity, on, isDrawn, t]);
   const does = wordsOf(now, said, t), listening = t("doingListens");
-  // What Exo does comes first. Paused, it looks at nothing the person writes.
-  const words = useSteady(does ?? (now.listens && !paused ? listening : undefined), listening);
-  const isAtIt = does !== undefined || isFinishing({ exo, shortens: activity?.kind === "shortens" });
+  const waits = exo.waitsForModel === true && !exo.working;
+  // What Exo does comes first. Paused, or without a model to ask, it looks at nothing the person writes.
+  const words = useSteady(does ?? (now.listens && !paused && !waits ? listening : undefined), listening);
+  const isAtIt = (does !== undefined && !waits) || isFinishing({ exo, shortens: activity?.kind === "shortens" });
   const [wasAtIt, setWasAtIt] = useState(isAtIt);
   if (isAtIt && !wasAtIt) setWasAtIt(true);
   return (
     <div className="doing">
       {words !== undefined && <p>{words}</p>}
-      {/* A screen reader is told that Exo starts and that it is done, not each change of the line. */}
-      <span className="vh" role="status">{isAtIt ? t(paused ? "exoFinishing" : "exoWorks") : wasAtIt ? t(paused ? "exoRestsPaused" : "exoRests") : ""}</span>
+      {/* A screen reader is told that Exo starts and that it is done, or that it waits for a model, not each change of the line. */}
+      <span className="vh" role="status">{isAtIt ? t(paused ? "exoFinishing" : "exoWorks") : waits && does !== undefined ? does : wasAtIt ? t(paused ? "exoRestsPaused" : "exoRests") : ""}</span>
       <Helpers helpers={exo.helpers} hasLine={words !== undefined} />
     </div>
   );

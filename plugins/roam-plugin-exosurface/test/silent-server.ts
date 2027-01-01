@@ -8,6 +8,7 @@ import { serveDispatch } from "../dispatch.ts";
 import { serveHome } from "../home/server.ts";
 import { serveNaming } from "../naming/server.ts";
 import { serveReport } from "../report.ts";
+import { serveFirstModel } from "../sign-in/server.ts";
 import { serveWayBack } from "../way-back/server.ts";
 
 /** Set in the server's process: "yes" while there is no answer, "no" while the answer is a no. */
@@ -66,6 +67,7 @@ export default defineFacet((host) => {
   serveReport(host);
   serveHome(host);
   serveWayBack(host);
+  serveFirstModel(host);
   const serve = host.serve.bind(host) as (served: unknown, factory: Factory, options: unknown) => unknown;
   serveActs(having(host, "serve", (served: unknown, factory: Factory, options: unknown) => serve(served, served === SurfaceActs ? holdingViews(silentAboutExo(factory)) : factory, options)));
 });

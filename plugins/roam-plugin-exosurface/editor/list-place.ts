@@ -12,9 +12,10 @@ function sight(): { readonly from: number; readonly to: number } {
 
 /**
  * Keeps `list`, which shows already, at `by` until the answer is called, `aside` from the right edge at least: under it, or
- * above it where only there is room for the whole list. With room in neither it takes the larger and scrolls in itself.
+ * above it where only there is room for the whole list. With room in neither it takes the larger and scrolls in itself. Should
+ * it get lower then, the item that the keys are at, `marked`, stays in sight.
  */
-export function keepAt(list: HTMLElement, by: HTMLElement, aside: number): () => void {
+export function keepAt(list: HTMLElement, by: HTMLElement, aside: number, marked: () => Element | undefined): () => void {
   const place = () => {
     const { left, top, bottom } = by.getBoundingClientRect(), { from, to } = sight();
     // Its whole height, also while it is held lower: a list that was scrolled stays where it is.
@@ -26,9 +27,17 @@ export function keepAt(list: HTMLElement, by: HTMLElement, aside: number): () =>
     list.style.left = `${String(Math.max(6, Math.min(left, innerWidth - list.offsetWidth - aside)))}px`;
     list.style.top = `${String(isAbove ? top - height - AIR : bottom + AIR)}px`;
   };
+  const isSeen = (one: Element) => one.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom;
+  // The browser tells of a scroll with its next frame, so an arrow key may have scrolled the list at a height it has no more.
+  const again = () => {
+    const one = marked(), wasSeen = one !== undefined && isSeen(one);
+    place();
+    // One that a finger had drawn out of sight stays there.
+    if (wasSeen && !isSeen(one)) one.scrollIntoView({ block: "nearest" });
+  };
   place();
   const life = new AbortController(), { signal } = life;
-  document.addEventListener("scroll", place, { capture: true, signal });
-  for (const change of ["resize", "scroll"]) visualViewport?.addEventListener(change, place, { signal });
+  document.addEventListener("scroll", again, { capture: true, signal });
+  for (const change of ["resize", "scroll"]) visualViewport?.addEventListener(change, again, { signal });
   return () => { life.abort(); };
 }

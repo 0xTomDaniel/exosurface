@@ -8,5 +8,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 PATH="$(just pinned-path)" # the Node mise.toml pins (justfile)
 echo "replay: node $(node --version)" >&2 # stdout is the demo's result
 node ../roam-page-code/build.ts
-exec demo/in-own-root node --disable-warning=ExperimentalWarning --import ./demo/chromium.ts --import @earendil-works/pi-roam/v1/testing/register \
+# Each act has its own limit of 10 minutes (demo/replay.ts), and a run has 18 asks at most unless told otherwise: this is above both, as a run
+# that is cut off has been paid for. Measured in old runs: 134 s for the longest case of 53. With a higher --most-asks it may be too short.
+exec timeout -k 40 12000 demo/in-own-root node --disable-warning=ExperimentalWarning --import ./demo/chromium.ts --import @earendil-works/pi-roam/v1/testing/register \
   demo/replay.ts "$@"

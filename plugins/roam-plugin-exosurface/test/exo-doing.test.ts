@@ -1,7 +1,7 @@
 // The live line above Exo's circle and above its open field, on the open surface of two people, on a real Pi Roam server with only
 // the model scripted: what it says from the moment something waits for Exo until Exo is idle.
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
@@ -10,6 +10,7 @@ import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { type Activity, ExoActivity, SURFACE_TOOLS, SurfaceReport } from "../contract.ts";
 import { TOOLS } from "../demo/estimate.ts";
+import { follow } from "../demo/report-follower.ts";
 import { asleep } from "../demo/saved-surface.ts";
 import { afterLong, asks, COMMAND, cursorIs, headed, lineIs, MADE_UP, presence, PURPOSE, SHORTENS, type Steps } from "./exo-presence.ts";
 import { killWorker } from "./kill-worker.ts";
@@ -601,6 +602,52 @@ void it("rule: what Exo does stands in the place of Listening at once, though th
     await ann.wait(`document.querySelector('.b[data-id="l1"]').innerText.includes("and then")`);
     assert.equal(await ann.browser.evaluate(others), true);
     goOn("ends");
+    assert.deepEqual(trip.errors(), []);
+  } finally {
+    await trip.close();
+  }
+});
+
+void it("rule: what Exo does comes before its wait for a model, also while a person types; without a model it never says Listening, and a request then waits in the line and for a screen reader", { skip }, async () => {
+  const trip = await presence({ ends: { say: "" } });
+  try {
+    const { ann, goOn, server } = trip, file = join(server.dataDir, "models.json");
+    const signed = await readFile(file, "utf8");
+    const types = async (words: string) => {
+      await ann.browser.evaluate(`{ const words = document.querySelector('.b[data-id="l1"] .txt'); words.focus(); getSelection().selectAllChildren(words); getSelection().collapseToEnd(); }`);
+      await ann.type(words);
+      await ann.wait(`document.querySelector('.b[data-id="l1"]').innerText.includes(${JSON.stringify(words.trim())})`);
+    };
+    const waits = async (isWaiting: boolean) => {
+      await (await follow(server, trip.who, trip.session)).hears(`whether it waits for a model: ${String(isWaiting)}`, ({ waitsForModel = false }) => waitsForModel === isWaiting);
+    };
+    await ann.wait(`document.querySelector('.b[data-id="l1"] .txt').isContentEditable`);
+    await trip.asks("When does the castle open?");
+    await both(trip, WORKING, WORKS);
+    await writeFile(file, signed.replaceAll('"apiKey":', '"was":'));
+    await waits(true);
+    await listens(ann);
+    await types(" and");
+    await trip.asks("And when does it close?");
+    await both(trip, WORKING, WORKS);
+    assert.deepEqual([await lines(ann), await heard(ann)], [[WORKING], [WORKS]], "at work, while she types and the model is missing");
+    goOn("ends");
+    await both(trip, "Exo waits for a model", "Exo waits for a model");
+    await types(" then");
+    await lineIs(ann, "Exo waits for a model", "Exo waits for a model");
+    assert.equal((await lines(ann)).includes("Listening"), false);
+    await writeFile(file, signed);
+    await waits(false);
+    await both(trip, null, RESTS);
+    await types(" now");
+    await lineIs(ann, "Listening", RESTS);
+    await writeFile(file, signed.replaceAll('"apiKey":', '"was":'));
+    await waits(true);
+    await lineIs(ann, null, RESTS);
+    await listens(ann);
+    await types(" here");
+    await trip.bob.wait(`document.querySelector('.b[data-id="l1"]').innerText.includes("now here")`);
+    assert.deepEqual(await lines(ann), [""], "with nothing asked it does not listen either");
     assert.deepEqual(trip.errors(), []);
   } finally {
     await trip.close();

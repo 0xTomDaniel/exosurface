@@ -13,6 +13,7 @@ import "./editor/fold-arrow.css";
 import "./editor/marked-lines.css";
 import { SurfaceReport } from "./contract.ts";
 import { useRename } from "./naming/rename.ts";
+import { SignIn } from "./sign-in/sign-in.tsx";
 import { Refused, useRefused } from "./surface-refused.tsx";
 import { SurfaceOf } from "./surface-view.tsx";
 
@@ -31,7 +32,13 @@ export function SurfaceScreen({ session, name }: { readonly session: SessionId; 
   useTheme();
   const rename = useRename(session);
   const refused = useRefused(SurfaceReport, { session });
-  return refused ? <Refused what="surface" why={refused} /> : <SurfaceOf session={session} name={name} {...(rename && { rename })} />;
+  if (refused) return <Refused what="surface" why={refused} />;
+  return (
+    <>
+      <SignIn session={session} />
+      <SurfaceOf session={session} name={name} {...(rename && { rename })} />
+    </>
+  );
 }
 
 /** Exosurface's theme on the document while a surface shows: a constructed sheet, which Pi Roam's security policy takes. */

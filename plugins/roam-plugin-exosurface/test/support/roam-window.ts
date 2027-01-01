@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, DefaultApp, type EpochMs, FilePolicy, type GroupId, idOf, type Party, type PersonId, type PiRoamPrincipal, type Reference, type SessionId, sessionOf, SIGN_IN_STORAGE, type Static, type ThingId, ThingPlace, ThingsList, until, type ViewId, withTicks, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, DefaultApp, type EpochMs, FilePolicy, type GroupId, idOf, type Party, type PersonId, PI_WORKSPACE, type PiRoamPrincipal, type Reference, type SessionId, sessionOf, SIGN_IN_STORAGE, type Static, type ThingId, ThingPlace, ThingsList, until, type ViewId, withTicks, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { CompatibleKind, type ModelId, type ProviderId } from "@earendil-works/pi-roam/v1/providers";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
@@ -20,6 +20,7 @@ import { PLUGIN_FOLDER } from "../../demo/plugin-folder.ts";
 import { type Answer, scriptedModel, wordsOf } from "../../demo/scripted-model.ts";
 import type { NewBlock } from "../../exo-blocks.ts";
 import { ExoApp } from "../../home/contract.ts";
+import type { Connection } from "../../import-bb/import.ts";
 import { HomeKeeperKind, HomesStayKind } from "../../home/stays/contract.ts";
 import { type Insert, insert, plain } from "../every-kind.ts";
 import { clientOf, exoOf } from "../support.ts";
@@ -512,22 +513,24 @@ export async function setModel(server: TestServer, owner: PagePerson, baseUrl: s
   } } }));
   return chooseModel(server, owner, "scripted", "off");
 }
-/** The same for `model` of the one provider that the server's models.json has. */
-export async function chooseModel(server: TestServer, owner: PagePerson, model: string, thinking: Static<typeof ModelChoice>["thinking"]): Promise<ProviderId> {
-  const { pi } = await thingsStore(server.host, context);
-  const client = await server.client(owner, context);
+/** The same for `model` of the one provider that the server's models.json has; null: none is chosen any more. */
+export async function chooseModel(server: TestServer, owner: PagePerson, model: string | null, thinking: Static<typeof ModelChoice>["thinking"]): Promise<ProviderId> {
+  return chooseBy(await server.client(owner, context), model, thinking);
+}
+/** The same by `client`, a connection of an owner's, also to a Pi Roam that is no test server. */
+export function chooseBy(client: Connection, model: string | null, thinking: Static<typeof ModelChoice>["thinking"]): Promise<ProviderId> {
   return client.root(async (ctx) => {
     const first = async <K extends typeof CompatibleKind | typeof SessionDefaultsKind>(kind: K) => {
-      const { list } = await ctx.get(ThingsList, { workspace: pi, kind: kind.name, from: "" });
+      const { list } = await ctx.get(ThingsList, { workspace: PI_WORKSPACE, kind: kind.name, from: "" });
       const [row] = (await until(list, ({ rows }) => rows.length > 0, within(kind.name, ctx))).rows;
       const id = row === undefined ? undefined : idOf(kind, row);
       if (id === undefined) throw new Error(`the Pi has no ${kind.name}`);
       return id;
     };
     const provider = await first(CompatibleKind);
-    const defaults = withTicks(await ctx.get(SessionDefaultsKind.contract, { workspace: pi, thing: await first(SessionDefaultsKind) }), "edit");
-    if (defaults === undefined) throw new Error(`${owner.name} may not set the session defaults`);
-    await defaults.setFields({ model: { provider, model: model as ModelId, thinking } }, ctx);
+    const defaults = withTicks(await ctx.get(SessionDefaultsKind.contract, { workspace: PI_WORKSPACE, thing: await first(SessionDefaultsKind) }), "edit");
+    if (defaults === undefined) throw new Error("this person may not set the session defaults");
+    await defaults.setFields({ model: model === null ? null : { provider, model: model as ModelId, thinking } }, ctx);
     return provider;
   }, context);
 }
