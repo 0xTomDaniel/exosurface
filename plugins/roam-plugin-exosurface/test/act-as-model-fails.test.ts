@@ -3,7 +3,7 @@
 // moment itself (settling-server.ts), so how fast the machine is decides nothing.
 import assert from "node:assert/strict";
 import { type EventEmitter, once } from "node:events";
-import { readFile, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -296,11 +296,7 @@ void it("an act that comes as the model fails at a helper's late report, whose o
 
 void it("an act that does not wait any longer for the decision, which it alone asked for, does not cut it off: the line is there without a restart", async () => {
   const short = await pluginsWith({ "server.ts": "./test/settling-server.ts" });
-  const file = join(short, PACKAGE, "dispatch.ts");
-  const code = await readFile(file, "utf8");
-  const shorter = code.replace("LONGEST_DECIDED = 30_000", "LONGEST_DECIDED = 5_000");
-  assert.notEqual(shorter, code);
-  await writeFile(file, shorter);
+  await writeFile(join(short, PACKAGE, "longest-decided.ts"), "export const LONGEST_DECIDED = 5_000;\n");
   const own = await twoModels({ folder: short });
   try {
     const surface = await atLateReport(own);

@@ -41,7 +41,7 @@ const rowsOf = (self: RowsSelf) => {
   /** Every helper whose rows are a session's own: what is named here goes when the session is deleted. */
   const own = {
     cursors: cursorsOf(self),
-    dispatches: dispatchesOf(self, pauses.standing, async (session, ctx) => (await (await ctx.get(TrashStore, {})).due({ session }, ctx)) !== null, turns.letGo),
+    dispatches: dispatchesOf(self, pauses.standing, async (session, ctx) => (await (await ctx.get(TrashStore, {})).due({ session }, ctx)) !== null, turns.letGo, async (session, ctx) => { await (await ctx.get(WayBack, {})).settled({ session }, ctx); }),
     known: knownOf(self),
     pages: openPagesOf(self),
     pauses,
@@ -604,6 +604,10 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           }, ctx);
           if (!told.kept) throw new ChordError({ code: "unavailable", reason: "busy", message: "exosurface: whose the words are could not be read now" });
           return { causes: told.value };
+        },
+        isOpen: async ({ causes }, ctx) => {
+          const told = await ofTurn((tx, { dispatches }) => dispatches.openOf(tx, session, causes), ctx);
+          return { kept: told.kept, open: told.kept && told.value.length > 0 };
         },
         began: async ({ causes }, ctx) => ({ kept: (await ofTurn(async (tx, { cursors, dispatches }) => { cursors.put(tx, session, await dispatches.began(tx, session, causes), "reading"); }, ctx)).kept }),
         looksToCallBack: async (_asked, ctx) => {

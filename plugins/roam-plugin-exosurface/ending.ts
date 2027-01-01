@@ -199,10 +199,14 @@ export async function tellBroken(session: SessionId, conversation: Conversation,
     const { first: round, reason } = runFailure;
     failure = { ...runFailure };
     // In the same step: an act that comes after it is of another turn.
-    const its = actsOfTurn(await askedFor((range, next) => tx.scanEntries({ ...range, conversationId: conversation.id }, 100, next), round));
-    return { round, how: howOf(reason), its };
+    const turn = await askedFor((range, next) => tx.scanEntries({ ...range, conversationId: conversation.id }, 100, next), round);
+    return { round, how: howOf(reason), its: actsOfTurn(turn), own: turn.asked.filter((one) => typeof one === "string") };
   }, context);
-  if (failure !== undefined && (await goesOn(session, failure, context))) return { kept: false, broke: false };
+  // Told as failed it stays so, also when the surface could have another model by now: only its person asks again.
+  const own = last?.own ?? [];
+  const of = own.length === 0 ? { kept: true, open: true } : await (await actsOf(session, context)).isOpen({ causes: own }, context);
+  if (!of.kept) return { kept: false, broke: false };
+  if (failure !== undefined && of.open && (await goesOn(session, failure, context))) return { kept: false, broke: false };
   let kept = true;
   if (last !== undefined) for (const causes of last.its) kept = (await (await actsOf(session, context)).over({ round: last.round, how: last.how, causes }, context)).kept && kept;
   return { kept, broke: last?.how === "broke" };

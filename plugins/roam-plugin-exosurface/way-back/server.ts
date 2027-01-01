@@ -53,6 +53,8 @@ export const WayBack = surfacesPlugin.local("way-back", {
     hide: method(obj({ session: SessionId, id: str() }), nul()),
     /** Settles each row that a server which stopped left open. */
     takeUp: method(obj({}), nul()),
+    /** Answers once nothing about the surface's model is being decided, and settles a row that was left open. */
+    settled: method(obj({ session: SessionId }), nul()),
     /** Keeps what Exo is about to change of this Pi's settings from the surface; false: the surface was deleted, and nothing is kept. */
     changes: method(Change, bool()),
     /** It was changed, and has its line there; or not, when it does not stand, and nothing is left of it. */
@@ -101,6 +103,7 @@ export function serveWayBack(host: ServerHost): void {
       const { [session]: before, ...others } = silent.value;
       if (before !== undefined) silent.set(others);
     };
+    const isOpen = (what: Went | Changed): what is Went => what.do === "wentOn" && what.went === undefined;
     const forget = (session: SessionId, ctx: ServerCtx) => {
       noSilence(session);
       return self.tx((tx) => {
@@ -204,17 +207,21 @@ export function serveWayBack(host: ServerHost): void {
       takeUp: async (_asked, ctx) => {
         const open = await self.tx(async (tx) => {
           const all = [];
-          for await (const { session, what } of tx.rows(rows, query(Lines))) if (what.do === "wentOn" && what.went === undefined) all.push({ session, task: what.task });
+          for await (const { session, what } of tx.rows(rows, query(Lines))) if (isOpen(what)) all.push({ session, task: what.task });
           return all;
         }, ctx);
         await Promise.all(open.map(({ session, task }) => inTurn(session, async (server) => {
           const what = (await rowsOf(session, server)).map((row) => row.what).find((one) => one.do === "wentOn" && one.task === task);
-          if (what?.do === "wentOn" && what.went === undefined) await settle(session, what, server);
+          if (what !== undefined && isOpen(what)) await settle(session, what, server);
         }, ctx)));
         return null;
       },
+      settled: ({ session }, ctx) => inTurn(session, async (server) => {
+        for (const { what } of await rowsOf(session, server)) if (isOpen(what)) await settle(session, what, server);
+        return null;
+      }, ctx),
       stop: ({ session }, ctx) => self.tx(async (tx) => {
-        for await (const { id, what } of tx.rows(rows, query(Lines).where((row) => eq(row.session, session)))) if (what.do === "wentOn" && what.went === undefined) tx.update(rows, { session, id }, { what: { ...what, went: false } });
+        for await (const { id, what } of tx.rows(rows, query(Lines).where((row) => eq(row.session, session)))) if (isOpen(what)) tx.update(rows, { session, id }, { what: { ...what, went: false } });
         return null;
       }, ctx),
       hide: ({ session, id }, ctx) => self.tx(async (tx) => {
