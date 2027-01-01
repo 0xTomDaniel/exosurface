@@ -16,6 +16,7 @@ import { type Live, type News, type Shown, SurfaceCopy } from "./surface-copy.ts
 import { type DrawingOptions, openDrawing, type SurfaceDrawing } from "./surface-drawing.tsx";
 import { itemsOfSeveral, type MenuBlock, type MenuPage, openBlockMenu } from "./block-menu.ts";
 import { allButKept, inGroup, isKept, openKeptLook } from "./keeping.ts";
+import type { PutAside } from "./letters.ts";
 import { openSeveral } from "./keeping-several.ts";
 import { letterAt, openMarkedLines } from "./marked-lines.ts";
 import { besideMarks, withoutMarks } from "./word-marks.ts";
@@ -83,6 +84,8 @@ export interface LivePageOptions {
   readonly notDone: (what: NotDone) => void;
   /** Keeps on the device all that was typed in a line since the act `until` made or changed it, until its text has the act; without one, until its text is open. */
   readonly typedEarly: (ref: Ref, until: string | undefined, steps: readonly Step[]) => void;
+  /** The act takes what was typed early out of the line, or of it only the `cut`: the device keeps it until the act is decided (`Letters.putAside`). Without an act: the line has it again. */
+  readonly putAside: (ref: Ref, act: string | undefined, how?: PutAside) => void;
   /** That text is open: `use` types the words there. */
   readonly movedIn: (ref: Ref, use: () => void) => void;
   /** That text will not open: the line was removed, or the server refused it. What was typed early is given back to the person. */
@@ -219,7 +222,7 @@ export const isInEdgeRow = (line: HTMLElement, range: Range, edge: "first" | "la
   return !row || (edge === "first" ? row.top - all.top : all.bottom - row.bottom) < row.height * 0.8;
 };
 
-export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, behind, act, letGo, read, notDone, typedEarly, movedIn, neverIn, askExo, newRef, above, comments, marks, inked = () => undefined }: LivePageOptions): LivePage {
+export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, behind, act, letGo, read, notDone, typedEarly, putAside, movedIn, neverIn, askExo, newRef, above, comments, marks, inked = () => undefined }: LivePageOptions): LivePage {
   const copy = new SurfaceCopy();
   const texts = new Map<string, NamedText>();
   const typings = new Map<string, Typing>();
@@ -670,8 +673,12 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     // And those around where they stand now.
     folds.lead(touches);
     for (const [ref, one] of lines) {
+      // What was typed in a line that is joined goes on in the one line; else it went with the act.
+      const isTyped = early.get(ref)?.line.typed === true;
+      const goesOn = isTyped && edits.some((edit) => edit.do === "join" && (edit.ref === ref || edit.into === ref));
+      if (!goesOn && early.has(ref)) putAside(ref, id, { givesBack: !isTyped }); // `takeWords` has it, and gives it back.
       if (one === undefined) {
-        // What was typed in it is saved by its open text, goes on in the line it is joined to, or went with it.
+        // What was typed in it is saved by its open text, goes on in the line it is joined to, or is put aside.
         if (early.delete(ref)) typedEarly(ref, id, []);
       } else {
         early.set(ref, one);
@@ -1012,6 +1019,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     const were = new Map(refs.map((ref) => [ref, { one: early.get(ref), until: waitsFor.get(ref) }]));
     const isDone = byPerson(all, () => {
       const untyped = new Map<Ref, ReturnType<typeof untype>>();
+      const cuts = new Map<Ref, NonNullable<PutAside["cut"]>>();
       let after: ReturnType<typeof joinUntyped> | undefined;
       const { result: sent, refused } = undoing.trying(refs, () => {
         for (const ref of refs) untyped.set(ref, untype(ref));
@@ -1021,6 +1029,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
           const line = typedLine(edit.ref);
           if (!line) return [];
           const { from, to } = editOf(line.now(), line.now().replace(edit.old, () => edit.new));
+          cuts.set(edit.ref, { near: line.now().slice(Math.max(0, from - 24), from), cut: line.now().slice(from, to) });
           undoing.typed({ ref: edit.ref, slot: "" }, from, to, "", () => { line.edit(from, to, ""); });
           redraw(edit.ref, "");
           return [];
@@ -1038,6 +1047,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
           // A later act has the line: is that refused too, it gives back what is given here.
           if (now !== undefined && now !== one) continue;
           back.add(ref);
+          putAside(ref, undefined);
           let { one: line, until } = was;
           const over = one === was.one ? [] : [one];
           for (let next = line && insteadOf.get(line); next; next = line && insteadOf.get(line)) {
@@ -1068,6 +1078,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
         giveBack();
         return false;
       }
+      if (sent !== "typed") for (const [ref, cut] of cuts) putAside(ref, sent.id, { cut });
       if (sent !== "typed") void sent.saved.then((revision) => { if (revision === null && !closed()) giveBack(); });
       show();
       if (after && after.put !== "") {

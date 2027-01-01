@@ -358,6 +358,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
         read: (at, wrong) => { read.current(at, wrong); },
         notDone: (what) => { notDone.current(what); },
         typedEarly: (ref, until, steps) => { letters.current?.typedEarly(ref, until, steps); },
+        putAside: (ref, by, how) => { letters.current?.putAside(ref, by, how); },
         movedIn: (ref, use) => { if (letters.current) letters.current.movedIn(ref, use); else use(); },
         neverIn: (ref, why) => { letters.current?.neverIn(ref, why); },
         diagram: placed,
