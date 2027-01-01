@@ -11,7 +11,7 @@ import { EXO, FIELD } from "./asking-hands.ts";
 import { dragWordsOn, type Letter } from "./drag-words-hands.ts";
 import { commenter } from "./comments/screen.ts";
 import { drawing, insert, type Insert, plain, rowOf } from "./every-kind.ts";
-import { KEEP, keepingOn } from "./keeping-hands.ts";
+import { inNextRound, KEEP, keepingOn } from "./keeping-hands.ts";
 import { handleOn } from "./moving-hands.ts";
 import { oneServer, skip } from "./one-server.ts";
 import { clientOf, exoOf, personAt } from "./support.ts";
@@ -226,13 +226,26 @@ async function openTwo(t: TestContext, blocks: readonly Insert[]) {
   return {
     ...on, bob,
     both: async (lines: readonly string[]) => {
-      for (const { browser } of [on.ann, bob]) await keepingOn(browser).shows(lines);
-      await on.ann.saved((now) => { assert.deepEqual([...now.values()].flatMap(({ words }) => Object.values(words)), lines); });
+      const named = (where: string) => (cause: unknown) => { throw new Error(`${where}: not these lines`, { cause }); };
+      for (const [name, { browser }] of [["Ann", on.ann], ["Bob", bob]] as const) await keepingOn(browser).shows(lines).catch(named(`${name}'s page`));
+      await on.ann.saved((now) => { assert.deepEqual([...now.values()].flatMap(({ words }) => Object.values(words)), lines); }).catch(named("saved"));
     },
     states: () => bob.browser.evaluate<readonly string[]>("window.states"),
     cutWords: () => on.ann.browser.evaluate<string | null>("window.cut ?? null"),
   };
 }
+/** `window.opensEmpty` from when the server gave the page a text with no letters, and the page has taken it in. */
+const OPENS_EMPTY = `(() => {
+  const { prototype } = MessageEvent, data = Object.getOwnPropertyDescriptor(prototype, "data");
+  Object.defineProperty(prototype, "data", { ...data, get() {
+    const got = data.get.call(this);
+    if (got instanceof ArrayBuffer && new TextDecoder().decode(got).includes('"text":""')) {
+      Object.defineProperty(prototype, "data", data);
+      setTimeout(() => { window.opensEmpty = true; }, 100);
+    }
+    return got;
+  } });
+})()`;
 type Two = Awaited<ReturnType<typeof openTwo>>;
 const WAYS_OUT: readonly (readonly [string, (on: Two) => Promise<void>])[] = [
   ["Delete", ({ ann }) => ann.press("Delete")],
@@ -519,6 +532,55 @@ void it("block-range-join: a second act on what the refused one left, and an Und
   await both(now);
   await undo();
   await both(now.with(1, ""));
+  noErrors();
+});
+
+for (const [who, acts] of [["Exo", 1], ["another person", 2]] as const) void it(`block-range-join: ${who} changes an end meanwhile and the refusal of ${acts === 1 ? "the act" : "two acts"} comes when the text of the new line is open: the line shows its letters, and what is typed there next is saved behind them`, { skip }, async (t) => {
+  const { ann, bob, mouse, both, undo, redo, noErrors } = await openTwo(t, FIVE);
+  await ann.putCaret("b");
+  const { release } = await hold(ann);
+  await ann.press("Enter");
+  await ann.typeEach("Buy bread");
+  const made = await ann.browser.evaluate<string>(`document.activeElement.closest(".b").dataset.id`);
+  await mouse.selects([[made, 4], MID_D]);
+  await ann.press("Delete");
+  if (acts === 2) {
+    await mouse.selects([[made, 2], ["e", 3]]);
+    await ann.press("Delete");
+  }
+  if (who === "Exo") await inNextRound(ann, { do: "text", ref: "d", old: "Leave", new: "Leasve" });
+  else {
+    await bob.putCaret("d", 3);
+    await bob.typeEach("s");
+  }
+  await ann.saved((now) => { assert.equal(now.get("d")?.words[""], "Leasve the keys"); });
+  // The line is made and its text comes, the only one with no letters; the acts on it wait.
+  await ann.browser.evaluate(OPENS_EMPTY);
+  await release(`"do":"join"`);
+  await ann.wait("window.opensEmpty");
+  await release();
+  const withMade = (words: string) => ["Pack the bags", "Book the train", words, "Lock the door", "Leasve the keys", "Go home now"];
+  await both(withMade("Buy bread"));
+  assert.deepEqual(await offeredBy(ann), []);
+  await ann.putCaret(made);
+  await ann.typeEach("!");
+  await both(withMade("Buy bread!"));
+  if (acts === 2) {
+    // The page is closed, and the surface opened again there and on another device.
+    const address = await ann.browser.evaluate<string>("location.href");
+    await ann.browser.open("about:blank");
+    await keepingOn((await ann.openedAnew()).browser).shows(withMade("Buy bread!"));
+    await ann.browser.open(address);
+    await both(withMade("Buy bread!"));
+    noErrors();
+    return;
+  }
+  await undo();
+  await both(withMade("Buy bread"));
+  await undo();
+  await both(withMade(""));
+  await redo();
+  await both(withMade("Buy bread"));
   noErrors();
 });
 
