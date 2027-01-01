@@ -68,7 +68,7 @@
       "record": "20270101T090415Z-4dbd3456",
       "commit": "90b67dbe2992c5c2dc2ad372d23a5df1452129ee",
       "tests": [
-        "plugins/roam-plugin-exosurface/test/working.test.ts"
+        "plugins/roam-plugin-exosurface/test/exo-cursor.test.ts"
       ]
     },
     "acceptance-finished": {
