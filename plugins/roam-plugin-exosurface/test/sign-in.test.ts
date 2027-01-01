@@ -120,3 +120,51 @@ void it("the words go neither while somebody presses nor before the click of a t
     await own.close();
   }
 });
+
+/** Holds back the one question that the page needs answered to know who may sign in, whoever on it asks first, until `window.letGo()`. */
+const HOLDS = `(() => {
+  const { send } = WebSocket.prototype, late = [];
+  WebSocket.prototype.send = function (data) {
+    if ((typeof data === "string" ? data : new TextDecoder().decode(data)).includes("pi.things.kinds")) late.push([this, data]);
+    else send.call(this, data);
+    window.waits = late.length > 0;
+  };
+  window.letGo = () => { WebSocket.prototype.send = send; for (const [one, data] of late) send.call(one, data); };
+})()`;
+const THERE = `document.querySelector("[data-exo-sign-in]") !== null`;
+void it("the words do not come while somebody presses, also when the page learns only then who may sign in", async () => {
+  const own = await openSurface([line("one", "Line one")], NARROW, server);
+  try {
+    const { browser } = own;
+    await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: HOLDS });
+    await browser.reload();
+    await browser.wait(`window.waits && document.querySelector('.b[data-id="one"] .txt') !== null`);
+    assert.equal(await browser.evaluate(THERE), false);
+    const at = await browser.evaluate<object>(`(() => { const { left, top, height } = document.querySelector('.b[data-id="one"] .txt').getBoundingClientRect(); return { x: left + 9, y: top + height / 2 }; })()`);
+    await browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+    await browser.evaluate("window.letGo()");
+    // Long enough for the answer.
+    await new Promise((done) => setTimeout(done, 1_000));
+    assert.equal(await browser.evaluate(THERE), false, "while the finger is down");
+    await browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await browser.wait(THERE);
+    assert.deepEqual(own.errors(), []);
+  } finally {
+    await own.close();
+  }
+});
+
+void it("a right click, and a press whose end the page never hears of, do not keep the words", async () => {
+  const pages = await Promise.all([openSurface([], WIDE, server), openSurface([], WIDE, server)]);
+  try {
+    for (const [n, { browser }] of pages.entries()) {
+      await browser.wait(THERE);
+      // The system's own menu, or another window, takes the end of it.
+      await browser.call("Input.dispatchMouseEvent", { type: "mousePressed", x: 600, y: 600, button: n === 0 ? "right" : "left", clickCount: 1 });
+    }
+    await setModel(server, tom, model.baseUrl);
+    for (const { browser } of pages) await browser.wait(`!(${THERE})`);
+  } finally {
+    for (const one of pages) await one.close();
+  }
+});

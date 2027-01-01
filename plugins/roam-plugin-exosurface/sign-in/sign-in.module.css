@@ -7,17 +7,6 @@
   border-block-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-primary);
 }
 
-/* The page under it takes the room that is left, so that both together are as high as the window and an empty surface does not scroll. */
-.needed ~ :global(.exo-editor) {
-  flex: 1 0 auto;
-  min-block-size: 0;
-}
-
-/* An empty one keeps no more free below its line than the foot takes of it: it fills what is left anyway. */
-.needed ~ :global(.exo-editor) :global(.sheet:not(:has(.b:not(.blank)))) {
-  padding-block-end: 34px;
-}
-
 .needed > p {
   margin: 0;
 }
