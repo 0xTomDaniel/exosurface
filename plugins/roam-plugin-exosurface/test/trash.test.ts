@@ -5,16 +5,18 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { AllPeople, ArchivedList, BACKGROUND_CONTEXT as context, type PiRoamPrincipal, type SessionId, until, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
-import { type InTrash, Trash } from "../home/trash/contract.ts";
+import { ExoConversation } from "../contract.ts";
+import { type InTrash, Trash, TrashedWork } from "../home/trash/contract.ts";
 import { leanServer } from "./lean-server.ts";
 import { filled, gone, pressNew } from "./removal.ts";
 import { addDeletion, ownPlacesOf, storedRows } from "./stored.ts";
 import { agentWithAdmin, archive, copyStoppingBefore, ITS_LINES, livesIn, makeSession, putItinerary, savedAs, startRoam, thingOf } from "./support/roam-window.ts";
 import { HomeKeeperKind } from "../home/stays/contract.ts";
 import { type ServerClock, serverClock } from "./support/server-clock.ts";
-import { personAt, startServer } from "./support.ts";
+import { exoOf, personAt, startServer } from "./support.ts";
 
 const HOUR = 3_600_000;
 const WEEK = 168 * HOUR;
@@ -402,4 +404,36 @@ void it("roam-home#trash: only a person deletes, lists and restores, never a Hom
   assert.equal(await archivedAt(ann.session), START);
   await trashOf(ann.who, (trash) => trash.restore({ session: ann.session, deletion }, context));
   assert.deepEqual(storedRows(server.dataDir, ann.session), before);
+});
+
+void it("rule: a worker asks what of its session is to be stopped and has its answer while another surface's Delete is being saved, and when it goes to sleep as it asks, no fault is in the log; asked while its own is, it hears of that", async () => {
+  const copy = await copyStoppingBefore("home/trash/store.ts", "if (now?.deletion !== deletion || now.step !== step) return false;");
+  try {
+    server = await startServer({ folder: copy.dir });
+    const [{ session }, other] = [await withSurface("Mia"), await withSurface("Ola")];
+    // Only where a worker has been is there anything to stop.
+    await server.host.root(async (ctx) => { await (await ctx.get(ExoConversation, { session: other.session })).free({}, ctx); }, context);
+    const faults = server.errors.length;
+    const deleted = remove(other.who, other.session);
+    await copy.stopped();
+    const asks = async (surface: SessionId) => {
+      const worker = await server.client(exoOf(surface), context);
+      return { worker, due: (await worker.get(TrashedWork, { session: surface }, context)).due({}, context) };
+    };
+    const { worker, due } = await asks(session);
+    const itsOwn = (await asks(other.session)).due;
+    const answer = await Promise.race([due, sleep(2_000, "it waits for the Delete")]);
+    const early = await Promise.race([itsOwn, sleep(300, "no answer yet")]);
+    await worker.close(context);
+    await sleep(300); // Until the server has heard that it went.
+    copy.goOn();
+    const { deletion } = await deleted;
+    assert.equal(await (await asks(session)).due, null, "the next worker");
+    assert.deepEqual(server.errors.slice(faults), []);
+    assert.equal(answer, null);
+    assert.equal(early, "no answer yet");
+    assert.equal(await itsOwn, deletion);
+  } finally {
+    await copy.remove();
+  }
 });

@@ -1,13 +1,13 @@
 // The plugin on a session's worker: Exo's surface tools. Each asks the session's live document on the server, which decides.
 import { agentTool, BACKGROUND_CONTEXT, type Context, contribute, defineFacet, invalid, type SessionId, type Static, until, uuidv7, withCancel } from "@earendil-works/pi-roam/v1";
 import { conversationId } from "@earendil-works/pi-roam/v1/harness";
-import { chord, withChordHost, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
+import { chord, type EntryId, withChordHost, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import { answered, defineTool, HarnessPlugins, HeldThings, SessionHarness, SessionSettings, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";
 import { serveConversation } from "./asked-again.ts";
 import { SURFACE_TOOLS, SurfaceActs, SurfaceToolsKind } from "./contract.ts";
 import { serveEarlierChatOnWorker } from "./earlier-chat/worker.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
-import { endingExtension, keepSeal, roundIn, sealTask } from "./ending.ts";
+import { endingExtension, keepSeal, roundIn, roundUnderWay, sealTask } from "./ending.ts";
 import { serveActivity } from "./exo-activity.ts";
 import { Change, Comment, FoundAndSaid, GUIDE, Insert, listed, LookOrList, Mark, Move, ReadingOrListing, Remove, Replied, Reply, Resolve, Revised, SAID_LETTERS, SAYS, Search, Value, Write } from "./exo-form.ts";
 import { isSurface, keptFromExo } from "./home/stays/exo.ts";
@@ -29,7 +29,8 @@ type Acts = Awaited<ReturnType<typeof actsOf>>;
 
 export default defineFacet((host) => {
   const held = Promise.withResolvers<Held>();
-  serveConversation(host, async (context, anew) => (await held.promise).free(context, anew));
+  const found = Promise.withResolvers<EntryId | undefined>();
+  serveConversation(host, async (context, anew) => (await held.promise).free(context, anew), found.promise);
   serveEarlierChatOnWorker(host);
   serveAsking(host);
   serveActivity(host);
@@ -73,6 +74,12 @@ export default defineFacet((host) => {
       session: () => runtime.value.session, life: () => withChordHost(runtime.value.host, life.context), opened: (context) => until(harness, (one) => one !== undefined, context),
     });
     held.resolve(afterTrash);
+    // Asked before any turn can begin here: Pi Roam has this part in before it goes on with the session's work, and lets nobody send before that.
+    found.resolve((async () => {
+      await until(settings, (now) => now?.known === true, life.context); // As the worker starts there may be none for a moment.
+      const [open, id] = [await until(harness, (one) => one !== undefined, life.context), main()];
+      return open === undefined || id === undefined ? undefined : roundUnderWay(open.durable, id, life.context);
+    })().catch(() => undefined)); // Only once this part is over.
     self.onLive((context) => {
       context.abortSignal?.addEventListener("abort", () => { life.cancel(new Error("the worker's part is over")); }, { once: true });
       return afterTrash.free(context).then(() => callLooksBackFirst(runtime.value.session, async (ctx) => {

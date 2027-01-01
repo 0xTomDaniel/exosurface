@@ -31,16 +31,16 @@ const saidIn = ({ thread, author, text }: Static<typeof ThreadMessage>): Said =>
 const byThread = (all: readonly Said[]) => [...Map.groupBy(all, ({ thread }) => thread)].map(([thread, said]) => [thread, ...said.map((one) => one.said)]);
 
 const ADVICE = "Ask for a discount on ten.";
-/** Exo answers what it was just sent: each comment in its thread, a request with a block. The rest is the estimate's own script. */
+/** Exo answers what it was just sent: each comment in its thread, a request with a block, for that act by name: it may have joined the turn of the comments. The rest is the estimate's own script. */
 const answering: Script = (request) => {
   const { messages } = request;
   const sent = messages.slice(messages.findLastIndex(({ role }) => role !== "user") + 1);
-  const acts = sent.flatMap((message) => (dataIn(wordsOf(message), "surface-act") as { kind: string; thread?: string } | null) ?? []);
+  const acts = sent.flatMap((message) => (dataIn(wordsOf(message), "surface-act") as { act: string; kind: string; thread?: string } | null) ?? []);
   if (acts.length === 0) return exo(request);
-  return { run: acts.map(({ kind, thread }) => kind === "comment"
+  return { run: acts.map(({ act, kind, thread }) => kind === "comment"
     ? `await tools.${TOOLS}__reply({ thread: "${String(thread)}", text: "Exo's answer about ${String(thread)}" });`
     : `const { revision } = await tools.${TOOLS}__read({});
-await tools.${TOOLS}__insert({ revision, blocks: [{ ref: "advice", type: "text", value: { as: "plain" }, words: { "": "${ADVICE}" } }] });`).join("\n") };
+await tools.${TOOLS}__insert({ revision, blocks: [{ ref: "advice", type: "text", value: { as: "plain" }, words: { "": "${ADVICE}" } }], answers: "${act}" });`).join("\n") };
 };
 
 export async function comment(): Promise<void> {

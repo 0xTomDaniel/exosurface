@@ -27,8 +27,11 @@ export const signInClosed = ({ browser }: RoamWindow): Promise<unknown> => brows
 /** Signs in, in the open sheet, to the provider at `address`. */
 export async function signIn({ browser }: RoamWindow, address: string): Promise<void> {
   await browser.click(`${SHEET} [data-things-make="${CompatibleKind.name}"]`);
-  // The question for the key comes by itself and takes the focus, so the address is typed after it.
-  await browser.wait(`document.activeElement?.closest("[data-providers-question]") != null`);
+  // The question for the key comes by itself and takes the focus, so the address is typed after it. Not once it has the focus: as the
+  // pressed row goes, Pi Roam's sheet takes the focus itself at the next frame, and on a slow page the question is there before that
+  // and loses it for good. Frames come in the order they were asked for: after one more, nothing takes the focus from the address.
+  await browser.wait(`document.querySelector("[data-providers-question]") !== null`);
+  await browser.evaluate("new Promise((done) => { requestAnimationFrame(() => { done(true); }); })");
   await browser.type("[data-providers-make-address]", address);
   await browser.type("[data-providers-question] input", "made up");
   await browser.enter();
