@@ -1,0 +1,156 @@
+# Set up Exo on Pi Roam
+
+From nothing to an Exo that opens in your browser, on a Pi Roam of its own, with your Exocortex. One script does it, step by step: `scripts/exo-setup`. A person or an agent can run it. Only a person can do what is marked **You:**.
+
+For a Mac with Apple silicon first. On Linux (x64) Exo only reads files, and does not start at login.
+
+## 1. Ask these at once
+
+An agent gets the repository and runs `look` first (part 2), then asks the person all of these in one message. It needs little more, and need not read the script:
+
+- **It writes only** in `PLACE`, `BACKUPS` and `~/.config/exo-setup`, on a Mac also two files in `~/Library/LaunchAgents`, and in `EXOCORTEX` only when that folder is not there yet.
+- **It wants 4 GB free.** On Linux, Exo then took 1.4 GB, and `install` 10 seconds on a fast connection.
+
+| Question | Setting | If you say nothing |
+| --- | --- | --- |
+| Do you have an Exocortex, the private folder with your `AGENTS.md` and notes? Where? On Linux, or with `HANDS=no`, Exo finds only the notes that are named to it, file by file: in `AGENTS.md`, or by you when you ask. | `EXOCORTEX` | `~/Exocortex` |
+| Is it at a git address and not on this machine yet? Which address? | `EXOCORTEX_FROM` | none |
+| Only if you have no Exocortex yet: what is your name, and your time zone, such as `America/Denver`? They go into the new one. | `NAME`, `TIMEZONE` | empty |
+| Only on a Mac: may Exo change files and run commands? Read [what the wall holds](#what-the-wall-holds) first. | `HANDS`: `yes` or `no` | `yes` on a Mac, always `no` on Linux |
+| Where do backups go? Another drive is better. | `BACKUPS` | `~/Exosurface-backups` |
+| Which model provider do you have an account with: ChatGPT, Claude, OpenRouter, another, or a server with its own address? | you sign in at step 5 | |
+
+`PLACE` (`~/exosurface-app`) and `PORT` (`43620`) say where Exo itself goes. Change them only if `look` says so: any free port will do, and keep `PLACE` short.
+
+## 2. Get the repository, keep the answers, look
+
+You need `git`. On a Mac, `xcode-select --install` brings it. **You:** press Install in the window that opens.
+
+```sh
+git clone https://github.com/0xTomDaniel/exosurface.git ~/exosurface
+cd ~/exosurface
+```
+
+Put your answers in, and leave out what you have no answer to, and `HANDS` on Linux:
+
+```sh
+scripts/exo-setup set EXOCORTEX="$HOME/Exocortex" NAME="Your Name" TIMEZONE=America/Denver HANDS=yes
+scripts/exo-setup look
+```
+
+They are kept in `~/.config/exo-setup/settings`. Never put a key or a password there.
+
+**It worked when** `look` names nothing as missing. It changes nothing on the machine.
+
+## 3. Install, and the Exocortex
+
+```sh
+scripts/exo-setup install
+scripts/exo-setup exocortex
+```
+
+`install` puts all that Exo needs in `PLACE`, and on a Mac builds the wall and tries it. `exocortex` does one of three things:
+
+- The folder is there: it is used as it is, and nothing is written in it.
+- It is not there and you gave an address: it is cloned.
+- Neither: you get a small plain start, an `AGENTS.md` and a notes folder. **You:** write something about yourself in it.
+
+An Exocortex is yours and private. Nothing of it belongs in this repository.
+
+**It worked when** both end without an error and your Exocortex folder holds an `AGENTS.md`.
+
+## 4. Start
+
+```sh
+scripts/exo-setup start
+```
+
+**You:** open the link it prints, in a browser on this machine. It signs you in as the owner. It works once and not for long: `scripts/exo-setup link` prints a new one. `check` uses it up too, so make a new one after a `check`.
+
+On Linux, Exo goes on in the background when the command has ended. After a restart of the machine, run `start` again.
+
+On a Mac, Exo now also starts at login. If macOS asks whether it may read a folder, such as Documents or iCloud Drive, **You:** press Allow. If you missed the window: System Settings, Privacy & Security, Files and Folders.
+
+**It worked when** the link opens Exo, on a page named Home, and this prints `200` (with your own `PORT`):
+
+```sh
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:43620/
+```
+
+## 5. Sign in to a model
+
+**You:** go to Pi Roam's Home. Under **Pick a model provider** choose yours, or **All model providers** for the rest, and sign in the way it offers, until it says **Connected**. For a server with its own address, take **Compatible endpoint** there, give its address, its API and its key, and then add its model in that provider's settings, by **Add model**.
+
+Then see which models that gives, and choose one:
+
+```sh
+scripts/exo-setup model
+scripts/exo-setup set MODEL=ONE-FROM-THE-LIST THINKING=low
+scripts/exo-setup model
+```
+
+**It worked when** you press Exo's circle, ask for something that only your notes say, and the answer comes on the page. On Linux, or with `HANDS=no`, name the note in your question, by its path in your Exocortex, such as `notes/garden.md`: Exo can't look for it there.
+
+## 6. Switch the backup on, and check
+
+```sh
+scripts/exo-setup backup
+scripts/exo-setup check
+```
+
+**You:** in Pi Roam's **Settings**, open **Backup**, then **Recovery key**, and save the key in a password manager. Without it a restored Exo has your surfaces, but you sign in to your model again. The backup does not hold your Exocortex: back that up yourself.
+
+**It worked when** `check` ends without anything missing. It names the next step for whatever is. Every step may be run again.
+
+## What the wall holds
+
+- **On a Mac with `HANDS=yes`** Exo changes files and runs commands behind a wall. The wall keeps them out of Exo's own folder and any other Pi Roam of yours. **It holds nothing else: Exo's commands can read, change and delete everything else that you can**, your Exocortex included.
+- **The running backup is not behind the wall.** Pi Roam writes it by the same way, so Exo's commands could change or delete it. Keep a copy of the backup folder elsewhere.
+- **With `HANDS=no`, and always on Linux,** Exo has no tool to change a file or run a command, nor to list or search files: it reads a file that is named to it. To find things in your Exocortex by itself it needs `HANDS=yes` on a Mac.
+- **What it can read then:** on a Mac with `HANDS=no`, your Exocortex and nothing else of your home folder. On Linux, every file that you can read.
+- **Notes that lie elsewhere than the folder `EXOCORTEX`,** which is the one with your `AGENTS.md`: `AGENTS.md` must say where, with the whole path. That is enough on a Mac with `HANDS=yes`, unless they lie in a folder the wall holds. On Linux it must name the files themselves. On a Mac with `HANDS=no` it is not enough: Exo can't read them anywhere else in your home folder, also not by a link, so put them into `EXOCORTEX`.
+- **Connected services (MCP) are not set up.** The script turns MCP off in this Pi, with or without `HANDS`, so Exo reaches no MCP server.
+- What Exo reads goes to the model provider you signed in to.
+
+## Later
+
+**Stop and start:** `scripts/exo-setup stop`, then `scripts/exo-setup start`.
+
+**Update:** an update is a stop and a start. **Apply** in Pi Roam is not enough.
+
+```sh
+cd ~/exosurface
+scripts/exo-setup stop
+git pull --ff-only
+scripts/exo-setup install
+scripts/exo-setup start
+scripts/exo-setup check
+```
+
+**Restore a backup:** by hand, on a Pi that was never started: [Backing up surfaces](surface-backup.md). Try it once before you need it.
+
+**Another device:** do not open Exo's port to a network. [Tailscale](https://tailscale.com/docs/features/tailscale-serve) shows it to your own devices alone. **You:** install it on both and sign in. If the first command lists port 43620 already, use another number after `--https=` in the second.
+
+```sh
+tailscale serve status
+tailscale serve --bg --https=43620 http://127.0.0.1:43620
+```
+
+**You:** in Pi Roam's **Settings**, open **Public address**, press **Add** under **Host names**, and enter the address it printed, without `https://` and with its port. Then press your account, **Sign in another device**, and open that link there. To end it: `tailscale serve --https=43620 off`.
+
+**Take it away:** this deletes your surfaces and sign-ins. Your Exocortex, the backups and the clone stay.
+
+```sh
+scripts/exo-setup stop
+rm -r ~/exosurface-app
+```
+
+On a Mac, also delete Exo's files in `~/Library/LaunchAgents`: `grep -l exosurface-app ~/Library/LaunchAgents/*.plist` names them.
+
+## What was not tried
+
+- **macOS as a whole:** the script, the wall, the start at login and the windows macOS shows were not run on a Mac for this page.
+- **By an agent that knew only this repository:** done once, on Linux, with an Exocortex that was there. Exo answered from a note, and the answer was still there after a stop and a start. The agent read the script and Pi Roam's documentation too; this page has been mended since where it had to.
+- **Signing in to a model:** one real question was answered, on Linux, on Home, from a note named in the question. The provider was an entry in `models.json`, so signing in on Pi Roam's screen was not tried, nor **Compatible endpoint**.
+- **The clicks:** they are written from Pi Roam 1.11.0's documentation and code.
+- **Under Later:** a restore, Tailscale and taking it away. Stop, start and the update were run on Linux.

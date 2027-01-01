@@ -1,11 +1,14 @@
 // What becomes of each act on a surface, served live to whoever may read it (editor/exo-on-surface.ts has the form and its rules).
-// It is made of saved rows alone, so it is the same after a reload or a restart.
-import { allow, deny } from "@earendil-works/pi-roam/v1";
+// It is made of saved rows alone, so it is the same after a reload or a restart. What Exo is at beside the acts: exo-at-work.ts.
+import { allow, bool, deny, SessionId } from "@earendil-works/pi-roam/v1";
+import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { letIn } from "./access.ts";
-import { type Ended, type Report, SurfaceReport } from "./contract.ts";
+import { type Ended, Helpers, type Report, SurfaceReport } from "./contract.ts";
+import { type AtWork, followAgent, isTaken } from "./exo-at-work.ts";
 import type { ExoPlace } from "./exo-cursor.ts";
-import { type Failed, isFailed, type Reported } from "./dispatch.ts";
-import type { ServerHost } from "./server-host.ts";
+import { type Failed, isFailed, isGivenUp, type Reported } from "./dispatch.ts";
+import { surfacesPlugin } from "./plugin.ts";
+import { endingAfter, type ServerCtx, type ServerHost } from "./server-host.ts";
 import { StoreObject } from "./surface-store.ts";
 
 /** What a person reads of an act that failed: that Exo did not get to it, why, and what they can do. */
@@ -25,11 +28,12 @@ function stateOf({ begun, end }: Reported): Report["causes"][number]["state"] {
 }
 
 /** The report from the listed acts and the words that are not on the surface. */
-function reportOf(acts: readonly Reported[], left: readonly Ended[], paused: boolean, place: ExoPlace | undefined): Report {
+function reportOf(acts: readonly Reported[], left: readonly Ended[], paused: boolean, place: ExoPlace | undefined, own: AtWork): Report {
   const texts = new Map(left.flatMap(({ causes, text }) => causes.map((cause) => [cause, text] as const)));
   return {
-    working: acts.some(({ begun, end }) => begun && end === undefined),
+    working: own.works || acts.some(isTaken),
     paused,
+    ...(own.helpers.length > 0 && { helpers: [...own.helpers] }),
     at: place === undefined ? null : { ref: place.ref, doing: place.doing, since: at(place.at) },
     causes: acts.map((act) => {
       const { cause, kind, person, name, ref, thread, savedAt, endedAt } = act;
@@ -48,7 +52,26 @@ function reportOf(acts: readonly Reported[], left: readonly Ended[], paused: boo
 /** More acts than a surface has open or failed at once. */
 const MANY = 1_000;
 
+/** One for all who have the report of a surface open. */
+const ExoAtWork = surfacesPlugin.local("exo-at-work", { version: 1, params: { session: SessionId }, members: { works: bool(), helpers: Helpers } });
+
+function serveAtWork(host: ServerHost): void {
+  host.serve(ExoAtWork, ({ session }, self) => {
+    const runtime = self.registry(ServerRuntime);
+    const listed = self.liveQuery(self.get(StoreObject, {}).acts.listed, { session }, { first: MANY });
+    const now = self.writable<AtWork>({ works: false, helpers: [] });
+    let wake: () => void = () => undefined;
+    self.on(listed, () => { wake(); });
+    const isUp = async (ctx: ServerCtx) => (await runtime.value.runner(ctx))?.state()[session]?.status === "running";
+    self.onLive((ctx) => endingAfter(ctx, (own) => runtime.value.host.root((server) => followAgent(session, server, () => isUp(server),
+      { value: () => listed.value.rows.filter((act) => !isGivenUp(act)), onChange: (tell) => { wake = tell; } },
+      (next) => { if (JSON.stringify(next) !== JSON.stringify(now.value)) now.set(next); }), own)));
+    return { works: self.derive([now], ([{ works }]) => works), helpers: self.derive([now], ([{ helpers }]) => [...helpers]) };
+  });
+}
+
 export function serveReport(host: ServerHost): void {
+  serveAtWork(host);
   host.serve(
     SurfaceReport,
     ({ session }, _caller, _admitted, self) => {
@@ -57,7 +80,9 @@ export function serveReport(host: ServerHost): void {
       const left = self.liveQuery(undelivered.ofSession, { session }, { first: MANY });
       const paused = self.liveQuery(pauses.of, { session }, { first: 1 });
       const place = self.liveQuery(exoCursors.of, { session }, { first: 1 });
-      return { exo: self.derive([listed, left, paused, place], ([{ rows }, words, pause, cursor]) => reportOf(rows, words.rows, pause.rows[0]?.paused === true, cursor.rows[0])) };
+      const own = self.get(ExoAtWork, { session });
+      return { exo: self.derive([listed, left, paused, place, own.works, own.helpers], ([{ rows }, words, pause, cursor, works, helpers]) =>
+        reportOf(rows.filter((act) => !isGivenUp(act)), words.rows, pause.rows[0]?.paused === true, cursor.rows[0], { works, helpers })) };
     },
     {
       admit: ({ session }, caller, self) =>

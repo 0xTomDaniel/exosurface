@@ -167,7 +167,7 @@ export function Asking({ agent, at, onAt, onAsk, pill, note, waits, hint, words,
           // The cursor stays where the person writes.
           <div className="what" onMouseDown={(event) => { event.preventDefault(); }}>
             <button type="button" className="pill" onClick={pill.onPress}>{pill.says}</button>
-            {pill.off && <button type="button" className="off" aria-label={pill.off.says} title={pill.off.says} onClick={pill.off.onPress}>×</button>}
+            {pill.off && <button type="button" className="take-off" aria-label={pill.off.says} title={pill.off.says} onClick={pill.off.onPress}>×</button>}
           </div>
         )}
         <textarea

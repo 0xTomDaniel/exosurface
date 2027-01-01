@@ -44,7 +44,7 @@ Drive criterion: `roam-home#acceptance-first`
 - `at-once` two windows opened together the first time: one Home. Another person has another Home.
 - `decoy` a session that is only named Home is never taken for it.
 - `unreadable` a Home that is archived or removed is reported, and no other is made.
-- `stays` nobody deletes or archives a Home or the place it is in, through Pi Roam's own screens or an agent's tools; the same Home opens afterwards with its saved work; nor does Exo itself from inside a Home or a surface, where it moves nothing and changes no model, folder or view either ([home-stays](../../../../docs/specs/roam-home.spec.html#home-stays)).
+- `stays` nobody deletes or archives a Home or the place it is in, through Pi Roam's own screens or an agent's tools; the same Home opens afterwards with its saved work; nor does Exo itself from inside a Home or a surface, where it moves nothing and changes no model, folder or view either, and never renames a Home ([home-stays](../../../../docs/specs/roam-home.spec.html#home-stays)).
 - `list` the sidebar: what it lists ([listed](../../../../docs/specs/roam-home.spec.html#listed)), in what order ([order](../../../../docs/specs/roam-home.spec.html#order)), and what happens when access ends.
 - `switch` a row, a link, Back and a reload open the surface in the one tab, each with its title and what was written on it; the start address opens Home.
 - `search` a hit of Pi Roam's message search (Ctrl+K) opens a surface as a surface, and a coding session at its message; Pi Roam's Inbox uses the same link. No demo: `plugins/roam-plugin-exosurface/test/search-hits.test.ts` plays it.

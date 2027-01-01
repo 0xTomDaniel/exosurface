@@ -12,6 +12,9 @@
 //   values  Ann and Bob set each kind of value on one surface, each in a browser, outside a card and in one, and a pick is an act for Exo; then a journal of 28, 56
 //          and 112 days is written in by both, with a restart: every entry is there, and how long a letter, its save and a reload take.
 //   dragging  demo/surface-dragging.ts: Ann drags lines, a section and columns, and Bob sees it; each kind of drag is pictured.
+//   drag   demo/surface-drag.ts: with the mouse Ann and Bob drag from empty space over three of five lines, turn back, delete them with a key,
+//          undo it, are refused with a kept line among them, and move them; then over the words of the same lines, which they copy, move the
+//          blocks of, and type in again. Pictures at both widths, in light and dark.
 //   undo   Ann types, splits, drags into columns and removes while Bob types; Ctrl+Z takes all of it back and Shift+Ctrl+Z does it
 //          again (surface-undo.ts).
 //   versions  demo/surface-versions.ts: Ann finds an old version in the list, looks at it while Bob types, and brings one line and then all of it
@@ -24,12 +27,17 @@
 //          rename; the keys between it and the first line. It is pictured at both widths, in light and dark (surface-title.ts).
 //   answers   Exo answers comments in their threads: the receipt, and what opens by itself, waits and stays unread. It prints each check.
 //   begins Exo begins a comment, keeps a line and sets a priority by itself, after a finished change: demo/surface-begins.ts.
+//   resolves  Exo resolves a comment of its own that no longer holds, and a person's only when she asks: demo/surface-resolves.ts. Pictures at both widths.
 //   rounds Exo's latest round, its acts written in the step, is marked on two open pages; each part goes back by one press,
 //          and a removed line also from Removed. Pictures at both widths, in light and dark.
 //   words  Exo writes a paragraph it is asked for: one person sees it come as if typed, one who prefers reduced motion all at once
 //          (surface-words.ts).
 //   presence  Exo's cursor on two open pages while it reads, writes and rests, and Find Exo; pictured at both widths, in light and
 //          dark (surface-presence.ts).
+//   pause  Exo is paused in the middle of a turn: what the bar, the line and the circle say on two pages until it rests, and after Resume;
+//          a look that waited does not come (surface-pause.ts). Pictures at both widths.
+//   helpers  Exo has two helpers at work, one of which fails: how many are at work stands above the circle on two pages, while Exo works,
+//          rests and is paused, and a press shows which (surface-helpers.ts). Pictures at both widths.
 //   asked  a person asks Exo in comments and by a line; it works in real turns with its own tools, and what it did is marked, goes
 //          back by one press, and leaves what is kept as it is: demo/surface-asked.ts.
 //   responses  Exo answers two comments in one round: two responses, each shown from its comment and taken back by itself, also
@@ -65,7 +73,9 @@ import { clientOf, exoOf, personAt } from "../test/support.ts";
 import { openItinerary } from "./itinerary.ts";
 import { answers } from "./surface-answers.ts";
 import { begins } from "./surface-begins.ts";
+import { drag } from "./surface-drag.ts";
 import { dragging } from "./surface-dragging.ts";
+import { helpers } from "./surface-helpers.ts";
 import { keeping } from "./surface-keeping.ts";
 import { looks } from "./surface-looks.ts";
 import { menu } from "./surface-menu.ts";
@@ -75,8 +85,10 @@ import { circle } from "./surface-circle.ts";
 import { field } from "./surface-field.ts";
 import { outline } from "./surface-outline.ts";
 import { NARROW, openSurface, WIDE } from "./surface-page.ts";
+import { pause } from "./surface-pause.ts";
 import { presence } from "./surface-presence.ts";
 import { range } from "./surface-range.ts";
+import { resolving } from "./surface-resolves.ts";
 import { responses } from "./surface-responses.ts";
 import { rounds } from "./surface-rounds.ts";
 import { rows } from "./surface-rows.ts";
@@ -178,8 +190,9 @@ async function comments(): Promise<void> {
           await one.browser.screenshot(join(pictures, `comments-${String(viewport.width)}-${colors}.png`));
         }
       await his.click("Resolve this thread");
-      for (const one of [hers, his]) await one.waitFor(`Resolved: ${first}`);
-      assert.deepEqual((await his.texts()).map((one) => one.replace(/New$/, "")), [`Resolved · ${first}`, "Ann: And who carries them?"]);
+      await hers.waitFor(`Resolved by Bob: ${first}`);
+      await his.waitFor(`Resolved by you: ${first}`);
+      assert.deepEqual((await his.texts()).map((one) => one.replace(/New$/, "")), [`Resolved by you · ${first}`, "Ann: And who carries them?"]);
       console.log(`Bob resolves the first thread; Ann sees ${JSON.stringify(await hers.texts())}, and her field holds ${JSON.stringify((await hers.box())?.words)}`);
       await hers.clickLine("a-heading");
       await hers.boxIs(null);
@@ -191,7 +204,7 @@ async function comments(): Promise<void> {
       assert.equal((await hers.box())?.words, "Not sent yet");
       console.log("She resolves the only open thread: the comments stay open, her unsent words in the field");
       await hers.click("Reply and reopen");
-      await hers.shows(`Resolved · ${first}`, "You: And who carries them?", "You: Not sent yet");
+      await hers.shows(`Resolved by Bob · ${first}`, "You: And who carries them?", "You: Not sent yet");
       await hers.boxIs(null);
       await hers.waitFor("Resolve this thread");
       console.log("She presses Reply and reopen: the thread is open again, her reply below");
@@ -215,7 +228,7 @@ async function comments(): Promise<void> {
       hers = await screenOf(server, ann, session, WIDE);
       his = await screenOf(server, bob, session, NARROW);
       await hers.click("Comments on Pack bags");
-      await hers.click(`Resolved: ${first}`);
+      await hers.click(`Resolved by Bob: ${first}`);
       await hers.shows("You: Which bags?\nThe small ones?", ...all, "You: And who carries them?");
       assert.ok(await hers.has("Reopen this thread"));
       console.log(`after a restart Ann opens the resolved thread: ${JSON.stringify(await hers.texts())}`);
@@ -335,7 +348,7 @@ async function exo(): Promise<void> {
   }
 }
 
-const STEPS: Readonly<Record<string, () => Promise<void>>> = { presence: () => presence(pictures), open, comments, exo, values, typing, writing: () => writing(pictures), dragging: () => dragging(pictures), title: () => title(pictures), blank: () => blank(pictures), asked: () => asked(pictures), answers: () => answers(pictures), ask: () => ask(pictures), circle: () => circle(pictures), keep: () => keeping(pictures), looks: () => looks(pictures), menu: () => menu(pictures), range: () => range(pictures), outline: () => outline(pictures), rounds: async () => rounds(pictures), begins: () => begins(pictures), rows: () => rows(pictures), suggestion: () => suggestion(pictures), responses: () => responses(pictures), words: () => words(pictures), undo: () => undoing(pictures), versions: () => versions(pictures) };
+const STEPS: Readonly<Record<string, () => Promise<void>>> = { helpers: () => helpers(pictures), pause: () => pause(pictures), presence: () => presence(pictures), open, comments, exo, values, typing, writing: () => writing(pictures), drag: () => drag(pictures), dragging: () => dragging(pictures), title: () => title(pictures), blank: () => blank(pictures), asked: () => asked(pictures), answers: () => answers(pictures), ask: () => ask(pictures), circle: () => circle(pictures), keep: () => keeping(pictures), looks: () => looks(pictures), menu: () => menu(pictures), range: () => range(pictures), outline: () => outline(pictures), rounds: async () => rounds(pictures), begins: () => begins(pictures), resolves: () => resolving(pictures), rows: () => rows(pictures), suggestion: () => suggestion(pictures), responses: () => responses(pictures), words: () => words(pictures), undo: () => undoing(pictures), versions: () => versions(pictures) };
 const step = STEPS[process.argv[2] ?? ""];
 if (step === undefined) {
   console.error(`surface: one of ${Object.keys(STEPS).join(", ")}`);
