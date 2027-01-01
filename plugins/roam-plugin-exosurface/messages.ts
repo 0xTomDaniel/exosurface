@@ -122,6 +122,7 @@ export const messages = surfacesPlugin.messages({
     doingFinishes: (what: string) => `Finishing: ${what}`,
     doingHas: "Exo has your request",
     doingHasOf: (name: string) => `Exo has ${name}’s request`,
+    doingNoModel: "Exo waits for a model",
     doingLooks: "Looking at your change",
     doingLooksOf: (name: string) => `Looking at ${name}’s change`,
     doingShortens: "Shortening what it remembers of the work here",

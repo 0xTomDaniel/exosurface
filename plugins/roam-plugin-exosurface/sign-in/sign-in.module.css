@@ -11,6 +11,12 @@
   margin: 0;
 }
 
+/* Nothing is picked yet. */
+.needed > button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .alone {
   flex-basis: 100%;
   color: var(--semantic-color-text-secondary);

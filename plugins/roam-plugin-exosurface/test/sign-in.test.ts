@@ -1,7 +1,7 @@
 // #833: what a person reads on Exo's page while there is no model, the way to Pi Roam's own sign-in and back, and that Exo answers
 // after it. In a browser on Pi Roam's offline test server; the model signed in to is a scripted one.
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
@@ -90,12 +90,17 @@ void it("a provider that is there but not signed in is named, with the way to it
   await provide(false);
   const { window, session, address } = await homeOf(tom);
   assert.deepEqual(await needed(window), { says: ["Exo can't ask a model: scripted is not signed in."], buttons: ["Sign in to scripted"] });
+  const look = (one: string) => window.browser.evaluate(`((one) => { const { font, color, backgroundColor, border, borderRadius, padding, cursor, textDecorationLine } = getComputedStyle(one); return { font, color, backgroundColor, border, borderRadius, padding, cursor, textDecorationLine, height: one.offsetHeight }; })(document.querySelector("[data-exo-sign-in] ${one}"))`);
+  const link = await look("a");
   const mia = (await homeOf(await person(server, { name: "Mia" }, context))).window;
   assert.deepEqual(await needed(mia), { says: [`Exo can't ask a model: scripted is not signed in. An owner of this Exo, at ${address}, needs to do that.`], buttons: [] });
   await window.browser.click("[data-exo-sign-in] a");
   await window.browser.wait(`document.querySelector("[data-providers-settings] [data-providers-sign-in-again]")?.checkVisibility() === true`);
   await window.browser.back();
   assert.equal((await window.surface()).session, session);
+  await rm(join(server.dataDir, "models.json"));
+  await window.browser.wait(`document.querySelector("[data-exo-sign-in] button") !== null`);
+  assert.deepEqual(link, await look("button"), "it looks like the other button there");
   await provide(true);
   assert.equal((await asksWhich(window)).says, "Choose a model for Exo");
   assert.deepEqual([window.browser.errors, server.errors], [[], []]);

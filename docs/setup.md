@@ -104,7 +104,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:43620/
 
 ## 5. Sign in to a model
 
-**You:** on Exo's page, in the browser that opened Exo's link, press **Sign in to a model**, choose your provider, and sign in the way it offers. ChatGPT is under OpenAI, Claude under Anthropic. You stay on Exo's page, and then it asks which model. If it names a provider that is not signed in, as when a sign-in ran out, its link leads to that provider's settings in Pi Roam: sign in again there. If the page says instead that an owner needs to sign in, this browser is not signed in as the owner: open a new link, from `scripts/exo-setup link`.
+**You:** on Exo's page, in the browser that opened Exo's link, press **Sign in to a model**, choose your provider, and sign in the way it offers. ChatGPT is under OpenAI, Claude under Anthropic. You stay on Exo's page, and then it asks which model. If it names a provider that is not signed in, as when a sign-in ran out, its button leads to that provider's settings in Pi Roam: sign in again there. If the page says instead that an owner needs to sign in, this browser is not signed in as the owner: open a new link, from `scripts/exo-setup link`.
 
 **This sign-in belongs to this Exo alone,** at its own address, `http://127.0.0.1:43620` (with your own `PORT`; `check` names it). If you signed in to ChatGPT or another provider in another Pi Roam on this machine, it does not count here: sign in once more.
 

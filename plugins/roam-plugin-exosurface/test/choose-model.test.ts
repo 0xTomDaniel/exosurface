@@ -42,8 +42,11 @@ void it("asks where the sign-in stood, without a reload; the pick and its thinki
   await needed(window);
   await provide();
   assert.deepEqual(await asksWhich(window), { says: "Choose a model for Exo", button: "Use this model (off)" });
+  const looks = () => window.browser.evaluate(`(({ opacity, cursor }) => [opacity, cursor])(getComputedStyle(document.querySelector("[data-exo-choose] .exo-button")))`);
+  assert.deepEqual(await looks(), ["0.45", "default"]);
   await openModels(window);
   await pickModel(window, "fair");
+  assert.deepEqual(await looks(), ["1", "pointer"]);
   await pickThinking(window, "low");
   assert.equal(await chosen(), null);
   await useIt(window);
@@ -68,8 +71,8 @@ void it("what a person asks before the choice stays, Exo is not said to be at wo
   const from = model.requests.length;
   const exo = (circle: string, line: string | null, bar: string) => window.browser.wait(`document.querySelector(".exo-circle [role=img]")?.ariaLabel === ${JSON.stringify(circle)} && (document.querySelector(".doing p")?.textContent ?? null) === ${JSON.stringify(line)} && document.querySelector(".exo-bar .say")?.textContent === ${JSON.stringify(bar)}`);
   await window.ask("Say hello.");
-  await exo("Exo is at rest", "Exo has your request", "Exo can edit here. A purple edge marks its changes.");
-  assert.equal(await window.browser.evaluate(`document.querySelector(".doing [role=status]").textContent`), "");
+  await exo("Exo is at rest", "Exo waits for a model", "Exo can edit here. A purple edge marks its changes.");
+  assert.equal(await window.browser.evaluate(`document.querySelector(".doing [role=status]").textContent`), "Exo waits for a model", "a screen reader hears the same");
   await window.browser.click('.exo-bar [aria-label="Pause Exo"]');
   await exo("Exo is paused", null, "Exo is paused. It still answers when you write @Exo.");
   await window.browser.click('.exo-bar [aria-label="Resume Exo"]');

@@ -52,7 +52,7 @@ function NeededAgain({ may, provider, at, name }: { readonly may: boolean } & Si
   return (
     <div className={styles["needed"]} data-exo-above="" data-exo-sign-in="">
       <p>{may ? t("signedOut", name) : t("ownerSignsInTo", name, window.location.host)}</p>
-      {may && <a href={links.href({ kind: "thing", workspace: at, thing: provider }, { kind: "settings" })}>{t("signInTo", name)}</a>}
+      {may && <a className="exo-button" href={links.href({ kind: "thing", workspace: at, thing: provider }, { kind: "settings" })}>{t("signInTo", name)}</a>}
     </div>
   );
 }

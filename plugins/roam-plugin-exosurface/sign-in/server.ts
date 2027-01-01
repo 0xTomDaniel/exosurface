@@ -23,10 +23,10 @@ export function serveFirstModel(host: ServerHost): void {
     const known = self.writable<Source | null>(null);
     const runtime = self.registry(ServerRuntime);
     const tell = (now: Source) => { known.set(now); };
-    self.onLive((ctx) => endingAfter(ctx, (own) => looking((again) => runtime.value.host.root((look) => lookAt(session, tell, look), again), (error, isNew) => {
+    self.onLive((ctx) => endingAfter(ctx, (own) => looking((again) => runtime.value.host.root((look) => lookAt(session, tell, look), again), (error, isSecond) => {
       // Not known to be without one: then nothing waits for it.
       if (known.value !== "none") tell("has");
-      if (isNew) reportError("exosurface: whether a surface has a model is not known", error);
+      if (isSecond) reportError("exosurface: whether a surface has a model is not known", error);
     }, own)));
     return { now: self.derive([known], ([now]) => now) };
   });
@@ -56,8 +56,8 @@ export function serveFirstModel(host: ServerHost): void {
       const lacks = self.writable<{ readonly signedOut: SignedOut | null } | null>(null);
       const runtime = self.registry(ServerRuntime);
       const asProvider = thingAs(self, ModelProvider);
-      self.onLive((ctx) => endingAfter(ctx, (own) => looking((again) => runtime.value.host.root((look) => lookAtProviders(session, asProvider, (now) => { lacks.set(now); }, look), again), (error, isNew) => {
-        if (isNew) reportError("exosurface: whether a provider is signed in is not known", error);
+      self.onLive((ctx) => endingAfter(ctx, (own) => looking((again) => runtime.value.host.root((look) => lookAtProviders(session, asProvider, (now) => { lacks.set(now); }, look), again), (error, isSecond) => {
+        if (isSecond) reportError("exosurface: whether a provider is signed in is not known", error);
       }, own)));
       return {
         step: self.derive([lacks, waitsForModel(self, session)], ([now, waits]) => (now !== null ? "signIn" as const : waits ? "choose" as const : null)),
@@ -68,16 +68,16 @@ export function serveFirstModel(host: ServerHost): void {
   );
 }
 
-/** Looks again and again: at once when a look has ended, and a moment after one that failed. `isNew`: the look before had not. */
-async function looking(look: (ctx: Context) => Promise<void>, failed: (error: unknown, isNew: boolean) => void, own: Context): Promise<void> {
-  for (let isNew = true; ;) {
+/** Looks again and again: at once when a look has ended, and a moment after one that failed. `isSecond`: so had the one before, and none before that; one alone is no error, as when the surface is just going. */
+async function looking(look: (ctx: Context) => Promise<void>, failed: (error: unknown, isSecond: boolean) => void, own: Context): Promise<void> {
+  for (let failures = 0; ;) {
     try {
       await look(own);
-      isNew = true;
+      failures = 0;
     } catch (error) {
       if (own.abortSignal?.aborted === true) return;
-      failed(error, isNew);
-      isNew = false;
+      failures += 1;
+      failed(error, failures === 2);
       await sleep(AGAIN_MS, own);
     }
   }

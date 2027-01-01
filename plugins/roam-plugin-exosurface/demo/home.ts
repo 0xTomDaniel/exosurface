@@ -86,9 +86,9 @@ async function firstModel(server: TestServer, tom: PagePerson, window: RoamWindo
   console.log(`signed in\n  Exo asks: ${asked.says}\n  button: ${String(asked.button)}`);
   await pictures(window, "choose");
   await window.ask("Say hello.");
-  await window.browser.wait(`document.querySelector(".doing p")?.textContent === "Exo has your request"`);
+  await window.browser.wait(`document.querySelector(".doing p")?.textContent === "Exo waits for a model"`);
   assert.equal(model.requests.length, 0);
-  console.log("asked to say hello before the choice: Exo has the request, and no model was asked");
+  console.log("asked to say hello before the choice: Exo waits for a model, and none was asked");
   await openModels(window);
   await pictures(window, "models", async () => {
     await closeModels(window);
