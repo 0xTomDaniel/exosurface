@@ -15,7 +15,7 @@
 // do so first (`worker.ts`). It is a table of its own, as it outlives the record: that goes with the restore, by whomever.
 // Pi Roam starts no worker as it restores, and shows Exo at work for as long as none says otherwise. So each such row is followed
 // from here until its surface is live, whoever restored it, and a worker is started then (`stopOnceLive`).
-import { arr, BACKGROUND_CONTEXT, bool, type Context, EpochMs, evolveTable, epochNow, epochPlus, eq, forbidden, invalid, json, lit, method, NO_TIME, nul, nullable, obj, opt, PersonId, PI_WORKSPACE, queries, query, reportError, SessionId, sleep, type Static, str, type Tx, union, until as untilIs, uuidv7, withCancel, withTicks, Workspace, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { arr, awaitWithContext, BACKGROUND_CONTEXT, bool, type Context, EpochMs, evolveTable, epochNow, epochPlus, eq, forbidden, invalid, json, lit, method, NO_TIME, nul, nullable, obj, opt, PersonId, PI_WORKSPACE, queries, query, reportError, SessionId, sleep, type Static, str, type Tx, union, until as untilIs, uuidv7, withCancel, withTicks, Workspace, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { callerKey, Gives, ServerRuntime, SessionAccess } from "@earendil-works/pi-roam/v1/server";
 import { surfacesPlugin } from "../../plugin.ts";
 import type { ServerCtx, ServerHost } from "../../server-host.ts";
@@ -107,9 +107,26 @@ export function serveTrashStore(host: ServerHost): void {
       all,
     });
 
+    const stopsOf = self.queries(stops, { map: ({ deletion }) => deletion }, { of: [obj({ session: SessionId }), ({ session }: { session: SessionId }) => query(Stops).where((row) => eq(row.session, session))] });
+    /** The last save under way of each session's stop. */
+    const saving = new Map<SessionId, Promise<unknown>>();
+    const save = <T>(session: SessionId, work: (tx: Tx) => Promise<T>, ctx: Context): Promise<T> => {
+      const mine = self.tx(work, ctx).finally(() => { if (saving.get(session) === mine) saving.delete(session); });
+      saving.set(session, mine);
+      return mine;
+    };
+    /**
+     * The deletion before which all of the session is still to be stopped, as of after the session's own saves under way. It opens
+     * no save itself: each worker asks as it starts, and may go to sleep as it does, which would call the save off.
+     */
+    const dueIn = async (session: SessionId, ctx: Context) => {
+      await awaitWithContext(saving.get(session)?.catch(() => undefined) ?? Promise.resolve(), ctx);
+      return (await stopsOf.of.page({ session }, 1, ctx)).items[0] ?? null;
+    };
+
     /** Changes the record in one save, if it is still this deletion at this step, and to `ending` only once its week is over; tells whether it did. */
     const change = ({ session, deletion, step }: Pick<Deletion, "session" | "deletion" | "step">, to: Partial<Deletion> | "drop", ctx: Context, also?: (tx: Tx) => void) =>
-      self.tx(async (tx) => {
+      save(session, async (tx) => {
         const now = await tx.get(rows, { session });
         if (now?.deletion !== deletion || now.step !== step) return false;
         if (to !== "drop" && to.step === "ending" && now.until > epochNow()) return false;
@@ -188,7 +205,7 @@ export function serveTrashStore(host: ServerHost): void {
         await sleep(READ_MS, ctx);
       }
     };
-    const isDue = (session: SessionId, ctx: Context) => self.tx(async (tx) => (await tx.get(stops, { session })) !== undefined, ctx);
+    const isDue = async (session: SessionId, ctx: Context) => (await dueIn(session, ctx)) !== null;
     /** Waits until Pi Roam has the surface live again, by whomever; false after `LOOK_MS`, as one that is gone for good never is. */
     const liveAgain = async (session: SessionId, ctx: Context) => {
       const { context, cancel } = withCancel(ctx);
@@ -381,7 +398,7 @@ export function serveTrashStore(host: ServerHost): void {
             const until = epochPlus(began, TRASH_MS);
             await stopActs(session, ctx);
             const isDue = await hadWorker(session, ctx);
-            await self.tx((tx) => {
+            await save(session, (tx) => {
               tx.put(rows, { ...record, step: "inForce", stamp: found.stamp, until });
               if (isDue) tx.put(stops, { session, deletion: record.deletion });
               return Promise.resolve(null);
@@ -419,18 +436,18 @@ export function serveTrashStore(host: ServerHost): void {
         for (const record of await everyOne(ctx)) if (record.person === person || sessions.includes(record.session)) await lookAt(record.session, ctx);
         return null;
       },
-      due: ({ session }, ctx) => self.tx(async (tx) => (await tx.get(stops, { session }))?.deletion ?? null, ctx),
+      due: ({ session }, ctx) => dueIn(session, ctx),
       stopped: async ({ session, deletion }, ctx) => {
         // Restored by Pi Roam's own Archive its record goes only at a look, and Exo is held for as long as it is there.
         await lookAt(session, ctx);
-        return self.tx(async (tx) => {
+        return save(session, async (tx) => {
           if ((await tx.get(rows, { session })) !== undefined) return false;
           if ((await tx.get(stops, { session }))?.deletion === deletion) tx.delete(stops, { session });
           return true;
         }, ctx);
       },
       forget: ({ session }, ctx) =>
-        self.tx((tx) => {
+        save(session, (tx) => {
           tx.delete(rows, { session });
           tx.delete(stops, { session });
           return Promise.resolve(null);
