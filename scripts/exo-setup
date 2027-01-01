@@ -116,6 +116,7 @@ own_clone() ( # ADDRESS FOLDER   by own_git. FOLDER is not there yet; when it fa
   echo "getting $1 ..."; own_git clone -q -- "$1" "$t" || { own_git_help "$1"; exit 1; }
   into_place "$t" "$2"
 )
+next_step() { local s=start; [[ -d $EXOCORTEX ]] || s=exocortex; ours && [[ -e $ROAM && -x $NODE ]] || s=install; echo "next: scripts/exo-setup $s"; }
 alone() { # one step at a time
   local p; if ! (set -C; echo $$ > "$A/busy") 2>/dev/null; then p=$(cat "$A/busy" 2>/dev/null || true); [[ -z $p ]] || ! kill -0 "$p" 2>/dev/null || stop_ "another step is at work (process $p)"; echo $$ > "$A/busy"; fi
   trap 'rm -f "$A/busy"' EXIT; }
@@ -276,7 +277,7 @@ import { McpServerKind } from "@earendil-works/pi-roam/v1/mcp";
 import { ExoApp, MyHome } from "./home/contract.ts";
 import { realpathSync } from "node:fs";
 const { BACKGROUND_CONTEXT, createHost, DefaultApp, idOf, PI_WORKSPACE, RolePlaces, sleep, ThingsList, until, webSocketLink, withAbortSignal, withTicks, Workspace } = roam as any;
-const { WAY: way, PORT: port, MODEL: wanted = "", THINKING: thinking } = process.env, context = withAbortSignal(AbortSignal.timeout(way === "backup" ? 900_000 : 120_000), BACKGROUND_CONTEXT), origin = `http://127.0.0.1:${port}`, providers = `${origin}/?app=pi.home.app`, [path, hash] = process.env["LINK"]!.split("#");
+const { WAY: way, PORT: port, MODEL: wanted = "", THINKING: thinking } = process.env, context = withAbortSignal(AbortSignal.timeout(way === "backup" ? 900_000 : 120_000), BACKGROUND_CONTEXT), origin = `http://127.0.0.1:${port}`, button = `on Exo's page, ${origin}, press "Sign in to a model"`, [path, hash] = process.env["LINK"]!.split("#");
 const answer = await fetch(origin + path, { method: "POST", headers: { "content-type": "application/json", origin }, body: JSON.stringify({ token: hash }) }); if (!answer.ok) throw new Error(`not signed in: ${answer.status}`);
 const { token } = await answer.json() as any, socket = new WebSocket(`${origin.replace("http", "ws")}/chord`, ["chord", `pi.token.${token}`]);
 await new Promise<void>((yes, no) => { socket.onopen = () => yes(); socket.onerror = () => no(new Error("no connection")); });
@@ -308,7 +309,7 @@ if (way === "set" && was.length > 0) { // the Exocortex is another folder now: w
   } catch { stuck++; console.log(`MISSING  the surface "${name}" could not be moved to ${folder}`); } }
   for (const [from, count] of gone) console.log(`ok       surfaces moved: ${count}, from ${from} to ${folder}`);
 }
-if (way === "state") { const now = await modelOf(); say(now === null ? `a model for new surfaces: sign in to a provider at ${providers}, then scripts/exo-setup model` : `model for new surfaces: ${now.model}, thinking ${now.thinking}`, now !== null); }
+if (way === "state") { const now = await modelOf(); say(now === null ? `a model for new surfaces: ${button}, then scripts/exo-setup model` : `model for new surfaces: ${now.model}, thinking ${now.thinking}`, now !== null); }
 if (way === "state") for (const entry of (process.env["MCP"] ?? "").split(" ").filter(Boolean)) {
   const name = entry.slice(0, entry.indexOf("=")), url = entry.slice(entry.indexOf("=") + 1); let found: any, id = "";
   for (let i = 0; i < 20 && found === undefined; i++) { if (i > 0) await sleep(500, context); // just started, Pi Roam may still make it
@@ -324,7 +325,7 @@ if (way === "model") {
     const provider = idOf(Kind, row), { models } = await host.get(Kind.contract, { workspace: PI_WORKSPACE, thing: provider }, context) as any; let rows = (await until(models, () => true, context) as any).rows;
     for (let i = 0; i < 10 && rows.length === 0; i++) { await sleep(500, context); rows = (await until(models, () => true, context) as any).rows; } // just started, it may still read them
     return rows.map((m: any) => ({ provider, name: row.name, id: m.model })); }))))).flat(2) as { provider: string; name: string; id: string }[];
-  if (found.length === 0) { console.log(`MISSING  no provider is signed in to this Exo. Open the link below, if your browser is not signed in yet, then ${providers}, and sign in to one; then run this again`); wrong++; }
+  if (found.length === 0) { console.log(`MISSING  this Exo has no model yet: ${button}, then run this again. If your browser is not signed in yet, open the link below first`); wrong++; }
   else if (wanted === "") { console.log("your sign-in offers:"); for (const m of found) console.log(`  ${m.id}   (${m.name})`); console.log("take one: scripts/exo-setup set MODEL=NAME, then scripts/exo-setup model"); }
   else { const one = found.find((m) => m.id === wanted); if (one === undefined) { console.log(`MISSING  your sign-in does not offer ${wanted}`); wrong++; } else {
     const want = { provider: one.provider, model: one.id, thinking }; await defaults.setFields({ model: want }, context); say(`new surfaces start with ${one.id}, thinking ${thinking}`, (await until(defaults.defaults, (d: any) => d.model?.model === one.id, context) as any).model.model === one.id);
@@ -376,7 +377,7 @@ install() {
     echo "the plugin ..."; wall build "$A/bin/pnpm" --dir "$A/src/$head/plugins/roam-plugin-exosurface" run build >> "$A/logs/build.txt" 2>&1 || { tail -15 "$A/logs/build.txt"; stop_ "the plugin's build"; }
     date > "$A/src/$head.built"
   fi
-  ln -sfn "$A/src/$head" "$A/live"; hands; ok "installed: $head"; echo "next: scripts/exo-setup exocortex"; }
+  ln -sfn "$A/src/$head" "$A/live"; hands; ok "installed: $head"; next_step; }
 # a new Exocortex from somebody else's source: what the list new-owner.txt in it names, and nothing else. The list's form: docs/setup.md
 WORK='' NEW='' TOP='' TAKEN='' LINE=0
 VERSION='^[0-9]+(\.[0-9]+)*$' DOTTED='[0-9]+(\.[0-9]+)+' # bash 3.2 reads no such pattern in place
@@ -493,7 +494,7 @@ exocortex() {
 X
     } > "$t/AGENTS.md"
     printf '# Start here\n\nNotes go into this folder, one file for each subject. Every note is named here, with a few words on what is in it, so that Exo finds it:\n\n- `start-here.md`: this list\n' > "$t/notes/start-here.md"; into_place "$t" "$EXOCORTEX" || { rm -rf "$t"; there_now || stop_ "$EXOCORTEX could not be made"; }; ok "a plain start was made in $EXOCORTEX"; fi
-  EXOCORTEX=$(cd "$EXOCORTEX" && pwd -P); if ours && [[ -e $ROAM && -x $NODE ]]; then echo "next: scripts/exo-setup start"; else echo "next: scripts/exo-setup install"; fi; }
+  EXOCORTEX=$(cd "$EXOCORTEX" && pwd -P); next_step; }
 folder_now() { "$NODE" -e 'const f = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).kinds["pi.sessions.defaults"].value.location.location.folder; if (f.startsWith("/")) console.log(f)' "$A/data/pi.json" 2>/dev/null || true; } # new surfaces', by pi.json
 stand_on() { printf '%s\n%s\n' "$1" "$EXOCORTEX" > "$A/exocortex-was.new"; mv "$A/exocortex-was.new" "$A/exocortex-was"; } # whole or not at all
 start() {
