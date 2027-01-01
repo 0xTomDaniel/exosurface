@@ -8,10 +8,11 @@ import { SurfaceView } from "../contract.ts";
 import type { BlockBody } from "../editor/blocks.ts";
 import { insert, type Insert } from "../test/every-kind.ts";
 import { signedIn } from "../test/browsers.ts";
-import { pageOf } from "../test/lean-server.ts";
+import { inTest, pageOf } from "../test/lean-server.ts";
 import { clientOf, exoOf, newSurface, personAt } from "../test/support.ts";
 import { limited } from "./limits.ts";
 import { PLUGIN_FOLDER } from "./plugin-folder.ts";
+import { signedInToModel } from "./signed-in.ts";
 
 export const NARROW: Viewport = { width: 390, height: 844, phone: true };
 export const WIDE: Viewport = { width: 1100, height: 900, phone: false };
@@ -196,12 +197,17 @@ async function pageOn(server: TestServer, viewport: Viewport) {
   return { server, browser, as, origin, open: (path: string) => browser.open(origin + path), close: () => browser.close() };
 }
 
-/** Starts it all, with `blocks` on a new surface; on a server that runs already where `on` is one and no folder of plugins. */
+/**
+ * Starts it all, with `blocks` on a new surface; on a server that runs already where `on` is one and no folder of plugins. A server it
+ * starts has a model in a demo, and none in a test, which says itself what it needs.
+ */
 export async function openSurface(blocks: readonly Insert[], viewport: Viewport = DESKTOP, on: string | TestServer = PLUGIN_FOLDER) {
   const page = typeof on === "string" ? await pageOf({ plugins: [on], as: owner, viewport }) : await pageOn(on, viewport);
   const before = page.server.errors.length;
+  let endModel: (() => Promise<void>) | undefined;
   try {
     const { browser, server } = page;
+    if (typeof on === "string" && !inTest) endModel = await signedInToModel(server, page.as);
     const session = await newSurface(server, page.as);
     let exo = await clientOf(server, exoOf(session), session);
     const put = blocks.length === 0 ? undefined : await exo.act(...blocks);
@@ -284,10 +290,12 @@ export async function openSurface(blocks: readonly Insert[], viewport: Viewport 
         await page.close(context);
         door?.close();
         if (running !== server) await running.close(context);
+        await endModel?.();
       },
     };
   } catch (error) {
     await page.close(context);
+    await endModel?.();
     throw error;
   }
 }

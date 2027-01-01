@@ -156,12 +156,15 @@ void it("the first letter behind a paste stays before the cursor when other line
   }
 });
 
+/** Just under Exo's bar, wherever that stands: on a surface without a model there are words above it. */
+const underBar = ({ browser }: Pick<Surface, "browser">) => browser.evaluate<number>(`Math.round(document.querySelector(".exo-bar").getBoundingClientRect().bottom) + 13`);
+
 void it("on a narrow screen a tap anywhere on a blank surface puts the cursor in its line", { skip }, async () => {
   const surface = await openSurface([], NARROW);
   try {
     const there = `document.activeElement.matches(".sheet .txt[contenteditable=plaintext-only]") && document.activeElement.offsetHeight > 0`;
     await until("the cursor is there on opening", () => surface.browser.evaluate<boolean>(there));
-    for (const y of [130, 420, 700, 760]) { // Between Exo's bar and its circle, the first above the title's words, which are a field of their own.
+    for (const y of [await underBar(surface), 420, 700, 760]) { // Between Exo's bar and its circle, the first above the title's words, which are a field of their own.
       await surface.browser.evaluate("document.activeElement.blur()");
       await surface.browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 200, y }] });
       await surface.browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
@@ -192,7 +195,7 @@ void it("a blank surface has the cursor and nothing else, and shows no empty lin
     assert.equal(await page(surface, `getComputedStyle(document.activeElement, "::before").content`), "none", "no words where nobody wrote");
     assert.equal(await page(surface, `(() => { let room = 0; for (let one = document.querySelector(".exo-editor"); one !== null; one = one.parentElement) room = Math.max(room, one.scrollHeight - one.clientHeight); return room; })()`), 0, "nothing scrolls");
     // Above the line and under Exo's status line, below it, and under the sheet itself.
-    for (const y of [140, 400, 700, 850]) {
+    for (const y of [await underBar(surface), 400, 700, 850]) {
       await page(surface, "document.activeElement.blur()");
       await click(y);
       assert.ok(await page<boolean>(surface, inLine), `a press at ${String(y)} puts the cursor there`);
@@ -322,6 +325,8 @@ async function pressable(viewport: Viewport, does: (page: { readonly surface: Su
   try {
     const { browser } = surface;
     await surface.putCaret("last");
+    // The page may be scrolled down to the last line.
+    await browser.evaluate(`(() => { window.scrolled = []; for (let one = document.querySelector(".sheet"); one !== null; one = one.parentElement) window.scrolled.push([one, one.scrollTop]); })()`);
     const all = await browser.evaluate<readonly Point[]>(POINTS);
     assert.ok(all.length > 500);
     // A tap takes longer: some of those beside the words. One near a control is the control's: so the browser takes it. On a phone every line has some at both ends.
@@ -378,7 +383,7 @@ for (const [how, viewport] of [["a click", WIDE], ["a tap", NARROW]] as const)
         if ((await count()) !== before + 1) lost.push(`${point.hit} at ${String(point.x)}, ${String(point.y)}`);
         else await surface.press("Backspace");
         // Typing moves the row above Exo's blocks, and the page scrolls by it to hold the line still: back to where the points were taken.
-        await surface.browser.evaluate(`(() => { for (let one = document.querySelector(".sheet"); one !== null; one = one.parentElement) one.scrollTop = 0; })()`);
+        await surface.browser.evaluate("for (const [one, top] of window.scrolled) one.scrollTop = top");
       }
       assert.deepEqual(lost, [], "every letter typed then is in a line");
       // The dot of a bullet is at the start of its words; what is marked stays marked, and a tick is a tick.

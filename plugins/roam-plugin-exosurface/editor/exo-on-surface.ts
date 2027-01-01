@@ -27,6 +27,8 @@ export interface ExoOnSurface {
    * choice and a press.
    */
   readonly paused: boolean;
+  /** Nobody chose a model yet that Exo could ask here: a "saved" cause waits for that, and Exo is not at work on it. Absent: it need not wait. */
+  readonly waitsForModel?: boolean | undefined;
   /**
    * Exo's helpers at work, and those that failed beside them, with why in `failed`; absent: there are none. Exo may be at rest meanwhile: a
    * helper's report has it work again. `name` is null when Exo gave one that may not stand on a page.

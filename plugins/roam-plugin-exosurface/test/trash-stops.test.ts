@@ -211,7 +211,7 @@ void it("rule: a turn that is called off just before our hook holds it is over, 
 });
 
 void it("rule: a turn that is over before it is saved that Pi Roam took its act holds nothing back: the act behind it reaches Exo, and the first is asked once", async () => {
-  const copy = await copyStoppingBefore("dispatch.ts", "        if (passed.dropped === undefined) await firstWords(row, ctx);");
+  const copy = await copyStoppingBefore("dispatch.ts", "        if (passed.dropped === undefined && row.savedAt > ");
   try {
     await restarted(copy.dir);
     const { window, plan } = await planOf("Eve");

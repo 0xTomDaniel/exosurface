@@ -78,8 +78,12 @@ export async function namerNow(ctx: ServerCtx): Promise<ModelChoice | null> {
   if (held.namer === undefined) throw new Error("exosurface: the server may not read the setting of Exo's models");
   return until(held.namer, () => true, ctx);
 }
-/** The model a surface goes on with when its own does not work; null: none is known yet. `ctx` is the server's. */
-export const startNow = async (ctx: ServerCtx): Promise<ModelChoice | null> => until((await startModel(ctx)).now, () => true, ctx);
+/** The model a surface goes on with when its own does not work; null: none is known yet. Calls `wake` when it is another. `ctx` is the server's. */
+export async function startNow(ctx: ServerCtx, wake?: () => Promise<void>): Promise<ModelChoice | null> {
+  const { now } = await startModel(ctx);
+  if (wake !== undefined) (await now.watch(ctx)).start(wake);
+  return until(now, () => true, ctx);
+}
 
 /** The Pi's default model for new sessions, once it has one. `ctx` is the server's. */
 async function firstDefault(ctx: ServerCtx): Promise<ModelChoice> {

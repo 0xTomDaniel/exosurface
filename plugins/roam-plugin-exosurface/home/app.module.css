@@ -85,6 +85,11 @@
   min-block-size: 100%;
 }
 
+/* What stands above it takes the room of its words alone. */
+.surface:has(> [data-exo-above]) {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
 .notice {
   padding: var(--semantic-dimension-space-gap-medium);
 }

@@ -71,7 +71,7 @@ export function openSlashList(beside: HTMLElement): SlashList {
         line.setAttribute("aria-autocomplete", "list");
       }
       leave();
-      leave = keepAt(list, line, 6);
+      leave = keepAt(list, line, 6, () => list.children[at]);
       go(0);
     },
     key(event) {

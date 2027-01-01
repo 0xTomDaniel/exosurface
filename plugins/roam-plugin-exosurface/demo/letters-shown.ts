@@ -1,7 +1,7 @@
 // The demo behind demo/letters: it prints what it saw and checks it, and any failed check exits non-zero.
 import assert from "node:assert/strict";
 import { openRoam, type Roam } from "./letters-roam.ts";
-import { comesBack, counted, named, TYPED, WAYS } from "./letters-ways.ts";
+import { comesBack, counted, named, offersOf, TYPED, WAYS } from "./letters-ways.ts";
 import { runDemo } from "./limits.ts";
 
 /** Another person types in the line between the close and the return. */
@@ -39,7 +39,10 @@ runDemo(async () => {
         console.log(`${named(way)}, ${module ? "with" : "without"} the module: ${String(lost)} lost, ${String(twice)} twice, ${String(outOfOrder)} out of order${copied}`);
         if (!module) continue;
         assert.deepEqual([lost, twice, outOfOrder], [0, 0, 0]);
-        if (way.meanwhile !== "client forgotten") assert.deepEqual([text, words], [expected, ""]);
+        assert.deepEqual(offered.map(({ why }) => why), offersOf(way));
+        if (way.meanwhile === "client forgotten") continue;
+        assert.equal(text, expected);
+        assert.ok(TYPED.startsWith(words), `offered, but not the first letters typed: ${words}`);
       }
     for (const module of [false, true]) {
       const text = await twoType(roam, module);
