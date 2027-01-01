@@ -56,7 +56,7 @@ type Asks = (cause: string, ...answers: (Answer | (() => Promise<Answer>))[]) =>
 /** A request about these blocks, which the person selected. */
 type AsksAbout = (cause: string, about: string[], text: string, ...answers: (Answer | (() => Promise<Answer>))[]) => Promise<void>;
 /** A person who comments, asks and finishes changes on it; each waits until Exo's turn for it is over. */
-async function talking(use: (at: { server: TestServer; session: SessionId; requests: readonly ModelRequest[]; model: ScriptedModel; comment: Says; asks: Asks; request: AsksAbout; finishes: (cause: string, block: string) => Promise<void>; restart: () => Promise<void>; mine: Awaited<ReturnType<typeof clientOf>> }) => Promise<void>, on?: Parameters<typeof startServer>[0]) {
+async function talking(use: (at: { server: TestServer; session: SessionId; requests: readonly ModelRequest[]; model: ScriptedModel; comment: Says; asks: Asks; request: AsksAbout; finishes: (cause: string, block: string, ...answers: Parameters<Asks>[1][]) => Promise<void>; restart: () => Promise<void>; mine: Awaited<ReturnType<typeof clientOf>> }) => Promise<void>, on?: Parameters<typeof startServer>[0]) {
   const next: (Answer | (() => Promise<Answer>))[] = [];
   const model = await scriptedModel(() => { const one = next.shift() ?? { say: "" }; return typeof one === "function" ? one() : one; });
   try {
@@ -79,9 +79,9 @@ async function talking(use: (at: { server: TestServer; session: SessionId; reque
         comment: (cause, block, text, ...answers) => during(cause, ({ comment }) => comment({ page, cause, message: cause, text, on: { block, thread: cause } }, context), answers),
         asks: (cause, ...answers) => during(cause, ({ request }) => request({ page, cause, text: `About ${cause}`, ref: null }, context), answers),
         request: (cause, about, text, ...answers) => during(cause, ({ request }) => request({ page, cause, text, ref: null, about }, context), answers),
-        finishes: async (cause, block) => {
+        finishes: async (cause, block, ...answers) => {
           const { revision } = await mine.read();
-          await during(cause, ({ look }) => look({ page, cause, at: revision, finished: [block] }, context));
+          await during(cause, ({ look }) => look({ page, cause, at: revision, finished: [block] }, context), answers);
         },
         restart: async () => { server = await server.restart(context); },
       });
@@ -211,7 +211,7 @@ const removes = (ref: string): Answer => ({ run: `const { revision } = await too
 const replies = (thread: string): Answer => ({ run: `await tools.${TOOLS}__reply({ thread: "${thread}", text: "Yes" });` });
 const DONE: Answer = { say: "" };
 
-void it("shared-page#acceptance-view-follows: the view keeps the section the turn is about while a person types in another and Exo reads it, goes to the one Exo changes, and comes back with its work", () =>
+void it("shared-page#acceptance-view-follows: the view keeps the section the turn is about while a person types in another and Exo reads it, and has the one Exo changes beside it until its work is back", () =>
   talking(async ({ requests, comment, mine }) => {
     const typed = async () => {
       await (await (await mine.text("belem")).typist()).type("Old ");
@@ -219,7 +219,7 @@ void it("shared-page#acceptance-view-follows: the view keeps the section the tur
     };
     await comment("one", "limit", "Is it enough?", typed, changes("belem", "Belem", "Alfama"), changes("limit", "Limit 0", "Limit 1"), changes("belem", "Alfama", "Sintra"), removes("belem"), DONE);
     // Of the line it removed no section is left to tell: then what the turn is about.
-    assert.deepEqual(requests.map(refsIn), [[BUDGET], [BUDGET], [DAYS], [BUDGET], [DAYS], [BUDGET]]);
+    assert.deepEqual(requests.map(refsIn), [[BUDGET], [BUDGET], [BUDGET, DAYS], [BUDGET], [BUDGET, DAYS], [BUDGET]]);
   }));
 
 void it("shared-page#acceptance-view-last-worked: asked about the whole surface, the view has the section Exo last changed or answered in, also after a restart, and none before there is one", () =>
@@ -259,13 +259,37 @@ const twoMore = async (mine: Awaited<ReturnType<typeof clientOf>>) => {
   assert.ok((await mine.act(insert("food", heading, { "": "Food" }), insert("lunch", plain, { "": "Lunch" }), insert("notes", heading, { "": "Notes" }), insert("visa", plain, { "": "Visa" }))).ok);
 };
 
-void it("shared-page#acceptance-ask-on-block: the view keeps the sections of all selected blocks while Exo changes any of them, and goes to another one that Exo changes", () =>
+void it("shared-page#acceptance-ask-on-block: the view keeps the sections of all selected blocks while Exo changes any of them, and has another one that Exo changes beside them", () =>
   talking(async ({ requests, request, mine }) => {
     await twoMore(mine);
     await request("three", ["limit", "belem", "lunch"], "Shorten these", changes("limit", "Limit 0", "Limit"), reads("notes"), changes("lunch", "Lunch", "Eat"), changes("visa", "Visa", "Passport"), reads("days"), changes("belem", "Belem", "Alfama"), DONE);
     const all = [BUDGET, DAYS, FOOD];
-    // Back at one of the selected, the turn is about all of them again.
-    assert.deepEqual(requests.map(refsIn), [all, all, all, all, [NOTES], [NOTES], all]);
+    assert.deepEqual(requests.map(refsIn), [all, all, all, all, [...all, NOTES], [...all, NOTES], all]);
+  }));
+
+void it("while Exo works on what a person wrote, the view has that section as it stands then beside the one Exo changed last, and no other", () =>
+  talking(async ({ requests, finishes, mine }) => {
+    await twoMore(mine);
+    const wordsIn = (request: ModelRequest) => viewOf(request)?.sections.map(({ blocks }) => blocks.map(({ words }) => words[""]));
+    const adds = (ref: string, before: string): Answer => ({ run: `const { revision } = await tools.${TOOLS}__read({}); await tools.${TOOLS}__insert({ revision, blocks: [{ ref: "${ref}", type: "text", value: { as: "plain" }, words: { "": "By Exo" }, before: "${before}" }] });` });
+    const after = (act: Parameters<typeof mine.act>[0], answer: Answer) => async () => { assert.ok((await mine.act(act)).ok); return answer; };
+    const from = requests.length;
+    await finishes("written", "limit", adds("first", "notes"), after({ do: "text", ref: "limit", old: "Limit 0", new: "Limit 1" }, { run: "return 1;" }), changes("visa", "Visa", "Passport"), after({ do: "text", ref: "budget", old: "Budget", new: "Money" }, { run: "return 1;" }), DONE);
+    assert.deepEqual(requests.slice(from).map(wordsIn), [
+      [["Budget", "Limit 0"]],
+      [["Budget", "Limit 0"], ["Food", "Lunch", "By Exo"]],
+      [["Budget", "Limit 1"], ["Food", "Lunch", "By Exo"]],
+      [["Budget", "Limit 1"], ["Notes", "Passport"]],
+      [["Money", "Limit 1"], ["Notes", "Passport"]],
+    ]);
+  }));
+
+void it("the section of a person's line that moves goes with it, and of one that is gone no copy is left", () =>
+  talking(async ({ requests, comment, mine }) => {
+    await twoMore(mine);
+    const after = (act: Parameters<typeof mine.act>[0], answer: Answer) => async () => { assert.ok((await mine.act(act)).ok); return answer; };
+    await comment("one", "limit", "Work this out", changes("visa", "Visa", "Passport"), after({ do: "move", ref: "limit", parent: null, before: "food" }, { run: "return 1;" }), after({ do: "remove", ref: "limit" }, { run: "return 1;" }), DONE);
+    assert.deepEqual(requests.map(refsIn), [[BUDGET], [BUDGET, NOTES], [["days", "belem", "limit"], NOTES], [NOTES]]);
   }));
 
 void it("shared-page#acceptance-view-last-worked: after a request about selected blocks that Exo answered in words, a question about the whole surface has the sections of all of them", () =>
