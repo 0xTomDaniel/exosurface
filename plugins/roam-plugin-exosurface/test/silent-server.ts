@@ -10,10 +10,21 @@ import { serveNaming } from "../naming/server.ts";
 import { serveReport } from "../report.ts";
 import { serveWayBack } from "../way-back/server.ts";
 
-/** Set in the server's process while there is no answer. */
+/** Set in the server's process: "yes" while there is no answer, "no" while the answer is a no. */
 export const SILENT = "EXOSURFACE_TEST_SILENT";
 /** Set in the server's process: so many milliseconds each view is held before Exo gets it. */
 export const VIEW_HELD_MS = "EXOSURFACE_TEST_VIEW_HELD_MS";
+/** Set in the server's process to n: there is no answer the n-th time a view looks for one, that once. "0" when it was so. */
+export const SILENT_LOOK = "EXOSURFACE_TEST_SILENT_LOOK";
+/** How many views Exo asked for, counted in the server's process. */
+export const VIEWS_ASKED = "EXOSURFACE_TEST_VIEWS_ASKED";
+const numberIn = (name: string) => Number(process.env[name] ?? 0);
+let viewsUnderWay = 0;
+const isSilentLook = (): boolean => {
+  const left = viewsUnderWay > 0 ? numberIn(SILENT_LOOK) : 0;
+  if (left > 0) process.env[SILENT_LOOK] = String(left - 1);
+  return left === 1;
+};
 
 interface Derives {
   derive(...from: unknown[]): { readonly value: unknown };
@@ -33,7 +44,7 @@ const silentAboutExo = (factory: Factory): Factory => (params, caller, admitted,
   if (caller.kind !== "worker") return factory(params, caller, admitted, self);
   return factory(params, caller, admitted, having(self, "derive", (...from: unknown[]) => {
     const access = self.derive(...from);
-    return { get value() { return process.env[SILENT] === "yes" ? "no answer" : access.value; } };
+    return { get value() { return process.env[SILENT] === "yes" || isSilentLook() ? "no answer" : process.env[SILENT] === "no" ? "no" : access.value; } };
   }));
 };
 
@@ -41,8 +52,10 @@ const silentAboutExo = (factory: Factory): Factory => (params, caller, admitted,
 const holdingViews = (factory: Factory): Factory => (...given) => {
   const acts = factory(...given) as { view(...asked: unknown[]): Promise<unknown> };
   return { ...acts, view: async (...asked: unknown[]) => {
-    const view = await acts.view(...asked);
-    await new Promise((done) => setTimeout(done, Number(process.env[VIEW_HELD_MS] ?? 0)).unref());
+    process.env[VIEWS_ASKED] = String(numberIn(VIEWS_ASKED) + 1);
+    viewsUnderWay += 1;
+    const view = await acts.view(...asked).finally(() => { viewsUnderWay -= 1; });
+    await new Promise((done) => setTimeout(done, numberIn(VIEW_HELD_MS)).unref());
     return view;
   } };
 };

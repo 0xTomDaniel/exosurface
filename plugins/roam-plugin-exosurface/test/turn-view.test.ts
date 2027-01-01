@@ -18,7 +18,7 @@ import { type Answer, type ModelRequest, type ScriptedModel, scriptedModel } fro
 import { present } from "../present.ts";
 import { viewNow } from "../view-now.ts";
 import { insert, plain } from "./every-kind.ts";
-import { VIEW_HELD_MS } from "./silent-server.ts";
+import { SILENT, SILENT_LOOK, VIEW_HELD_MS, VIEWS_ASKED } from "./silent-server.ts";
 import { clientOf, personAt, startServer } from "./support.ts";
 
 const heading = { type: "text", text: true, value: { as: "heading", level: 1 } } as const;
@@ -380,6 +380,9 @@ void it("rule: who typed last is named only where that is sure, after Enter too,
     assert.equal(await says("much later"), undefined);
   })));
 
+const SILENT_SERVER = { facets: { "server.ts": "./test/silent-server.ts" } } as const;
+const UNREAD = /<now>\n[A-Z][a-z]{2} [^\n]+\n<\/now>\n<surface>\nThis could not be read at this request\./;
+
 void it("rule: who types is told with every view that comes in time, and where none comes the time stands alone, with no older word of it", () =>
   talking(async ({ requests, mine, comment }) => bySetClock(async () => {
     const held = (ms: number) => { process.env[VIEW_HELD_MS] = String(ms); };
@@ -396,7 +399,51 @@ void it("rule: who types is told with every view that comes in time, and where n
     assert.match(besideTime(late) ?? "", / is typing now, in limit\.$/);
     assert.ok(viewOf(late));
     assert.match(never.view ?? "", /<now>\n[A-Z][a-z]{2} [^\n]+\n<\/now>\n<surface>\nThis could not be read at this request\./);
-  }), { facets: { "server.ts": "./test/silent-server.ts" } }));
+  }), SILENT_SERVER));
+
+
+void it("rule: a moment in which Pi Roam does not say who Exo is costs it neither the surface nor who types, wherever in the view it falls", () =>
+  talking(async ({ requests, mine, comment }) => bySetClock(async () => {
+    const LOOKS = 8, fell: number[] = [];
+    await types(mine, "limit");
+    try {
+      await comment("moments", "limit", "Enough?",
+        ...Array.from({ length: LOOKS }, (_, n) => () => {
+          if (n > 0 && process.env[SILENT_LOOK] === "0") fell.push(n);
+          process.env[SILENT_LOOK] = String(n + 1);
+          return Promise.resolve({ run: `return ${String(n)};` });
+        }),
+        DONE);
+    } finally {
+      process.env[SILENT_LOOK] = "";
+    }
+    assert.ok(fell.length >= 4 && fell.length < LOOKS - 1, `each look of the save and of the read after it had its silence: ${fell.join()}`);
+    assert.deepEqual(requests.map((request) => [viewOf(request) !== null, besideTime(request)?.endsWith(" is typing now, in limit.")]), requests.map(() => [true, true]));
+  }), SILENT_SERVER));
+
+void it("rule: where Pi Roam goes on not saying who Exo is the request leaves with the time alone, a real no is asked once, and a good answer too", () =>
+  talking(async ({ requests, comment }) => {
+    const asked: number[] = [];
+    const next = (silent: string) => () => {
+      asked.push(Number(process.env[VIEWS_ASKED]));
+      process.env[VIEWS_ASKED] = "0";
+      process.env[SILENT] = silent;
+      return Promise.resolve(silent === "over" ? DONE : { run: "return 1;" });
+    };
+    process.env[VIEWS_ASKED] = "0";
+    try {
+      await comment("silent", "limit", "Enough?", next("yes"), next("no"), next(""), next("over"));
+    } finally {
+      process.env[SILENT] = "";
+    }
+    const [good, silent, no, again] = requests;
+    assert.ok(good && silent && no && again);
+    for (const { view } of [silent, no]) assert.match(view ?? "", UNREAD);
+    for (const request of [good, again]) assert.ok(viewOf(request));
+    const [, many = 0] = asked;
+    assert.deepEqual(asked, [1, many, 1, 1]);
+    assert.ok(many > 1 && many <= 1_900 / 50 + 1, `asked ${String(many)} times`);
+  }, SILENT_SERVER));
 
 void it("rule: a name is one line of data beside the time, and one without a letter is none", () =>
   talking(async ({ server, session, requests, asks }) => bySetClock(async () => {
