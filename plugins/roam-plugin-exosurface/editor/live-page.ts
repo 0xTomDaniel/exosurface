@@ -1013,10 +1013,10 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     if (!mayType) return false;
     for (const typing of typings.values()) typing.hear();
     for (const { ref } of several.wordParts()) showAll(ref);
-    const done = takeOut({ blocks: shown, words }, several.wordParts());
+    const done = takeOut({ blocks: shown, words }, several.wordParts(), takesCursor);
     if (done === "kept") notDone("keptStays");
     if (done === null || done === "kept") return false;
-    const { caret } = done;
+    let { caret } = done;
     several.end();
     const all = withHeld(refsOf(done.edits));
     // No act can name the words of a line that no text has: where it stays a line, they go as typing.
@@ -1092,7 +1092,10 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       return true;
     });
     if (!isDone) return false;
-    if (how === "type") undoing.goesOnIn(caret);
+    if (caret.isLast) {
+      show(true);
+      if (draft !== undefined) caret = { ref: draft, slot: "", at: 0 };
+    } else if (how === "type") undoing.goesOnIn(caret);
     putCaret(caret.ref, caret.at, caret.slot);
     return true;
   };

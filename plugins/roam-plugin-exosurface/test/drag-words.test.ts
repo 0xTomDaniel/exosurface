@@ -1048,13 +1048,13 @@ for (const [where, way, left] of [
 
 const TITLED_LINES = ["Pack the bags", "Morning!", "Water the plants", "Feed the cat", "Evening", "Take the lamp", "Go home"];
 /** Where the selection goes, whose line Bob writes in so that it is refused, what both read then, and what she sees until then. */
-const OVER_TITLE: readonly (readonly [name: string, way: readonly [Letter, Letter], bobs: readonly ["p" | "left", number], after: readonly string[], meanwhile: readonly string[]])[] = [
-  ["from a line above over the title into the column, where another wrote", [["a", 5], ["p", 6]], ["p", 3], TITLED_LINES.with(2, "Watser the plants"), ["Pack ", "the plants"]],
-  ["from a line above over the title, where another wrote, into the column", [["a", 5], ["p", 6]], ["left", 3], TITLED_LINES.with(1, "Morsning!"), ["Pack ", "the plants"]],
-  ["over the title alone, from the end of the line above", [["a", 13], ["left", 8]], ["left", 3], TITLED_LINES.with(1, "Morsning!"), ["Pack the bags", "Water the plants"]],
-  ["from the title's start into the column", [["left", 0], ["p", 6]], ["p", 3], TITLED_LINES.with(2, "Watser the plants"), ["Pack the bags", "", "the plants"]],
+const OVER_TITLE: readonly (readonly [name: string, way: readonly [Letter, Letter], bobs: readonly ["p" | "left", number], after: readonly string[], meanwhile: readonly string[], where: "act's line" | "line it did not write"])[] = [
+  ["from a line above over the title into the column, where another wrote", [["a", 5], ["p", 6]], ["p", 3], TITLED_LINES.with(2, "Watser the plants"), ["Pack ", "the plants"], "act's line"],
+  ["from a line above over the title, where another wrote, into the column", [["a", 5], ["p", 6]], ["left", 3], TITLED_LINES.with(1, "Morsning!"), ["Pack ", "the plants"], "act's line"],
+  ["over the title alone, from the end of the line above", [["a", 13], ["left", 8]], ["left", 3], TITLED_LINES.with(1, "Morsning!"), ["Pack the bags", "Water the plants"], "line it did not write"],
+  ["from the title's start into the column", [["left", 0], ["p", 6]], ["p", 3], TITLED_LINES.with(2, "Watser the plants"), ["Pack the bags", "", "the plants"], "act's line"],
 ];
-for (const [name, way, [bobs, at], after, meanwhile] of OVER_TITLE)
+for (const [name, way, [bobs, at], after, meanwhile, where] of OVER_TITLE)
   for (const typed of ["", "xy"]) void it(`block-range-join: a delete ${name}, is refused${typed ? " after letters were typed on it" : ""}: the title and the lines are back once, ${typed ? "the letters are offered or in their line, " : ""}Undo takes back what was typed before it alone, and a reload shows the same`, { skip }, async (t) => {
     const { ann, bob, mouse, both, undo, redo, noErrors } = await openTwo(t, TITLED);
     await ann.putCaret("left");
@@ -1071,7 +1071,7 @@ for (const [name, way, [bobs, at], after, meanwhile] of OVER_TITLE)
     await ann.saved((now) => { assert.equal(now.get(bobs)?.words[""], after[bobs === "left" ? 1 : 2]); });
     await release();
     // What is typed in a line that the act did not write stays there, as anywhere.
-    const stays = typed !== "" && way[0][1] === 13;
+    const stays = typed !== "" && where === "line it did not write";
     const now = stays ? after.with(0, `${after[0] ?? ""}${typed}`) : after;
     await both(now);
     assert.deepEqual(await offeredBy(ann), typed === "" || stays ? [] : [typed]);
@@ -1111,12 +1111,18 @@ const HOW: Readonly<Record<string, readonly [undos: number, does: (on: Awaited<R
     await browser.call("Input.insertText", { text: "xy" });
   }],
 };
-for (const width of [WIDE, NARROW])
+/** At that width: how the letters come after the first of these selections, and after each other one. */
+const HOW_AT: readonly (readonly [width: typeof WIDE, first: readonly string[], others: readonly string[]])[] = [
+  [WIDE, Object.keys(HOW), ["typed after Delete", "typed over them"]],
+  [NARROW, ["typed over them", "typed after a cut"], []],
+];
+for (const [width, first, others] of HOW_AT)
   for (const [at, [name, way, lines, caret]] of FROM_TITLE.entries())
-    for (const [how, [undos, does]] of Object.entries(HOW).slice(...(width === WIDE ? (at === 0 ? [0] : [0, 2]) : at === 0 ? [1, 3] : [0, 0]))) void it(`acceptance-drag-words-delete: words from the first letter of a column's title ${name}, and letters ${how}, at ${String(width.width)}: the letters stand where the cursor is and are saved, and Undo brings all back`, { skip }, async (t) => {
+    for (const how of at === 0 ? first : others) void it(`acceptance-drag-words-delete: words from the first letter of a column's title ${name}, and letters ${how}, at ${String(width.width)}: the letters stand where the cursor is and are saved, and Undo brings all back`, { skip }, async (t) => {
       const on = await openTwo(t, TITLED);
       await on.ann.browser.size(width);
       await on.mouse.selects(way);
+      const [undos, does] = HOW[how] ?? assert.fail();
       await does(on);
       await on.both(lines);
       assert.equal(await on.ann.caret(), caret);
@@ -1137,6 +1143,37 @@ void it("acceptance-drag-words-delete: letters typed over the words from the fir
   assert.equal(await ann.caret(), "right: xy|ing");
   noErrors();
 });
+
+/** What the next column begins with when its title is taken whole with the first column, what stands below, and where "xy" stands then. */
+const SLIDER = insert("first", { type: "input", text: true, value: { holds: "number", value: 3, unit: "", slider: { min: 0, max: 10 } } }, { "": "Nights" }, "right");
+const LAMP = [line("r", "Take the lamp", "right"), line("z", "Go home")];
+const NEXT_BEGINS: readonly (readonly [name: string, next: readonly Insert[], caret: string])[] = [
+  ["a line", LAMP, "r: xy|Take the lamp"],
+  ["a slider", [SLIDER, ...LAMP], "r: xy|Take the lamp"],
+  ["a diagram", [insert("first", { type: "diagram", text: true, value: {} }, { "": "The way", source: "graph LR; home-->airport" }, "right"), ...LAMP], "first: xy|The way"],
+  ["a table", [drawing("first", "table", [{ id: "who", holds: "words" }], "Costs", "right"), rowOf("first", "row", "Taxi", {}, { "cell:who": "Ann" }), ...LAMP], "first: xy|Costs"],
+  ["a slider and nothing below", [SLIDER], "new: xy|"],
+];
+for (const [name, next, caret] of NEXT_BEGINS)
+  for (const how of ["typed after Delete", "typed over them"]) void it(`acceptance-drag-words-delete: words from the first letter of a column's title to the end of the next one's, which begins with ${name}, and letters ${how}: they stand where the cursor is and are saved, and Undo brings all back`, { skip }, async (t) => {
+    const on = await openTwo(t, [...TITLED.slice(0, TITLED.findIndex(({ block }) => block.ref === "r")), ...next]);
+    const words = async () => (await on.ann.exo.read()).blocks.map((block) => [block.ref, block.words]);
+    const before = await words();
+    await on.mouse.selects([["left", 0], ["right", "Evening".length]]);
+    const [undos, does] = HOW[how] ?? assert.fail();
+    await does(on);
+    const at = await on.ann.caret();
+    assert.equal(caret === "new: xy|" ? at.replace(/^.*(?=: )/, "new") : at, caret);
+    const ref = at.slice(0, at.indexOf(": "));
+    await on.ann.saved((now) => { assert.equal(now.get(ref)?.words[""], at.slice(ref.length + 2).replace("|", "")); });
+    await sleep(500);
+    assert.equal(await on.ann.caret(), at, "and it stays there");
+    // A new line is an act of its own.
+    for (let left = caret === "new: xy|" ? 2 : undos; left > 0; left--) await on.undo();
+    await on.ann.saved((now) => { assert.equal(now.get("left")?.words[""], "Morning"); });
+    assert.deepEqual(await words(), before);
+    on.noErrors();
+  });
 
 void it("a title emptied by a delete over its column keeps its line while the cursor is in it; then the line goes, and the one she goes to stays where it is", { skip }, async (t) => {
   const many = (name: string) => Array.from({ length: 40 }, (_, n) => line(`${name}${String(n)}`, `Line ${String(n)}`));

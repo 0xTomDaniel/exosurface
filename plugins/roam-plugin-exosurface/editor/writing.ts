@@ -41,10 +41,10 @@ export interface SelectedPart {
   readonly from: number;
   readonly to: number;
 }
-/** What takes selected words out: its edits, all of one operation, and the cursor before letter `at` of that text. */
+/** What takes selected words out: its edits, all of one operation, and the cursor before letter `at` of that text. `isLast`: that goes too with nothing below, so the cursor is in a new last line. */
 export interface TakenOut {
   readonly edits: readonly Edit[];
-  readonly caret: { readonly ref: Ref; readonly slot: string; readonly at: number };
+  readonly caret: { readonly ref: Ref; readonly slot: string; readonly at: number; readonly isLast?: true };
 }
 
 /** The line's words from letter `at` on become a new line `made` below it. The page gives the document its mark of that letter. */
@@ -179,9 +179,9 @@ function paste(lines: Lines, line: Line, { ref, at, to }: Selection, text: strin
 /**
  * Takes out words selected over several texts, `selected` in reading order. The blocks that stand whole between the first and the last go too,
  * and the rest of the last line joins the first wherever Backspace at its start would join them; else each stays a line of its own.
- * "kept": an end or a block between is kept, or holds a kept one, and nothing goes.
+ * "kept": an end or a block between is kept, or holds a kept one, and nothing goes. `takesCursor`: whether the page has a line for the cursor there.
  */
-export function takeOut(lines: Lines, selected: readonly SelectedPart[]): TakenOut | "kept" | null {
+export function takeOut(lines: Lines, selected: readonly SelectedPart[], takesCursor: (ref: Ref) => boolean): TakenOut | "kept" | null {
   const { blocks } = lines;
   const [first, last] = [selected[0], selected.at(-1)];
   const [start, end] = [first, last].map((part) => blocks.findIndex(({ ref }) => ref === part?.ref));
@@ -196,13 +196,14 @@ export function takeOut(lines: Lines, selected: readonly SelectedPart[]): TakenO
   for (const { ref, parent } of blocks) if (held.has(parent)) held.add(ref);
   if (blocks.some((block) => held.has(block.ref) && isKept(block))) return "kept";
 
-  /** Before what is left of the last one, or the next line, where the first is the title of a column that goes with all it holds. */
+  /** Before what is left of the last one, or the next line that takes the cursor, where the first is the title of a column that goes with all it holds. */
   const caretAfter = (): TakenOut["caret"] | undefined => {
     const line = byRef.get(first.ref);
     if (!line || !isColumn(lines, line) || left(first.ref, "").trim() !== "" || blocks.some(({ ref, parent }) => parent === first.ref && !goes.has(ref))) return undefined;
     const now: Lines = { blocks, words: left };
-    const next = blocks.slice(end).find((block) => block.ref !== first.ref && (block.ref === last.ref && last.slot !== "" ? true : block.text && !isLayout(now, block)));
-    return next && (next.ref === last.ref ? { ref: last.ref, slot: last.slot, at: last.from } : { ref: next.ref, slot: "", at: 0 });
+    const next = blocks.slice(end).find((block) => block.ref !== first.ref && (block.ref === last.ref && last.slot !== "" ? true : takesCursor(block.ref) && !isLayout(now, block)));
+    if (!next) return { ref: first.ref, slot: "", at: 0, isLast: true };
+    return next.ref === last.ref ? { ref: last.ref, slot: last.slot, at: last.from } : { ref: next.ref, slot: "", at: 0 };
   };
   const between = blocks.flatMap(({ ref, parent }) => (goes.has(ref) && !goes.has(parent) ? [ref] : []));
   const parts = selected.filter(({ ref, from, to }) => !goes.has(ref) && to > from);
