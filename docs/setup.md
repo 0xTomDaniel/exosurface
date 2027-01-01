@@ -136,7 +136,7 @@ scripts/exo-setup start
 scripts/exo-setup check
 ```
 
-Each is `NAME=ADDRESS`, with a space between two. They are kept with your other answers, so they outlast every start and update. `MCP=` takes all away. Servers for this Exo are added by this setting only: don't ask Exo to add one, for it may say that it did, and this Exo will not have it.
+Each is `NAME=ADDRESS`, with a space between two. They are kept with your other answers, so they outlast every start and update. `MCP=` takes all away. While Exo runs, a change of the list, also one that takes a server away, holds only after `scripts/exo-setup stop`, then `start`; until then Exo keeps the servers it was started with, and `check` names them. Servers for this Exo are added by this setting only: don't ask Exo to add one, for it may say that it did, and this Exo will not have it.
 
 **It worked when** `check` says three things for each: that it is set, whether you are signed in, and which tools it has.
 
@@ -152,7 +152,7 @@ Each is `NAME=ADDRESS`, with a space between two. They are kept with your other 
 - **With `HANDS=no`, and always on Linux,** Exo has no tool to change a file or run a command, nor to list or search files: it reads a file that is named to it. To find things in your Exocortex by itself it needs `HANDS=yes` on a Mac.
 - **What it can read then:** on a Mac with `HANDS=no`, your Exocortex and nothing else of your home folder. On Linux, every file that you can read.
 - **Notes that lie elsewhere than the folder `EXOCORTEX`,** which is the one with your `AGENTS.md`: `AGENTS.md` must say where, with the whole path. That is enough on a Mac with `HANDS=yes`, unless they lie in a folder the wall holds. On Linux it must name the files themselves. On a Mac with `HANDS=no` it is not enough: Exo can't read them anywhere else in your home folder, also not by a link, so put them into `EXOCORTEX`.
-- **Connected services (MCP):** Exo reaches the servers you name in `MCP` and no others. Without any, MCP is off in this Pi. It never looks for MCP files of a project or of the machine.
+- **Connected services (MCP):** Exo reaches the servers that `MCP` named when it was last started, and no others. Without any, MCP is off in this Pi. It never looks for MCP files of a project or of the machine.
 - What Exo reads goes to the model provider you signed in to.
 
 ## Later
