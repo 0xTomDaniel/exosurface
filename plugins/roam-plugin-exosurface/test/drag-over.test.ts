@@ -210,7 +210,7 @@ void it("acceptance-drag-back: turned back to the third line before letting go i
 });
 
 for (const key of ["Delete", "Backspace"] as const)
-  void it(`acceptance-drag-delete: ${key} takes away the three as one act, with the cursor in one of them before, and one Undo brings them back; the next press of it takes nothing`, { skip }, async (t) => {
+  void it(`acceptance-drag-delete: ${key} takes away the three as one act, with the cursor in one of them before, and one Undo brings them back; the next press of it is the line's above`, { skip }, async (t) => {
     const { ann, hers, mouse, saved, undo, noErrors } = await open(t, FIVE);
     await ann.putCaret("c", 4);
     const { revision } = await ann.exo.read();
@@ -220,7 +220,13 @@ for (const key of ["Delete", "Backspace"] as const)
     await hers.shows(LEFT);
     await saved("a e");
     assert.equal((await ann.exo.read()).revision, revision + 1, "the document counts one for each act");
+    // The cursor is at the end of the line above: there Backspace takes a letter, and Delete has none.
     await ann.press(key);
+    await hers.shows(key === "Delete" ? LEFT : ["Pack bag", "Go"]);
+    if (key === "Backspace") {
+      await undo();
+      await hers.shows(LEFT);
+    }
     await undo();
     await hers.shows(WORDS);
     await saved("a b c d e");

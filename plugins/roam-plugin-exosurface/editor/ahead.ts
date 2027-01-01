@@ -128,6 +128,7 @@ export class EarlyLine implements SharedText {
   readonly #typed: (steps: readonly Step[]) => void;
   #words: string;
   #steps: readonly Step[] = [];
+  #untyped: readonly Step[] = [];
   #text: SharedText | undefined;
   constructor(base: string, typed: (steps: readonly Step[]) => void) {
     this.#base = this.#words = base;
@@ -141,16 +142,23 @@ export class EarlyLine implements SharedText {
   get base(): string {
     return this.#base;
   }
-  /** Takes back all that was typed in it since. What it answers brings it in again. */
+  /** Takes back all that was typed in it since; the device keeps that for the act it is done for. What it answers brings it in again. */
   untype(): () => void {
     const [words, steps] = [this.#words, this.#steps];
+    this.#untyped = steps;
     this.#words = this.#base;
     this.#steps = [];
-    this.#typed(this.#steps);
     return () => { [this.#words, this.#steps] = [words, steps]; };
   }
-  /** Tells anew what is typed in it. */
+  /** What was typed in it since its act and a later act took out, once: not what its own act put in again, which the line before it has. */
+  takenOut(): readonly Step[] {
+    const steps = this.#untyped;
+    this.#untyped = [];
+    return steps.filter(({ words, again }) => words !== "" && !again);
+  }
+  /** It is the line again: tells anew what is typed in it. */
   tell(): void {
+    this.#untyped = [];
     this.#typed(this.#steps);
   }
   now(): string {

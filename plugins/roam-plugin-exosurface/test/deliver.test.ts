@@ -105,8 +105,11 @@ void it("stops when the surface is open elsewhere: its acts end as unknown and s
     const old = pageOn(t, on, "old", [], no);
     assert.deepEqual((await Promise.all([old.make(act("a")), old.make(act("b"))])).map((end) => end.how), ["unknown", "unknown"]);
     assert.deepEqual([old.sent, (await old.make(act("c"))).how], [["a"], "unknown"]);
+    assert.deepEqual([old.delivery.waiting(), old.delivery.allDecided()], [[], false]);
     const next = pageOn(t, on, "next", ["old"], () => true);
+    assert.equal(next.delivery.allDecided(), false);
     assert.deepEqual(how(await next.delivery.allSettled()), [["a", "answered"], ["b", "answered"]]);
+    assert.equal(next.delivery.allDecided(), true);
   }
 });
 

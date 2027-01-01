@@ -11,12 +11,14 @@ import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { BACKGROUND_CONTEXT as context, type PersonId, type SessionId } from "@earendil-works/pi-roam/v1";
-import { type Browser, DESKTOP, owner, type PagePerson } from "@earendil-works/pi-roam/v1/testing";
+import { DESKTOP, owner, type PagePerson } from "@earendil-works/pi-roam/v1/testing";
 import { z } from "zod";
 import { SurfaceReport } from "../contract.ts";
 import { SurfaceThreads } from "../surface-threads-contract.ts";
 import { commenter, screenOf } from "../test/comments/screen.ts";
+import { dragWordsOn, type Letter } from "../test/drag-words-hands.ts";
 import { insert, plain } from "../test/every-kind.ts";
+import { Device, deviceOf, Letters, nameOf, StoredRecord, Taken } from "../test/on-device.ts";
 import { ownPlacesOf } from "../test/stored.ts";
 import { clientOf, exoOf, personAt, startServer } from "../test/support.ts";
 import { actIn, startSession, turnsOf } from "./estimate.ts";
@@ -29,8 +31,6 @@ const SAVED = fileURLToPath(new URL("../test/saved/", import.meta.url));
 const savedFile = (build: string, kind: "json" | "sql") => join(SAVED, `device-${build}.${kind}`);
 /** The builds of which a device is kept. */
 export const BUILDS: readonly string[] = readdirSync(SAVED).flatMap((name) => /^device-(.+)\.json$/.exec(name)?.[1] ?? []);
-/** Pi Roam's name of a record of this plugin's: the person, the store, and its part. */
-const RECORD = /^pi\.page-slot:([^:]+):exosurface\.surfaces\.([^:]+):(.*)$/;
 
 /** What the person did last on the older page. */
 export const LEFT = {
@@ -45,31 +45,33 @@ export const LEFT = {
   questionOnAll: "What is missing?",
   questionBegun: "And the way back",
 } as const;
+/**
+ * Words taken out of a line that Pi Roam had not heard of, which the page put aside (`asideMark` and `earlyId` in editor/letters.ts):
+ * by one Delete, which the server takes, and by two on top of each other, which it refuses, as another changed a line of both.
+ * No device from before these marks has it.
+ */
+const ASIDE = {
+  typed: "Buy bread", left: "Buy and eggs",
+  typedTwice: "Get stamps", between: "two ", changed: "Soaps and oil",
+} as const;
 /** The stores in which a page keeps something on the device. */
 const STORES = ["browser", "letters", "waiting-acts", "unsent-comments", "asks"];
 /** Each kind of act a page keeps until the server has decided it. */
 const KINDS = ["comment", "look", "operate", "pick", "press", "reopen", "request", "resolve"];
 
-/** A record as Pi Roam keeps it; what its store holds is for the page to read. */
-const StoredRecord = z.object({ version: z.number(), lastUse: z.number(), value: z.unknown(), evict: z.literal("last").optional() }).strict();
-const Device = z.record(StoredRecord);
-type Device = Readonly<z.infer<typeof Device>>;
 const Left = z.object({ person: z.string(), session: z.string(), records: Device }).strict();
-/** The two stores that empty as Pi Roam takes what is in them. */
-const Taken = z.record(z.number());
 const Act = z.object({ n: z.number(), id: z.string(), kind: z.string(), act: z.unknown(), sent: z.literal(true).optional() }).strict();
 type Act = z.infer<typeof Act>;
 const WaitingActs = z.object({ last: z.number(), taken: Taken, acts: z.array(Act) }).strict();
-const Letters = z.object({ last: z.number(), taken: Taken, sittings: z.array(z.unknown()), offered: z.array(z.unknown()) }).strict();
 const Texts = z.record(z.string());
+/** Of the questions at the circle: those on their way, with the line that each about the whole surface becomes, and the words of those begun, by what they are about; "": nothing. */
+const Asks = z.object({ sent: z.array(z.object({ text: z.string(), line: z.object({ ref: z.string() }).passthrough().optional() })), words: z.record(z.string()) });
 
-const nameOf = (key: string) => RECORD.exec(key)?.[2] ?? "";
 const actsIn = (device: Device): readonly Act[] =>
   Object.entries(device).flatMap(([key, { value }]) => (nameOf(key) === "waiting-acts" ? WaitingActs.parse(value).acts : []));
-async function deviceOf(browser: Browser): Promise<Device> {
-  const all = Texts.parse(await browser.evaluate("({ ...localStorage })"));
-  return Object.fromEntries(Object.entries(all).filter(([key]) => RECORD.test(key)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, text]) => [key, StoredRecord.parse(JSON.parse(text))]));
-}
+/** What is put aside there. By the mark as it stands on devices, not by the code that reads it. */
+const asideIn = (device: Device): readonly string[] =>
+  Object.entries(device).flatMap(([key, { value }]) => (nameOf(key) === "letters" ? Letters.parse(value).sittings : [])).map((one) => JSON.stringify(one)).filter((one) => one.includes('"until":"aside '));
 type Own = <T>(made: T | Promise<T>, end: (one: T) => Promise<unknown>) => Promise<T>;
 /**
  * What `work` makes, within a minute and a half, and the call that closes all it owns, the newest first. When `work` fails or
@@ -144,7 +146,9 @@ async function leaveDevice(own: Own): Promise<string> {
     const option = (ref: string, words: string) => insert(ref, { type: "option", text: true, value: { sends: ref } }, { "": words }, "meal");
     const drawn = await exo.act(
       insert("diary", plain, { "": "Tuesday: " }), insert("lunch", plain, { "": "Lunch at one" }), insert("tea", plain, { "": "Tea at five" }), insert("dinner", plain, { "": "Dinner at eight" }),
-      insert("castle", plain, { "": "The castle opens at nine" }), insert("go", { type: "button", text: true, value: { action: "go", sends: [], look: "primary" } }, { "": "Go" }),
+      insert("castle", plain, { "": "The castle opens at nine" }),
+      insert("shop", plain, { "": "Shop" }), insert("milk", plain, { "": "Milk and eggs" }), insert("list", plain, { "": "List" }), insert("soap", plain, { "": "Soap and oil" }), insert("pens", plain, { "": "Pens and ink" }),
+      insert("go", { type: "button", text: true, value: { action: "go", sends: [], look: "primary" } }, { "": "Go" }),
       insert("meal", { type: "input", text: true, value: { holds: "choice", many: false, picked: [] } }, { "": "Meal" }), option("fish", "Fish"), option("soup", "Soup"),
     );
     if (!drawn.ok) throw new Error(drawn.say);
@@ -186,6 +190,31 @@ async function leaveDevice(own: Own): Promise<string> {
     await hers.enter();
     await keeps("the new line", waits("operate"));
     for (const letter of LEFT.newLine) await hers.type(letter);
+    // And in two more, of which words are taken out before Pi Roam hears of them.
+    const mouse = dragWordsOn(browser);
+    const begins = async (behind: string, words: string) => {
+      await hers.clickLine(behind);
+      await hers.end();
+      await hers.enter();
+      for (const letter of words) await hers.type(letter);
+      await browser.evaluate(`document.activeElement.scrollIntoView({ block: "center" })`);
+      const made = await browser.evaluate<string>(`document.activeElement.closest(".b").dataset.id`);
+      return async (at: number, to: Letter) => {
+        const before = actsIn(await deviceOf(browser)).length;
+        await mouse.selects([[made, at], to]);
+        await hers.backspace();
+        await keeps("the Delete", (device) => actsIn(device).length > before);
+      };
+    };
+    const deletes = await begins("shop", ASIDE.typed);
+    await deletes(4, ["milk", 5]);
+    const deletesTwice = await begins("list", ASIDE.typedTwice);
+    await deletesTwice(4, ["soap", 5]);
+    for (const letter of ASIDE.between) await hers.type(letter);
+    await deletesTwice(2, ["pens", 5]);
+    for (const words of [ASIDE.typed, ASIDE.typedTwice, ASIDE.between]) await keeps(`"${words}", put aside`, (device) => asideIn(device).some((one) => one.includes(words)));
+    const changed = await exo.act({ do: "text", ref: "soap", old: "Soap", new: "Soaps" });
+    if (!changed.ok) throw new Error(changed.say);
     await hers.clickLine("lunch");
     await keeps("the look", waits("look"));
 
@@ -307,7 +336,24 @@ async function opened(build: string, own: Own) {
     return [...new Set([...missing.values()].map(({ kind }) => `waiting-acts: ${kind}`))];
   };
   let refused: Promise<readonly string[]> | undefined;
-  return {
+  const hasAside = asideIn(records).length > 0;
+  const asks = Object.entries(records).flatMap(([key, { value }]) => (nameOf(key) === "asks" ? [Asks.parse(value)] : []));
+  assert.ok(asks.some(({ sent }) => sent.some(({ text, line }) => text === LEFT.questionOnAll && line !== undefined)), "the device has the line of what was asked about the whole surface");
+  const readField = async () => {
+    await hers.wait(`document.activeElement === ${ASKING}`);
+    const field = await hers.box();
+    await hers.escape();
+    return field;
+  };
+  const made = {
+    /** What stands on the surface once all that the older page left is decided, in this order, and what is offered. */
+    stands: [
+      LEFT.typed, LEFT.newLine, "Lunch at one", "Tea at five", "Dinner at eight", "The castle opens at ten",
+      ...(hasAside ? ["Shop", ASIDE.left, "List", ASIDE.typedTwice, ASIDE.changed, "Pens and ink"] : []),
+      // What was asked about the whole surface stands on it, as its last lines.
+      ...asks.flatMap(({ sent }) => sent.flatMap(({ line, text }) => (line === undefined ? [] : [text]))),
+    ],
+    offers: [LEFT.offered, ...(hasAside ? [ASIDE.between] : [])],
     /** What the older page left, by store: each record's value. */
     left: Object.entries(records).map(([key, { value }]) => ({ store: nameOf(key), value })),
     /** The stores of which the page did not read what the older one left, or of which nothing is kept here. Without `browser` the server names no older page, so nothing of any is looked for. */
@@ -328,10 +374,14 @@ async function opened(build: string, own: Own) {
       const draft = `document.querySelector('.b[data-id="${ref}"] .marks .dr')`;
       await hers.wait(draft);
       await hers.browser.evaluate(`${draft}.click()`);
-      await hers.wait(`document.activeElement === ${ASKING}`);
-      const field = await hers.box();
-      await hers.escape();
+      const field = await readField();
       return field?.pill?.startsWith("Comment on") ? field.words : undefined;
+    },
+    /** The question begun at the circle, where the page has it now: an older build kept it with its line, and it is a comment there; else it is about nothing. */
+    asking: async () => {
+      if (!asks.some(({ words }) => "" in words)) return made.commenting("dinner");
+      await hers.click("Ask Exo");
+      return (await readField())?.words;
     },
     /** What Exo was asked, each act by its own words, once all has arrived and Exo has nothing left to do. */
     asked: async () => {
@@ -347,4 +397,5 @@ async function opened(build: string, own: Own) {
     },
     errors: () => [...hers.errors(), ...server.errors],
   };
+  return made;
 }
