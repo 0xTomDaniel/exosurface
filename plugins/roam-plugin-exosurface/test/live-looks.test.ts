@@ -361,7 +361,12 @@ void it("rule: while Exo listens to what a person types its worker is awake, and
 
 void it("rule: while a person writes to Exo in its field its worker is awake, until 15 s after the last letter, and the line says nothing of it; a comment wakes nothing", { skip }, async () => {
   const surface = await openSurface([line("b1", "pack"), line("b2", "book")]);
-  const press = (label: string) => surface.browser.evaluate(`document.querySelector('button[aria-label="${label}"]').click()`);
+  const press = async (label: string) => {
+    const button = `document.querySelector('button[aria-label="${label}"]')`;
+    await surface.browser.wait(`${button} !== null`);
+    await surface.browser.evaluate(`${button}.click()`);
+    await surface.browser.wait(`document.activeElement.matches(".asking textarea")`);
+  };
   try {
     const { pass } = await pageClock(surface.browser);
     await says(surface, RESTS);
