@@ -11,6 +11,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { agentTool } from "@earendil-works/pi-roam/v1";
+import { JSONParser } from "@streamparser/json";
 import { z } from "zod/v4";
 import { SurfaceToolsKind } from "../contract.ts";
 import { DIRECT } from "../direct-tools.ts";
@@ -249,7 +250,7 @@ export async function doorTo(named: string, models: string, limits: Limits, allo
 const Piece = z.looseObject({ type: z.string(), output_index: z.number().optional(), delta: z.unknown().optional(), item: z.looseObject({ type: z.string(), name: z.string().optional() }).optional() });
 /** All of an answer, and when the pieces of its calls' input came. */
 async function arriving(answer: Response, began: number): Promise<{ text: string; calls: readonly Arrival[] }> {
-  const decoder = new TextDecoder(), calls = new Map<number, Arrival>(), given = new Map<number, string>();
+  const decoder = new TextDecoder(), calls = new Map<number, Arrival>(), blocks = new Map<number, ReturnType<typeof firstBlock>>();
   let text = "", read = 0;
   const take = () => {
     for (let end = text.indexOf("\n", read); end >= 0; end = text.indexOf("\n", read)) {
@@ -257,12 +258,14 @@ async function arriving(answer: Response, began: number): Promise<{ text: string
       read = end + 1;
       if (!line.startsWith("data: {")) continue;
       const { type, output_index: at = 0, delta, item } = Piece.parse(JSON.parse(line.slice("data: ".length)));
-      if (item?.type === "function_call" && !calls.has(at)) calls.set(at, { name: item.name ?? "", pieces: 0, first: null, block: null, last: null });
+      if (item?.type === "function_call" && !calls.has(at)) {
+        calls.set(at, { name: item.name ?? "", pieces: 0, first: null, block: null, last: null });
+        blocks.set(at, firstBlock());
+      }
       const call = calls.get(at);
       if (type !== "response.function_call_arguments.delta" || typeof delta !== "string" || call === undefined) continue;
-      const now = Date.now() - began, input = (given.get(at) ?? "") + delta;
-      given.set(at, input);
-      calls.set(at, { ...call, pieces: call.pieces + 1, first: call.first ?? now, block: call.block ?? (hasBlock(input) ? now : null), last: now });
+      const now = Date.now() - began, hasBlock = blocks.get(at)?.(delta) === true;
+      calls.set(at, { ...call, pieces: call.pieces + 1, first: call.first ?? now, block: call.block ?? (hasBlock ? now : null), last: now });
     }
   };
   for await (const chunk of answer.body ?? []) {
@@ -273,25 +276,17 @@ async function arriving(answer: Response, began: number): Promise<{ text: string
   take();
   return { text, calls: [...calls.values()] };
 }
-/** Whether the first of `blocks` stands whole in the beginning of a call's input. */
-function hasBlock(input: string): boolean {
-  let depth = 0, name = "", from = -1;
-  for (let at = 0; at < input.length; at++) {
-    const letter = input.charAt(at);
-    if (from >= 0) {
-      if (letter === "\\") at++;
-      else if (letter === '"') {
-        if (depth === 1) name = input.slice(from, at);
-        from = -1;
-      }
-    } else if (letter === '"') from = at + 1;
-    else if (letter === "{" || letter === "[") depth++;
-    else if (letter === "}" || letter === "]") {
-      depth--;
-      if (letter === "}" && depth === 2 && name === "blocks") return true;
-    }
-  }
-  return false;
+/** Takes a call's input piece by piece, and says from when on the first of its `blocks` is there whole. */
+function firstBlock(): (piece: string) => boolean {
+  const parser = new JSONParser({ paths: ["$.blocks.*"] });
+  let isThere = false;
+  parser.onValue = () => { isThere = true; };
+  // What is no JSON has no block; the answer itself goes on as it came.
+  parser.onError = () => undefined;
+  return (piece) => {
+    parser.write(piece);
+    return isThere;
+  };
 }
 
 const Event = z.looseObject({ type: z.string(), item: z.unknown().optional(), message: z.string().optional(), response: z.looseObject({ model: z.string().optional(), usage: z.unknown().optional(), error: z.looseObject({ code: z.string().nullish(), message: z.string().nullish() }).nullish() }).optional() });

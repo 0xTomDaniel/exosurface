@@ -40,6 +40,9 @@ importers:
       '@earendil-works/pi-roam':
         specifier: link:../../tools/pi-roam/node_modules/@earendil-works/pi-roam
         version: link:../../tools/pi-roam/node_modules/@earendil-works/pi-roam
+      '@streamparser/json':
+        specifier: 0.0.26
+        version: 0.0.26
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
@@ -344,6 +347,9 @@ packages:
   '@preact/signals-core@1.15.0':
     resolution: {integrity: sha512-iYhZ8rLdxFjzrBhQol4fKeSgYUJzjVEqeYeIJdT6EbcFSOpbMtA6org/SdJ2mBxVqvRJVdRD67SH+kKGpNTlMg==}
 
+  '@streamparser/json@0.0.26':
+    resolution: {integrity: sha512-46597LNFI+MFdUnzX2QJWwmdTRdq0XVD+vVNJTtGVzIrnCuhG9pFo1OAzbNBqci8UJgk/X5KJZ6LcV+y7PTuDQ==}
+
   '@types/node@26.6.12':
     resolution: {integrity: sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==}
 
@@ -646,6 +652,8 @@ snapshots:
   '@marijn/find-cluster-break@1.0.4': {}
 
   '@preact/signals-core@1.15.0': {}
+
+  '@streamparser/json@0.0.26': {}
 
   '@types/node@26.6.12':
     dependencies:
