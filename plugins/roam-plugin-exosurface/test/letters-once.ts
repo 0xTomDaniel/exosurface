@@ -1,21 +1,28 @@
 // What became of the letters a person typed, once all is decided, for the tests: each is in its line or offered, once.
 import assert from "node:assert/strict";
+import { deviceOf, Letters, nameOf } from "./on-device.ts";
 import { drawn, same, saved, type Surface, until } from "./writing-live.ts";
 
 /** What the page offers with Copy. */
 export const OFFERED = `[...document.querySelectorAll('.refused[role="group"] .said')].map((one) => one.textContent)`;
-/** How much the newest page's record on the device has on its way. */
-const WAITING = `Object.entries(localStorage).filter(([key]) => key.includes("exosurface.surfaces.letters:")).map(([, kept]) => JSON.parse(kept)).sort((one, two) => two.lastUse - one.lastUse)[0]?.value.sittings.length ?? 0`;
+/** How much the newest page has on its way, as the device keeps it; undefined: it has no record of letters, which a page takes away once it has nothing to keep and took nothing over. */
+async function waiting({ browser }: Surface, first?: string): Promise<number | undefined> {
+  const records = Object.entries(await deviceOf(browser, first)).filter(([key]) => nameOf(key) === "letters").map(([, record]) => record);
+  const [newest] = records.toSorted((one, two) => two.lastUse - one.lastUse);
+  return newest && Letters.parse(newest.value).sittings.length;
+}
 
 /** What stands and what is offered once all is decided: an act goes when all before it are decided and all letters are home. */
 export async function decided(ann: Surface) {
   await ann.putCaret("a");
   await ann.press("Enter");
-  await ann.typeEach("Later");
+  await ann.typeEach("Late");
+  // In the turn of a letter the device has it: so the record is where it is looked for, and when it is gone later, all is saved.
+  assert.ok(((await waiting(ann, `document.execCommand("insertText", false, "r")`)) ?? 0) > 0, "the device keeps a letter as it is typed");
   await until("a later act is saved", async () => (await saved(ann)).includes("Later"));
   const lines = (await saved(ann)).map((words) => words ?? "").filter((words) => words !== "Later");
   await until("the page shows what is saved", async () => same((await drawn(ann)).filter((words) => words !== "Later"), lines));
-  await until("the device keeps nothing to bring home", async () => (await ann.browser.evaluate<number>(WAITING)) === 0);
+  await until("the device keeps nothing to bring home", async () => ((await waiting(ann)) ?? 0) === 0);
   assert.deepEqual(ann.errors(), []);
   return { lines, offered: await ann.browser.evaluate<readonly string[]>(OFFERED) };
 }

@@ -17,7 +17,7 @@ import { type Live, type News, type Shown, SurfaceCopy } from "./surface-copy.ts
 import { type DrawingOptions, openDrawing, type SurfaceDrawing } from "./surface-drawing.tsx";
 import { itemsOfSeveral, type MenuBlock, type MenuPage, openBlockMenu } from "./block-menu.ts";
 import { allButKept, inGroup, isKept, openKeptLook } from "./keeping.ts";
-import type { PutAside } from "./letters.ts";
+import { nearOf, type PutAside } from "./letters.ts";
 import { openSeveral } from "./keeping-several.ts";
 import { letterAt, openMarkedLines } from "./marked-lines.ts";
 import { besideMarks, withoutMarks } from "./word-marks.ts";
@@ -89,6 +89,8 @@ export interface LivePageOptions {
   readonly putAside: (ref: Ref, act: string | undefined, how?: PutAside) => void;
   /** Keeps on the device what stands in the field of a value while the person writes there; "": nothing that would be lost (`Letters.writes`). */
   readonly keepValue: (ref: Ref, field: string, said: string) => void;
+  /** What stood in that field is given back to the person: its line is gone, or it could not be sent. */
+  readonly valueLeft: (ref: Ref, field: string, why: "gone" | "refused") => void;
   /** That text is open: `use` types the words there. */
   readonly movedIn: (ref: Ref, use: () => void) => void;
   /** That text will not open: the line was removed, or the server refused it. What was typed early is given back to the person. */
@@ -229,7 +231,7 @@ export const isInEdgeRow = (line: HTMLElement, range: Range, edge: "first" | "la
   return !row || (edge === "first" ? row.top - all.top : all.bottom - row.bottom) < row.height * 0.8;
 };
 
-export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, behind, act, letGo, read, notDone, typedEarly, putAside, keepValue, movedIn, neverIn, askExo, newRef, above, comments, marks, inked = () => undefined }: LivePageOptions): LivePage {
+export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, behind, act, letGo, read, notDone, typedEarly, putAside, keepValue, valueLeft, movedIn, neverIn, askExo, newRef, above, comments, marks, inked = () => undefined }: LivePageOptions): LivePage {
   const copy = new SurfaceCopy();
   const texts = new Map<string, NamedText>();
   const typings = new Map<string, Typing>();
@@ -680,10 +682,10 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       for (const ref of typedGone) untype(ref);
       undoing.did({ id, saved: answer, moved: doing?.moved, cleared: doing?.cleared, refs: withHeld([...(doing?.refs ?? []), ...refsOf(edits)]), writes: writtenBy(edits), made: edits.flatMap((edit) => (edit.do === "insert" ? [edit.block.ref] : edit.do === "split" ? [edit.made] : [])) });
     };
-    // The undo of an act is no act more to take back.
     if (typedGone.size > 0) {
       const { refused } = undoing.trying([...typedGone], tell);
       void answer.then((revision) => { if (revision === null && !closed()) refused(typedGone); });
+      // The undo of an act is no act more to take back.
     } else if (edits[0]?.do !== "undo") tell();
     const lines = linesAfter(id, edits, made);
     const done = ahead.add(edits);
@@ -864,20 +866,21 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     const began = writing.get(key);
     const decided = () => { if (writing.get(key) === began) writing.delete(key); };
     const edits = editsOf(block, field, said, began?.block);
-    // Sent, the act is on the device itself; else the field shows the block's value again.
-    if (began) queueMicrotask(() => { keepValue(ref, field, ""); });
     const wrong = typeof edits === "string" ? edits : undefined;
     read(key, wrong);
     if (typeof edits !== "string" && edits.length > 0) {
       byPerson([ref], () => {
         // Exo's change of it that came while they wrote is one they had not seen.
         const sent = did(began === undefined || began.since >= copy.revision ? edits : edits.map((edit) => ({ ...edit, seen: began.since })));
+        if (began && sent === undefined) valueLeft(ref, field, "refused");
+        else if (began) keepValue(ref, field, ""); // The device has the act.
         if (sent === undefined) decided();
         else void sent.saved.finally(decided);
         show();
       });
       return;
     }
+    if (began) keepValue(ref, field, "");
     decided();
     show();
   };
@@ -1043,7 +1046,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     const all = withHeld(refsOf(done.edits));
     // No act can name the words of a line that no text has: where it stays a line, they go as typing.
     const typedHere = new Set(done.edits.flatMap((edit) => (edit.do === "text" && (edit.slot ?? "") === "" && typedLine(edit.ref) ? [edit.ref] : [])));
-    const refs = all.filter((ref) => !typedHere.has(ref));
+    // Nor of one that only goes with what holds it, or stays in it: its text gets them before the act.
+    const refs = [...new Set(refsOf(done.edits))].filter((ref) => !typedHere.has(ref));
     const were = new Map(refs.map((ref) => [ref, { one: early.get(ref), until: waitsFor.get(ref) }]));
     const isDone = byPerson(all, () => {
       const untyped = new Map<Ref, ReturnType<typeof untype>>();
@@ -1057,7 +1061,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
           const line = typedLine(edit.ref);
           if (!line) return [];
           const { from, to } = editOf(line.now(), line.now().replace(edit.old, () => edit.new));
-          cuts.set(edit.ref, { near: line.now().slice(Math.max(0, from - 24), from), cut: line.now().slice(from, to) });
+          cuts.set(edit.ref, { near: nearOf(line.now().slice(0, from)), cut: line.now().slice(from, to) });
           undoing.typed({ ref: edit.ref, slot: "" }, from, to, "", () => { line.edit(from, to, ""); });
           redraw(edit.ref, "");
           return [];
@@ -1355,6 +1359,11 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     for (const key of typings.keys()) if (!there.has(key.slice(0, key.indexOf(" ")))) part(key);
     // Removed before its text was open. When it comes back it is a line like any other.
     for (const [ref, { saved }] of early) if (saved !== undefined && saved <= copy.revision && !copy.block(ref)) giveUp(ref, "gone");
+    for (const [key, { ref, field }] of writing)
+      if (!there.has(ref)) {
+        writing.delete(key);
+        valueLeft(ref, field, "gone");
+      }
     const beside = [...marks.beside(now, words), ...comments.beside(now), ...handles.beside()];
     const draw = () => {
       draws(() => { drawing.show(now, beside); });

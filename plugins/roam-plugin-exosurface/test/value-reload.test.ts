@@ -33,8 +33,15 @@ async function at(t: TestContext, field: string) {
     await ann.wait(`${field}?.readOnly === false`);
     await browser.evaluate(`${field}.focus(); ${field}.select()`);
   };
+  /** Something that comes after what was written: another's new line is on the page. By then an offer would be there too. */
+  let more = 0;
+  const goesOn = async () => {
+    const ref = `more${String(++more)}`;
+    assert.ok((await ann.exo.act(line(ref, "From Exo"))).ok);
+    await ann.says(ref, "From Exo");
+  };
   return {
-    ann, opens,
+    ann, opens, goesOn,
     writes: async (words: string) => {
       await opens();
       await ann.typeEach(words);
@@ -64,6 +71,7 @@ for (const [what, [field, has, written]] of Object.entries(KINDS)) {
   void it(`rule: ${what} is being written when the page is loaded again: what was written is offered once, and nothing before that`, { skip }, async (t) => {
     const on = await at(t, field);
     await on.writes(written);
+    await on.goesOn();
     assert.deepEqual(await on.ann.browser.evaluate(OFFERED), [], "they still write");
     await on.loadedAgain(has, [written]);
   });
@@ -73,7 +81,8 @@ for (const [what, [field, has, written]] of Object.entries(KINDS)) {
     await on.ann.browser.reload();
     await on.offers([written]);
     await on.writes("9");
-    await on.offers([written]);
+    await on.goesOn();
+    assert.deepEqual(await on.ann.browser.evaluate(OFFERED), [written], "they still write the other");
     await on.loadedAgain(has, [written, "9"]);
   });
   for (const [how, does] of [
@@ -98,9 +107,25 @@ for (const what of ["a number", "a number in a row of a table"] as const) for (c
     await on.loadedAgain("78 kg", []);
   });
 
+for (const [what, gone] of [["a number", "rice"], ["a time", "leave"], ["a number in a row of a table", "tram"], ["a time in a row of a table", "trips"]] as const)
+  void it(`rule: ${what} is being written when another takes its line away: what was written is offered on this page, once, and after the page is loaded again`, { skip }, async (t) => {
+    const [field, , written] = KINDS[what], on = await at(t, field), { ann } = on;
+    await on.writes(written);
+    assert.ok((await ann.exo.act({ do: "remove", ref: gone })).ok);
+    await ann.wait(`${field} === null`);
+    await on.offers([written]);
+    await ann.browser.reload();
+    await on.offers([written]);
+    await on.goesOn();
+    assert.deepEqual(await ann.browser.evaluate(OFFERED), [written]);
+    assert.deepEqual(ann.errors(), []);
+  });
+
 void it("rule: another tab of the browser takes the surface while a number is being written: it is there once, saved or offered, and the first tab has no field any more", { skip }, async (t) => {
   const [field, , written] = KINDS["a number"], on = await at(t, field), { browser } = on.ann;
   await on.writes(written);
+  await on.goesOn();
+  assert.deepEqual(await browser.evaluate(OFFERED), [], "they still write");
   const second = "window.second?.document";
   await browser.call("Runtime.evaluate", { expression: "window.second = open(location.href); undefined", userGesture: true });
   await browser.wait(`[...document.querySelectorAll("button")].some((one) => one.textContent === "Use it here" && one.checkVisibility())`);
@@ -108,5 +133,8 @@ void it("rule: another tab of the browser takes the surface while a number is be
   const there = `[${second}?.querySelector('[data-id="rice"] .val')?.value, ...[...${second}?.querySelectorAll('.refused[role="group"] .said') ?? []].map((one) => one.textContent)]`;
   const isOnce = (all: readonly (string | null)[]) => all.filter((one) => one === written || one === "77.5 kg").length === 1;
   await until("it is in the second tab once", async () => isOnce(await browser.evaluate(there)), async () => JSON.stringify(await browser.evaluate(there)));
+  assert.ok((await on.ann.exo.act(line("last", "From Exo"))).ok);
+  await browser.wait(`${second}.querySelector('[data-id="last"] .txt')?.textContent === "From Exo"`);
+  assert.ok(isOnce(await browser.evaluate(there)), "and stays there once");
   assert.deepEqual(on.ann.errors(), []);
 });

@@ -192,7 +192,7 @@ function OpenText({ on, block, slot, opening }: { readonly on: LivePage; readonl
   }, [on, open, block, slot, typed]);
   return null;
 }
-/** Gives the page's delivery the letters of the page's own claim. `acts`: the delivery's, and once none waits no line is still to come. */
+/** Gives the page's delivery the letters of the page's own claim. `acts`: the delivery's, and once all are decided no line is still to come. */
 function GiveLetters({ into, acts }: { readonly into: RefObject<Letters | null>; readonly acts: Delivery<PageCalls> | undefined }) {
   const letters = useLetters();
   useLayoutEffect(() => {
@@ -201,7 +201,7 @@ function GiveLetters({ into, acts }: { readonly into: RefObject<Letters | null>;
   useEffect(() => {
     if (acts === undefined) return;
     // Asked as it is now: one may have come since.
-    const look = () => { if (acts.waiting().length === 0) letters.landed(); };
+    const look = () => { if (acts.allDecided()) letters.landed(); };
     look();
     return acts.subscribe(look);
   }, [acts, letters]);
@@ -362,6 +362,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
         movedIn: (ref, use) => { if (letters.current) letters.current.movedIn(ref, use); else use(); },
         neverIn: (ref, why) => { letters.current?.neverIn(ref, why); },
         keepValue: (ref, field, said) => { letters.current?.writes(ref, field, said); },
+        valueLeft: (ref, field, why) => { letters.current?.written(ref, field, why); },
         diagram: placed,
       });
       looking.current = openLooking({ box, lines: opened.lines, look: (finished) => { look.current(finished); }, waits: setWaits });

@@ -11,13 +11,14 @@ import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { BACKGROUND_CONTEXT as context, type PersonId, type SessionId } from "@earendil-works/pi-roam/v1";
-import { type Browser, DESKTOP, owner, type PagePerson } from "@earendil-works/pi-roam/v1/testing";
+import { DESKTOP, owner, type PagePerson } from "@earendil-works/pi-roam/v1/testing";
 import { z } from "zod";
 import { SurfaceReport } from "../contract.ts";
 import { SurfaceThreads } from "../surface-threads-contract.ts";
 import { commenter, screenOf } from "../test/comments/screen.ts";
 import { dragWordsOn, type Letter } from "../test/drag-words-hands.ts";
 import { insert, plain } from "../test/every-kind.ts";
+import { Device, deviceOf, Letters, nameOf, StoredRecord, Taken } from "../test/on-device.ts";
 import { ownPlacesOf } from "../test/stored.ts";
 import { clientOf, exoOf, personAt, startServer } from "../test/support.ts";
 import { actIn, startSession, turnsOf } from "./estimate.ts";
@@ -30,8 +31,6 @@ const SAVED = fileURLToPath(new URL("../test/saved/", import.meta.url));
 const savedFile = (build: string, kind: "json" | "sql") => join(SAVED, `device-${build}.${kind}`);
 /** The builds of which a device is kept. */
 export const BUILDS: readonly string[] = readdirSync(SAVED).flatMap((name) => /^device-(.+)\.json$/.exec(name)?.[1] ?? []);
-/** Pi Roam's name of a record of this plugin's: the person, the store, and its part. */
-const RECORD = /^pi\.page-slot:([^:]+):exosurface\.surfaces\.([^:]+):(.*)$/;
 
 /** What the person did last on the older page. */
 export const LEFT = {
@@ -60,31 +59,19 @@ const STORES = ["browser", "letters", "waiting-acts", "unsent-comments", "asks"]
 /** Each kind of act a page keeps until the server has decided it. */
 const KINDS = ["comment", "look", "operate", "pick", "press", "reopen", "request", "resolve"];
 
-/** A record as Pi Roam keeps it; what its store holds is for the page to read. */
-const StoredRecord = z.object({ version: z.number(), lastUse: z.number(), value: z.unknown(), evict: z.literal("last").optional() }).strict();
-const Device = z.record(StoredRecord);
-type Device = Readonly<z.infer<typeof Device>>;
 const Left = z.object({ person: z.string(), session: z.string(), records: Device }).strict();
-/** The two stores that empty as Pi Roam takes what is in them. */
-const Taken = z.record(z.number());
 const Act = z.object({ n: z.number(), id: z.string(), kind: z.string(), act: z.unknown(), sent: z.literal(true).optional() }).strict();
 type Act = z.infer<typeof Act>;
 const WaitingActs = z.object({ last: z.number(), taken: Taken, acts: z.array(Act) }).strict();
-const Letters = z.object({ last: z.number(), taken: Taken, sittings: z.array(z.unknown()), offered: z.array(z.unknown()) }).strict();
 const Texts = z.record(z.string());
 /** Of the questions at the circle: those on their way, with the line that each about the whole surface becomes, and the words of those begun, by what they are about; "": nothing. */
-const Asks = z.object({ sent: z.array(z.object({ text: z.string(), line: z.unknown() })), words: z.record(z.string()) });
+const Asks = z.object({ sent: z.array(z.object({ text: z.string(), line: z.object({ ref: z.string() }).passthrough().optional() })), words: z.record(z.string()) });
 
-const nameOf = (key: string) => RECORD.exec(key)?.[2] ?? "";
 const actsIn = (device: Device): readonly Act[] =>
   Object.entries(device).flatMap(([key, { value }]) => (nameOf(key) === "waiting-acts" ? WaitingActs.parse(value).acts : []));
 /** What is put aside there. By the mark as it stands on devices, not by the code that reads it. */
 const asideIn = (device: Device): readonly string[] =>
   Object.entries(device).flatMap(([key, { value }]) => (nameOf(key) === "letters" ? Letters.parse(value).sittings : [])).map((one) => JSON.stringify(one)).filter((one) => one.includes('"until":"aside '));
-async function deviceOf(browser: Browser): Promise<Device> {
-  const all = Texts.parse(await browser.evaluate("({ ...localStorage })"));
-  return Object.fromEntries(Object.entries(all).filter(([key]) => RECORD.test(key)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, text]) => [key, StoredRecord.parse(JSON.parse(text))]));
-}
 type Own = <T>(made: T | Promise<T>, end: (one: T) => Promise<unknown>) => Promise<T>;
 /**
  * What `work` makes, within a minute and a half, and the call that closes all it owns, the newest first. When `work` fails or
@@ -351,6 +338,7 @@ async function opened(build: string, own: Own) {
   let refused: Promise<readonly string[]> | undefined;
   const hasAside = asideIn(records).length > 0;
   const asks = Object.entries(records).flatMap(([key, { value }]) => (nameOf(key) === "asks" ? [Asks.parse(value)] : []));
+  assert.ok(asks.some(({ sent }) => sent.some(({ text, line }) => text === LEFT.questionOnAll && line !== undefined)), "the device has the line of what was asked about the whole surface");
   const readField = async () => {
     await hers.wait(`document.activeElement === ${ASKING}`);
     const field = await hers.box();

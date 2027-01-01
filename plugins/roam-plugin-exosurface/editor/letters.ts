@@ -47,7 +47,8 @@ export const NOTHING: Kept = { last: 0, taken: {}, sittings: [], offered: [] };
 
 /**
  * Two marks inside strings that the form has already: page code from before refuses a whole record with a field it does not
- * know, and all letters in it. No id of an act or a line has a space in it.
+ * know, and all letters in it. No space is in the id of an act, which a page makes (uuidv7), nor in that of a line: the document
+ * takes no block whose ref is no plain name (`isName` in its live-blocks.ts), whoever makes it.
  *
  * A sitting put aside has in `until` the act `by` that took its letters out of the line, and the act `own` they waited for
  * before; `refused`: the act that first took them was refused, and a later one has the line.
@@ -296,6 +297,15 @@ export class Letters {
       if (words === "") return;
       this.#offer({ ref, slot }, words, "refused");
       this.#writing.set(place, this.#now.last);
+    });
+  }
+  /** The person cannot write there any more, and it is not sent: what the device has of it is offered here too. */
+  written(ref: string, slot: string, why: Why): void {
+    const words = this.#now.offered.find(({ id }) => id === this.#writing.get(`${ref} ${slot}`))?.words;
+    if (words === undefined) return;
+    this.together(() => {
+      this.writes(ref, slot, "");
+      this.#offer({ ref, slot }, words, why);
     });
   }
 
