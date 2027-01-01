@@ -73,6 +73,10 @@ button.main{background:var(--pi);border-color:var(--pi);color:var(--on);font-wei
 .viz .pane{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:9px;min-width:0;background:var(--bg)}
 .viz h4{margin:0;font-size:14px;font-weight:650}
 .viz .note{color:var(--dim);font-size:13px}
+/* A diagram not drawn yet: room for it, not its source. What never comes shows its source after all. */
+.viz .diagram:not(:has([data-state=drawn],[data-state=source])){min-height:var(--stood,64px)}
+.viz .diagram [data-state=loading]{animation:source-after-all 0s 5s both}
+@keyframes source-after-all{from{visibility:hidden;height:0;margin:0;padding:0;border:0;overflow:hidden}to{visibility:visible}}
 .viz .read{display:flex;gap:8px;align-items:baseline;white-space:pre-wrap;overflow-wrap:anywhere}
 /* What Exo draws whole has its marks beside its name, in the column of the lines' marks, a card inside its edge; a button at its middle, a slider after its number. */
 .b[data-type=own]>.ln{position:absolute;z-index:1;top:22px;right:4px}

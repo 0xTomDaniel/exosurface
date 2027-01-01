@@ -3,8 +3,8 @@
 import type { Browser } from "@earendil-works/pi-roam/v1/testing";
 
 /** Before the page's first script. `Date.now` and `setTimeout` are the page's own, but for the time passed over. */
-const CLOCK = `{
-  const now = Date.now.bind(Date), set = setTimeout.bind(window), clear = clearTimeout.bind(window);
+const clock = (isStill: boolean) => `{
+  const began = Date.now(), now = ${isStill ? "() => began" : "Date.now.bind(Date)"}, set = setTimeout.bind(window), clear = clearTimeout.bind(window);
   const due = new Map();
   let ahead = 0;
   Date.now = () => now() + ahead;
@@ -28,9 +28,9 @@ const CLOCK = `{
   };
 }`;
 
-/** Loads the page anew with such a clock. `pass` moves it on by `ms`, with all that falls due meanwhile. */
-export async function pageClock(browser: Browser) {
-  await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: CLOCK });
+/** Loads the page anew with such a clock. `pass` moves it on by `ms`, with all that falls due meanwhile. `isStill`: only that moves it, however long the test takes. */
+export async function pageClock(browser: Browser, isStill = false) {
+  await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: clock(isStill) });
   await browser.reload();
   return { pass: (ms: number) => browser.evaluate(`window.pass(${String(ms)})`) };
 }

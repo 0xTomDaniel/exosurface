@@ -159,6 +159,10 @@
         "plugins/roam-plugin-exosurface/test/live-looks.test.ts"
       ]
     },
+    "acceptance-look-sentence": {
+      "status": "planned",
+      "pr": null
+    },
     "acceptance-look-waits": {
       "status": "built",
       "pr": 600,

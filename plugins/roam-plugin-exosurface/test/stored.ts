@@ -12,6 +12,15 @@ const short = (name: unknown) => String(name).split(/[.:]/).at(-1) ?? "";
 
 /** Every row of this plugin about `surface`, by table and key: its content. Texts are the rows Pi Roam keeps of them. */
 export const storedRows = (dataDir: string, surface: string): Map<string, string> => rowsIn(storeOf(dataDir), surface);
+/** How many acts on `surface` still wait to get to Exo. */
+export function waitingActs(dataDir: string, surface: string): number {
+  const database = new DatabaseSync(storeOf(dataDir), { readOnly: true });
+  try {
+    return Number(database.prepare(`SELECT count(*) AS many FROM "${PREFIX}surface-store:${PREFIX}dispatches" WHERE session = ? AND waiting = 1`).get(surface)?.["many"]);
+  } finally {
+    database.close();
+  }
+}
 /** The same, from the store file itself. */
 export function rowsIn(file: string, surface: string): Map<string, string> {
   const database = new DatabaseSync(file, { readOnly: true });

@@ -10,8 +10,13 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { agentTool } from "@earendil-works/pi-roam/v1";
+import { JSONParser } from "@streamparser/json";
 import { z } from "zod/v4";
+import { SurfaceToolsKind } from "../contract.ts";
+import { DIRECT } from "../direct-tools.ts";
 
+// Loose, here and in the other files of demo/replay: pi, Pi Roam and the provider own these forms and add fields to them, and a run need not end for one it does not read.
 const Models = z.looseObject({
   providers: z.record(z.string(), z.looseObject({ baseUrl: z.string().optional(), apiKey: z.string().optional(), models: z.array(z.looseObject({ id: z.string(), api: z.string().optional() })).optional() })),
 });
@@ -27,12 +32,28 @@ export interface Limits {
   readonly requests: number;
   readonly all: number;
 }
+/** When what a call is given came, in milliseconds from the request on. All null: it came at once with its end. */
+interface Arrival {
+  readonly name: string;
+  readonly pieces: number;
+  readonly first: number | null;
+  /** When the first of its `blocks` was there whole. */
+  readonly block: number | null;
+  readonly last: number | null;
+}
 /** One request as it went out and what the server gave back. */
 interface Exchange {
   readonly request: unknown;
+  /** When it went out and when the whole answer was there, milliseconds since the epoch. */
+  readonly began: number;
+  readonly ended: number;
   readonly status: number;
   /** The items of the answer: words, calls, reasoning. */
   readonly output: readonly unknown[];
+  /** When the input of each call came, in the order of the calls. */
+  readonly calls: readonly Arrival[];
+  /** The model that answered, by the server's word. */
+  readonly model: string | undefined;
   /** The tokens it cost, as the server counts them. */
   readonly usage: unknown;
 }
@@ -67,7 +88,7 @@ export interface Allowed {
  * itself; one that sets up a model provider could, for an Admin, so no call to it comes back.
  */
 export const EXOS: Allowed = {
-  tools: ["codemode"],
+  tools: ["codemode", ...DIRECT.map((tool) => agentTool(SurfaceToolsKind.name, tool))],
   offered: ["exosurface__surfaces__tools", "pi__harness__codemode", "pi__harness__places", "pi__providers__model_provider", "pi__sessions__defaults", "pi__sessions__session", "pi__subagents__tools", "pi__things__workspace"],
   called: ["exosurface__surfaces__tools"],
 };
@@ -77,21 +98,34 @@ const jsonOf = (text: string): unknown => { try { return JSON.parse(text); } cat
 const isOf = (names: readonly string[]) => (name: string) => names.some((one) => name === one || name.startsWith(`${one}__`));
 
 const Texts = z.union([z.string(), z.array(z.looseObject({ text: z.string().optional() }))]);
+const Tools = z.array(z.looseObject({ type: z.string(), name: z.string().optional() }));
 const Asked = z.looseObject({
   instructions: z.string().nullish(),
-  tools: z.array(z.looseObject({ type: z.string(), name: z.string().optional() })).optional(),
-  input: z.array(z.looseObject({ role: z.string().optional(), content: Texts.optional() })),
+  tools: Tools.optional(),
+  input: z.array(z.looseObject({ type: z.string().default("message"), role: z.string().optional(), content: Texts.optional(), tools: Tools.optional() })),
 });
+/**
+ * What may stand in a talk. Pi Roam puts tools into the talk itself where a model's entry says that it takes them there, so the two
+ * that hold tools are read as `tools` is; what is not here may hold some too, and the door would not see them.
+ */
+const TALK = ["message", "reasoning", "function_call", "function_call_output", "tool_search_call"];
+const HOLDS_TOOLS = ["additional_tools", "tool_search_output"];
 /** The first thing `body` offers that is not allowed; also when it does not say what scripts can call. */
 function notOffered(body: string, { tools, offered }: Allowed): string | undefined {
   const read = Asked.safeParse(jsonOf(body));
   if (!read.success) return "what the door cannot read";
   const asked = read.data;
-  const direct = (asked.tools ?? []).map(({ type, name }) => name ?? type).find((name) => !tools.includes(name));
+  const holders = asked.input.filter(({ type }) => HOLDS_TOOLS.includes(type));
+  const unknown = asked.input.find(({ type }) => !TALK.includes(type) && !HOLDS_TOOLS.includes(type));
+  if (unknown !== undefined) return `an item the door does not know, ${unknown.type}`;
+  const empty = holders.find((one) => one.tools === undefined);
+  if (empty !== undefined) return `${empty.type} with no tools the door can read`;
+  const given = [asked.tools ?? [], ...holders.map((one) => one.tools ?? [])].flat();
+  const direct = given.map(({ type, name }) => name ?? type).find((name) => !tools.includes(name));
   if (direct !== undefined) return direct;
   const told = [asked.instructions ?? "", ...asked.input.filter(({ role }) => role === "developer" || role === "system").flatMap(({ content = "" }) => (typeof content === "string" ? [content] : content.map(({ text = "" }) => text)))].join("\n");
   const sections = [...told.matchAll(/<codemode>\n(.*?)\n<\/codemode>/gs)].map(([, section = ""]) => section);
-  if ((asked.tools ?? []).length > 0 && sections.length === 0) return "tools with no list of what scripts can call";
+  if (given.length > 0 && sections.length === 0) return "tools with no list of what scripts can call";
   // As pi-codemode writes them: a line a namespace, a heading a tool that is declared there, and one line of the others.
   const names = sections.flatMap((section) => [
     ...[...section.matchAll(/^- ([^\s:]+)/gm), ...section.matchAll(/^### `([^`]+)`/gm)].map(([, name = ""]) => name),
@@ -108,6 +142,8 @@ function notCalled(output: readonly unknown[], { tools, called }: Allowed): stri
     const { type, name = type, arguments: given = "" } = Called.parse(item);
     if (type === "message" || type === "reasoning") continue;
     if (type !== "function_call" || !tools.includes(name)) return name;
+    // One of Exo's own, called without a script: what it is given is words for the surface, not code.
+    if (name !== "codemode") continue;
     const code = Script.safeParse(jsonOf(given)).data?.code ?? given;
     const names = [
       ...[...code.matchAll(/(?<![\w$])tools\s*(?:\?\.|\.)\s*([\w$]+)/g), ...code.matchAll(/(?<![\w$])tools\s*(?:\?\.)?\s*\[\s*["'`]([^"'`]*)["'`]\s*\]/g)].map(([, one = ""]) => one),
@@ -166,6 +202,7 @@ export async function doorTo(named: string, models: string, limits: Limits, allo
     const why = incoming.method === "POST" && incoming.url === "/v1/responses" ? barred(body) : `${String(incoming.method)} ${String(incoming.url)} is no request to a model`;
     if (why !== undefined) { refuse(response, why); return; }
     under++;
+    const began = Date.now();
     let status = 0;
     try {
       const answer = await fetch(`${baseUrl}/responses`, { method: "POST", body, headers: { "content-type": "application/json", accept: "text/event-stream", authorization: `Bearer ${key}` } });
@@ -176,11 +213,11 @@ export async function doorTo(named: string, models: string, limits: Limits, allo
         return;
       }
       // Whole before any of it goes on, so that a call that is not allowed never comes back.
-      const text = await answer.text();
-      const { output, usage, failed } = read(text);
+      const { text, calls } = await arriving(answer, began);
+      const { output, usage, failed, model: answered } = read(text);
       // A limit may also be told inside an answer that began well.
       if (failed !== undefined) { stopped ??= `the server broke off: ${failed}`; status = /rate|limit|quota/i.test(failed) ? 429 : 500; }
-      exchanges.push({ request: JSON.parse(body) as unknown, status, output, usage });
+      exchanges.push({ request: JSON.parse(body) as unknown, began, ended: Date.now(), status, model: answered, output, calls, usage });
       const foreign = notCalled(output, allowed);
       if (foreign !== undefined) { refuse(response, `the model called ${foreign}`); return; }
       response.writeHead(200, { "content-type": answer.headers.get("content-type") ?? "text/event-stream" });
@@ -211,17 +248,60 @@ export async function doorTo(named: string, models: string, limits: Limits, allo
   };
 }
 
-const Event = z.looseObject({ type: z.string(), item: z.unknown().optional(), message: z.string().optional(), response: z.looseObject({ usage: z.unknown().optional(), error: z.looseObject({ code: z.string().nullish(), message: z.string().nullish() }).nullish() }).optional() });
+const Piece = z.looseObject({ type: z.string(), output_index: z.number().optional(), delta: z.unknown().optional(), item: z.looseObject({ type: z.string(), name: z.string().optional() }).optional() });
+/** All of an answer, and when the pieces of its calls' input came. */
+async function arriving(answer: Response, began: number): Promise<{ text: string; calls: readonly Arrival[] }> {
+  const decoder = new TextDecoder(), calls = new Map<number, Arrival>(), blocks = new Map<number, ReturnType<typeof firstBlock>>();
+  let text = "", read = 0;
+  const take = () => {
+    for (let end = text.indexOf("\n", read); end >= 0; end = text.indexOf("\n", read)) {
+      const line = text.slice(read, end);
+      read = end + 1;
+      if (!line.startsWith("data: {")) continue;
+      const { type, output_index: at = 0, delta, item } = Piece.parse(JSON.parse(line.slice("data: ".length)));
+      if (item?.type === "function_call" && !calls.has(at)) {
+        calls.set(at, { name: item.name ?? "", pieces: 0, first: null, block: null, last: null });
+        blocks.set(at, firstBlock());
+      }
+      const call = calls.get(at);
+      if (type !== "response.function_call_arguments.delta" || typeof delta !== "string" || call === undefined) continue;
+      const now = Date.now() - began, hasBlock = blocks.get(at)?.(delta) === true;
+      calls.set(at, { ...call, pieces: call.pieces + 1, first: call.first ?? now, block: call.block ?? (hasBlock ? now : null), last: now });
+    }
+  };
+  for await (const chunk of answer.body ?? []) {
+    text += decoder.decode(chunk, { stream: true });
+    take();
+  }
+  text += decoder.decode();
+  take();
+  return { text, calls: [...calls.values()] };
+}
+/** Takes a call's input piece by piece, and says from when on the first of its `blocks` is there whole. */
+function firstBlock(): (piece: string) => boolean {
+  const parser = new JSONParser({ paths: ["$.blocks.*"] });
+  let isThere = false;
+  parser.onValue = () => { isThere = true; };
+  // What is no JSON has no block; the answer itself goes on as it came.
+  parser.onError = () => undefined;
+  return (piece) => {
+    parser.write(piece);
+    return isThere;
+  };
+}
+
+const Event = z.looseObject({ type: z.string(), item: z.unknown().optional(), message: z.string().optional(), response: z.looseObject({ model: z.string().optional(), usage: z.unknown().optional(), error: z.looseObject({ code: z.string().nullish(), message: z.string().nullish() }).nullish() }).optional() });
 /** The finished items of an answer's stream, what it cost, and why it broke off. */
-function read(stream: string): { output: unknown[]; usage: unknown; failed: string | undefined } {
+function read(stream: string): { output: unknown[]; usage: unknown; failed: string | undefined; model: string | undefined } {
   const output: unknown[] = [];
-  let usage: unknown, failed: string | undefined;
+  let usage: unknown, failed: string | undefined, model: string | undefined;
   for (const line of stream.split("\n")) {
     if (!line.startsWith("data: {")) continue;
     const { type, item, message, response } = Event.parse(JSON.parse(line.slice("data: ".length)));
     if (type === "response.output_item.done") output.push(item);
     usage = response?.usage ?? usage;
+    model = response?.model ?? model;
     if (type === "error" || type === "response.failed") failed = [response?.error?.code, response?.error?.message ?? message].filter(Boolean).join(": ") || type;
   }
-  return { output, usage, failed };
+  return { output, usage, failed, model };
 }

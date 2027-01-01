@@ -10,6 +10,7 @@ import { storedTurns } from "./stored.ts";
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
 const button = (ref: string, words: string) => insert(ref, { type: "button", text: true, value: { action: ref, sends: [], look: "primary" } }, { "": words });
 const REFUSED = "This button is no longer on the surface. Nothing was sent.";
+const STOPPED = "Exo stopped before it finished. What it already changed is still here. Try again.";
 /** The least time a reason stands (status-line.tsx), and a little more. */
 const READ = 6000;
 
@@ -41,7 +42,9 @@ void it("rule: why a press was refused stands while the page asks for looks by i
     assert.deepEqual(looks(), [["b1"]]);
     assert.equal(await reason(), REFUSED);
     await press("Check it");
-    await browser.wait(`document.querySelector(".foot [role=alert]") === null`);
+    // Without a model that answers Exo's turn for this press soon fails, and says so in the same place.
+    await browser.wait(`document.querySelector(".foot [role=alert]")?.textContent !== ${JSON.stringify(REFUSED)}`);
+    assert.ok([null, STOPPED].includes(await reason()));
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();

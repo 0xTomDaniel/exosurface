@@ -118,6 +118,8 @@ export interface AskExoProps extends Pick<AskingProps, "at" | "onAt" | "line"> {
   /** Sends one, once however often it is given; another function once it goes another way. Absent: not now. */
   readonly send: ((ask: SentAsk) => Promise<Settled>) | undefined;
   readonly newId: () => string;
+  /** The words of a request in the field, at each letter. */
+  readonly wrote: (words: string) => void;
   /** This line went to Exo as a request. */
   readonly asked: (ref: Ref) => void;
   /** What the person finished and Exo has not heard of, to go along. */
@@ -131,7 +133,7 @@ export interface AskExoProps extends Pick<AskingProps, "at" | "onAt" | "line"> {
   readonly children: ReactNode;
 }
 
-export function AskExo({ session, box, wordsOf, page, opener, isNew, send, newId, asked, takeAlong, posted, ended, at, onAt, now, line, children }: AskExoProps) {
+export function AskExo({ session, box, wordsOf, page, opener, isNew, send, newId, wrote, asked, takeAlong, posted, ended, at, onAt, now, line, children }: AskExoProps) {
   const [asks, setAsks] = usePageSlot(AsksSlot, session);
   const [unsent, setUnsent] = usePageSlot(UnsentSlot, session);
   const { t } = useMessages(messages);
@@ -247,7 +249,10 @@ export function AskExo({ session, box, wordsOf, page, opener, isNew, send, newId
         },
       },
       words: draft.text,
-      onWords: (text: string) => { change(([now, ...others]) => [{ ...now, text }, ...others]); },
+      onWords: (text: string) => {
+        wrote(text);
+        change(([now, ...others]) => [{ ...now, text }, ...others]);
+      },
       onSend: about && left.length === 0 ? undefined : send && ((text: string) => {
         ask({ block: null, comment: null, ...(about ? { about: [...left] } : { line: { ref: newId(), ...placeInView(box, wordsOf) } }) }, text, (was) => keep(was, [{ text: "", about: [] }, ...draftsIn(was).slice(1)]));
         page?.endChoice();

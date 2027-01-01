@@ -221,14 +221,15 @@ void it("a new or moved line that never had words is not told, one that was empt
   ]);
 });
 
-void it("an answer to a look outside the surface gets the one correction, as one to a press does", async () => {
+void it("an answer to a look outside the surface goes back once, and what goes back lets Exo leave it at that", async () => {
   const { anns, turns } = await trip();
   await time(anns, "museum", "11:30");
   says = "The tram is late now.";
   await took(anns.look("one", "museum"));
   const [look, correction] = await turns(2);
   assert.equal(changesIn(look)?.length, 1);
-  assert.match(correction ?? "", /Answer only on this surface/);
+  assert.match(correction ?? "", /^Nobody asked for an answer in this turn, .* if not, end the turn without any words\./);
+  assert.doesNotMatch(correction ?? "", /Answer only on this surface/);
 });
 
 void it("past what is told with words, the other blocks are told by their refs", async () => {

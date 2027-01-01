@@ -14,7 +14,7 @@ import { BLOCKS, drawTotal, exo, openEstimate, PRESS, startSession, turnsOf } fr
 import { limited } from "../demo/limits.ts";
 import { onSurface, outside, told, watchWords } from "../demo/outside.ts";
 import { type Follower, follow, inWord } from "../demo/report-follower.ts";
-import { type Script, type ScriptedModel, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
+import { type Answer, type Script, type ScriptedModel, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
 import type { ExoOnSurface } from "../editor/exo-on-surface.ts";
 import { StoreObject } from "../surface-store.ts";
 import { ARRIVES, type Arrival } from "./ending-server.ts";
@@ -38,12 +38,16 @@ after(async () => {
   try { await server.close(context); } finally { await model.close(); }
 });
 
+/** What Exo is told of words that nobody asked for. */
+const UNASKED = "Nobody asked for an answer in this turn, and the person sees only this surface. If they would miss these words, put them there; if not, end the turn without any words.";
+const ASKED = "Error: the person did not get that answer. Answer only on this surface: put just the answer itself there, nothing about the press, the message or this error. Then end the turn without any words. Not answered yet: ";
+
 /** A surface of Ann's with the estimate on it, 6 at 7 each, in a session of its own whose Exo does `does`. */
 async function estimateWith(does: Script) {
   script = does;
   const from = model.requests.length;
   const session = await startSession(server, ann, model);
-  await clientOf(server, ann, session); // Her page has the surface.
+  const hands = await clientOf(server, ann, session); // Her page has the surface.
   const typed = new Map([["quantity", "6"], ["price", "7"]]);
   const blocks = BLOCKS.map((block) => {
     const value = typed.get(block.ref);
@@ -67,6 +71,18 @@ async function estimateWith(does: Script) {
       assert.deepEqual(await page.press({ cause, page: "a page", ref: "go" }, context), { ok: true });
       await limited("Pi Roam to accept the press", async () => {
         while (typeof storedAct(server.dataDir, session, cause)?.["acceptedAt"] !== "number") await new Promise((done) => setTimeout(done, 20));
+      }, undefined, 20_000);
+      return cause;
+    },
+    /** Finishes an edit of the title, asking nothing; gives the look's cause once Pi Roam has accepted it. */
+    finishes: async (words: string) => {
+      const cause = randomUUID();
+      const old = (await hands.read()).blocks.find(({ ref }) => ref === "title")?.words[""] ?? "";
+      const saved = await hands.act({ do: "text", ref: "title", old, new: words });
+      assert.ok(saved.ok);
+      assert.deepEqual(await page.look({ cause, page: "a page", at: saved.revision, finished: ["title"] }, context), { ok: true });
+      await limited("Pi Roam to accept the look", async () => {
+        while (typeof storedAct(server.dataDir, session, cause)?.["acceptedAt"] !== "number") await sleep(20);
       }, undefined, 20_000);
       return cause;
     },
@@ -242,6 +258,77 @@ void it("corrects a turn that answers several presses once, and keeps its words 
   assert.deepEqual(await kept(), [first, both, answered.first, { causes: answered.both.causes.slice(1), text: words }], "a change answers the one it names, and the words stay for the other");
   assert.deepEqual(answered.outcomes, ["done", "failed: undelivered"]);
   assert.equal(await revisionOf(server, estimate.session), 2, "the drawing, and one change");
+});
+
+void it("sends words that nobody asked for back once, and then lets silence, other words or a change stand", async () => {
+  let then: Answer = { say: "" };
+  const estimate = await estimateWith(({ messages }) => {
+    const last = messages.at(-1);
+    if (last?.role === "tool") return { say: "Done." };
+    return last && /^(Nobody asked|Error)/.test(wordsOf(last)) ? then : { say: "I will wait." };
+  });
+  for (const [title, answer, end, total] of [
+    ["Offer", { say: "" }, "nothingToAdd", "Total: none yet"],
+    ["Our offer", { say: "I still wait." }, "nothingToAdd", "Total: none yet"],
+    ["Our last offer", drawTotal("42"), "done", "Total: 42"],
+  ] as const) {
+    then = answer;
+    const before = estimate.turns().length;
+    const look = await estimate.finishes(title);
+    const report = await estimate.over(look);
+    const [, back = "", ...more] = estimate.turns().slice(before);
+    assert.ok(back.startsWith(UNASKED), back);
+    assert.deepEqual(more, [], "once");
+    assert.deepEqual([outcome(report, look), await estimate.total(), await estimate.kept()], [end, total, []], title);
+  }
+  assert.equal(await revisionOf(server, estimate.session), 5, "the drawing, three edits of hers, and the one change");
+});
+
+void it("sends the words of a turn that a press is in back as ever, also when only a finished edit has no answer yet", async () => {
+  const behind: string[] = [];
+  const estimate = await estimateWith(({ messages }) => {
+    const last = messages.at(-1);
+    if (last?.role === "user" && behind[0] !== undefined && wordsOf(last).includes(behind[1] ?? "none")) return drawTotal("42", behind[0]);
+    return { say: last && wordsOf(last).startsWith(ASKED) ? "" : "It is 42." };
+  });
+  const answer = model.hold();
+  const alone = await estimate.finishes("Offer");
+  await limited("Exo to begin on the first", async () => { while (estimate.requests().length === 0) await sleep(20); });
+  behind.push(await estimate.press(), await estimate.finishes("Our offer"));
+  answer();
+  const report = await estimate.over(behind[1] ?? "");
+  const back = estimate.turns().filter((words) => /^(Nobody asked|Error)/.test(words));
+  assert.equal(back.length, 1);
+  assert.ok(back[0]?.startsWith(`${ASKED}[{"kind":"edit","ref":"title"}]`), back[0]);
+  assert.deepEqual(behind.map((cause) => outcome(report, cause)), ["done", "failed: undelivered"]);
+  assert.deepEqual((await estimate.kept()).map(({ causes, text }) => ({ causes, text })), [{ causes: [behind[1]], text: "It is 42." }], `nothing for ${alone}, which nobody asked in`);
+});
+
+void it("sends words back for a press that came after words nobody asked for, and names the press alone", async () => {
+  const told = Promise.withResolvers<undefined>();
+  const pressed = Promise.withResolvers<undefined>();
+  const estimate = await estimateWith(async ({ messages }) => {
+    const last = messages.at(-1);
+    const words = last ? wordsOf(last) : "";
+    if (last?.role === "tool" || PRESS.test(words)) return { say: last?.role === "tool" ? "" : "It is 42." };
+    if (words.startsWith(ASKED) && estimate.turns().length > 3) return drawTotal("42");
+    if (!/^(Nobody asked|Error)/.test(words)) return { say: "I will wait." };
+    told.resolve(undefined);
+    await pressed.promise;
+    return { say: "" };
+  });
+  const look = await estimate.finishes("Offer");
+  await corrects(told.promise);
+  const press = await estimate.press();
+  pressed.resolve(undefined);
+  const report = await estimate.over(press);
+  const [first = "", second = "", ...more] = estimate.turns().filter((words) => /^(Nobody asked|Error)/.test(words));
+  assert.ok(first.startsWith(UNASKED), first);
+  assert.ok(second.startsWith(`${ASKED}[{"kind":"press","ref":"go"}]`), second);
+  assert.deepEqual(more, []);
+  assert.deepEqual([look, press].map((cause) => storedAct(server.dataDir, estimate.session, cause)?.["end"]), ["nothingToAdd", "done"]);
+  assert.equal(outcome(report, press), "done");
+  assert.deepEqual([await estimate.total(), await estimate.kept()], ["Total: 42", []]);
 });
 
 /** The surface's revision, which counts its changes; the end of a round is none. */

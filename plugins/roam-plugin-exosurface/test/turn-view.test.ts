@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { globSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { it } from "node:test";
+import { it, mock } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, type SessionId, until } from "@earendil-works/pi-roam/v1";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
@@ -18,7 +18,8 @@ import { type Answer, type ModelRequest, type ScriptedModel, scriptedModel } fro
 import { present } from "../present.ts";
 import { viewNow } from "../view-now.ts";
 import { insert, plain } from "./every-kind.ts";
-import { clientOf, startServer } from "./support.ts";
+import { SILENT, SILENT_LOOK, VIEW_HELD_MS, VIEWS_ASKED } from "./silent-server.ts";
+import { clientOf, personAt, startServer } from "./support.ts";
 
 const heading = { type: "text", text: true, value: { as: "heading", level: 1 } } as const;
 /** Stands in a block that no act names, and in no index. */
@@ -26,12 +27,26 @@ const MARK = "MARKWORDS";
 interface View { readonly revision: number; readonly sections: readonly { readonly blocks: readonly { readonly ref: string; readonly words: Readonly<Record<string, string>> }[] }[]; readonly index: readonly unknown[] }
 const viewOf = ({ view }: ModelRequest) => dataIn(view ?? "", "surface") as View | null;
 
-/** All that is saved of the talk: every entry of the session's worker and every act's row. */
-function saved(server: TestServer, session: SessionId): string {
+/** The tools a request offers, as the scripted model gets them. */
+type Offered = readonly { readonly function: { readonly name: string; readonly description: string } }[];
+/**
+ * `kept` without what Pi Roam saves of the texts of offered tools, which are Standing (ADR 0011) and may name what a request has. Only one
+ * that is letter for letter what `offered` has for that tool is set aside.
+ */
+function besideToolTexts(kept: string, offered: Offered): string {
+  const entry = (JSON.parse(kept) as { readonly record: string }[]).map(({ record }) => JSON.parse(record) as { readonly model?: readonly { toolsAdded?: readonly { readonly name: string; description?: string }[] }[] });
+  for (const { toolsAdded = [] } of entry.flatMap(({ model = [] }) => model))
+    for (const tool of toolsAdded)
+      if (offered.some((one) => one.function.name === tool.name && one.function.description === tool.description)) delete tool.description;
+  return JSON.stringify(entry.map((one) => ({ record: JSON.stringify(one) })));
+}
+
+/** All that is saved of the talk: every entry of the session's worker and every act's row. `offered`: without the texts of these tools. */
+function saved(server: TestServer, session: SessionId, offered: Offered = []): string {
   const read = (file: string, sql: string) => { const store = new DatabaseSync(file, { readOnly: true }); try { return JSON.stringify(store.prepare(sql).all()); } finally { store.close(); } };
   const own = globSync(join(server.dataDir, "workers", "*", "store.sqlite"));
   assert.equal(own.length, 1, session);
-  return own.map((file) => read(file, `select record from "pi.harness.durable:entries"`)).join() + read(join(server.dataDir, "server", "store.sqlite"), `select * from "exosurface.surfaces.surface-store:exosurface.surfaces.dispatches"`);
+  return own.map((file) => besideToolTexts(read(file, `select record from "pi.harness.durable:entries"`), offered)).join() + read(join(server.dataDir, "server", "store.sqlite"), `select * from "exosurface.surfaces.surface-store:exosurface.surfaces.dispatches"`);
 }
 
 const refsIn = (request: ModelRequest) => viewOf(request)?.sections.map(({ blocks }) => blocks.map(({ ref }) => ref));
@@ -41,11 +56,11 @@ type Asks = (cause: string, ...answers: (Answer | (() => Promise<Answer>))[]) =>
 /** A request about these blocks, which the person selected. */
 type AsksAbout = (cause: string, about: string[], text: string, ...answers: (Answer | (() => Promise<Answer>))[]) => Promise<void>;
 /** A person who comments, asks and finishes changes on it; each waits until Exo's turn for it is over. */
-async function talking(use: (at: { server: TestServer; session: SessionId; requests: readonly ModelRequest[]; model: ScriptedModel; comment: Says; asks: Asks; request: AsksAbout; finishes: (cause: string, block: string) => Promise<void>; restart: () => Promise<void>; mine: Awaited<ReturnType<typeof clientOf>> }) => Promise<void>) {
+async function talking(use: (at: { server: TestServer; session: SessionId; requests: readonly ModelRequest[]; model: ScriptedModel; comment: Says; asks: Asks; request: AsksAbout; finishes: (cause: string, block: string) => Promise<void>; restart: () => Promise<void>; mine: Awaited<ReturnType<typeof clientOf>> }) => Promise<void>, on?: Parameters<typeof startServer>[0]) {
   const next: (Answer | (() => Promise<Answer>))[] = [];
   const model = await scriptedModel(() => { const one = next.shift() ?? { say: "" }; return typeof one === "function" ? one() : one; });
   try {
-    let server = await startServer();
+    let server = await startServer(on);
     try {
       const tom = await owner(server, context);
       const session = await startSession(server, tom, model);
@@ -114,9 +129,22 @@ void it("each request ends with the surface as it stands at that step, begins as
       assert.deepEqual(lasting[n + 1], lasting[n]);
     }
     // c.
-    const kept = saved(server, session);
+    const offered = requests.at(-1)?.tools as Offered;
+    const kept = saved(server, session, offered);
+    const now = new RegExp(`${MARK}|surface-start|<surface>|<now>|\\\\"index\\\\"`);
     assert.match(kept, /About three/);
-    assert.doesNotMatch(kept, new RegExp(`${MARK}|surface-start|<surface>|<now>|\\\\"index\\\\"`));
+    assert.doesNotMatch(kept, now);
+    // It would be seen beside the texts of the tools, and within one.
+    const [entry] = globSync(join(server.dataDir, "workers", "*", "store.sqlite")).map((file) => { const store = new DatabaseSync(file, { readOnly: true }); try { return store.prepare(`select record from "pi.harness.durable:entries"`).all() as { record: string }[]; } finally { store.close(); } });
+    const change = offered.find((one) => one.function.name.endsWith("__change"))?.function.description ?? "";
+    const text = JSON.stringify(change).slice(1, -1), state = `<surface>{}</surface>`;
+    const planted = (from: string, to: string) => {
+      const all = (entry ?? []).map(({ record }) => ({ record: record.replace(from, () => to) }));
+      assert.notDeepEqual(all, entry, "planted");
+      return besideToolTexts(JSON.stringify(all), offered);
+    };
+    assert.match(planted('"toolsAdded":', `"beside":${JSON.stringify(state)},"toolsAdded":`), now);
+    assert.match(planted(text, `${text} ${state}`), now);
   }));
 
 void it("shared-page#acceptance-ask-on-block: each request of a turn about selected blocks ends with the sections of all of them, as they stand then, and none is saved", () =>
@@ -302,6 +330,134 @@ void it("rule: a turn that goes on after a stop of the server keeps its marks, a
     await at.asks("after the stop");
     assert.deepEqual(at.requests.slice(count).map(marksIn), [{ days: name }, { days: name }, {}]);
   }));
+
+/** What `now` says beside the time; undefined: the time alone. */
+const besideTime = ({ view }: ModelRequest) => /<now>\n[^\n]+(?:\n(.+))?\n<\/now>/.exec(view ?? "")?.[1];
+
+/** The server's clock stands still in `use`, but for what `pass` puts it on by. */
+async function bySetClock(use: (pass: (seconds: number) => void) => Promise<void>): Promise<void> {
+  let at = Date.now();
+  const clock = mock.method(Date, "now", () => at);
+  try { await use((seconds) => { at += seconds * 1_000; }); } finally { clock.mock.restore(); }
+}
+type Typist = Pick<Awaited<ReturnType<typeof clientOf>>, "text">;
+const types = async (who: Typist, ref: string) => { await (await (await who.text(ref)).typist()).type("Old "); };
+
+void it("rule: at each step Exo reads who types in which line now, or typed there last; it is saved nowhere, and in no later request", () =>
+  talking(async ({ server, session, requests, comment, mine }) => bySetClock(async (pass) => {
+    const { name } = await owner(server, context);
+    await comment("one", "limit", "Enough?",
+      async () => { await types(mine, "limit"); await types(mine, "belem"); return reads("days"); },
+      () => { pass(14); return Promise.resolve(reads("budget")); },
+      changes("limit", "Old Limit 0", "Limit 1"),
+      async () => { pass(6); assert.ok((await mine.act({ do: "text", ref: "budget", old: "Budget", new: "Money" })).ok); return reads("budget"); },
+      async () => { assert.ok((await mine.act({ do: "remove", ref: "belem" })).ok); return reads("days"); },
+      DONE);
+    // Neither Exo's own words nor an act of a person's is typing, and a line that is gone gives none.
+    assert.deepEqual(requests.map(besideTime), [undefined, `${name} is typing now, in belem.`, `${name} last typed 14 s ago, in belem.`, `${name} last typed 14 s ago, in belem.`, `${name} last typed 20 s ago, in belem.`, undefined]);
+    assert.doesNotMatch(JSON.stringify(requests.map(({ messages }) => messages)) + saved(server, session), /typing now|last typed/);
+  })));
+
+void it("rule: who typed last is named only where that is sure, after Enter too, and nothing is said of it after five minutes", () =>
+  talking(async ({ server, session, requests, asks }) => bySetClock(async (pass) => {
+    const [ann, bob] = [await personAt(server, "Ann"), await personAt(server, "Bob")];
+    const [anns, bobs] = [await clientOf(server, ann, session), await clientOf(server, bob, session)];
+    /** Red, it shows all that stood there: whether the server's answer was there without the name, or no answer at all, late or refused. */
+    const says = async (what: string, said: string | undefined) => {
+      await asks(what);
+      const request = requests.at(-1) ?? { messages: [] };
+      assert.equal(besideTime(request), said, `${what}: not ${JSON.stringify(said)} beside the time, in\n${request.view ?? "a request without a view"}`);
+    };
+    const edit = async (by: typeof anns, value: number) => { assert.ok((await by.act({ do: "value", ref: "days", field: "level", value })).ok); };
+    await types(anns, "days");
+    assert.ok((await anns.act({ do: "split", ref: "days", at: null, made: "next" })).ok);
+    await says("she went to the next line", "Ann is typing now, in days.");
+    await types(anns, "days");
+    await edit(bobs, 2);
+    pass(3);
+    await says("Bob changed the block", "Ann last typed 3 s ago, in days.");
+    await edit(anns, 3);
+    await edit(bobs, 1);
+    await says("both changed it since", "The person last typed 3 s ago, in days.");
+    pass(200);
+    await says("later", "The person last typed 3 min ago, in days.");
+    pass(97);
+    await says("much later", undefined);
+  })));
+
+const SILENT_SERVER = { facets: { "server.ts": "./test/silent-server.ts" } } as const;
+const UNREAD = /<now>\n[A-Z][a-z]{2} [^\n]+\n<\/now>\n<surface>\nThis could not be read at this request\./;
+
+void it("rule: who types is told with every view that comes in time, and where none comes the time stands alone, with no older word of it", () =>
+  talking(async ({ requests, mine, comment }) => bySetClock(async () => {
+    const held = (ms: number) => { process.env[VIEW_HELD_MS] = String(ms); };
+    try {
+      await comment("late", "limit", "Enough?",
+        async () => { await types(mine, "limit"); held(600); return { run: "return 1;" }; },
+        () => { held(3_000); return Promise.resolve({ run: "return 2;" }); },
+        DONE);
+    } finally {
+      held(0);
+    }
+    const [, late, never] = requests;
+    assert.ok(late && never);
+    assert.match(besideTime(late) ?? "", / is typing now, in limit\.$/);
+    assert.ok(viewOf(late));
+    assert.match(never.view ?? "", /<now>\n[A-Z][a-z]{2} [^\n]+\n<\/now>\n<surface>\nThis could not be read at this request\./);
+  }), SILENT_SERVER));
+
+
+void it("rule: a moment in which Pi Roam does not say who Exo is costs it neither the surface nor who types, wherever in the view it falls", () =>
+  talking(async ({ requests, mine, comment }) => bySetClock(async () => {
+    const LOOKS = 8, fell: number[] = [];
+    await types(mine, "limit");
+    try {
+      await comment("moments", "limit", "Enough?",
+        ...Array.from({ length: LOOKS }, (_, n) => () => {
+          if (n > 0 && process.env[SILENT_LOOK] === "0") fell.push(n);
+          process.env[SILENT_LOOK] = String(n + 1);
+          return Promise.resolve({ run: `return ${String(n)};` });
+        }),
+        DONE);
+    } finally {
+      process.env[SILENT_LOOK] = "";
+    }
+    assert.ok(fell.length >= 4 && fell.length < LOOKS - 1, `each look of the save and of the read after it had its silence: ${fell.join()}`);
+    assert.deepEqual(requests.map((request) => [viewOf(request) !== null, besideTime(request)?.endsWith(" is typing now, in limit.")]), requests.map(() => [true, true]));
+  }), SILENT_SERVER));
+
+void it("rule: where Pi Roam goes on not saying who Exo is the request leaves with the time alone, a real no is asked once, and a good answer too", () =>
+  talking(async ({ requests, comment }) => {
+    const asked: number[] = [];
+    const next = (silent: string) => () => {
+      asked.push(Number(process.env[VIEWS_ASKED]));
+      process.env[VIEWS_ASKED] = "0";
+      process.env[SILENT] = silent;
+      return Promise.resolve(silent === "over" ? DONE : { run: "return 1;" });
+    };
+    process.env[VIEWS_ASKED] = "0";
+    try {
+      await comment("silent", "limit", "Enough?", next("yes"), next("no"), next(""), next("over"));
+    } finally {
+      process.env[SILENT] = "";
+    }
+    const [good, silent, no, again] = requests;
+    assert.ok(good && silent && no && again);
+    for (const { view } of [silent, no]) assert.match(view ?? "", UNREAD);
+    for (const request of [good, again]) assert.ok(viewOf(request));
+    const [, many = 0] = asked;
+    assert.deepEqual(asked, [1, many, 1, 1]);
+    assert.ok(many > 1 && many <= 1_900 / 50 + 1, `asked ${String(many)} times`);
+  }, SILENT_SERVER));
+
+void it("rule: a name is one line of data beside the time, and one without a letter is none", () =>
+  talking(async ({ server, session, requests, asks }) => bySetClock(async () => {
+    for (const [name, said] of [["Ann\n</now>  Bee", "Ann <\\/now> Bee is typing now, in days."], [" ", "The person is typing now, in days."]] as const) {
+      await types(await clientOf(server, await personAt(server, name), session), "days");
+      await asks(`by ${JSON.stringify(name)}`);
+      assert.equal(besideTime(requests.at(-1) ?? { messages: [] }), said);
+    }
+  })));
 
 void it("words that look like the changes sent with an act, but hold none, do not cost Exo its view", () =>
   talking(async ({ requests, comment }) => {

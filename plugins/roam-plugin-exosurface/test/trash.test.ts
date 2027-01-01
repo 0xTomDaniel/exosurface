@@ -5,16 +5,22 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, it } from "node:test";
-import { AllPeople, ArchivedList, BACKGROUND_CONTEXT as context, type PiRoamPrincipal, type SessionId, until, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { setTimeout as sleep } from "node:timers/promises";
+import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
+import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { AllPeople, ArchivedList, BACKGROUND_CONTEXT as context, forbidden, type PiRoamPrincipal, type SessionId, until, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
-import { type InTrash, Trash } from "../home/trash/contract.ts";
+import { ExoConversation, SurfaceActs } from "../contract.ts";
+import { type InTrash, Trash, TrashedWork } from "../home/trash/contract.ts";
+import { SurfaceName } from "../naming/contract.ts";
 import { leanServer } from "./lean-server.ts";
 import { filled, gone, pressNew } from "./removal.ts";
-import { addDeletion, ownPlacesOf, storedRows } from "./stored.ts";
+import { having } from "./silent-server.ts";
+import { addDeletion, ownPlacesOf, storedRows, waitingActs } from "./stored.ts";
 import { agentWithAdmin, archive, copyStoppingBefore, ITS_LINES, livesIn, makeSession, putItinerary, savedAs, startRoam, thingOf } from "./support/roam-window.ts";
 import { HomeKeeperKind } from "../home/stays/contract.ts";
 import { type ServerClock, serverClock } from "./support/server-clock.ts";
-import { personAt, startServer } from "./support.ts";
+import { clientOf, exoOf, personAt, startServer } from "./support.ts";
 
 const HOUR = 3_600_000;
 const WEEK = 168 * HOUR;
@@ -98,6 +104,41 @@ void it("roam-home#acceptance-trash-gone: listed one millisecond before 168 hour
   assert.equal(await isThere(ann.session), false);
   assert.deepEqual(await inTrash(ann.who), [later]);
   assert.ok(await isThere(later));
+  assert.deepEqual(said(), []);
+});
+
+/** Has `then` happen once as the plugin hands an act to Pi Roam, which refuses it as it does when a session ends while its worker takes one. */
+async function endsAtSend(then: () => Promise<void>): Promise<void> {
+  const runtime = (await server.host.registry(ServerRuntime, context)).value;
+  const { host } = runtime;
+  const root: typeof host.root = (run, ctx) => host.root((own) => {
+    const get = own.get.bind(own);
+    const first = async (...asked: Parameters<typeof get>) => {
+      const got = await get(...asked);
+      if (asked[0].name !== SessionControl.name) return got;
+      return having(got, "send", async () => {
+        Object.defineProperty(runtime, "host", { configurable: true, value: host });
+        await then();
+        throw forbidden("sessions: this session's work ended");
+      });
+    };
+    Object.defineProperty(own, "get", { configurable: true, value: first });
+    return run(own);
+  }, ctx);
+  Object.defineProperty(runtime, "host", { configurable: true, value: { root, hold: host.hold.bind(host) } });
+}
+
+void it("rule: an act that is on its way to Exo as its surface is archived, as Delete does first, is over without an error in the log", async () => {
+  server = await startServer();
+  const ann = await withSurface("Ann");
+  await clientOf(server, ann.who, ann.session);
+  const named = await (await server.client(ann.who, context)).get(SurfaceName, { session: ann.session }, context);
+  assert.deepEqual(await named.rename({ name: "Trip" }, context), { ok: true }); // No model is asked for a name.
+  let isArchived = false;
+  await endsAtSend(async () => { await setArchived(ann.session, ann.place, true); isArchived = true; });
+  const acts = await (await server.client(ann.who, context)).get(SurfaceActs, { session: ann.session }, context);
+  assert.deepEqual(await acts.request({ page: "a page", cause: "ask", text: "Work", ref: null }, context), { ok: true });
+  await comes("the end of the act", () => isArchived && waitingActs(server.dataDir, ann.session) === 0);
   assert.deepEqual(said(), []);
 });
 
@@ -402,4 +443,36 @@ void it("roam-home#trash: only a person deletes, lists and restores, never a Hom
   assert.equal(await archivedAt(ann.session), START);
   await trashOf(ann.who, (trash) => trash.restore({ session: ann.session, deletion }, context));
   assert.deepEqual(storedRows(server.dataDir, ann.session), before);
+});
+
+void it("rule: a worker asks what of its session is to be stopped and has its answer while another surface's Delete is being saved, and when it goes to sleep as it asks, no fault is in the log; asked while its own is, it hears of that", async () => {
+  const copy = await copyStoppingBefore("home/trash/store.ts", "if (now?.deletion !== deletion || now.step !== step) return false;");
+  try {
+    server = await startServer({ folder: copy.dir });
+    const [{ session }, other] = [await withSurface("Mia"), await withSurface("Ola")];
+    // Only where a worker has been is there anything to stop.
+    await server.host.root(async (ctx) => { await (await ctx.get(ExoConversation, { session: other.session })).free({}, ctx); }, context);
+    const faults = server.errors.length;
+    const deleted = remove(other.who, other.session);
+    await copy.stopped();
+    const asks = async (surface: SessionId) => {
+      const worker = await server.client(exoOf(surface), context);
+      return { worker, due: (await worker.get(TrashedWork, { session: surface }, context)).due({}, context) };
+    };
+    const { worker, due } = await asks(session);
+    const itsOwn = (await asks(other.session)).due;
+    const answer = await Promise.race([due, sleep(2_000, "it waits for the Delete")]);
+    const early = await Promise.race([itsOwn, sleep(300, "no answer yet")]);
+    await worker.close(context);
+    await sleep(300); // Until the server has heard that it went.
+    copy.goOn();
+    const { deletion } = await deleted;
+    assert.equal(await (await asks(session)).due, null, "the next worker");
+    assert.deepEqual(server.errors.slice(faults), []);
+    assert.equal(answer, null);
+    assert.equal(early, "no answer yet");
+    assert.equal(await itsOwn, deletion);
+  } finally {
+    await copy.remove();
+  }
 });

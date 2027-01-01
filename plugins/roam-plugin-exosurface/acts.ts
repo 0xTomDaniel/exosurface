@@ -1,7 +1,7 @@
 // What is done on a session's live document, on the server: a person's acts for Exo, and Exo's reading and changes. Each is one save
 // of the document's store; the rows beside it are made here, by `rowsOf`.
 import { isDeepStrictEqual } from "node:util";
-import { allow, deny, forbidden, invalid, SessionRequests, type SessionId, type Static } from "@earendil-works/pi-roam/v1";
+import { allow, ChordError, deny, forbidden, invalid, SessionRequests, type SessionId, type Static } from "@earendil-works/pi-roam/v1";
 import { RequestOutcomeOf } from "@earendil-works/pi-roam/v1/server";
 import type { Block, Shown, Surface } from "../roam-page-code/built/live-document.js";
 import { startPart, workedIn } from "../roam-page-code/built/live-sections.js";
@@ -462,12 +462,13 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
             return { about: thereOf(changed?.refs).slice(-1) };
           };
           const found = await surfaces.save({ session }, () => mayRead.value, ctx, async (tx, rows, now) => ({ ...(await workedOn(tx, rows, now)), others: since === undefined ? [] : await now.othersChanged(since) }));
-          if (!found.ok) throw invalid("args", found.say);
+          // Exo's worker asks again on this one alone (view-now.ts); `read` below lets the same silence out as it is.
+          if (!found.ok) throw found.code === "busy" ? new ChordError({ code: "unavailable", reason: "busy", message: found.say }) : invalid("args", found.say);
           const now = await surfaces.read(session, () => mayRead.value, ctx);
           if (!now.ok) throw invalid("args", now.reason);
           const { about, changed, others } = found.value;
           const refs = changed === undefined ? about : workedIn(now.blocks, about, changed);
-          return { view: asData(starting((letters) => startPart(now, refs, letters, others.map((one) => ({ ...one, at: whenOf(one.at) }))))) };
+          return { view: asData(starting((letters) => startPart(now, refs, letters, others.map((one) => ({ ...one, at: whenOf(one.at) }))))), ...(now.typed && { typed: now.typed }) };
         },
         said: async ({ words, held, before = Infinity }, ctx) => {
           // It saves nothing: a save sees the comments and the surface at one moment, and asks for the right before and after.
@@ -520,7 +521,9 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
             const answers = (await turns.unanswered(tx, session, round, open, (one) => dispatches.actOf(tx, session, one)))[0] ?? open.at(-1) ?? cause;
             const taken = await threads.take(tx, session, { do: "reply", id, at: Date.now(), author: { kind: "exo", session }, thread, message: id, text }, now, madeFor(answers, round));
             if (!taken.ok) throw invalid("args", taken.say);
-            await turns.answered(tx, session, round, its);
+            // In a thread that nobody wrote in this turn it answers a finished change, as a new comment does; words for a request or a press still go back to Exo.
+            const isToEdit = its.length === 0 && cause !== undefined && (await dispatches.actOf(tx, session, cause))?.act.kind === "edit";
+            await turns.answered(tx, session, round, isToEdit ? [cause] : its);
             const about = await threads.about(tx, session, thread);
             if (about) cursors.put(tx, session, await now.standsAt(about.thread.block), "writing");
           });

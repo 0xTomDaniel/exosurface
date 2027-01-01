@@ -166,16 +166,18 @@ void it("a request that was ended goes on at once, with nothing in between: the 
 
 void it("an answer that comes at the moment its request is ended is there whole or not at all", async (t) => {
   const seen = new Set<boolean>();
-  for (const wait of [0, 1, 2, 8]) {
+  // In the last round the end has won for sure: the answer comes once the call is back.
+  for (const wait of [0, 1, 2, 8, null]) {
     const { talk, says, answers, end, lines } = await silent();
     try {
       const ending = end();
-      await sleep(wait);
+      await (wait === null ? ending : sleep(wait));
       answers(inserts("two"));
       const { ended } = await ending;
       await says;
       seen.add(ended);
-      t.diagnostic(`answered ${String(wait)} ms after the call to end it: ${ended ? "ended" : "answered"}`);
+      t.diagnostic(`answered ${wait === null ? "once it was back from" : `${String(wait)} ms after`} the call to end it: ${ended ? "ended" : "answered"}`);
+      if (wait === null) assert.ok(ended);
       assert.deepEqual((await lines()).sort(), ended ? ["one"] : ["one", "two"]);
       assert.deepEqual(await end(), { ended: false });
     } finally {

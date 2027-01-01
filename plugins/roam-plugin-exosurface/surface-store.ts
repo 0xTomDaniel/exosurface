@@ -283,9 +283,11 @@ export interface TakenBack {
   readonly cause: OperationRow["cause"];
   readonly blocks: readonly ChangedState[];
 }
+/** Where a person typed last, `ago` milliseconds, or still does. No `by` where the block's own row does not say who it was. */
+export interface LastTyped { readonly ref: string; readonly by?: string; readonly ago: number; readonly isNow: boolean }
 export interface SurfaceStore<Rows> extends TextStore {
-  /** Every block with its words, in reading order, and which texts someone is typing in just now, from one save. It starts no text. Throws `Unreadable`. */
-  shown(session: SessionId, ctx: ServerCtx): Promise<{ readonly revision: number; readonly blocks: Shown[]; readonly typing: MidTyping[] }>;
+  /** Every block with its words, in reading order, which texts someone is typing in just now, and where someone typed last, if that block is still there, from one save. It starts no text. Throws `Unreadable`. */
+  shown(session: SessionId, ctx: ServerCtx): Promise<{ readonly revision: number; readonly blocks: Shown[]; readonly typing: MidTyping[]; readonly typed?: LastTyped }>;
   /** The surface now and what became of it after revision `since`, from one save. It starts no text. Throws `Unreadable`. */
   sinceRead(session: SessionId, since: number, ctx: ServerCtx): Promise<SinceRead>;
   /** What changed after revision `since`, from one save, read by what changed alone. It starts no text. Throws `Unreadable`. */
@@ -449,22 +451,31 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       if (kept !== null) tx.put(earlier, { ...place, ...kept });
       tx.put(texts, { ...place, words, ...change });
     };
-    /** The words of every text of the surface as this save finds them, those of a removed block too. `typing` gets those someone is typing in just now. */
-    const savedWords = async (tx: ServerTx, session: SessionId, typing: MidTyping[] = []) => {
+    /** The words of every text of the surface as this save finds them, those of a removed block too. `typed` gets those someone is typing in just now, and the one that was typed in last. */
+    const savedWords = async (tx: ServerTx, session: SessionId, typed?: { readonly now: number; readonly typing: MidTyping[]; last?: Rewording & { readonly ref: string } }) => {
       const words = new Map<string, string>();
-      const now = Date.now();
       for await (const row of tx.rows(texts, query(StoredTexts).where((text) => eq(text.session, session)))) {
         words.set(nameOf(row), row.words);
-        if (isMidTyping(row, now)) typing.push({ ref: row.ref, slot: row.slot, sum: sumOf(row.words) });
+        if (typed === undefined || !row.typed) continue;
+        if (isMidTyping(row, typed.now)) typed.typing.push({ ref: row.ref, slot: row.slot, sum: sumOf(row.words) });
+        if (typed.last === undefined || row.revision > typed.last.revision) typed.last = row;
       }
       return wordsIn(session, (place) => words.get(nameOf(place)) ?? "");
     };
     const shownIn = async (tx: ServerTx, session: SessionId) => {
       const { revision, order, blocks: all } = await surfaceIn(tx, session);
-      const typing: MidTyping[] = [];
-      const words = await savedWords(tx, session, typing);
+      const typed: NonNullable<Parameters<typeof savedWords>[2]> = { now: Date.now(), typing: [] };
+      const words = await savedWords(tx, session, typed);
       const shown = (block: Block): Shown => ({ ...block, words: Object.fromEntries(block.slots.map((slot) => [slot, words(block.ref, slot)])) });
-      return { revision, blocks: order.flatMap((ref) => all.get(ref) ?? []).map(shown), typing };
+      return { revision, blocks: order.flatMap((ref) => all.get(ref) ?? []).map(shown), typing: typed.typing, ...lastTyped(typed, all) };
+    };
+    const lastTyped = ({ last, now }: NonNullable<Parameters<typeof savedWords>[2]>, all: Surface["blocks"]): { readonly typed?: LastTyped } => {
+      const block = last && all.get(last.ref);
+      if (last === undefined || block === undefined) return {};
+      // All since the newest change by someone else is by one, and that one's own; what came before those two nobody says.
+      const before = block.changedBefore;
+      const by = before === null || last.revision > before.at ? block.changedBy : last.revision === before.at ? before.by : undefined;
+      return { typed: { ref: last.ref, ...(by?.kind === "person" && { by: by.name }), ago: now - last.time, isNow: isMidTyping(last, now) } };
     };
     const changesIn = async (tx: ServerTx, session: SessionId, since: number): Promise<Changed> => {
       const head = await headIn(tx, session);

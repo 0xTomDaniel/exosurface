@@ -23,6 +23,7 @@
     "@earendil-works/elanor-markdown": "0.3.0",
     "@earendil-works/elanor-react": "0.3.0",
     "@earendil-works/pi-roam": "1.11.0",
+    "@streamparser/json": "0.0.26",
     "@types/node": "26.6.12",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",

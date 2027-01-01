@@ -2,10 +2,10 @@
 // Pi Roam's own test host, with a small plugin that keeps the rows as a surface's store does.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { BACKGROUND_CONTEXT as context, bool, defineFacet, method, obj, plugin, queries, SessionId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, arr, bool, defineFacet, lit, method, nullable, obj, oneOf, plugin, queries, SessionId, union } from "@earendil-works/pi-roam/v1";
 import { AgentKind } from "@earendil-works/pi-roam/v1/sessions";
 import { kindServer } from "@earendil-works/pi-roam/v1/testing";
-import { Ended, SurfaceActs } from "../contract.ts";
+import { Ended, OpenAct, SurfaceActs } from "../contract.ts";
 import { StoreObject } from "../surface-store.ts";
 import { turnsOf } from "../turns.ts";
 import { insert, plain } from "./every-kind.ts";
@@ -16,7 +16,8 @@ const Store = probe.local("store", {
   version: 1,
   params: {},
   members: {
-    ended: method(obj({ session: SessionId, ended: Ended })),
+    /** `of`: what the server knows each act as; null: it knows none of them. Gives the acts that are open, as Exo's worker gets them. */
+    ended: method(obj({ session: SessionId, ended: Ended, of: nullable(oneOf("edit", "press")) }), nullable(union([arr(OpenAct), lit("unasked")]))),
     /** `undone`: the save it is part of fails afterwards. */
     forget: method(obj({ session: SessionId, undone: bool() })),
     undelivered: queries(Ended, { ofSession: obj({ session: SessionId }) }),
@@ -26,11 +27,8 @@ const facet = defineFacet((host) => {
   host.serve(Store, (_params, self) => {
     const turns = turnsOf(self);
     return {
-      ended: ({ session, ended }, ctx) =>
-        self.tx(async (tx) => {
-          await turns.ended(tx, session, ended, () => Promise.resolve({ act: { kind: "press", ref: "go" }, changed: false }));
-          return null;
-        }, ctx),
+      ended: ({ session, ended, of }, ctx) =>
+        self.tx((tx) => turns.ended(tx, session, ended, () => Promise.resolve(of === null ? undefined : { act: { kind: of, ref: "go" }, changed: false })), ctx),
       forget: ({ session, undone }, ctx) =>
         self.tx((tx) => {
           turns.forget(tx, session);
@@ -51,7 +49,7 @@ void it("deletes the kept words of one session in the caller's save, however oft
       const kept = async (session: SessionId) => (await store.undelivered.ofSession.page({ session }, 10, ctx)).items.map(({ round }) => round);
       await store.forget({ session: gone, undone: false }, ctx); // With nothing there.
       for (const session of [gone, stays])
-        for (const round of [3, 7]) await store.ended({ session, ended: { round, causes: ["one"], text: "Fill bags." } }, ctx);
+        for (const round of [3, 7]) await store.ended({ session, ended: { round, causes: ["one"], text: "Fill bags." }, of: "press" }, ctx);
 
       await assert.rejects(store.forget({ session: gone, undone: true }, ctx));
       assert.deepEqual(await kept(gone), [3, 7], "a save that fails deletes nothing");
@@ -59,6 +57,26 @@ void it("deletes the kept words of one session in the caller's save, however oft
       await store.forget({ session: gone, undone: false }, ctx);
       await store.forget({ session: gone, undone: false }, ctx);
       assert.deepEqual([await kept(gone), await kept(stays)], [[], [3, 7]]);
+    }, context);
+  } finally {
+    await server.close();
+  }
+});
+
+void it("says apart that nobody asked and that it does not know the act, and leaves no words undelivered of a turn nobody asked in, also not those an older build kept", async () => {
+  const server = await kindServer({ name: probe.name, root: import.meta.dirname, server: facet }, AgentKind, context);
+  try {
+    await server.host.root(async (ctx) => {
+      const store = await ctx.get(Store, {});
+      const session = "one" as SessionId;
+      const kept = async () => (await store.undelivered.ofSession.page({ session }, 10, ctx)).items.map(({ round, causes }) => [round, causes]);
+      const ends = (round: number, causes: string[], of: "edit" | "press" | null) => store.ended({ session, ended: { round, causes, text: "Fill bags." }, of }, ctx);
+      assert.deepEqual([await ends(3, ["unknown"], null), await kept()], [[], [[3, ["unknown"]]]], "words for an act it does not know stay for the person");
+      assert.deepEqual([await ends(5, ["edit"], "edit"), await kept()], ["unasked", [[3, ["unknown"]]]]);
+      // An older build kept the words of an edit as those of a press: the same row. Another edit joins the turn in this build.
+      await ends(7, ["first"], "press");
+      assert.deepEqual(await kept(), [[3, ["unknown"]], [7, ["first"]]]);
+      assert.deepEqual([await ends(7, ["first", "second"], "edit"), await kept()], ["unasked", [[3, ["unknown"]]]]);
     }, context);
   } finally {
     await server.close();
