@@ -24,7 +24,7 @@ void it("brings all chats or one surface's, takes them back, and says by its end
     const host = await roam.client(roam.owner, context);
     const mine = await host.get(MyHome, {}, context);
     const made = async (act: string) => {
-      const { session } = await mine.newSurface({ act, model: null }, context);
+      const { session } = await mine.newSurface({ act }, context);
       assert.ok(session !== null);
       await mine.opened({ session }, context);
       return { session, chat: await host.get(EarlierChat, { session }, context) };

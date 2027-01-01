@@ -7,9 +7,8 @@ import { chmodSync, mkdtempSync, renameSync, rmSync, symlinkSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, ChordError, idOf, isChordError, PI_WORKSPACE, type SessionId, ThingsList, until, withTicks, Workspace } from "@earendil-works/pi-roam/v1";
-import type { ConversationKey, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
-import { CompatibleKind, type ModelId } from "@earendil-works/pi-roam/v1/providers";
+import { BACKGROUND_CONTEXT as context, ChordError, isChordError, type SessionId, until, withTicks, Workspace } from "@earendil-works/pi-roam/v1";
+import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
 import { owner, person, type TestServer, within } from "@earendil-works/pi-roam/v1/testing";
 import { z } from "zod";
@@ -27,7 +26,7 @@ import { SAID_LETTERS } from "../exo-form.ts";
 import { insert, plain } from "./every-kind.ts";
 import { SurfaceThreads } from "../surface-threads-contract.ts";
 import { clientOf, opened } from "./support.ts";
-import { startRoam } from "./support/roam-window.ts";
+import { chooseModel, startRoam } from "./support/roam-window.ts";
 
 /** What Exo's search on its surface answers of what was said. */
 const Said = z.object({ found: z.array(z.object({ entry: z.number().optional(), thread: z.string().optional(), blockGone: z.literal(true).optional(), who: z.string(), at: z.string(), words: z.string() })), some: z.literal(true).optional(), next: z.string().nullable() });
@@ -181,7 +180,6 @@ void describe("A chat brought from BB", () => {
   let model: ScriptedModel;
   let server: TestServer;
   let roam: Connection;
-  let choice: ModelChoice;
   /** What Exo does next. */
   const next: Answer[] = [];
   /** What a helper of Exo's answers. */
@@ -205,18 +203,14 @@ void describe("A chat brought from BB", () => {
     const me = await owner(server, context);
     await startSession(server, me, model);
     roam = await server.client(me, context);
-    const { list } = await roam.get(ThingsList, { workspace: PI_WORKSPACE, kind: CompatibleKind.name, from: "" }, context);
-    const [row] = (await until(list, ({ rows }) => rows.length > 0, within("the scripted model", context))).rows;
-    const provider = row && idOf(CompatibleKind, row);
-    assert.ok(provider);
-    choice = { provider, model: "scripted" as ModelId, thinking: "off" };
+    await chooseModel(server, me, "scripted", "off");
   });
   after(async () => { try { await server.close(context); } finally { await model.close(); } });
 
   /** A surface of the owner's with the place for BB's chat of `thread`. */
   const placed = async (thread: string): Promise<SessionId> => {
     const mine = await roam.get(MyHome, {}, context);
-    const { session } = await mine.newSurface({ act: thread, model: choice }, context);
+    const { session } = await mine.newSurface({ act: thread }, context);
     assert.ok(session !== null);
     await mine.opened({ session }, context);
     await opened(roam, session, "a page");

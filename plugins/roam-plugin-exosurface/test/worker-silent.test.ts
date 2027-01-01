@@ -21,6 +21,7 @@ const NO_FREE: Cut = ["asked-again.ts", "        free: async (_asked, ctx) => { 
 /** The contract of before `free`, for the worker alone. */
 const OLD_CONTRACT: Cut = ["asked-again.ts", 'from "./contract.ts"', 'from "./older-contract.ts"'];
 
+/** Made before the model is opened: a cut that no longer fits then ends the test with its words, and leaves nothing open that would keep the file from ending. */
 async function pluginWith(cuts: readonly Cut[]): Promise<string> {
   const folder = await pluginsWith({});
   const at = (file: string) => join(folder, PACKAGE, file);
@@ -52,8 +53,9 @@ for (const [worker, cuts] of [
   ["whose part never becomes ready", [["worker.ts", "    held.resolve(afterTrash);\n", ""]]],
 ] as const satisfies readonly (readonly [string, readonly Cut[]])[])
   void it(`rule: with a worker ${worker}, requests on a surface that was never in Trash reach Exo in order, each once`, async () => {
+    const folder = await pluginWith(cuts);
     const model = await scriptedModel(() => ({ say: "" }));
-    const server = await startServer({ folder: await pluginWith(cuts) });
+    const server = await startServer({ folder });
     try {
       const ann = await personAt(server, "Ann");
       const session = await startSession(server, ann, model);
@@ -68,11 +70,12 @@ for (const [worker, cuts] of [
   });
 
 void it("rule: while the server's own rows do not say whether something is to be stopped, a request starts nothing, and the person reads so in the end", async () => {
-  const model = await scriptedModel(() => ({ say: "" }));
-  const server = await startServer({ folder: await pluginWith([
-    ["home/trash/store.ts", "      due: ({ session }, ctx) => self.tx(", "      due: ({ session }, ctx) => new Promise((late) => setTimeout(late, 5_000)) ?? self.tx("],
+  const folder = await pluginWith([
+    ["home/trash/store.ts", "      due: ({ session }, ctx) => dueIn(", "      due: ({ session }, ctx) => new Promise((late) => setTimeout(late, 5_000)) ?? dueIn("],
     ["dispatch.ts", "const LONGEST_HELD = 90_000;", "const LONGEST_HELD = 2_000;"],
-  ]) });
+  ]);
+  const model = await scriptedModel(() => ({ say: "" }));
+  const server = await startServer({ folder });
   try {
     const ann = await personAt(server, "Ann");
     const session = await startSession(server, ann, model);
@@ -88,13 +91,13 @@ void it("rule: while the server's own rows do not say whether something is to be
 });
 
 void it("rule: while what is of before a Delete is not known to be stopped, a request starts nothing, and the person reads so in the end, also of the one behind it; they can ask again", async () => {
-  const model = await scriptedModel(() => ({ say: "" }));
   const folder = await pluginWith([
     OLD_CONTRACT, NO_FREE,
     ["home/trash/worker.ts", "        if (due === null) return;\n", "        return;\n"],
     // Not a minute and a half in a test.
     ["dispatch.ts", "const LONGEST_HELD = 90_000;", "const LONGEST_HELD = 2_000;"],
   ]);
+  const model = await scriptedModel(() => ({ say: "" }));
   let server = await startServer({ folder });
   try {
     const ann = await personAt(server, "Ann");

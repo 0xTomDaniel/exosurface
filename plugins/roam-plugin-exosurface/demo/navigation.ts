@@ -12,6 +12,7 @@ import { requireChromium } from "./chromium.ts";
 import { closing, limited, runDemo } from "./limits.ts";
 import type { PageWords } from "./page-words.ts";
 import { picture } from "./picture.ts";
+import { signedInToModel } from "./signed-in.ts";
 
 /** The longest one check waits for the page. */
 const CHECK_MS = 30_000;
@@ -332,10 +333,11 @@ requireChromium();
 runDemo(async () => {
   const work = await mkdtemp(join(tmpdir(), "exo-navigation-demo-"));
   let starting: Promise<TestServer> | undefined;
+  const models: (() => Promise<void>)[] = [];
   closing("the windows, the server and its data", async () => {
     // Each is tried, also when one before it failed.
     const ended = [];
-    for (const end of [() => RoamWindow.closeAll(), async () => (await starting)?.close(context), () => rm(work, { recursive: true, force: true })]) {
+    for (const end of [() => RoamWindow.closeAll(), async () => (await starting)?.close(context), ...models, () => rm(work, { recursive: true, force: true })]) {
       ended.push(...(await Promise.allSettled([end()])));
     }
     const failed = ended.flatMap((one) => (one.status === "rejected" ? [one.reason as unknown] : []));
@@ -344,6 +346,7 @@ runDemo(async () => {
   const server = await limited("Pi Roam's start", () => (starting = startRoam({ everything: true, dataDir: join(work, "data") })));
   const tom = await owner(server, context);
   await setStartApp(server, tom);
+  models.push(await signedInToModel(server, tom));
   await JOURNEYS[name]({ server, tom, things: await thingsStore(server.host, context) });
   assert.deepEqual(server.errors, [], "Pi Roam reported no error");
   console.log(`navigation ${name}: ok`);

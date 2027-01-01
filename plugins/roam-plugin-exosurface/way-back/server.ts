@@ -19,7 +19,7 @@ import { surfacesPlugin } from "../plugin.ts";
 import { endingAfter, type ServerCtx, type ServerHost } from "../server-host.ts";
 import { Changed, Failure, Line, SurfaceModel, Why } from "./contract.ts";
 
-/** A turn that went on. `task`: the request it ended at; `went`: whether it did, none while that is not known. */
+/** A turn that went on. `task`: the request it ended at; `went`: whether it did, none while that is not known; `from`: empty in a row of an earlier build, which chose a surface without a model the first by name. */
 const Went = obj({ do: lit("wentOn"), why: Why, round: int(), task: int(), from: str(), to: ModelChoice, went: opt(bool()) });
 type Went = Static<typeof Went>;
 
@@ -131,6 +131,11 @@ export function serveWayBack(host: ServerHost): void {
         return false;
       }
       if (is === "failed") {
+        // Nobody chose what it would go on with: the request is told as broken, and tried again it waits for a model.
+        if (what.from === "") {
+          await drop(session, what, server);
+          return false;
+        }
         const exo = await agentOf(session, server);
         if (!isDeepStrictEqual(exo.model, what.to)) await exo.choose(what.to);
       }
@@ -248,7 +253,7 @@ export async function forgetLines(session: SessionId, ctx: ServerCtx): Promise<v
 }
 
 /** The model of the session's main conversation, and how to choose another for it. `ctx` is the server's. */
-async function agentOf(session: SessionId, ctx: ServerCtx) {
+export async function agentOf(session: SessionId, ctx: ServerCtx) {
   const { list } = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
   const [row] = (await until(list, ({ rows }) => rows.length > 0, ctx)).rows;
   const thing = row && idOf(AgentKind, row);
@@ -262,6 +267,8 @@ async function agentOf(session: SessionId, ctx: ServerCtx) {
   return {
     model,
     choose: async (to: ModelChoice) => { if (main !== null) await agent.setModel({ conversation: main, model: to }, ctx); },
+    /** Calls `wake` when what says its model changes. */
+    changes: async (wake: () => Promise<void>) => { for (const one of [settings, agent.model, agent.main]) (await one.watch(ctx)).start(wake); },
     /** Ends once its model is another than `id`. */
     leaves: async (id: string) => { await until(settings, (now) => { const one = chosen(now); return one != null && one.model !== id; }, ctx); },
   };
@@ -273,7 +280,7 @@ async function instead(session: SessionId, own: ModelChoice, ctx: ServerCtx): Pr
   return start !== null && !isSame(start, own) && (await isOffered(session, start, ctx)) ? start : own;
 }
 
-async function isOffered(session: SessionId, { provider, model }: ModelChoice, ctx: ServerCtx): Promise<boolean> {
+export async function isOffered(session: SessionId, { provider, model }: ModelChoice, ctx: ServerCtx): Promise<boolean> {
   const models = await ctx.get(SessionModels, { workspace: session as string as WorkspaceId, agents: "own" });
   await until(models.complete, (complete) => complete, ctx);
   return (await models.list?.({}, ctx))?.some((row) => row.provider === provider && row.models.some((one) => one.model === model)) === true;

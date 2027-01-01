@@ -5,6 +5,8 @@
 [hidden]{display:none!important}
 /* It never shrinks below what is on it: the bar and the foot stay in view only as far as it reaches. */
 :scope{display:flex;flex:none;flex-direction:column;min-height:100%;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif;user-select:text;-webkit-user-select:text}
+/* With something above it, the two together are as high as the window. */
+[data-exo-above] ~ :scope{flex:1 0 auto;min-height:0}
 button.main{background:var(--pi);border-color:var(--pi);color:var(--on);font-weight:600}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .status{position:sticky;bottom:0;z-index:5;background:var(--bg);border-top:1px solid var(--line);padding:8px 20px;display:flex;flex-direction:column;gap:8px;max-height:40vh;overflow:auto;font-size:13px;color:var(--dim)}
@@ -16,6 +18,8 @@ button.main{background:var(--pi);border-color:var(--pi);color:var(--on);font-wei
 .sheet{flex:1 0 auto;width:100%;max-width:900px;min-height:100vh;margin:0 auto;padding:28px 24px 30vh 40px;cursor:text}
 /* With nothing on it the room that is left is enough, and nothing scrolls. */
 .sheet:not(:has(.b:not(.blank))){min-height:0}
+/* Nor with something above the page: what stays free under the line is what the foot covers of it (doing-line.css). */
+[data-exo-above] ~ :scope .sheet:not(:has(.b:not(.blank))){padding-bottom:34px}
 .b{position:relative;border-radius:5px;padding:2px 4px;cursor:auto}
 .b{transition:box-shadow .9s}
 .ln{display:flex;align-items:flex-start;gap:8px;min-width:0}

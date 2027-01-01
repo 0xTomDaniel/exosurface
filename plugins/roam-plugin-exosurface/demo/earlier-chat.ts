@@ -7,8 +7,7 @@ import { rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { BACKGROUND_CONTEXT as context, idOf, PI_WORKSPACE, type SessionId, ThingsList, until, withTicks } from "@earendil-works/pi-roam/v1";
-import { CompatibleKind, type ModelId } from "@earendil-works/pi-roam/v1/providers";
+import { BACKGROUND_CONTEXT as context, type SessionId, until, withTicks } from "@earendil-works/pi-roam/v1";
 import { type Viewport, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs, SurfaceReport } from "../contract.ts";
 import { EarlierChat } from "../earlier-chat/contract.ts";
@@ -18,6 +17,7 @@ import type { Connection } from "../import-bb/import.ts";
 import { chatFolder, everyKind, longChat } from "../test/bb-chats.ts";
 import { insert, plain } from "../test/every-kind.ts";
 import { clientOf, opened } from "../test/support.ts";
+import { chooseBy } from "../test/support/roam-window.ts";
 import { backupInto, caughtUp } from "./backed-up.ts";
 import { chatPage, took } from "./chat-page.ts";
 import { requireChromium } from "./chromium.ts";
@@ -69,14 +69,11 @@ runDemo(async () => {
 
   let roam = await limited("Pi Roam by its command", () => first.start());
   let host: Connection = await roam.client(roam.owner, context);
-  const { list } = await host.get(ThingsList, { workspace: PI_WORKSPACE, kind: CompatibleKind.name, from: "" }, context);
-  const [row] = (await until(list, ({ rows }) => rows.length > 0, within("the scripted model", context))).rows;
-  const provider = row && idOf(CompatibleKind, row);
-  assert.ok(provider);
+  await chooseBy(host, "scripted", "off");
   const mine = await host.get(MyHome, {}, context);
   /** A surface as the import of pages leaves it, but for the pages: made, and with the place for BB's chat of `thread`, if any. */
   const surfaceOf = async (thread: string, isFromBb = true): Promise<SessionId> => {
-    const { session } = await mine.newSurface({ act: thread, model: { provider, model: "scripted" as ModelId, thinking: "off" } }, context);
+    const { session } = await mine.newSurface({ act: thread }, context);
     assert.ok(session !== null);
     if (isFromBb) await (await host.get(EarlierChat, { session }, context)).place({ thread }, context);
     assert.ok((await (await clientOf(roam, roam.owner, session)).act(insert("trip", plain, { "": `A page of ${thread}` }))).ok);
