@@ -45,6 +45,7 @@ import { mayLive } from "./access.ts";
 import { changedIn, withData } from "./act-data.ts";
 import { type ActData, ActEntry, ExoConversation, type OpenAct, type Over, Repeated } from "./contract.ts";
 import type { CauseId, CauseState } from "./editor/exo-on-surface.ts";
+import { lastTurnFailed } from "./exo-at-work.ts";
 import { firstWords } from "./naming/first-words.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerHost } from "./server-host.ts";
@@ -593,10 +594,11 @@ async function passOn(
         return { dropped: "notStarted" };
       }
       if (areOver) await stopLeft(runtime, row.session, areOver, ctx);
+      // Before anything else of the act's gets there: words taken back can begin a turn too, with what waits behind the failed one.
+      await decided(runtime, row.session, isBehindOpen, decidedBy - performance.now(), ctx);
       // Wakes the session's worker as the stop does, so it stays behind `wakes`, which counts its deaths.
       // A look has it up first, with nothing to take out: handed to a worker that is starting, it could not be called back for seconds.
       if (row.repeats !== undefined || row.kind === "edit") await takeBack(runtime, row.session, { cause: row.cause, acts: [...(row.repeats ?? [])] }, ctx);
-      if (isBehindOpen) await decided(runtime, row.session, decidedBy - performance.now(), ctx);
       if (row.kind !== "edit") await start(runtime, row, ctx);
       else if (!(await handOver(() => start(runtime, row, ctx)))) {
         await callBack(runtime, row.session, ctx);
@@ -653,23 +655,31 @@ async function callBack({ host }: Pick<ServerRuntime, "host">, session: SessionI
 /**
  * Waits until it is decided whether a turn that just failed goes on (way-back/), for `left` ms at most: an act that Pi Roam gets before that begins a
  * turn of its own, and the failed one is over. With a turn under way, or none that failed, the worker answers at once. One that takes acts but lacks
- * the plugin's part, as while that does not start, holds the act for `LONGEST_UNSERVED` only.
+ * the plugin's part, as while that does not start, holds the act for `LONGEST_UNSERVED` only. With no act open before it, as at a helper's late report,
+ * the worker is asked only after a turn that failed. Once asked, the worker goes on with it also when the act does not wait any more: cut off then, the
+ * surface could have another model and no line that says so.
  */
-async function decided({ host }: Pick<ServerRuntime, "host">, session: SessionId, left: number, ctx: Context): Promise<void> {
+async function decided({ host }: Pick<ServerRuntime, "host">, session: SessionId, isBehindOpen: boolean, left: number, ctx: Context): Promise<void> {
   if (left <= 0) return;
   const { context, cancel } = withCancel(ctx);
+  const question = withCancel(BACKGROUND_CONTEXT);
+  let isAsked = false;
+  const giveUp = () => { if (!isAsked) question.cancel(); };
   try {
     await Promise.race([host.root(async (root) => {
+      if (!isBehindOpen && !(await lastTurnFailed(session, root))) return;
       await root.get(SessionControl, { session }); // The act waits for this much anyway.
       const conversation = await Promise.race([root.get(ExoConversation, { session }), sleep(LONGEST_UNSERVED, root).then(() => undefined)]);
+      isAsked = conversation !== undefined;
       await conversation?.tellBroken({}, root);
-    }, context), sleep(left, context)]);
+    }, question.context), sleep(left, context)]);
   } catch (error) {
     // A worker that is away is asked again, as for the act itself. A no to how the turn ended is none to the act.
     if (ctx.abortSignal?.aborted || (isChordError(error) && !FOR_GOOD.has(error.code))) throw error;
     reportError("exosurface: the end of a turn was not told", error, ctx);
   } finally {
     cancel();
+    giveUp();
   }
 }
 
@@ -716,6 +726,7 @@ const LONGEST_GONE = 90_000;
 const LONGEST_HELD = 90_000;
 /** How long an act waits for it to be decided whether the turn before it goes on. */
 const LONGEST_DECIDED = 30_000;
+/** How long it waits for the plugin's part of a worker that is up. */
 const LONGEST_UNSERVED = 2_000;
 /** How long Pause and Resume wait for the looks of before to be called back. */
 const LONGEST_ASKED = 1_000;

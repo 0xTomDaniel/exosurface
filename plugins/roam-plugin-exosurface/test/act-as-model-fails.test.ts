@@ -3,7 +3,7 @@
 // moment itself (settling-server.ts), so how fast the machine is decides nothing.
 import assert from "node:assert/strict";
 import { type EventEmitter, once } from "node:events";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -19,7 +19,6 @@ import { setArchived } from "./removal.ts";
 import { eventually } from "./rounds.ts";
 import { CHOSEN, SETTLES, type Settling } from "./settling-server.ts";
 import { PACKAGE, pluginsWith } from "./start-server.ts";
-import { storedAct } from "./stored.ts";
 import { clientOf } from "./support.ts";
 import { inserts, twoModels } from "./support/two-models.ts";
 import { workerClock } from "./support/worker-clock.ts";
@@ -58,7 +57,8 @@ async function atSecond() {
   return {
     ...surface, acts, page,
     fails: () => { second.resolve(NO); },
-    isTaken: (cause: string) => typeof storedAct(roam.server.dataDir, surface.session, cause)?.["acceptedAt"] === "number",
+    /** Whether the report has the act now. */
+    isListed: (cause: string) => report.heard.at(-1)?.causes.some((one) => one.cause === cause) === true,
     worker: async () => {
       const now = (await roam.server.workers(context))[surface.session];
       assert.ok(now?.status === "running");
@@ -96,10 +96,10 @@ const WAYS = {
 };
 /** Its turn ended well: the scripted Exo adds nothing for it. */
 const answered = (end: string | undefined) => { assert.equal(end, "nothingToAdd"); };
-/** Leaves an act the time to get to Pi Roam, were it not held back. */
-const heldBack = async (surface: Surface, ...causes: readonly string[]) => {
+/** Leaves an act the time to get to Exo, were it not held back: nothing says that one waits. Too short, this alone would pass, and what is asked and told in the end still holds. */
+const heldBack = async (surface: Surface, asked: readonly string[] = ["other a", "other a"]) => {
   await sleep(300);
-  assert.deepEqual(causes.filter(surface.isTaken), [], "held back until the first has gone on");
+  assert.deepEqual(surface.requests(), asked, "held back until the first has gone on");
 };
 
 for (const [moment, when] of [[SETTLES, "before the start model is chosen"], [CHOSEN, "once it is chosen"]] as const)
@@ -110,7 +110,7 @@ for (const [moment, when] of [[SETTLES, "before the start model is chosen"], [CH
       surface.fails();
       const { goOn } = await held();
       await WAYS[way](surface, "b");
-      await heldBack(surface, "b");
+      await heldBack(surface);
       goOn();
       const [a, b] = await surface.ends("a", "b");
       assert.equal(a, "done");
@@ -128,7 +128,7 @@ void it("two acts that come after the failure land in their order, each answered
   const { goOn } = await held();
   await surface.ask("b");
   await WAYS.comment(surface, "c");
-  await heldBack(surface, "b", "c");
+  await heldBack(surface);
   goOn();
   const [a, b, c] = await surface.ends("a", "b", "c");
   assert.equal(a, "done");
@@ -147,7 +147,7 @@ void it("an act that comes after a person had enough of a silent model waits for
   const pressed = model.goOn({ task: silent?.task ?? 0 }, context);
   const { goOn } = await held();
   await surface.ask("b");
-  await heldBack(surface, "b");
+  await heldBack(surface);
   goOn();
   assert.deepEqual(await pressed, { went: true });
   const [a, b] = await surface.ends("a", "b");
@@ -167,7 +167,7 @@ for (const [what, happens] of [
       surface.fails();
       const { goOn } = await held();
       await surface.ask("b");
-      await heldBack(surface, "b");
+      await heldBack(surface);
       await happens(surface);
       goOn();
       await surface.followAnew();
@@ -185,13 +185,14 @@ void it("Pause in that moment: what was asked is answered, and a finished change
   const { goOn } = await held();
   await surface.ask("b");
   await WAYS["finished edit"](surface, "c");
+  await eventually("the finished change in the report", () => surface.isListed("c"));
   assert.deepEqual(await (await surface.acts()).pause({ page: "a page", paused: true }, context), { ok: true });
-  await heldBack(surface, "b", "c");
+  await heldBack(surface);
   goOn();
   const [a, b] = await surface.ends("a", "b");
   assert.equal(a, "done");
   answered(b);
-  await eventually("the look to be called back", () => storedAct(roam.server.dataDir, surface.session, "c")?.["waiting"] === 0);
+  await eventually("the finished change to be called back", () => !surface.isListed("c"));
   assert.ok(surface.requests().every((request) => !request.includes("c")));
   assert.deepEqual(await surface.told(), [WENT]);
 });
@@ -202,7 +203,7 @@ void it("archived in that moment: Exo is asked nothing there; once it is back th
   surface.fails();
   const { goOn } = await held();
   await surface.ask("b");
-  await heldBack(surface, "b");
+  await heldBack(surface);
   const { pi } = await thingsStore(roam.server.host, context);
   await setArchived(roam.server, surface.session, pi);
   goOn();
@@ -216,6 +217,110 @@ void it("archived in that moment: Exo is asked nothing there; once it is back th
   answered(b);
   assert.match(surface.requests().join("; "), /^other a; other a; start a(?:; start a,b)+$/u);
   assert.deepEqual([await surface.lines(), await surface.told()], [["one"], [WENT]]);
+});
+
+for (const queued of [false, true])
+  void it(`Try again on an act that failed before${queued ? ", with another act waiting behind the turn" : ""}, in that moment: the turn goes on all the same, and each act is answered once`, async () => {
+    const surface = await roam.surfaceOn("other");
+    const acts = await (await roam.server.client(roam.tom, context)).get(SurfaceActs, { session: surface.session }, context);
+    const comment = async (cause: string, thread: string, on: object) => {
+      assert.deepEqual(await acts.comment({ cause, page: "a page", message: "m x", text: "And this?", on: { thread, ...on } }, context), { ok: true });
+    };
+    const report = await follow(roam.server, roam.tom, surface.session);
+    const ends = (...causes: readonly string[]) => eventually(`the end of ${causes.join()}`, () => causes.every((cause) => report.heard.some(({ causes: all }) => all.some((one) => one.cause === cause && one.ended !== undefined))));
+    const states = (cause: string) => [...new Set(report.heard.flatMap(({ causes }) => causes.filter((one) => one.cause === cause && one.ended !== undefined).map(inWord)))];
+    // Its words stay outside the surface twice: it failed, and can be tried again.
+    roam.answers["other"] = [{ say: "Outside." }, { say: "Outside again." }];
+    roam.answers["start"] = [];
+    await comment("x", "t", { block: "first" });
+    await ends("x");
+    assert.deepEqual(states("x"), ["failed: undelivered"]);
+    const second = Promise.withResolvers<Answer>();
+    roam.answers["other"] = [inserts("one"), second.promise];
+    await surface.ask("a");
+    await eventually("the second request", () => surface.asked().length === 4);
+    if (queued) {
+      const sends = next(SENDS);
+      await surface.ask("c");
+      const sent = await sends();
+      sent.goOn();
+      await sent.landed;
+    }
+    const held = next(SETTLES);
+    second.resolve(NO);
+    const { goOn } = await held();
+    await comment("again", "t", {});
+    await sleep(300);
+    const inMoment = surface.asked().length;
+    goOn();
+    await ends("a", "again", ...(queued ? ["c"] : []));
+    assert.equal(inMoment, 4, "held back until the turn has gone on");
+    assert.deepEqual([states("a"), states("again"), states("c")], [["done"], ["nothingToAdd"], queued ? ["nothingToAdd"] : []]);
+    assert.deepEqual([surface.asked().slice(0, 5), await surface.lines(), await surface.told()], [["other", "other", "other", "other", "start"], ["one"], [WENT]]);
+    assert.ok(surface.asked().slice(5).every((model) => model === "start"));
+  });
+
+const TASK = "HELPERTASK";
+/** A surface of `on` whose Exo has answered the act "a"; its helper is still at work, and the model fails at the helper's report. */
+async function atLateReport(on: typeof roam) {
+  const surface = await on.surfaceOn("other");
+  const from = on.model.requests.length;
+  const asks = () => on.model.requests.slice(from).map(({ model, messages }) => {
+    const all = messages.filter(({ role }) => role === "user").map(wordsOf);
+    return [model, all.some((words) => words.includes(TASK) && !words.includes('<sender kind="subagent"')) ? "helper" : [...new Set(all.flatMap((words) => [...words.matchAll(/<surface-act>\{"act":"([^"]+)"/g)].map(([, act]) => act)))].join(), ...(all.some((words) => words.includes("At ten.")) ? ["reported"] : [])].join(" ");
+  });
+  const report = await follow(on.server, on.tom, surface.session);
+  const ends = (cause: string) => eventually(`the end of ${cause}`, () => report.heard.some(({ causes }) => causes.some((one) => one.cause === cause && one.ended !== undefined)));
+  const found = Promise.withResolvers<Answer>();
+  const either = () => (asks().at(-1)?.includes("helper") === true ? found.promise : Promise.resolve<Answer>({ say: "" }));
+  on.answers["other"] = [{ run: `await tools.pi__subagents__tools__spawn({ name: "scout", task: "${TASK}" }); return {};` }, either, either, NO];
+  on.answers["start"] = [inserts("late")];
+  await surface.ask("a");
+  await ends("a");
+  return { ...surface, asks, ends, reports: () => { found.resolve({ say: "At ten." }); } };
+}
+
+void it("an act that comes as the model fails at a helper's late report, whose own act is over: the report's turn goes on, and both are answered", async () => {
+  const surface = await atLateReport(roam);
+  const held = next(SETTLES);
+  surface.reports();
+  const { goOn } = await held();
+  await surface.ask("b");
+  await sleep(300);
+  const inMoment = surface.asks();
+  goOn();
+  await surface.ends("b");
+  assert.equal(inMoment.length, 4, "held back until the report's turn has gone on");
+  assert.deepEqual([surface.asks()[4], await surface.lines(), await surface.told()], ["start a reported", ["late"], [WENT]]);
+});
+
+void it("an act that does not wait any longer for the decision, which it alone asked for, does not cut it off: the line is there without a restart", async () => {
+  const short = await pluginsWith({ "server.ts": "./test/settling-server.ts" });
+  const file = join(short, PACKAGE, "dispatch.ts");
+  const code = await readFile(file, "utf8");
+  const shorter = code.replace("LONGEST_DECIDED = 30_000", "LONGEST_DECIDED = 5_000");
+  assert.notEqual(shorter, code);
+  await writeFile(file, shorter);
+  const own = await twoModels({ folder: short });
+  try {
+    const surface = await atLateReport(own);
+    const first = next(CHOSEN);
+    surface.reports();
+    await first();
+    // The worker that saw the failure is gone, and no act is open: nobody asks but the next act.
+    const anew = next(CHOSEN);
+    const worker = (await own.server.workers(context))[surface.session];
+    assert.ok(worker?.status === "running");
+    process.kill(worker.pid, "SIGKILL");
+    await surface.ask("b");
+    const { goOn } = await anew();
+    await surface.ends("b");
+    goOn();
+    await until((await surface.held()).lines, (lines) => lines.length > 0, within("the line", context));
+    assert.deepEqual(await surface.told(), [WENT]);
+  } finally {
+    await own.close();
+  }
 });
 
 /** The act "b" is on its way to Pi Roam, which the worker has just said has no failure, when the model fails: it lands in the moment `moment`. */

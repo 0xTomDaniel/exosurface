@@ -92,6 +92,9 @@ async function rowsOf(session: SessionId, ctx: ServerCtx, wake: () => void) {
   return { exo: () => conversations.value.rows.find(({ conversation }) => conversation === main.value), helpers: () => subagents.value.rows };
 }
 
+/** Whether Exo's last turn on the surface failed, as Pi Roam's rows here have it: its worker is not asked. */
+export const lastTurnFailed = async (session: SessionId, ctx: ServerCtx): Promise<boolean> => (await rowsOf(session, ctx, () => undefined)).exo()?.run.kind === "failed";
+
 /** Tells `publish` what Exo is at, at every change, until `ctx` ends. `isUp`: whether the session has a worker. */
 export async function followAgent(session: SessionId, ctx: ServerCtx, isUp: () => Promise<boolean>, acts: { value: () => readonly Reported[]; onChange: (wake: () => void) => void }, publish: (now: AtWork) => void): Promise<never> {
   let changed = Promise.withResolvers<undefined>();
