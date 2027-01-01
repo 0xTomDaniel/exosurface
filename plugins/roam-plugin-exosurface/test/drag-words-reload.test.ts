@@ -5,15 +5,13 @@ import { it, type TestContext } from "node:test";
 import { WIDE } from "../demo/surface-page.ts";
 import { dragWordsOn, type Letter } from "./drag-words-hands.ts";
 import { insert } from "./every-kind.ts";
+import { decided, isOnce } from "./letters-once.ts";
 import { handleOn } from "./moving-hands.ts";
 import { oneServer, skip } from "./one-server.ts";
-import { drawn, hold, line, saved, same, until } from "./writing-live.ts";
+import { drawn, hold, line, saved } from "./writing-live.ts";
 
 const openSurface = await oneServer();
 const LINES = [line("a", "Pack the bags"), line("b", "Book the train"), line("c", "Lock the door"), line("d", "Leave the keys"), line("e", "Go home now")];
-const OFFERED = `[...document.querySelectorAll('.refused[role="group"] .said')].map((one) => one.textContent)`;
-/** How much the newest page's record on the device has on its way. */
-const WAITING = `Object.entries(localStorage).filter(([key]) => key.includes("exosurface.surfaces.letters:")).map(([, kept]) => JSON.parse(kept)).sort((one, two) => two.lastUse - one.lastUse)[0]?.value.sittings.length ?? 0`;
 type Ann = Awaited<ReturnType<typeof openSurface>>;
 
 /** What becomes of the page before any answer came. */
@@ -60,23 +58,6 @@ async function deleted(t: TestContext, goes: readonly Goes[], { bobs = "d", isCh
   assert.ok(!(await saved(ann)).some((words) => words?.includes("Buy")), "nothing of it was sent");
   return { ann, before, release };
 }
-/** What stands and what is offered once all is decided: an act goes when all before it are decided and all letters are home. */
-async function decided({ ann }: Pick<Awaited<ReturnType<typeof deleted>>, "ann">) {
-  await ann.putCaret("a");
-  await ann.press("Enter");
-  await ann.typeEach("Later");
-  await until("a later act is saved", async () => (await saved(ann)).includes("Later"));
-  const lines = (await saved(ann)).map((words) => words ?? "").filter((words) => words !== "Later");
-  await until("the page shows what is saved", async () => same((await drawn(ann)).filter((words) => words !== "Later"), lines));
-  await until("the device keeps nothing to bring home", async () => (await ann.browser.evaluate<number>(WAITING)) === 0);
-  assert.deepEqual(ann.errors(), []);
-  return { lines, offered: await ann.browser.evaluate<readonly string[]>(OFFERED) };
-}
-/** Each of `typed` is there once, in a line or offered. */
-const isOnce = (typed: readonly string[], now: Awaited<ReturnType<typeof decided>>) => {
-  const all = [...now.lines, ...now.offered].join("\n");
-  assert.deepEqual(typed.map((words) => [words, all.split(words).length - 1]), typed.map((words) => [words, 1]), JSON.stringify(now));
-};
 
 const D: Letter = ["d", 5];
 const KINDS: readonly (readonly [what: string, goes: readonly Goes[], typed: readonly string[], offered: readonly string[], isCheck?: true])[] = [
@@ -90,7 +71,7 @@ for (const way of Object.keys(WAYS) as Way[])
   for (const [what, goes, typed, offered, isCheck = false] of KINDS) void it(`rule: ${what}, the page ${way} before the answer, and refused: every letter typed is in its line or offered, once`, { skip }, async (t) => {
     const on = await deleted(t, goes, { isCheck, bobs: isCheck ? "c" : "d" });
     await WAYS[way](on.ann, on.release);
-    const now = await decided(on);
+    const now = await decided(on.ann);
     isOnce(typed, now);
     assert.ok(now.lines.includes("Buy bread"), JSON.stringify(now));
     assert.deepEqual(now.offered.toSorted(), offered);
@@ -99,7 +80,7 @@ for (const way of Object.keys(WAYS) as Way[])
 for (const [what, goes, , , isCheck = false] of KINDS) void it(`rule: ${what}, the page loaded again before the answer, and taken: the lines are as they were shown, and nothing is offered`, { skip }, async (t) => {
   const on = await deleted(t, goes, { isCheck, bobs: null });
   await WAYS["loaded again"](on.ann);
-  assert.deepEqual(await decided(on), { lines: on.before, offered: [] });
+  assert.deepEqual(await decided(on.ann), { lines: on.before, offered: [] });
 });
 
 void it("rule: another tab of the browser takes the surface before the answer to a Delete that is refused, and the first takes it back: every letter typed is in its line, once, in both", { skip }, async (t) => {
@@ -113,6 +94,6 @@ void it("rule: another tab of the browser takes the surface before the answer to
   const use = `[...document.querySelectorAll("button")].find((one) => one.textContent === "Use it here")`;
   await browser.wait(`${use}?.checkVisibility()`);
   await browser.evaluate(`${use}.click()`);
-  const now = await decided(on);
+  const now = await decided(on.ann);
   assert.deepEqual(now, { lines: ["Pack the bags", "Book the train", "Buy bread", "Lock the door", "Leasve the keys", "Go home now"], offered: [] });
 });
