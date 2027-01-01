@@ -18,6 +18,7 @@ import { type Answer, type ModelRequest, type ScriptedModel, scriptedModel } fro
 import { present } from "../present.ts";
 import { viewNow } from "../view-now.ts";
 import { insert, plain } from "./every-kind.ts";
+import { VIEW_HELD_MS } from "./silent-server.ts";
 import { clientOf, personAt, startServer } from "./support.ts";
 
 const heading = { type: "text", text: true, value: { as: "heading", level: 1 } } as const;
@@ -55,11 +56,11 @@ type Asks = (cause: string, ...answers: (Answer | (() => Promise<Answer>))[]) =>
 /** A request about these blocks, which the person selected. */
 type AsksAbout = (cause: string, about: string[], text: string, ...answers: (Answer | (() => Promise<Answer>))[]) => Promise<void>;
 /** A person who comments, asks and finishes changes on it; each waits until Exo's turn for it is over. */
-async function talking(use: (at: { server: TestServer; session: SessionId; requests: readonly ModelRequest[]; model: ScriptedModel; comment: Says; asks: Asks; request: AsksAbout; finishes: (cause: string, block: string) => Promise<void>; restart: () => Promise<void>; mine: Awaited<ReturnType<typeof clientOf>> }) => Promise<void>) {
+async function talking(use: (at: { server: TestServer; session: SessionId; requests: readonly ModelRequest[]; model: ScriptedModel; comment: Says; asks: Asks; request: AsksAbout; finishes: (cause: string, block: string) => Promise<void>; restart: () => Promise<void>; mine: Awaited<ReturnType<typeof clientOf>> }) => Promise<void>, on?: Parameters<typeof startServer>[0]) {
   const next: (Answer | (() => Promise<Answer>))[] = [];
   const model = await scriptedModel(() => { const one = next.shift() ?? { say: "" }; return typeof one === "function" ? one() : one; });
   try {
-    let server = await startServer();
+    let server = await startServer(on);
     try {
       const tom = await owner(server, context);
       const session = await startSession(server, tom, model);
@@ -378,6 +379,24 @@ void it("rule: who typed last is named only where that is sure, after Enter too,
     pass(97);
     assert.equal(await says("much later"), undefined);
   })));
+
+void it("rule: who types is told with every view that comes in time, and where none comes the time stands alone, with no older word of it", () =>
+  talking(async ({ requests, mine, comment }) => bySetClock(async () => {
+    const held = (ms: number) => { process.env[VIEW_HELD_MS] = String(ms); };
+    try {
+      await comment("late", "limit", "Enough?",
+        async () => { await types(mine, "limit"); held(600); return { run: "return 1;" }; },
+        () => { held(3_000); return Promise.resolve({ run: "return 2;" }); },
+        DONE);
+    } finally {
+      held(0);
+    }
+    const [, late, never] = requests;
+    assert.ok(late && never);
+    assert.match(besideTime(late) ?? "", / is typing now, in limit\.$/);
+    assert.ok(viewOf(late));
+    assert.match(never.view ?? "", /<now>\n[A-Z][a-z]{2} [^\n]+\n<\/now>\n<surface>\nThis could not be read at this request\./);
+  }), { facets: { "server.ts": "./test/silent-server.ts" } }));
 
 void it("rule: a name is one line of data beside the time, and one without a letter is none", () =>
   talking(async ({ server, session, requests, asks }) => bySetClock(async () => {
