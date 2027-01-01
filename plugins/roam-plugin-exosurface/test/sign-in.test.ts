@@ -5,8 +5,11 @@ import { after, afterEach, before, beforeEach, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, person, type TestServer } from "@earendil-works/pi-roam/v1/testing";
 import { type ScriptedModel, scriptedModel } from "../demo/scripted-model.ts";
+import { NARROW, openSurface, WIDE } from "../demo/surface-page.ts";
+import { line } from "./writing-live.ts";
 import { asksNothing, openModels, pickModel, useIt } from "./support/choosing.ts";
 import { RoamWindow, setModel, setStartApp, startRoam } from "./support/roam-window.ts";
+import { providerOf } from "./support/compaction.ts";
 import { addModel, needed, notNeeded, openSignIn, signIn, signInClosed } from "./support/sign-in.ts";
 import { eventually } from "./rounds.ts";
 
@@ -75,4 +78,98 @@ void it("somebody who may not sign in for this Exo reads who can, with no button
   await setModel(server, tom, model.baseUrl);
   await notNeeded(window);
   assert.deepEqual([window.browser.errors, server.errors], [[], []]);
+});
+
+/** How far anything around the page scrolls, and where Exo's bar stands under the lines. */
+const LAID = `(() => {
+  let room = 0;
+  for (let one = document.querySelector(".exo-editor"); one !== null; one = one.parentElement) room = Math.max(room, one.scrollHeight - one.clientHeight);
+  const [lines, bar] = ["[data-exo-sign-in]", ".exo-bar"].map((one) => document.querySelector(one).getBoundingClientRect());
+  return { room, gap: Math.round(bar.top - lines.bottom) };
+})()`;
+void it("an empty surface with the words above it is as high as the window, in Exo's app and in Pi Roam's own view of the session, wide and narrow", async () => {
+  const { window } = await homeOf(tom);
+  const own = await openSurface([], undefined, server);
+  try {
+    for (const { browser } of [window, own])
+      for (const size of [WIDE, NARROW]) {
+        await browser.size(size);
+        await browser.wait(`document.querySelector("[data-exo-sign-in]") !== null && document.querySelector(".exo-bar") !== null`);
+        assert.deepEqual(await browser.evaluate(LAID), { room: 0, gap: 0 });
+      }
+  } finally {
+    await own.close();
+  }
+});
+
+void it("the words go neither while somebody presses nor before the click of a tap, and a line in sight stays where it is as they go", async () => {
+  const own = await openSurface(Array.from({ length: 60 }, (_, n) => line(`l${String(n)}`, `Line ${String(n)}`)), NARROW, server);
+  try {
+    const { browser } = own;
+    const isThere = () => browser.evaluate<boolean>(`document.querySelector("[data-exo-sign-in]") !== null`);
+    const place = () => browser.evaluate<{ readonly top: number }>(`(() => { const { top, left, height } = document.querySelector('.b[data-id="l30"] .txt').getBoundingClientRect(); return { top: Math.round(top), x: left + 9, y: top + height / 2 }; })()`);
+    await browser.wait(`document.querySelector("[data-exo-sign-in]") !== null`);
+    await browser.evaluate(`document.querySelector('.b[data-id="l30"]').scrollIntoView({ block: "center" })`);
+    const before = await place();
+    await browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [before] });
+    await setModel(server, tom, model.baseUrl);
+    await providerOf(server, "scripted");
+    // Long enough for the page to have heard of it.
+    await new Promise((done) => setTimeout(done, 1_000));
+    assert.equal(await isThere(), true, "while the finger is down");
+    await browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await browser.wait(`document.querySelector("[data-exo-sign-in]") === null`);
+    assert.equal((await place()).top, before.top);
+    assert.deepEqual(own.errors(), []);
+  } finally {
+    await own.close();
+  }
+});
+
+/** Holds back the one question that the page needs answered to know who may sign in, whoever on it asks first, until `window.letGo()`. */
+const HOLDS = `(() => {
+  const { send } = WebSocket.prototype, late = [];
+  WebSocket.prototype.send = function (data) {
+    if ((typeof data === "string" ? data : new TextDecoder().decode(data)).includes("pi.things.kinds")) late.push([this, data]);
+    else send.call(this, data);
+    window.waits = late.length > 0;
+  };
+  window.letGo = () => { WebSocket.prototype.send = send; for (const [one, data] of late) send.call(one, data); };
+})()`;
+const THERE = `document.querySelector("[data-exo-sign-in]") !== null`;
+void it("the words do not come while somebody presses, also when the page learns only then who may sign in", async () => {
+  const own = await openSurface([line("one", "Line one")], NARROW, server);
+  try {
+    const { browser } = own;
+    await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: HOLDS });
+    await browser.reload();
+    await browser.wait(`window.waits && document.querySelector('.b[data-id="one"] .txt') !== null`);
+    assert.equal(await browser.evaluate(THERE), false);
+    const at = await browser.evaluate<object>(`(() => { const { left, top, height } = document.querySelector('.b[data-id="one"] .txt').getBoundingClientRect(); return { x: left + 9, y: top + height / 2 }; })()`);
+    await browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+    await browser.evaluate("window.letGo()");
+    // Long enough for the answer.
+    await new Promise((done) => setTimeout(done, 1_000));
+    assert.equal(await browser.evaluate(THERE), false, "while the finger is down");
+    await browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await browser.wait(THERE);
+    assert.deepEqual(own.errors(), []);
+  } finally {
+    await own.close();
+  }
+});
+
+void it("a right click, and a press whose end the page never hears of, do not keep the words", async () => {
+  const pages = await Promise.all([openSurface([], WIDE, server), openSurface([], WIDE, server)]);
+  try {
+    for (const [n, { browser }] of pages.entries()) {
+      await browser.wait(THERE);
+      // The system's own menu, or another window, takes the end of it.
+      await browser.call("Input.dispatchMouseEvent", { type: "mousePressed", x: 600, y: 600, button: n === 0 ? "right" : "left", clickCount: 1 });
+    }
+    await setModel(server, tom, model.baseUrl);
+    for (const { browser } of pages) await browser.wait(`!(${THERE})`);
+  } finally {
+    for (const one of pages) await one.close();
+  }
 });

@@ -18,10 +18,22 @@ export const until = async (what: string, holds: () => Promise<boolean>, story?:
     await new Promise((done) => setTimeout(done, 20));
   }
 };
-/** Keeps back all that the page sends, until `release`. */
+/** Keeps back all that the page sends, until `release`; `release(but)` goes on keeping what has these words in it, until the next. */
 export const hold = async ({ browser }: Pick<Surface, "browser">) => {
-  await browser.evaluate(`(() => { const { send } = WebSocket.prototype; const kept = []; WebSocket.prototype.send = function (data) { kept.push([this, data]); }; window.release = () => { WebSocket.prototype.send = send; for (const [socket, data] of kept) send.call(socket, data); }; })()`);
-  return { release: () => browser.evaluate("window.release()") };
+  await browser.evaluate(`(() => {
+    const { send } = WebSocket.prototype, kept = [];
+    let but = "";
+    WebSocket.prototype.send = function (data) {
+      if ((typeof data === "string" ? data : new TextDecoder().decode(data)).includes(but)) kept.push([this, data]);
+      else send.call(this, data);
+    };
+    window.release = (next) => {
+      if (next === undefined) WebSocket.prototype.send = send;
+      else but = next;
+      for (const [socket, data] of kept.splice(0)) socket.send(data);
+    };
+  })()`);
+  return { release: (but?: string) => browser.evaluate(`window.release(${but === undefined ? "" : JSON.stringify(but)})`) };
 };
 /** What this device offers the person of their words, each as it was typed or pasted. */
 export const offeredBy = ({ browser }: Pick<Surface, "browser">) =>
