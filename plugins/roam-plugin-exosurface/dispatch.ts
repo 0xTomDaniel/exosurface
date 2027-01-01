@@ -300,7 +300,9 @@ export function dispatchesOf(self: RowStore, isPaused: IsPaused, stopIsDue: Stop
         const open = await accepted(tx, session);
         const begun = open.filter((act) => act.begun);
         // A worker that died before it told what it began was at the first.
-        await end(tx, session, begun.length > 0 ? begun : open.slice(0, 1), () => "broke");
+        const failed = begun.length > 0 ? begun : open.slice(0, 1);
+        await end(tx, session, failed, () => "broke");
+        return failed.map(({ cause }) => cause);
       }, ctx),
       next: () => self.tx(async (tx) => (await accepted(tx, session)).find(({ begun }) => !begun)?.cause, ctx),
       letGo: () => self.tx(async (tx) => { await end(tx, session, await accepted(tx, session), () => "broke"); }, ctx),
@@ -373,12 +375,13 @@ export function dispatchesOf(self: RowStore, isPaused: IsPaused, stopIsDue: Stop
           resting.set(session, { cause: row.cause, over, wake: () => { resolve(undefined); } });
           await self.tx((tx) => fewerLooks(tx, session, 1), ctx);
         };
-        const isBehind = await self.tx((tx) => isBehindBroken(tx, row), ctx);
-        const over = await self.tx((tx) => overBefore(tx, row), ctx);
-        const asked = over.length === 0 ? row : { ...row, text: withData(row.text, "surface-over", { acts: over, say: OVER }) };
+        const before = () => self.tx(async (tx) => {
+          const [isBehind, over] = [await isBehindBroken(tx, row), await overBefore(tx, row)];
+          return { isBehind, asked: over.length === 0 ? row : { ...row, text: withData(row.text, "surface-over", { acts: over, say: OVER }) } };
+        }, ctx);
         const areOver = async (causes: readonly CauseId[]) => (await self.tx((tx) => openOf(tx, session, causes), ctx)).length === 0;
         underWay.add(session);
-        const passed = await unlessDying(runtime.value, session, (own, wakes) => passOn(runtime.value, asked, isBehind ? areOver : undefined, stopIsDue, (start) => handOver(row, start, own), waitsForModel, wakes, own), () => self.tx((tx) => calledBack(tx, row), ctx), () => resting.get(session)?.over, ctx)
+        const passed = await unlessDying(runtime.value, session, (own, wakes) => passOn(runtime.value, row, before, areOver, stopIsDue, (start) => handOver(row, start, own), waitsForModel, wakes, own), () => self.tx((tx) => calledBack(tx, row), ctx), () => resting.get(session)?.over, ctx)
           // However its wait ended: what comes next may have a model.
           .finally(() => { underWay.delete(session); waitOver(session); });
         if (passed === "called back") continue;
@@ -582,11 +585,12 @@ const FOR_GOOD: ReadonlySet<string> = new Set(["invalid", "forbidden", "too_larg
 /** How often an input may break the session's own code before the acts behind it go on without it. */
 const BREAKS = 5;
 
-/** Has Pi Roam accept the row, however often a reply is lost or the session cannot be reached, or says why it never will. `areOver`: given behind a turn that broke. `handOver`: hands a look over, unless Exo is paused. `waitsForModel`: told when it begins to wait for one, and when that is over. */
+/** Has Pi Roam accept the row, however often a reply is lost or the session cannot be reached, or says why it never will. `before`: whether it is behind a turn that broke, and the row with the acts that are over told in it. `handOver`: hands a look over, unless Exo is paused. `waitsForModel`: told when it begins to wait for one, and when that is over. */
 async function passOn(
   runtime: Pick<ServerRuntime, "host">,
   row: Dispatch,
-  areOver: ((causes: readonly CauseId[]) => Promise<boolean>) | undefined,
+  before: () => Promise<{ readonly isBehind: boolean; readonly asked: Dispatch }>,
+  areOver: (causes: readonly CauseId[]) => Promise<boolean>,
   stopIsDue: StopIsDue,
   handOver: (start: () => Promise<void>) => Promise<boolean>,
   waitsForModel: (waits: boolean) => Promise<void>,
@@ -616,12 +620,13 @@ async function passOn(
         reportError("exosurface: an act starts no turn", "what Exo was at before the surface was deleted is not known to be stopped", ctx);
         return { dropped: "notStarted" };
       }
-      if (areOver) await stopLeft(runtime, row.session, areOver, ctx);
+      const { isBehind, asked } = await before(); // Not sooner: the turn before it may break while it waits for a model.
+      if (isBehind) await stopLeft(runtime, row.session, areOver, ctx);
       // Wakes the session's worker as the stop does, so it stays behind `wakes`, which counts its deaths.
       // A look has it up first, with nothing to take out: handed to a worker that is starting, it could not be called back for seconds.
       if (row.repeats !== undefined || row.kind === "edit") await takeBack(runtime, row.session, { cause: row.cause, acts: [...(row.repeats ?? [])] }, ctx);
-      if (row.kind !== "edit") await start(runtime, row, ctx);
-      else if (!(await handOver(() => start(runtime, row, ctx)))) {
+      if (row.kind !== "edit") await start(runtime, asked, ctx);
+      else if (!(await handOver(() => start(runtime, asked, ctx)))) {
         await callBack(runtime, row.session, ctx);
         return "called back";
       }
@@ -795,8 +800,8 @@ async function unlessDying(
 interface Acts {
   /** The first accepted act without an end: one of the turn under way, another once that turn ended. */
   first(): Promise<CauseId | undefined>;
-  /** The acts of the turn under way failed. */
-  broke(): Promise<void>;
+  /** The acts of the turn under way failed: gives them. */
+  broke(): Promise<CauseId[]>;
   /** The first accepted act that Exo has not begun. */
   next(): Promise<CauseId | undefined>;
   /** Every accepted act without an end failed: nothing goes on with them. */
@@ -808,7 +813,7 @@ interface Acts {
 /**
  * Holds the session's worker until Exo has nothing under way. Pi Roam starts a held worker again when it dies, and the turn
  * goes on; one that nobody holds stays dead, its turn "working" for good. A worker that dies at every start is not tried for
- * ever: its turn's acts are told as failed, the last start stops the turn, and Exo goes on with the acts behind it. When that
+ * ever: its turn's acts are told as failed, the last start stops that turn, one without any act too, and no other, and Exo goes on with the acts behind it, or is at one sent since. When that
  * start dies too, or no worker lived for too long (`LONGEST_GONE`), the session is let go: the acts behind are told as failed as well, though Pi Roam still has them. An act
  * kept after that tells Exo that they are over, and stops the turn first unless someone's own words are in it (`stopLeft`). One that
  * was on its way already may do neither: it waits behind the old turn if that is taken up again, and only a change that names
@@ -828,6 +833,7 @@ function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: Session
     let conversation: Awaited<ReturnType<typeof talk>> | undefined;
     let died = 0;
     let diedAt: CauseId | undefined;
+    let failed: readonly CauseId[] = [];
     let atRest: EpochMs | undefined;
     let wentOn: CauseId | undefined;
     /** Has Exo go on with the acts it has not begun, once for each that is first; answers whether it is at something then. */
@@ -844,8 +850,10 @@ function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: Session
       if (await acts.isToCallBack()) await callBack(runtime, session, root);
       control ??= await hold();
       if (died === STARTS) {
-        await control.stop({}, root); // Answered once nothing is under way.
-        if (await goOn()) {
+        // That turn alone: an act that came since may have stopped it by itself (`stopLeft`) and be in its own by now.
+        conversation ??= await talk();
+        await conversation.endTurnOf({ causes: [...failed] }, root);
+        if ((await goOn()) || (await acts.first()) !== undefined) {
           died = 0;
           return;
         }
@@ -875,9 +883,10 @@ function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: Session
       const isDead = (await runtime.runner(root))?.state()[session]?.status === "failed";
       for (const all = deaths?.count() ?? 0; counted < all; counted += 1) {
         const act = died < STARTS ? await acts.first() : diedAt; // From the last start on, its acts have their end.
-        died = act === diedAt ? died + 1 : 1;
+        const count = act === diedAt ? died + 1 : 1;
+        if (count === STARTS) failed = [...failed, ...(await acts.broke())]; // Before `died` says so: `ask` may be under way.
+        died = count;
         diedAt = act;
-        if (died === STARTS) await acts.broke();
       }
       if (atRest !== undefined) return { looked: atRest };
       if (died > STARTS || deaths?.isGone()) {

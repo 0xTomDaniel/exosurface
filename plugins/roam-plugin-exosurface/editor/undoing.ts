@@ -94,6 +94,16 @@ interface Step {
   at: number;
 }
 
+/** What an act gives back when it is refused. */
+interface Tried {
+  readonly refs: readonly Ref[];
+  /** The letters its lines had before it. */
+  readonly was: Map<string, readonly Letter[]>;
+  redo: Step[];
+  /** The steps from before it. */
+  readonly stood: ReadonlySet<Step>;
+}
+
 /** Typing in one line without a pause this long is one step. */
 const PAUSE_MS = 4000;
 const MOST = 100;
@@ -115,6 +125,8 @@ export class Undoing {
   /** What is typed next in this text belongs to this act. */
   #takes: { readonly step: Step; readonly key: string } | undefined;
   readonly #known = new Map<string, Known>();
+  /** The acts of `trying` on their way, the oldest first; each goes from here once it is taken or refused. */
+  readonly #tried: Tried[] = [];
   readonly #asked: ("undo" | "redo")[] = [];
   #busy = false;
 
@@ -142,26 +154,43 @@ export class Undoing {
    * other line what `does` typed is taken back. What the person typed in `refs` since is no step either; in other lines it is one.
    */
   trying<T>(refs: readonly Ref[], does: () => T): { readonly result: T; readonly refused: (back: ReadonlySet<Ref>) => void } {
-    const [was, redo, before] = [this.#lettersIn(refs), this.#redo, this.#undo.at(-1)];
-    // By themselves: any of them may be refused, or done again, before this one is decided.
-    const stood = new Set([...this.#undo, ...this.#redo]);
+    const before = this.#undo.at(-1);
+    // The steps by themselves: any of them may be refused, or done again, before this one is decided.
+    const tried: Tried = { refs, was: new Map(this.#lettersIn(refs)), redo: this.#redo, stood: new Set([...this.#undo, ...this.#redo]) };
     const result = this.together(does);
     const step = this.#undo.at(-1);
     if (step === undefined || step === before) return { result, refused: () => undefined };
     const own = [...step.parts];
+    /** Takes it from the list; those after it. */
+    const decided = () => {
+      const at = this.#tried.indexOf(tried);
+      return at < 0 ? [] : (this.#tried.splice(at, 1), this.#tried.slice(at));
+    };
+    const act = own.find((part): part is ActPart => !isTyped(part));
+    if (act) {
+      this.#tried.push(tried);
+      void act.saved.then((revision) => { if (revision !== null) decided(); });
+    }
     const refused = (back: ReadonlySet<Ref>) => {
-      for (const [key, letters] of was) {
-        const known = back.has(placeOf(key).ref) ? this.#known.get(key) : undefined;
-        if (known) known.letters = [...letters];
+      const later = decided();
+      for (const [key, letters] of tried.was) {
+        const { ref } = placeOf(key);
+        const known = this.#known.get(key);
+        // A later act has the line: is that refused too, the line is as it was before this one.
+        if (!back.has(ref)) later.find((one) => one.refs.includes(ref))?.was.set(key, letters);
+        else if (known) known.letters = [...letters];
       }
       for (const part of own.toReversed()) if (isTyped(part) && !refs.includes(part.place.ref)) this.#change(part.place, part.is, part.was);
-      const since = () => [...this.#undo, ...this.#redo].filter((one) => !stood.has(one));
+      const since = () => [...this.#undo, ...this.#redo].filter((one) => !tried.stood.has(one));
       // The step itself too: an undo of it may be under way, and has taken it out.
       for (const one of new Set([step, ...since()])) one.parts = one.parts.filter((part) => !own.includes(part) && !(isTyped(part) && refs.includes(part.place.ref)));
       this.#undo = this.#undo.filter(({ parts }) => parts.length > 0);
       this.#redo = this.#redo.filter(({ parts }) => parts.length > 0);
       this.#goesOn = false;
-      if (since().length === 0) this.#redo = redo;
+      const [next] = later;
+      if (since().length === 0) this.#redo = tried.redo;
+      // Nothing that still counts was done between the two.
+      else if (next && [...next.stood].every((one) => tried.stood.has(one) || one.parts.length === 0)) next.redo = tried.redo;
     };
     return { result, refused };
   }
@@ -253,6 +282,7 @@ export class Undoing {
   forget(): void {
     [this.#undo, this.#redo] = [[], []];
     this.#asked.length = 0;
+    this.#tried.length = 0;
     this.#known.clear();
   }
 
