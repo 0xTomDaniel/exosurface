@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { StatementSync } from "node:sqlite";
 import { after, beforeEach, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, PI_WORKSPACE, until, type WorkspaceId, withTicks } from "@earendil-works/pi-roam/v1";
@@ -23,7 +24,9 @@ import { twoModels } from "./support/two-models.ts";
 
 /** Requests for a surface's name. */
 let names = 0;
-const roam = await twoModels({ aside: () => { names += 1; return { say: "Trip plan" }; } });
+/** What the newest of them was asked with. */
+let namedFrom = "";
+const roam = await twoModels({ aside: ({ messages }) => { names += 1; namedFrom = messages.map(wordsOf).join("\n"); return { say: "Trip plan" }; } });
 after(() => roam.close());
 type Surface = Awaited<ReturnType<typeof roam.surfaceOn>>;
 
@@ -116,6 +119,22 @@ void it("of what two people finished on two surfaces one look is left for each s
   await surfaces[0].ends("later");
   await rests();
   assert.equal(names - named, 1);
+  assert.deepEqual([namedFrom.includes("Do a."), namedFrom.includes("Do later.")], [true, false], "by the first words there, which waited");
+});
+
+void it("while it waits nothing in the store is looked at by the clock", async (t) => {
+  await chooseModel(roam.server, roam.tom, null, "off");
+  const surface = await roam.surfaceOn(null);
+  await surface.ask("a");
+  await waits(surface);
+  await sleep(2_000);
+  // The server runs in this process, and every read or write of its store is one of these.
+  const calls = (["get", "all", "iterate", "run"] as const).map((name) => t.mock.method(StatementSync.prototype, name));
+  await sleep(5_000);
+  assert.equal(calls.reduce((sum, { mock }) => sum + mock.callCount(), 0), 0);
+  await chooseModel(roam.server, roam.tom, "start", "off");
+  await surface.ends("a");
+  assert.ok(calls.some(({ mock }) => mock.callCount() > 0), "they are counted");
 });
 
 void it("paused while it waits, no look comes by the choice, and what was asked does", async () => {
