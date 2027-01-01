@@ -183,7 +183,7 @@ What a page keeps in the browser until Pi Roam has it outlives an update too: `l
 
 A page slot has a version but no step: a record of another version, or one its schema refuses, is read as empty, and the person's words are gone. So the version stays 1, and a form is only added to: a new field is `opt`, a new kind of act stands beside the old ones, and the server goes on taking each act as it was kept.
 
-The build 591609ff405c is in use, so its device is never taken anew. When a form has grown, commit, then keep the device of that build beside the older ones, after `takeDevice` (`demo/saved-device.ts`) has the page leave something in the new field too:
+The build 591609ff405c is in use, so its device is never taken anew. That of 0c6cc5789a24 has words that a Delete took out of a line Pi Roam had not heard of, put aside under marks inside strings the form had already (`asideMark` and `earlyId` in `editor/letters.ts`). When a form has grown, or such a mark, commit, then keep the device of that build beside the older ones, after `takeDevice` (`demo/saved-device.ts`) has the page leave something in the new field too:
 
 ```sh
 plugins/roam-plugin-exosurface/demo/surface-device take
