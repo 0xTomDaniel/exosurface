@@ -1,7 +1,7 @@
 // What stands on the surface, and the time, for Exo at each request to the model (#740, ADR 0011), on the session's worker. present.ts
 // puts what is rendered here last in that one request and saves it nowhere, so Exo never reads an old state beside the new one. What was
 // said stays in the conversation and is the same in every request, so that a provider's cache finds it again: `saidSteady` sees to that.
-import { awaitWithContext, type Context, type SessionId, withAbortSignal } from "@earendil-works/pi-roam/v1";
+import { awaitWithContext, type Context, isChordError, type SessionId, sleep, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import { type ConversationId, chord, defineExtension, type EntryId, GenerationTask, hook, type HookApi } from "@earendil-works/pi-roam/v1/worker";
 import { steadyAct } from "./act-data.ts";
 import { SurfaceActs, type Viewed } from "./contract.ts";
@@ -17,6 +17,8 @@ import { whenOf } from "./when.ts";
 const ASK_MS = 1_000;
 /** The longest a request waits for what the server says: one wait for both renders. A little less than a render has (present.ts), so the time still stands where no answer comes. */
 const SEE_MS = 1_900;
+/** How long after such a silence the server is asked again: short beside an answer of the model's, and at most some 38 times in one wait. */
+const AGAIN_MS = 50;
 /** So long it is told where a person typed last. Past that, where they were says no more what they are at. */
 const RECENT_MS = 5 * 60_000;
 
@@ -59,7 +61,15 @@ export function viewNow(session: () => SessionId, main: () => ConversationId | u
     if (turn === undefined) return undefined;
     const { round, causes } = turn;
     const since = round === undefined ? undefined : await answeredBefore(round, api, context);
-    return chord(async (ctx) => (await ctx.get(SurfaceActs, { session: session() })).view({ round: round ?? 0, causes, ...(since !== undefined && { since }) }, ctx), context);
+    for (;;) {
+      try {
+        return await chord(async (ctx) => (await ctx.get(SurfaceActs, { session: session() })).view({ round: round ?? 0, causes, ...(since !== undefined && { since }) }, ctx), context);
+      } catch (error) {
+        // Pi Roam does not say just now who Exo is, as while its sessions reload. A no is a no at once.
+        if (!isChordError(error, "unavailable") || error.reason !== "busy") throw error;
+        await sleep(AGAIN_MS, context);
+      }
+    }
   };
   /** What the server said for each request: both renders are of the same moment. */
   const seen = new WeakMap<object, Promise<Viewed | undefined>>();
