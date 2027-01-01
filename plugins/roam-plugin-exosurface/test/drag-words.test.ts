@@ -234,16 +234,30 @@ async function openTwo(t: TestContext, blocks: readonly Insert[]) {
     cutWords: () => on.ann.browser.evaluate<string | null>("window.cut ?? null"),
   };
 }
-/** `window.opensEmpty` from when the server gave the page a text with no letters, and the page has taken it in. */
-const OPENS_EMPTY = `(() => {
-  const { prototype } = MessageEvent, data = Object.getOwnPropertyDescriptor(prototype, "data");
-  Object.defineProperty(prototype, "data", { ...data, get() {
+/**
+ * `window.opensEmpty` from when the page has taken in a text with no letters, that of the line `made`: then it goes over that line alone
+ * (text-opens.test.ts), and over all of them for anything else that comes meanwhile.
+ */
+const opensEmpty = (made: string) => `(() => {
+  const data = Object.getOwnPropertyDescriptor(MessageEvent.prototype, "data"), hidden = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "hidden");
+  let came = false, over;
+  Object.defineProperty(MessageEvent.prototype, "data", { ...data, get() {
     const got = data.get.call(this);
-    if (got instanceof ArrayBuffer && new TextDecoder().decode(got).includes('"text":""')) {
-      Object.defineProperty(prototype, "data", data);
-      setTimeout(() => { window.opensEmpty = true; }, 100);
-    }
+    came ||= got instanceof ArrayBuffer && new TextDecoder().decode(got).includes('"text":""');
     return got;
+  } });
+  // The page asks of each line it goes over whether it is hidden; what it does in one go ends before the next microtask.
+  Object.defineProperty(HTMLElement.prototype, "hidden", { ...hidden, get() {
+    const ref = came && this.matches(".txt") ? this.closest(".b")?.dataset.id : undefined;
+    if (ref !== undefined && over === undefined) {
+      over = new Set();
+      queueMicrotask(() => {
+        window.opensEmpty ||= over.size === 1 && over.has(${JSON.stringify(made)});
+        over = undefined;
+      });
+    }
+    if (ref !== undefined) over.add(ref);
+    return hidden.get.call(this);
   } });
 })()`;
 type Two = Awaited<ReturnType<typeof openTwo>>;
@@ -555,7 +569,7 @@ for (const [who, acts] of [["Exo", 1], ["another person", 2]] as const) void it(
   }
   await ann.saved((now) => { assert.equal(now.get("d")?.words[""], "Leasve the keys"); });
   // The line is made and its text comes, the only one with no letters; the acts on it wait.
-  await ann.browser.evaluate(OPENS_EMPTY);
+  await ann.browser.evaluate(opensEmpty(made));
   await release(`"do":"join"`);
   await ann.wait("window.opensEmpty");
   await release();
@@ -565,6 +579,14 @@ for (const [who, acts] of [["Exo", 1], ["another person", 2]] as const) void it(
   await ann.putCaret(made);
   await ann.typeEach("!");
   await both(withMade("Buy bread!"));
+  await undo();
+  await both(withMade("Buy bread"));
+  await undo();
+  await both(withMade(""));
+  await redo();
+  await both(withMade("Buy bread"));
+  await redo();
+  await both(withMade("Buy bread!"));
   if (acts === 2) {
     // The page is closed, and the surface opened again there and on another device.
     const address = await ann.browser.evaluate<string>("location.href");
@@ -572,15 +594,98 @@ for (const [who, acts] of [["Exo", 1], ["another person", 2]] as const) void it(
     await keepingOn((await ann.openedAnew()).browser).shows(withMade("Buy bread!"));
     await ann.browser.open(address);
     await both(withMade("Buy bread!"));
+  }
+  noErrors();
+});
+
+/** Each selection from a letter of the new line on, or of the line named, and what is typed after it is taken out. */
+type Goes = readonly [from: number | Letter, to: Letter, typed: string];
+const ON_TOP: readonly (readonly [name: string, isOpen: boolean, bobs: "d" | "e", goes: readonly Goes[], decided: readonly string[] | undefined, offered: readonly string[]])[] = [
+  ["two, the second over what was typed after the first", false, "d", [[4, MID_D, "ZZ"], [2, ["e", 3], "YY"]], undefined, ["YY", "ZZ"]],
+  ["two, the second over what was typed after the first, and the text of the line is open before", true, "d", [[4, MID_D, "ZZ"], [2, ["e", 3], "YY"]], undefined, ["YY", "ZZ"]],
+  ["two, the second behind what was typed after the first", false, "d", [[4, MID_D, "ZZ"], [6, ["e", 3], "YY"]], undefined, ["YY", "ZZ"]],
+  ["two, the second behind what was typed after the first, and the text of the line is open before", true, "d", [[4, MID_D, "ZZ"], [6, ["e", 3], "YY"]], undefined, ["YY", "ZZ"]],
+  ["three", false, "d", [[4, MID_D, "ZZ"], [6, ["e", 3], "YY"], [8, ["f", 5], "XX"]], undefined, ["XX", "YY", "ZZ"]],
+  ["the first of two, the second is in other lines", false, "d", [[4, MID_D, "ZZ"], [["e", 3], ["f", 5], "YY"]], ["Pack the bags", "Book the train", "Buy bread", "Lock the door", "Leasve the keys", "Go YYthe cat"], ["ZZ"]],
+  ["the first of two, the second takes the line away", false, "d", [[4, MID_D, "ZZ"], [["a", 5], ["e", 3], "YY"]], ["Pack YYhome now", "Lock the door", "Leasve the keys", "Feed the cat"], ["Buy bread", "ZZ"]],
+  ["the second of two", false, "e", [[4, MID_D, "ZZ"], [6, ["e", 3], "YY"]], ["Pack the bags", "Book the train", "Buy ZZ the keys", "Gos home now", "Feed the cat"], ["YY"]],
+];
+for (const [name, isOpen, bobs, goes, decided, offered] of ON_TOP) void it(`block-range-join: of acts on top of each other are refused: ${name}: each letter typed after one is in its line or offered, once, and Undo and Redo do what they did before`, { skip }, async (t) => {
+  const { ann, bob, mouse, both, undo, redo, noErrors } = await openTwo(t, [...FIVE, line("f", "Feed the cat")]);
+  await ann.putCaret("b");
+  const { release } = await hold(ann);
+  await ann.press("Enter");
+  await ann.typeEach("Buy bread");
+  const made = await ann.browser.evaluate<string>(`document.activeElement.closest(".b").dataset.id`);
+  for (const [from, to, typed] of goes) {
+    await mouse.selects([typeof from === "number" ? [made, from] : from, to]);
+    await ann.press("Delete");
+    await ann.typeEach(typed);
+  }
+  await bob.putCaret(bobs, bobs === "d" ? 3 : 2);
+  await bob.typeEach("s");
+  await ann.saved((now) => { assert.equal(now.get(bobs)?.words[""], bobs === "d" ? "Leasve the keys" : "Gos home now"); });
+  if (isOpen) {
+    await ann.browser.evaluate(opensEmpty(made));
+    await release(`"do":"join"`);
+    await ann.wait("window.opensEmpty");
+  }
+  await release();
+  const withMade = (words: string) => ["Pack the bags", "Book the train", words, "Lock the door", bobs === "d" ? "Leasve the keys" : "Leave the keys", bobs === "e" ? "Gos home now" : "Go home now", "Feed the cat"];
+  const isOffered = async () => { assert.deepEqual((await offeredBy(ann)).toSorted(), offered); };
+  await both(decided ?? withMade("Buy bread"));
+  await isOffered();
+  if (decided?.[0] !== undefined && decided[0] !== "Pack the bags") {
     noErrors();
     return;
   }
+  if (decided && bobs === "d") await undo(); // What was typed after the act that was taken.
+  if (decided) {
+    await undo();
+    await both(withMade("Buy bread"));
+  }
+  // Another person's words in the line stay.
+  await bob.putCaret(made);
+  await bob.typeEach("!");
+  await both(withMade("Buy bread!"));
   await undo();
-  await both(withMade("Buy bread"));
-  await undo();
-  await both(withMade(""));
+  await both(withMade("!"));
   await redo();
-  await both(withMade("Buy bread"));
+  await both(withMade("Buy bread!"));
+  if (decided) {
+    await redo();
+    if (bobs === "d") await redo();
+    await both(bobs === "d" ? decided.with(2, "Buy bread!") : withMade("Buy bread!"));
+  } else {
+    // Nothing of the acts is left to do again.
+    await redo();
+    await both(withMade("Buy bread!"));
+  }
+  await isOffered();
+  noErrors();
+});
+
+void it("block-range-join: two acts on top of each other are refused: a Redo from before both is still there", { skip }, async (t) => {
+  const { ann, bob, mouse, both, undo, redo, noErrors } = await openTwo(t, FIVE);
+  await ann.putCaret("b");
+  await ann.typeEach("!");
+  await ann.saved((now) => { assert.equal(now.get("b")?.words[""], "Book the train!"); });
+  await undo();
+  await both(WORDS);
+  const { release } = await hold(ann);
+  for (const way of [[MID_B, MID_D], [["b", 3], ["e", 3]]] as const) {
+    await mouse.selects(way);
+    await ann.press("Delete");
+  }
+  await bob.putCaret("d", 3);
+  await bob.typeEach("s");
+  await ann.saved((now) => { assert.equal(now.get("d")?.words[""], "Leasve the keys"); });
+  await release();
+  await both(WORDS.with(3, "Leasve the keys"));
+  await redo();
+  await both(WORDS.with(3, "Leasve the keys").with(1, "Book the train!"));
+  await undo();
+  await both(WORDS.with(3, "Leasve the keys"));
   noErrors();
 });
 
