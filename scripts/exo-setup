@@ -277,7 +277,7 @@ import { MySignIns, signInOf } from "@earendil-works/pi-roam/v1/sign-in"; import
 import { McpServerKind } from "@earendil-works/pi-roam/v1/mcp";
 import { ExoApp, MyHome } from "./home/contract.ts";
 import { realpathSync } from "node:fs";
-const { BACKGROUND_CONTEXT, createHost, DefaultApp, idOf, PI_WORKSPACE, RolePlaces, sleep, ThingsList, until, webSocketLink, withAbortSignal, withTicks, Workspace } = roam as any;
+const { BACKGROUND_CONTEXT, createHost, DefaultApp, idOf, OffPlugins, PI_WORKSPACE, RolePlaces, sleep, ThingsList, until, webSocketLink, withAbortSignal, withTicks, Workspace } = roam as any;
 const { WAY: way, PORT: port, MODEL: wanted = "", THINKING: thinking } = process.env, context = withAbortSignal(AbortSignal.timeout(way === "backup" ? 900_000 : 120_000), BACKGROUND_CONTEXT), origin = `http://127.0.0.1:${port}`, button = `on Exo's page, ${origin}, press "Sign in to a model"`, [path, hash] = process.env["LINK"]!.split("#");
 const answer = await fetch(origin + path, { method: "POST", headers: { "content-type": "application/json", origin }, body: JSON.stringify({ token: hash }) }); if (!answer.ok) throw new Error(`not signed in: ${answer.status}`);
 const { token } = await answer.json() as any, socket = new WebSocket(`${origin.replace("http", "ws")}/chord`, ["chord", `pi.token.${token}`]);
@@ -322,15 +322,25 @@ const toAModel = (all: Provider[]) => { // what helps while nothing is offered. 
   return empty !== undefined ? `${empty.name} is signed in, but offers no model${empty.why}: add one ${settings}` : out !== undefined ? `${out.name} is there, but not signed in: do that ${settings}` : button; };
 if (way === "state") { const now = await modelOf(), all = now === null ? await providers() : [];
   say(now !== null ? `model for new surfaces: ${now.model}, thinking ${now.thinking}` : `a model for new surfaces: ${offered(all).length > 0 ? "you are signed in, none is chosen yet. See them and choose: scripts/exo-setup model" : `${toAModel(all)}, then scripts/exo-setup model`}`, now !== null); }
-if (way === "state") for (const entry of (process.env["MCP"] ?? "").split(" ").filter(Boolean)) {
+const named = (process.env["MCP"] ?? "").split(" ").filter(Boolean);
+const servers = async (): Promise<any[]> => { // the MCP servers Exo runs with. The list keeps one while the plugin is off, but then it is not served
+  const off = (await until((await host.get(OffPlugins, {}, context) as any).names, () => true, context) as string[]).includes("pi.mcp"); if (off) return [];
+  return Promise.all((await until(await things(McpServerKind), () => true, context) as any).rows.map(async (row: any) => {
+    const id = idOf(McpServerKind as any, row) as string, one = withTicks(await host.get((McpServerKind as any).contract, { workspace: PI_WORKSPACE, thing: id }, context), "edit"); return { id, one, name: row.name, url: one === undefined ? undefined : (await until(one.transport, () => true, context) as any)?.url }; })); };
+if (way === "state") for (const entry of named) {
   const name = entry.slice(0, entry.indexOf("=")), url = entry.slice(entry.indexOf("=") + 1); let found: any, id = "";
   for (let i = 0; i < 20 && found === undefined; i++) { if (i > 0) await sleep(500, context); // just started, Pi Roam may still make it
-    for (const row of (await until(await things(McpServerKind), () => true, context) as any).rows) { const one = withTicks(await host.get((McpServerKind as any).contract, { workspace: PI_WORKSPACE, thing: idOf(McpServerKind as any, row) }, context), "edit"); if (one !== undefined && (await until(one.transport, () => true, context) as any)?.url === url) { found = one; id = idOf(McpServerKind as any, row) as string; } } }
+    for (const server of await servers()) if (server.url === url) { found = server.one; id = server.id; } }
   say(found === undefined ? `MCP server ${name}, set: Exo runs without it. scripts/exo-setup stop, then start` : `MCP server ${name}, set: ${url}`, found !== undefined); if (found === undefined) continue;
   const now = await until(found.status, (s: any) => s.kind !== "connecting" || s.problem !== null, withAbortSignal(AbortSignal.timeout(20_000), context)).catch(() => ({ kind: "connecting" })) as any, signedIn = await until(found.signedIn, () => true, context) as boolean;
   if (now.kind === "signIn") { say(`MCP server ${name}, signed in: it wants that. Do it at ${origin}/at/w/${(await until((await host.get(Workspace, { workspace: PI_WORKSPACE }, context) as any).info, () => true, context) as any).workspace}/t/${id}/settings`, false); say(`MCP server ${name}, tools: none before that`, false); continue; }
   if (now.kind !== "connected") { say(`MCP server ${name}, signed in: ${signedIn ? "yes, but" : "not known,"} it does not answer now`, signedIn); say(`MCP server ${name}, tools: none while it does not answer`, false); continue; }
   const tools = (await until(found.tools, () => true, context) as any[]).map((tool) => tool.name); say(`MCP server ${name}, signed in: ${signedIn ? "yes" : "it does not ask for that"}`, true); say(`MCP server ${name}, tools: ${tools.length === 0 ? "it has none" : tools.join(", ")}`, tools.length > 0);
+}
+if (way === "state") { // a running Exo keeps the servers it was started with. Their addresses are not in the settings any more, so they are not said
+  const all = await servers();
+  for (const { name, url } of all) if (!named.some((entry) => entry.slice(entry.indexOf("=") + 1) === url)) say(`MCP server ${name}, ${named.some((entry) => entry.startsWith(`${name}=`)) ? "at its address before" : "taken away"}: Exo still runs with it. scripts/exo-setup stop, then start`, false);
+  if (named.length === 0 && all.length === 0) console.log("         no MCP server is set, so Exo reaches none");
 }
 if (way === "model") {
   const all = await providers(), found = offered(all);
@@ -531,10 +541,9 @@ check() {
   ok "installed in $A: $(basename "$(readlink "$A/live")" | cut -c1-12)"
   [[ $(readlink "$A/live") == "$A/src/$(git -C "$CLONE" rev-parse HEAD 2>/dev/null)" ]] || echo "         this clone is at another commit"
   if [[ -d $EXOCORTEX ]]; then ok "Exocortex: $EXOCORTEX"; else no "Exocortex: scripts/exo-setup exocortex"; fi
-  if ! runs; then no "Exo does not run: scripts/exo-setup start"
+  if ! runs; then no "Exo does not run: scripts/exo-setup start"; [[ -n $MCP ]] || echo "         no MCP server is set, so Exo reaches none"
   else
     if exo_in; then ok "Exo runs at http://127.0.0.1:$PORT"; echo "         a sign-in, yours or a model's, is for this Exo at this address alone, not for another Pi Roam on this machine"; else no "Pi Roam runs, but Exo in it does not: $A/logs/config-check.txt"; fi; as_owner state || MISSING=1; fi
-  [[ -n $MCP ]] || echo "         no MCP server is set, so Exo reaches none"
   if [[ -z $MAC ]]; then echo "         Exo only reads, and only a file that is named to it: on Linux there is no wall for its commands. It does not start by itself at login here"
   else
     if [[ -z $WITH_HANDS ]]; then echo "         Exo only reads, as HANDS=no says, and only a file of the Exocortex that is named to it"; elif [[ -S $A/hands/s ]] && loaded "$HANDLABEL"; then ok "Exo's files and commands, behind their wall"; else no "Exo's files and commands: scripts/exo-setup stop, then start"; fi
