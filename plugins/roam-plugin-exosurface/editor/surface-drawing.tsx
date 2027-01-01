@@ -61,6 +61,8 @@ export interface DrawingOptions {
   /** A block's new frame, for what the page itself adds to it. */
   readonly framed: (ref: Ref, frame: Frame) => void;
   readonly picked: (choice: Ref, option: Ref) => void;
+  /** Draws so that the line a person is in, or reads, stays where it is. */
+  readonly steadily?: (draw: () => void) => void;
   /** A person moved the slider to there. */
   readonly moved?: (slider: Ref, to: number) => void;
   /** A person pressed the button, which shows that it was taken until this ends. */
@@ -697,7 +699,7 @@ const SURFACE = "surface";
 const buttonOf = (event: Event) =>
   event.composedPath().find((one): one is A2uiWebComponentElement => (one as Partial<A2uiWebComponentElement>).node?.type === "Button");
 
-export function openDrawing({ box, words, framed, picked, moved = () => undefined, pressed, field, diagram }: DrawingOptions): SurfaceDrawing {
+export function openDrawing({ box, words, framed, picked, moved = () => undefined, steadily = (draw) => { draw(); }, pressed, field, diagram }: DrawingOptions): SurfaceDrawing {
   const frames = new Map<Ref, Frame>();
   /** The button the last click was on. */
   let clicked: A2uiWebComponentElement | undefined;
@@ -753,9 +755,9 @@ export function openDrawing({ box, words, framed, picked, moved = () => undefine
   /** Whether a button of the mouse is down: no line moves under it, or the press would miss. */
   let isPressed = false;
   /** A title that is emptied keeps its line while the cursor is in it, and under a press. */
-  const isHeaded = ({ head }: Frame) => head !== undefined && (head.line?.words !== "" || head.contains(document.activeElement) || (isPressed && head.isConnected));
+  const isHeaded = ({ head }: Frame) => head !== undefined && (head.line?.words.trim() !== "" || head.contains(document.activeElement) || (isPressed && head.isConnected));
   const headsGo = () => {
-    if (!closed.signal.aborted && [...frames.values()].some((frame) => frame.head && !isHeaded(frame))) arrange();
+    if (!closed.signal.aborted && [...frames.values()].some((frame) => frame.head && !isHeaded(frame))) steadily(arrange);
   };
   document.addEventListener("mousedown", () => { isPressed = true; }, first);
   // One that came up unheard, as after a drag, shows with the next move. The click comes before the line goes.
@@ -771,7 +773,7 @@ export function openDrawing({ box, words, framed, picked, moved = () => undefine
     const title = words(ref, "");
     let { head } = column;
     if (head === undefined) {
-      if (title === "") return;
+      if (title.trim() === "") return;
       head = newFrame(ref);
       column.head = head;
       if (head.p) column.p = head.p;

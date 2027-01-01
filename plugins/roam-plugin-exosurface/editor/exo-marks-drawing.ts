@@ -48,6 +48,7 @@ export class ExoMarks {
   #response: Response | null = null;
   #blocks: readonly Slotted[] = [];
   #stays: ReadonlySet<Ref | null> = new Set();
+  #leaveAlone: ReadonlySet<Ref> = new Set();
   #words: Words = () => "";
   #marks: Marks = NOTHING;
   /** The marks of the blocks as they stand now, for the buttons: a shown response also lights what someone changed since. */
@@ -157,6 +158,7 @@ export class ExoMarks {
     this.#blocks = blocks;
     this.#stays = staysOf(this.#blocks);
     this.#words = words;
+    this.#leaveAlone = leaveAloneOf(blocks, words);
     const round = this.#roundNow();
     const drawnOf = `${this.#response?.cause ?? ""} ${round}`;
     this.#keeps = drawnOf === this.#drawnOf;
@@ -325,14 +327,6 @@ export class ExoMarks {
     }
     return into;
   }
-  /** Whether without this titled column one other is left that has a title too: nobody can type in the lines of such a one. */
-  #leavesAlone(ref: Ref): boolean {
-    const byRef = new Map(this.#blocks.map((block) => [block.ref, block]));
-    const columns = byRef.get(byRef.get(ref)?.parent ?? "");
-    if (columns?.type !== "group" || columns.value.as !== "columns") return false;
-    const [other, ...more] = this.#blocks.filter((block) => block.parent === columns.ref && block.ref !== ref);
-    return other !== undefined && more.length === 0 && this.#words(other.ref, "").trim() !== "";
-  }
   #mark(ref: Ref, { frame, remove, did }: Drawn): void {
     const mark = this.#marks.on.get(ref);
     const still = this.#standsNow.on.get(ref);
@@ -342,7 +336,7 @@ export class ExoMarks {
     // Without it a long line would have room for more words in a row.
     const isMixed = this.#standsNow.mixed.has(ref);
     const isLeft = this.#keeps && (this.#edited.has(ref) || isMixed) && !remove.hidden;
-    remove.hidden = !isLeft && (!this.#mayEdit || still?.what !== "added" || this.#stays.has(ref) || isMixed || this.#leavesAlone(ref));
+    remove.hidden = !isLeft && (!this.#mayEdit || still?.what !== "added" || this.#stays.has(ref) || isMixed || this.#leaveAlone.has(ref));
     // Neither seen nor reached by a key or a screen reader.
     remove.style.visibility = isLeft ? "hidden" : "";
     remove.disabled = isLeft || this.#going.has(JSON.stringify({ do: "remove", ref }));
@@ -421,6 +415,13 @@ const rowOf = ({ cause }: Response): string => `for ${cause}`;
 function commentsOf({ comments = [] }: Pick<Response, "comments">): { readonly comments?: readonly string[] } {
   const ids = comments.filter(({ answered }) => !answered).map(({ id }) => id);
   return ids.length === 0 ? {} : { comments: ids };
+}
+/** The columns without which one other is left that has a title: nobody can type in the lines of such a one. */
+function leaveAloneOf(blocks: readonly SurfaceBlock[], words: Words): ReadonlySet<Ref> {
+  const held = new Map<Ref | null, Ref[]>(blocks.flatMap(({ ref, type, value }) => (type === "group" && value.as === "columns" ? [[ref, []]] : [])));
+  for (const { ref, parent } of blocks) held.get(parent)?.push(ref);
+  const pairs = [...held.values()].filter((columns) => columns.length === 2);
+  return new Set(pairs.flatMap((pair) => pair.filter((ref) => pair.some((other) => other !== ref && words(other, "").trim() !== ""))));
 }
 /** What cannot be removed: each kept block and what holds one. */
 function staysOf(blocks: readonly Slotted[]): ReadonlySet<Ref | null> {

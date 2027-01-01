@@ -514,6 +514,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     diagram,
     picked: (choice, option) => { set(choice, option); },
     moved: (slider, to) => { set(slider, to); },
+    steadily: (draw) => { steady(box, scroller, draw); },
     framed: (ref, frame) => {
       const on = document.activeElement?.closest<HTMLElement>(".txt");
       const selected = getSelection();

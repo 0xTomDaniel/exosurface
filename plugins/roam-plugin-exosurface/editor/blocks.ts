@@ -178,5 +178,5 @@ export interface DiagramBlock {
 /** Columns, and a stack without a title, as a column has none when nobody gave it one: a place for other blocks, with no line of its own. */
 export const hasNoLine = ({ type, value }: { readonly type: string; readonly value: object }, title: string): boolean => {
   const as = "as" in value ? value.as : undefined;
-  return type === "group" && (as === "columns" || (as === "stack" && title === ""));
+  return type === "group" && (as === "columns" || (as === "stack" && title.trim() === ""));
 };

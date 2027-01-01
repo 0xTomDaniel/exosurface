@@ -511,3 +511,79 @@ void it("a titled column has no button that removes it while that would leave on
     await surface.close();
   }
 });
+
+const rows = (name: string, count: number) => Array.from({ length: count }, (_, n) => insert(`${name}${String(n)}`, plain, { "": `Line ${name} ${String(n)}` }));
+const LONG = [...rows("above", 40), ...TITLED, ...rows("below", 50)];
+type OnPage = Awaited<ReturnType<typeof openSurface>>;
+const SCROLLED = `((one) => { while (one !== null && !["auto", "scroll"].includes(getComputedStyle(one).overflowY)) one = one.parentElement; return one ?? document.documentElement; })(document.querySelector(".sheet"))`;
+const topOf = ({ browser, part }: OnPage, ref: string) => browser.evaluate<number>(`Math.round(${part(ref, ".txt")}.getBoundingClientRect().top)`);
+/** Scrolls until that line is the first one in sight, and gives where it stands. */
+const atTop = async (surface: OnPage, ref: string) => {
+  await surface.browser.evaluate(`((one) => { one.scrollTop += ${surface.part(ref, ".txt")}.closest(".b").getBoundingClientRect().top - one.getBoundingClientRect().top - 2; })(${SCROLLED})`);
+  return topOf(surface, ref);
+};
+for (const isIn of [false, true]) void it(`the title at the top of the screen, ${isIn ? "with the cursor in it" : "of one who only reads"}, stays where it is when the column above it is removed, at 390`, { skip }, async () => {
+  const surface = await openSurface(LONG, NARROW);
+  try {
+    await atTop(surface, "pm");
+    if (isIn) await surface.putCaret("pm", 2);
+    const stood = await atTop(surface, "pm");
+    assert.ok((await surface.exo.act({ do: "remove", ref: "am" })).ok);
+    await surface.browser.wait(`document.querySelector(".cols") === null`);
+    await surface.upToDate();
+    assert.equal(await topOf(surface, "pm"), stood);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+for (const hers of [true, false]) void it(`the line with the cursor stays where it is when the emptied title above it loses its line, emptied by ${hers ? "herself, who then goes into that line" : "another"}`, { skip }, async () => {
+  const surface = await openSurface(LONG, NARROW);
+  try {
+    const title = surface.part("am", ".txt");
+    await atTop(surface, "am");
+    // Not every browser holds the lines by itself.
+    await surface.browser.evaluate(`document.head.append(Object.assign(document.createElement("style"), { textContent: "* { overflow-anchor: none !important; }" }))`);
+    if (hers) {
+      await surface.putCaret("am");
+      for (let left = "Morning".length; left > 0; left--) await surface.press("Backspace");
+      await surface.saved((now) => { assert.equal(now.get("am")?.words[""], ""); });
+    } else await surface.putCaret("water");
+    // Where the click below finds it.
+    await surface.browser.evaluate(`${surface.part("water", ".txt")}.scrollIntoView({ block: "center" })`);
+    const stood = await topOf(surface, "water");
+    if (hers) await surface.click(surface.part("water", ".txt"));
+    else {
+      const bob = await surface.another("Bob");
+      await bob.putCaret("am");
+      for (let left = "Morning".length; left > 0; left--) await bob.press("Backspace");
+    }
+    await surface.browser.wait(`${title} === null`);
+    await surface.upToDate();
+    assert.equal(await topOf(surface, "water"), stood);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("a column's title of spaces alone is none: its line goes once the cursor is out of it, as an empty one's", { skip }, async () => {
+  const surface = await openSurface(TITLED, WIDE);
+  try {
+    const title = surface.part("am", ".txt");
+    await surface.putCaret("am");
+    for (let left = "Morning".length; left > 0; left--) await surface.press("Backspace");
+    await surface.typeEach("  ");
+    await surface.saved((now) => { assert.equal(now.get("am")?.words[""]?.length, 2); });
+    assert.equal(await surface.browser.evaluate(`${title} !== null`), true);
+    await surface.putCaret("bag");
+    await surface.browser.wait(`${title} === null`);
+    await surface.browser.reload();
+    await surface.upToDate();
+    assert.equal(await surface.browser.evaluate(`${title} === null`), true);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
