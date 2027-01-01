@@ -325,6 +325,14 @@ export class ExoMarks {
     }
     return into;
   }
+  /** Whether without this titled column one other is left that has a title too: nobody can type in the lines of such a one. */
+  #leavesAlone(ref: Ref): boolean {
+    const byRef = new Map(this.#blocks.map((block) => [block.ref, block]));
+    const columns = byRef.get(byRef.get(ref)?.parent ?? "");
+    if (columns?.type !== "group" || columns.value.as !== "columns") return false;
+    const [other, ...more] = this.#blocks.filter((block) => block.parent === columns.ref && block.ref !== ref);
+    return other !== undefined && more.length === 0 && this.#words(other.ref, "").trim() !== "";
+  }
   #mark(ref: Ref, { frame, remove, did }: Drawn): void {
     const mark = this.#marks.on.get(ref);
     const still = this.#standsNow.on.get(ref);
@@ -334,7 +342,7 @@ export class ExoMarks {
     // Without it a long line would have room for more words in a row.
     const isMixed = this.#standsNow.mixed.has(ref);
     const isLeft = this.#keeps && (this.#edited.has(ref) || isMixed) && !remove.hidden;
-    remove.hidden = !isLeft && (!this.#mayEdit || still?.what !== "added" || this.#stays.has(ref) || isMixed);
+    remove.hidden = !isLeft && (!this.#mayEdit || still?.what !== "added" || this.#stays.has(ref) || isMixed || this.#leavesAlone(ref));
     // Neither seen nor reached by a key or a screen reader.
     remove.style.visibility = isLeft ? "hidden" : "";
     remove.disabled = isLeft || this.#going.has(JSON.stringify({ do: "remove", ref }));

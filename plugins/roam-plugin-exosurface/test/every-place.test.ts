@@ -248,14 +248,14 @@ void it("shared-page#acceptance-retained: an older version says in the line of a
 
 for (const kind of ["column", "card"]) void it(`shared-page#change-ownership: Exo's ${kind} has a button that removes it with all it holds, and puts that back whole, but none while it holds a line that a person wrote or changed`, { skip }, async () => {
   const held = kind === "column" ? [insert("day", bare("columns"), {}), insert("am", group("stack"), { "": "Morning" }, "day")] : [insert("am", group("card"), { "": "Morning" })];
-  const surface = await openSurface([insert("top", plain, { "": "Top" }), ...held, insert("water", plain, { "": "Water the plants" }, "am"), ...(kind === "column" ? [insert("pm", group("stack"), { "": "Evening" }, "day"), insert("bag", plain, { "": "Pack the bag" }, "pm")] : [])], WIDE);
+  const surface = await openSurface([insert("top", plain, { "": "Top" }), ...held, insert("water", plain, { "": "Water the plants" }, "am"), ...(kind === "column" ? [insert("pm", group("stack"), { "": "Evening" }, "day"), insert("bag", plain, { "": "Pack the bag" }, "pm"), insert("late", group("stack"), { "": "Night" }, "day"), insert("lamp", plain, { "": "Take the lamp" }, "late")] : [])], WIDE);
   try {
     const { browser } = surface;
     assert.ok((await surface.exo.endRound(7)).ok);
     const button = `[...document.querySelectorAll('.b[data-id="am"] .rm')].find((one) => one.ariaLabel === "Remove: Morning" && one.checkVisibility({ visibilityProperty: true }))`;
     const may = (can: boolean) => browser.wait(`(${button} !== undefined) === ${String(can)} && document.querySelector('.b[data-id="am"]').matches(".add")`);
     const said = (...words: string[]) => surface.saved((now) => { assert.deepEqual([...now.values()].flatMap((one) => one.words[""] ?? []), words); });
-    const rest = kind === "column" ? ["Evening", "Pack the bag"] : [];
+    const rest = kind === "column" ? ["Evening", "Pack the bag", "Night", "Take the lamp"] : [];
     await may(true);
     await surface.putCaret("water");
     await surface.press("Enter");
@@ -288,13 +288,18 @@ const TITLED = [
   insert("top", plain, { "": "Top" }), insert("day", bare("columns"), {}), insert("am", group("stack"), { "": "Morning" }, "day"), insert("water", plain, { "": "Water the plants" }, "am"),
   insert("pm", group("stack"), { "": "Evening" }, "day"), insert("bag", plain, { "": "Pack the bag" }, "pm"), insert("end", plain, { "": "End" }),
 ];
+/** The same where the other column has no title: with its only line it goes, and the titled one is left alone. */
+const BESIDE = TITLED.map((one) => (one.block.ref === "am" ? { ...one, words: { "": "" } } : one));
+/** Presses the button that removes that line. */
+const removesOther = ({ browser }: Pick<Awaited<ReturnType<typeof openSurface>>, "browser">) =>
+  browser.evaluate(`[...document.querySelectorAll("button")].find((one) => one.ariaLabel === "Remove: Water the plants").click()`);
 for (const size of [WIDE, NARROW]) void it(`a titled column that is left alone when the other is removed shows what comes in it, as after a reload, and is a column to type in again when the other is back, at ${String(size.width)}`, { skip }, async () => {
-  const surface = await openSurface(TITLED, size);
+  const surface = await openSurface(BESIDE, size);
   try {
     const { browser, exo } = surface;
     const reads = (...lines: string[]) => browser.wait(`((now) => ${JSON.stringify(lines)}.every((one, at) => now[now.length - ${String(lines.length)} + at] === one))(${LINES})`);
     await surface.putCaret("bag");
-    await browser.evaluate(`[...document.querySelectorAll("button")].find((one) => one.ariaLabel === "Remove: Morning").click()`);
+    await removesOther(surface);
     await reads("Top", "Evening", "Pack the bag", "End");
     assert.ok((await exo.act({ do: "text", ref: "bag", old: "the bag", new: "the big bag" })).ok);
     assert.ok((await exo.act(insert("lamp", plain, { "": "Take the lamp" }, "pm"))).ok);
@@ -322,14 +327,14 @@ for (const size of [WIDE, NARROW]) void it(`a titled column that is left alone w
 });
 
 void it("what a person types in a line of a titled column while another removes the column beside it is saved and shown, and so is what comes after", { skip }, async () => {
-  const surface = await openSurface(TITLED, WIDE);
+  const surface = await openSurface(BESIDE, WIDE);
   try {
     const { browser } = surface;
     const bob = await surface.another("Bob");
     await surface.putCaret("bag");
     const late = await hold(surface);
     await surface.typeEach(" and go");
-    await bob.browser.evaluate(`[...document.querySelectorAll("button")].find((one) => one.ariaLabel === "Remove: Morning").click()`);
+    await removesOther(bob);
     await bob.browser.wait(`document.querySelector(".cols") === null`);
     await late.release();
     await surface.saved((now) => { assert.equal(now.get("bag")?.words[""], "Pack the bag and go"); });
@@ -345,15 +350,15 @@ void it("what a person types in a line of a titled column while another removes 
 });
 
 void it("a titled column whose other column came back by undo takes letters in its title and its lines", { skip }, async () => {
-  const surface = await openSurface(TITLED, WIDE);
+  const surface = await openSurface(BESIDE, WIDE);
   try {
     const { browser } = surface;
     for (const ref of ["bag", "pm"]) await surface.putCaret(ref);
-    await browser.evaluate(`[...document.querySelectorAll("button")].find((one) => one.ariaLabel === "Remove: Morning").click()`);
+    await removesOther(surface);
     await browser.wait(`document.querySelector(".cols") === null`);
     await surface.putCaret("end");
     await undoingOn(browser).undo();
-    await browser.wait(`document.querySelectorAll(".cols > .col > .b[data-type=title]").length === 2`);
+    await browser.wait(`document.querySelectorAll(".cols > .col").length === 2`);
     for (const ref of ["bag", "pm"]) {
       await surface.putCaret(ref);
       await surface.typeEach("!?");
@@ -461,12 +466,12 @@ for (const [how, hers, clicks] of [["by her undo, the cursor put there", true, f
 });
 
 void it("the cursor in a column's title stays at its letter when another person removes the column beside it", { skip }, async () => {
-  const surface = await openSurface(TITLED, WIDE);
+  const surface = await openSurface(BESIDE, WIDE);
   try {
     const { browser } = surface;
     const bob = await surface.another("Bob");
     await surface.putCaret("pm", 4);
-    await bob.browser.evaluate(`[...document.querySelectorAll("button")].find((one) => one.ariaLabel === "Remove: Morning").click()`);
+    await removesOther(bob);
     await browser.wait(`document.querySelector(".cols") === null`);
     await browser.wait(`document.activeElement.matches(".txt")`);
     assert.equal(await surface.caret(), "pm: Even|ing");
@@ -474,9 +479,33 @@ void it("the cursor in a column's title stays at its letter when another person 
     await surface.saved((now) => { assert.equal(now.get("pm")?.words[""], "Even!?ing"); });
     await surface.putCaret("pm", 2);
     await undoingOn(bob.browser).undo();
-    await browser.wait(`document.querySelectorAll(".cols > .col > .b[data-type=title]").length === 2`);
+    await browser.wait(`document.querySelectorAll(".cols > .col").length === 2`);
     await browser.wait(`document.activeElement.matches(".txt")`);
     assert.equal(await surface.caret(), "pm: Ev|en!?ing");
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("a titled column has no button that removes it while that would leave one other titled column alone; it has one beside an untitled column, and beside two others", { skip }, async () => {
+  const surface = await openSurface(TITLED, WIDE);
+  try {
+    const { browser, exo } = surface;
+    const offers = (...names: string[]) => browser.wait(`JSON.stringify([...document.querySelectorAll(".rm")].filter((one) => /Morning|Evening|Night|Water/.test(one.ariaLabel) && one.checkVisibility({ visibilityProperty: true })).map((one) => one.ariaLabel.slice(8))) === ${JSON.stringify(JSON.stringify(names))}`);
+    const line = "Water the plants";
+    await offers(line);
+    assert.ok((await exo.act(insert("late", group("stack"), { "": "Night" }, "day"), insert("lamp", plain, { "": "Take the lamp" }, "late"))).ok);
+    await offers("Morning", line, "Evening", "Night");
+    assert.ok((await exo.act({ do: "remove", ref: "late" })).ok);
+    await offers(line);
+    await surface.putCaret("pm");
+    for (let left = "Evening".length; left > 0; left--) await surface.press("Backspace");
+    await surface.saved((now) => { assert.equal(now.get("pm")?.words[""], ""); });
+    await surface.putCaret("bag");
+    await offers("Morning", line);
+    await undoingOn(browser).undo();
+    await offers(line);
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();

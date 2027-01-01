@@ -213,15 +213,15 @@ for (const held of [false, true]) void it(`one empties a column's title while an
   }
 });
 
-for (const [what, ref, words, rest] of [["a column", "left", "Morning", ["Pack", "Evening", "Take the lamp"]], ["a line", "a", "Pack", ["Morning", "Water the plants", "Evening", "Take the lamp"]]] as const) void it(`one removes ${what} while another types in ${what === "a column" ? "its title" : "it"}: it is gone on both pages, and the other is offered the words that were not saved`, { skip }, async () => {
-  const surface = await openSurface(TITLED);
+for (const [what, ref, words, rest] of [["a column", "left", "Morning", ["Pack", "Take the lamp"]], ["a line", "a", "Pack", ["Morning", "Water the plants", "Evening", "Take the lamp"]]] as const) void it(`one removes ${what} while another types in ${what === "a column" ? "its title" : "it"}: it is gone on both pages, and the other is offered the words that were not saved`, { skip }, async () => {
+  const surface = await openSurface(ref === "left" ? TITLED.map((one) => (one.block.ref === "right" ? { ...one, words: { "": "" } } : one)) : TITLED);
   try {
     const bob = await surface.another("Bob");
     await surface.putCaret(ref);
     const { release } = await hold(surface);
     await surface.typeEach("Early");
     await bob.browser.evaluate(`[...document.querySelectorAll("button")].find((one) => one.ariaLabel === ${JSON.stringify(`Remove: ${words}`)}).click()`);
-    /** All a person reads there: a column left alone is drawn as a block. */
+    /** All a person reads there. A titled column has its button beside an untitled one, whose lines then go out to the page. */
     const reads = ({ browser }: Pick<Surface, "browser">) => browser.evaluate<readonly string[]>(`document.querySelector(".sheet").innerText.split(/\\n+/).map((one) => one.trim()).filter((one) => one !== "").slice(-${String(rest.length)})`);
     const isGone = async (one: Pick<Surface, "browser">) => same(await reads(one), rest) && !(await one.browser.evaluate<string>(`document.querySelector(".sheet").innerText`)).split("\n").includes(words);
     await until("he sees it gone", async () => isGone(bob));
