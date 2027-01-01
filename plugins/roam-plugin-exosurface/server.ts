@@ -12,6 +12,7 @@ import { forgetName, serveNaming } from "./naming/server.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { serveReport } from "./report.ts";
 import { serveExoSettings } from "./settings/server.ts";
+import { serveFirstModel } from "./sign-in/server.ts";
 import { whenRemoved } from "./surface-text.ts";
 import { forgetLines, serveWayBack } from "./way-back/server.ts";
 
@@ -25,6 +26,7 @@ export default defineFacet((host, self) => {
   serveDispatch(host);
   serveNaming(host);
   serveWayBack(host);
+  serveFirstModel(host);
   serveExoSettings(host);
   serveReport(host);
   serveEarlierChat(host);

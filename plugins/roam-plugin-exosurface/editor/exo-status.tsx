@@ -7,7 +7,7 @@ import { BarButton, BarButtons } from "./exo-more.tsx";
 
 type Say = (key: "exoPaused" | "exoFinishes" | "exoFinishing" | "exoWaits" | "exoNothing" | "exoChanged" | "exoIdle" | "exoPause" | "exoResume" | "exoWorks" | "exoRests" | "exoRestsPaused" | "barWhole") => string;
 interface Shown {
-  readonly exo: Pick<ExoOnSurface, "working" | "paused" | "causes" | "helpers">;
+  readonly exo: Pick<ExoOnSurface, "working" | "paused" | "waitsForModel" | "causes" | "helpers">;
   /** A look of this page's that Exo's report does not list yet. */
   readonly sending: boolean;
   /** Exo makes what it remembers shorter. */
@@ -20,12 +20,12 @@ interface Shown {
 const isOpen = ({ state }: CauseState) => state === "saved" || state === "taken";
 
 /** A look is on its way, whoever's it is. */
-export const isLooking = ({ exo: { causes }, sending }: Pick<Shown, "exo" | "sending">): boolean =>
-  sending || causes.some((cause) => cause.kind === "edit" && isOpen(cause));
+export const isLooking = ({ exo: { causes, waitsForModel }, sending }: Pick<Shown, "exo" | "sending">): boolean =>
+  waitsForModel !== true && (sending || causes.some((cause) => cause.kind === "edit" && isOpen(cause)));
 
 /** At work while Exo works, also on what it remembers, or has yet to pick up what a person asked it. */
-export const isBusy = ({ exo: { working, causes }, shortens }: Pick<Shown, "exo" | "shortens">): boolean =>
-  working || shortens || causes.some(({ kind, state }) => kind !== "edit" && state === "saved");
+export const isBusy = ({ exo: { working, causes, waitsForModel }, shortens }: Pick<Shown, "exo" | "shortens">): boolean =>
+  working || shortens || (waitsForModel !== true && causes.some(({ kind, state }) => kind !== "edit" && state === "saved"));
 /** How many helpers of Exo's are at work. */
 export const helpersAtWork = ({ helpers = [] }: Pick<ExoOnSurface, "helpers">): number => helpers.filter(({ failed }) => failed === undefined).length;
 /** Paused, Exo still is at something, or will be: a helper's report comes back to it. The bar, the live line and the circle all go by this. */

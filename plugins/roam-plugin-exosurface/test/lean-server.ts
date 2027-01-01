@@ -49,7 +49,7 @@ async function afterFirstStart(options: Options): Promise<Options> {
 }
 
 /** Whether this is a test file's process: `node --test` says so there. A demo shows Pi Roam as a person has it, with everything. */
-const inTest = Boolean(process.env["NODE_TEST_CONTEXT"]);
+export const inTest = Boolean(process.env["NODE_TEST_CONTEXT"]);
 
 /** For the helpers in demo/ that tests use too: the lean server in a test, the whole one in a demo. */
 export const serverOf = (options: Options): Promise<TestServer> => (inTest ? leanServer(options) : wholeServer(options));
