@@ -89,11 +89,11 @@ export async function twoModels({ folder, aside, dataDir, isChosen = true }: { r
     /** Pi Roam as it runs now. */
     get server() { return server; },
     restart: async () => { server = await server.restart(context); },
-    /** A surface of Tom's whose Exo uses the model `id`. */
-    surfaceOn: async (id: string, thinking?: "low") => {
+    /** A surface of Tom's whose Exo uses the model `id`; null: it has none, as one made before there was any. */
+    surfaceOn: async (id: string | null, thinking?: "low") => {
       const { pi } = await thingsStore(server.host, context);
       const session: SessionId = await server.host.root(async (ctx) => {
-        const made = await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, { workspace: pi, name: "Trip", input: { model: choice(id, thinking) }, by: { kind: "person", person: tom.person } }, ctx);
+        const made = await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, { workspace: pi, name: "Trip", input: id === null ? {} : { model: choice(id, thinking) }, by: { kind: "person", person: tom.person } }, ctx);
         return sessionOf(made.workspace);
       }, context);
       await (await clientOf(server, tom, session)).act(insert("first", plain, { "": "first" }));

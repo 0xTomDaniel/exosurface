@@ -21,9 +21,9 @@ export const entry = (words: string) => `[...document.querySelectorAll("nav.outl
 
 export function foldingOn(browser: Browser) {
   const arrow = (ref: string) => `document.querySelector('.b[data-id="${ref}"] .fold')`;
-  /** Presses with the mouse in the middle of what `find` finds, once nothing lies over it. */
+  /** Presses with the mouse in the middle of what `find` finds, once nothing lies over it; brings it into the window first where it is not, as a person does. */
   const click = async (find: string) => {
-    const at = `((one) => { if (!one) return null; const { left, top, width, height } = one.getBoundingClientRect(), x = left + width / 2, y = top + height / 2; return one.contains(document.elementFromPoint(x, y)) ? { x, y } : null; })(${find})`;
+    const at = `((one) => { if (!one) return null; const { left, top, width, height } = one.getBoundingClientRect(), x = left + width / 2, y = top + height / 2; if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) { one.scrollIntoView({ block: "center" }); return null; } return one.contains(document.elementFromPoint(x, y)) ? { x, y } : null; })(${find})`;
     await browser.wait(at);
     const place = await browser.evaluate<{ readonly x: number; readonly y: number }>(at);
     for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...place, button: "left", clickCount: 1 });

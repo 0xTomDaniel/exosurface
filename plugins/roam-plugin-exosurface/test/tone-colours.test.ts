@@ -26,13 +26,16 @@ for (const width of [1100, 390])
     ["dark", [22, 22, 24], [25, 27, 36], [165, 165, 175], [62, 95, 216], [108, 168, 255]],
   ] as const satisfies readonly (readonly [string, Colour, Colour, Colour, Colour, Colour])[])
     void it(`a table's row, its marked column and a bar are drawn in their colours, ${scheme}, ${String(width)} wide`, { skip }, async (t) => {
-      const viewport: Viewport = { width, height: 1100, phone: width === 390 };
+      // So high that all of it stands clear of Exo's circle at the foot, whose shadow would darken what it lies on.
+      const viewport: Viewport = { width, height: 1400, phone: width === 390 };
       const ann = await openSurface(inserts, viewport);
       t.after(() => ann.close());
       const { browser } = ann;
       await browser.call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
       const part = (kind: string, name: string, inside: string) => `[...document.querySelectorAll('.b[data-type=${kind}]')].find((one) => one.querySelector(".txt").textContent === "${name}")?.${inside}`;
       await browser.wait(`${part("bar", "none", `querySelector(".track i")`)}?.getBoundingClientRect().width > 9 && ${part("row", "none", "cells[1]")}`);
+      const clear = await browser.evaluate<number>(`document.querySelector(".exo-circle").getBoundingClientRect().top - ${part("bar", "none", `querySelector(".track i")`)}.getBoundingClientRect().bottom`);
+      assert.ok(clear > 100, `the last bar is ${String(clear)} pixels above Exo's circle, in its shadow`);
       /** The colour on the screen, so far into the part from its left and halfway down, or above its lower edge. */
       const drawn = async (element: string, right: number, up?: number): Promise<Colour> => {
         const at = await browser.evaluate<{ readonly x: number; readonly y: number }>(`(() => { const { left, top, bottom } = (${element}).getBoundingClientRect(); return { x: Math.floor(left) + ${String(right)}, y: Math.floor(${up === undefined ? "(top + bottom) / 2" : `bottom - ${String(up)}`}) }; })()`);
