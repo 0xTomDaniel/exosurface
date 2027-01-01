@@ -308,7 +308,7 @@ async function awake(surface: Surface): Promise<void> {
     await sleep(50);
   }
 }
-void it("rule: while Exo listens to what a person types its worker is awake, and sleeps again once nothing waits, or the person may edit no more; paused, a letter wakes nothing", { skip }, async () => {
+void it("rule: while Exo listens to what a person types its worker is awake, and sleeps again once nothing waits, a request stands unsent for 15 s, or the person may edit no more; paused, a letter wakes nothing", { skip }, async () => {
   const surface = await openSurface([line("b1", "pack"), line("b2", "book")]);
   try {
     const bob = await surface.another("Bob");
@@ -320,6 +320,19 @@ void it("rule: while Exo listens to what a person types its worker is awake, and
     await awake(surface);
     for (let n = 0; n < 2; n++) await bob.press("Backspace");
     await lineIs(bob, null);
+    await asleep(surface.page.server, surface.session);
+
+    // A request that stands unsent in the line: it is listened to as long as half a sentence.
+    await bob.typeEach(" @Exo");
+    await lineIs(bob, "Listening");
+    await awake(surface);
+    await pass(16_000);
+    await lineIs(bob, null);
+    await asleep(surface.page.server, surface.session);
+    await bob.typeEach(" find");
+    await lineIs(bob, "Listening");
+    await awake(surface);
+    for (let left = " @Exo find".length; left > 0; left--) await bob.press("Backspace");
     await asleep(surface.page.server, surface.session);
 
     await bob.typeEach(" and");

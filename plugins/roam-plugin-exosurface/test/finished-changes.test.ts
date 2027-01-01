@@ -63,7 +63,7 @@ class Person {
   }
 
   /** Whether something of hers is still to be looked at. */
-  get waits(): boolean { return this.changes.waits(linesOf(this.page)); }
+  get waits(): boolean { return this.changes.waits(this.now, linesOf(this.page)); }
 
   get named(): readonly (readonly string[])[] {
     return this.looks.map(({ refs }) => refs);
@@ -166,13 +166,19 @@ void it("rule: no look comes later than with 6 seconds for every whole thought, 
 });
 
 void it("holds a line with an open request while the person is in it, and no other line", () => {
-  for (const open of [" @", " @e", " @Exo", " @Exo find cheaper"]) {
+  for (const [open, next] of [[" @", "e"], [" @e", "x"], [" @Exo", " f"], [" @Exo find cheaper", "s"]] as const) {
     const person = new Person();
     person.act(reworded(person.page, "book", "Book two tables"));
     person.type("anna", open);
-    person.wait(60_000);
+    person.wait(14_999);
     assert.deepEqual(person.named, [["book"]], open);
     assert.equal(person.waits, true, open);
+    person.wait(1);
+    assert.equal(person.waits, false, `${open}: nobody writes it any more`);
+    person.type("anna", next);
+    assert.equal(person.waits, true, open);
+    person.wait(60_000);
+    assert.deepEqual(person.named, [["book"]], open);
     person.leave();
     person.wait(60_000);
     assert.deepEqual(person.named, [["book"], ["anna"]], open);
