@@ -19,17 +19,19 @@ after(() => roam.close());
 type Surface = Awaited<ReturnType<typeof roam.surfaceOn>>;
 
 const worker = async (session: SessionId) => (await roam.server.workers(context))[session];
-/** Kills the worker that runs, or the next one that does, and ends the rest Pi Roam then gives it. */
-async function kill({ session }: Surface): Promise<void> {
+/** Kills the worker that is as `when` says, or the next one that is, and ends the rest Pi Roam then gives it, unless `rests`. */
+async function kill({ session }: Surface, when: "starting" | "running", rests = false): Promise<void> {
   let pid = 0;
-  await eventually("a worker that runs", async () => { const now = await worker(session); pid = now?.status === "running" ? now.pid : 0; return pid !== 0; });
+  await eventually(`a worker that is ${when}`, async () => { const now = await worker(session); pid = now?.status === when ? now.pid : 0; return pid !== 0; });
   process.kill(pid, "SIGSTOP"); // So it gets no further, and is there for longer than a look of dispatch.ts.
   await sleep(400);
   process.kill(pid, "SIGKILL");
   await eventually("its end", async () => { const now = await worker(session); return now === undefined || !("pid" in now) || now.pid !== pid; });
+  if (rests) return;
   await sleep(400);
-  (await (await roam.server.host.registry(ServerRuntime, context)).value.runner(context))?.retry(session);
+  await endRest(session);
 }
+const endRest = async (session: SessionId) => { (await (await roam.server.host.registry(ServerRuntime, context)).value.runner(context))?.retry(session); };
 /** Takes the surface's model away, as its settings do. */
 async function loseModel({ session }: Surface): Promise<void> {
   await (await roam.server.client(roam.tom, context)).root(async (ctx) => {
@@ -66,9 +68,21 @@ async function answersOnce(surface: Surface): Promise<void> {
   assert.equal(causes.filter(({ cause }) => cause === "b").map(inWord).join(), "nothingToAdd");
 }
 
+void it("an act that waited for a model while the turn before it was let go is answered once, and that turn is not begun again", async () => {
+  const { surface, report } = await waitsBehind();
+  await kill(surface, "running");
+  await kill(surface, "running");
+  await kill(surface, "running", true); // Its rest is left alone: the next one is to die too, at the last start.
+  await kill(surface, "starting", true);
+  await report.hears("the failure of a", ({ causes }) => causes.some((one) => one.cause === "a" && inWord(one) === "failed: broke"));
+  await eventually("the turn let go", () => !ownPlacesOf(roam.server.dataDir, surface.session).includes("watching"));
+  await endRest(surface.session);
+  await answersOnce(surface);
+});
+
 void it("an act that waited for a model while the last start ended the turn before it is answered once, and that turn is not begun again", async () => {
   const { surface, report } = await waitsBehind();
-  for (let left = 3; left > 0; left -= 1) await kill(surface);
+  for (let left = 3; left > 0; left -= 1) await kill(surface, "running");
   await report.hears("the failure of a", ({ causes }) => causes.some((one) => one.cause === "a" && inWord(one) === "failed: broke"));
   await eventually("nobody to watch it", () => !ownPlacesOf(roam.server.dataDir, surface.session).includes("watching"));
   await answersOnce(surface);
@@ -82,7 +96,7 @@ void it("a surface without a model whose worker dies at every start keeps its ac
   // Somebody has its chat open, which alone keeps a worker up there.
   await roam.server.host.root(async (ctx) => {
     await (await ctx.get(SessionControl, { session: surface.session })).answer({}, ctx);
-    for (let left = 4; left > 0; left -= 1) await kill(surface);
+    for (let left = 4; left > 0; left -= 1) await kill(surface, "running");
   }, context);
   assert.ok((await report.hears("the report", () => true)).causes.every(({ ended }) => ended === undefined), "b has no end yet");
   await answersOnce(surface);

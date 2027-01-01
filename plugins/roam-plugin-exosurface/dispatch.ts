@@ -375,12 +375,13 @@ export function dispatchesOf(self: RowStore, isPaused: IsPaused, stopIsDue: Stop
           resting.set(session, { cause: row.cause, over, wake: () => { resolve(undefined); } });
           await self.tx((tx) => fewerLooks(tx, session, 1), ctx);
         };
-        const isBehind = await self.tx((tx) => isBehindBroken(tx, row), ctx);
-        const over = await self.tx((tx) => overBefore(tx, row), ctx);
-        const asked = over.length === 0 ? row : { ...row, text: withData(row.text, "surface-over", { acts: over, say: OVER }) };
+        const before = () => self.tx(async (tx) => {
+          const [isBehind, over] = [await isBehindBroken(tx, row), await overBefore(tx, row)];
+          return { isBehind, asked: over.length === 0 ? row : { ...row, text: withData(row.text, "surface-over", { acts: over, say: OVER }) } };
+        }, ctx);
         const areOver = async (causes: readonly CauseId[]) => (await self.tx((tx) => openOf(tx, session, causes), ctx)).length === 0;
         underWay.add(session);
-        const passed = await unlessDying(runtime.value, session, (own, wakes) => passOn(runtime.value, asked, isBehind ? areOver : undefined, stopIsDue, (start) => handOver(row, start, own), waitsForModel, wakes, own), () => self.tx((tx) => calledBack(tx, row), ctx), () => resting.get(session)?.over, ctx)
+        const passed = await unlessDying(runtime.value, session, (own, wakes) => passOn(runtime.value, row, before, areOver, stopIsDue, (start) => handOver(row, start, own), waitsForModel, wakes, own), () => self.tx((tx) => calledBack(tx, row), ctx), () => resting.get(session)?.over, ctx)
           // However its wait ended: what comes next may have a model.
           .finally(() => { underWay.delete(session); waitOver(session); });
         if (passed === "called back") continue;
@@ -584,11 +585,12 @@ const FOR_GOOD: ReadonlySet<string> = new Set(["invalid", "forbidden", "too_larg
 /** How often an input may break the session's own code before the acts behind it go on without it. */
 const BREAKS = 5;
 
-/** Has Pi Roam accept the row, however often a reply is lost or the session cannot be reached, or says why it never will. `areOver`: given behind a turn that broke. `handOver`: hands a look over, unless Exo is paused. `waitsForModel`: told when it begins to wait for one, and when that is over. */
+/** Has Pi Roam accept the row, however often a reply is lost or the session cannot be reached, or says why it never will. `before`: whether it is behind a turn that broke, and the row with the acts that are over told in it. `handOver`: hands a look over, unless Exo is paused. `waitsForModel`: told when it begins to wait for one, and when that is over. */
 async function passOn(
   runtime: Pick<ServerRuntime, "host">,
   row: Dispatch,
-  areOver: ((causes: readonly CauseId[]) => Promise<boolean>) | undefined,
+  before: () => Promise<{ readonly isBehind: boolean; readonly asked: Dispatch }>,
+  areOver: (causes: readonly CauseId[]) => Promise<boolean>,
   stopIsDue: StopIsDue,
   handOver: (start: () => Promise<void>) => Promise<boolean>,
   waitsForModel: (waits: boolean) => Promise<void>,
@@ -618,12 +620,13 @@ async function passOn(
         reportError("exosurface: an act starts no turn", "what Exo was at before the surface was deleted is not known to be stopped", ctx);
         return { dropped: "notStarted" };
       }
-      if (areOver) await stopLeft(runtime, row.session, areOver, ctx);
+      const { isBehind, asked } = await before(); // Not sooner: the turn before it may break while it waits for a model.
+      if (isBehind) await stopLeft(runtime, row.session, areOver, ctx);
       // Wakes the session's worker as the stop does, so it stays behind `wakes`, which counts its deaths.
       // A look has it up first, with nothing to take out: handed to a worker that is starting, it could not be called back for seconds.
       if (row.repeats !== undefined || row.kind === "edit") await takeBack(runtime, row.session, { cause: row.cause, acts: [...(row.repeats ?? [])] }, ctx);
-      if (row.kind !== "edit") await start(runtime, row, ctx);
-      else if (!(await handOver(() => start(runtime, row, ctx)))) {
+      if (row.kind !== "edit") await start(runtime, asked, ctx);
+      else if (!(await handOver(() => start(runtime, asked, ctx)))) {
         await callBack(runtime, row.session, ctx);
         return "called back";
       }
