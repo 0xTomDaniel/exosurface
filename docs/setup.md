@@ -10,7 +10,7 @@ For a Mac with Apple silicon first. On Linux (x64) Exo only reads files, and doe
 
 An agent gets the repository and runs `look` first (part 2), then asks the person all of these in one message. It needs little more, and need not read the script:
 
-- **It writes only** in `PLACE`, `BACKUPS` and `~/.config/exo-setup`, on a Mac also two files in `~/Library/LaunchAgents`, and in `EXOCORTEX` only when that folder is not there yet.
+- **It writes only** in `PLACE`, `BACKUPS` and `~/.config/exo-setup`, on a Mac also two files in `~/Library/LaunchAgents`, and in `EXOCORTEX` only when that folder is not there yet, or to add a skill that [could not be fetched before](#a-skill-that-could-not-be-fetched).
 - **It wants 4 GB free.** On Linux, Exo then took 1.4 GB, and `install` 10 seconds on a fast connection.
 
 | Question | Setting | If you say nothing |
@@ -55,7 +55,7 @@ scripts/exo-setup exocortex
 
 `install` puts all that Exo needs in `PLACE`, and on a Mac builds the wall and tries it. `exocortex` does one of four things:
 
-- The folder is there: it is used as it is, and nothing is written in it.
+- The folder is there: it is used as it is, and nothing is written in it, but for skills that [could not be fetched before](#a-skill-that-could-not-be-fetched).
 - It is not there and you gave the address of your own: it is cloned, by your own git and the way it signs in. If that fails, nothing is left behind. **You:** sign git in, for GitHub by `gh auth login` and then `gh auth setup-git`, and run the step again.
 - It is not there and you named somebody else's source: you get a new one, of the parts that source's list names.
 - None of these: you get a small plain start, an `AGENTS.md` and a notes folder. **You:** write something about yourself in it.
@@ -82,7 +82,13 @@ scripts/exo-setup exocortex
 
 **Take a source only from someone you trust.** Skills are instructions that Exo follows, and with `HANDS=yes` it may run what is in them. Read them before you start. A list with a path or a link that leads out of the source, or a skill from elsewhere whose checksum does not fit, is refused, and no Exocortex is made.
 
-`check` names the skills on your disk and the commands they need that are missing; you install those yourself. That is no proof that a talk uses a skill: ask Exo to use one by its name.
+#### A skill that could not be fetched
+
+A source can name a skill at another address, one you may have no access to. Then the rest is made, and the step names that skill, its address and what git said, and ends without an error. `check` names it until it is there.
+
+To add it later: **You:** sign git in, or ask whoever offers the skill for access. Then run `scripts/exo-setup exocortex` again. It fetches what is missing and nothing else, writes over nothing, and a skill of that name that you made yourself stays as it is. If you do not want the skill, take its line out of `.agents/needs.txt` in your Exocortex: the missing ones stand there, each with its address, commit and checksum.
+
+`check` names the skills on your disk and the commands they need that are missing; you install those yourself. Node is not among them on a Mac with `HANDS=yes`: Exo's commands find the one `install` brings, unless you have your own, which goes first. That is no proof that a talk uses a skill: ask Exo to use one by its name.
 
 ## 4. Start
 
@@ -147,6 +153,8 @@ Each is `NAME=ADDRESS`, with a space between two. They are kept with your other 
 ## What the wall holds
 
 - **On a Mac with `HANDS=yes`** Exo changes files and runs commands behind a wall. The wall keeps them out of Exo's own folder and any other Pi Roam of yours. **It holds nothing else: Exo's commands can read, change and delete everything else that you can**, your Exocortex included.
+- **Exo's commands can change what `check` and `exocortex` read.** Both read the list `.agents/needs.txt` as it stands in your Exocortex now, not as the source brought it, and both run outside the wall, as you. `check` runs `COMMAND --version` for each command in it. `exocortex` fetches the missing skills in it with your git: it holds each line to the same rules as a source's list, and names each address before it fetches. Look at the list first if you are in doubt.
+- **The Node in Exo's own folder** is the one thing there that Exo's commands may read and run. They can't change it.
 - **What `HANDS=yes` was shown to give is files and commands:** on a Mac with Apple silicon, Exo was reported to write in the Exocortex and to run a command. **Control of app windows is not given by this set-up:** nothing here sets it up or asks macOS for it.
 - **The running backup is not behind the wall.** Pi Roam writes it by the same way, so Exo's commands could change or delete it. Keep a copy of the backup folder elsewhere.
 - **With `HANDS=no`, and always on Linux,** Exo has no tool to change a file or run a command, nor to list or search files: it reads a file that is named to it. To find things in your Exocortex by itself it needs `HANDS=yes` on a Mac.
@@ -206,7 +214,8 @@ For whoever offers one: `new-owner.txt` says what a new owner gets, and stands i
 - **On a Mac, by us:** nothing. An agent on a real Mac with Apple silicon reported that commit `7da4d2eb` installed there, that with `HANDS=yes` Exo wrote in the Exocortex's vault and ran a command, and that signing in with ChatGPT on Pi Roam's Home worked. It did not report on the start at login after a restart, the windows macOS shows, or `HANDS=no`.
 - **By an agent that knew only this repository:** done once, on Linux, with an Exocortex that was there. Exo answered from a note, and the answer was still there after a stop and a start. The agent read the script and Pi Roam's documentation too; this page has been mended since where it had to.
 - **Signing in to a model:** one real question was answered, on Linux, on Home, from a note named in the question. The provider was an entry in `models.json`, so we did not sign in to a real provider, on Exo's page or on Pi Roam's Home, nor try **Compatible endpoint**. **Sign in to a model** on Exo's page was tried with a made-up provider on Pi Roam's test server. ChatGPT on Pi Roam's Home is reported to work, see above; no other provider is.
-- **A source to begin from:** tried on Linux. A pinned skill from a private address was fetched by git's own sign-in; `BEGIN_FROM` itself at a private address was not tried, nor that a talk uses a skill that came.
+- **A source to begin from:** tried on Linux. A pinned skill from a private address was fetched by git's own sign-in; `BEGIN_FROM` itself at a private address was not tried, nor that a talk uses a skill that came. A skill that could not be fetched, and came later, was tried with made-up sources on one machine, not with a real address that refuses.
+- **Exo's own Node for its commands, on a Mac:** not tried, neither that they find it nor that the wall lets them run it.
 - **Web services:** tried on Linux. Exa and Parallel gave their tools without an account; signing in to one was not tried, nor a question of Exo's to one.
 - **The clicks:** they are written from Pi Roam 1.11.0's documentation and code.
 - **Under Later:** a restore, Tailscale and taking it away. Stop, start and the update were run on Linux.
