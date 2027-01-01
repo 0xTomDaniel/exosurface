@@ -6,7 +6,7 @@
 //   comments  Ann and Bob comment on the lines of one surface, each in a browser, and Exo answers; they reply, leave words unsent,
 //          resolve and reopen; Pi Roam is restarted. The open comments are pictured at both widths, in light and dark.
 //   exo    a person changes a line; the page says that Exo looks, shows its answer, and one person's pause holds for both; at half
-//          a sentence it waits. Only the model is scripted.
+//          a sentence it waits, and after its full stop it looks in about 4 s. Only the model is scripted.
 //   typing two people type in one line, Pi Roam restarts, one types on through five new builds, and the time a letter takes at 200 and 800 blocks is printed
 //          (surface-typing.ts).
 //   values  Ann and Bob set each kind of value on one surface, each in a browser, outside a card and in one, and a pick is an act for Exo; then a journal of 28, 56
@@ -338,6 +338,12 @@ async function exo(): Promise<void> {
       await saysLine("Ann", line.browser, "Listening");
       await shows("Ann", line.browser, "Exo can edit here. A purple edge marks its changes.", "Exo is at rest");
       console.log("She stops in the middle of a sentence: Exo listens");
+      await line.typeEach(" shoes.");
+      const ended = Date.now();
+      await saysLine("Ann", line.browser, "Looking at your change");
+      const after = Date.now() - ended;
+      assert.ok(after > 3500 && after < 5500, `the look came ${String(after)} ms after the full stop`);
+      console.log(`ok shared-page#acceptance-look-sentence: she ends the sentence with a full stop, and Exo looks ${(after / 1000).toFixed(1)} s later, not after 6 s`);
       assert.deepEqual(line.errors(), []);
     } finally {
       await line.close();
