@@ -5,15 +5,15 @@ import { useBarPanel } from "./bar-panel.ts";
 import type { CauseState, ExoOnSurface } from "./exo-on-surface.ts";
 import { BarButton, BarButtons } from "./exo-more.tsx";
 
-type Say = (key: "exoPaused" | "exoFinishes" | "exoFinishing" | "exoWaits" | "exoNothing" | "exoChanged" | "exoIdle" | "exoPause" | "exoResume" | "exoWorks" | "exoRests" | "exoRestsPaused" | "barWhole") => string;
+type Say = (key: "exoPaused" | "exoFinishes" | "exoFinishing" | "exoNothing" | "exoChanged" | "exoIdle" | "exoPause" | "exoResume" | "exoWorks" | "exoRests" | "exoRestsPaused" | "barWhole") => string;
 interface Shown {
   readonly exo: Pick<ExoOnSurface, "working" | "paused" | "causes" | "helpers">;
   /** A look of this page's that Exo's report does not list yet. */
   readonly sending: boolean;
   /** Exo makes what it remembers shorter. */
   readonly shortens: boolean;
-  /** The surface waits for the person to finish. */
-  readonly waiting: boolean;
+  /** The reader changed something that Exo has yet to look at. */
+  readonly listens: boolean;
   readonly t: Say;
 }
 
@@ -31,11 +31,10 @@ export const helpersAtWork = ({ helpers = [] }: Pick<ExoOnSurface, "helpers">): 
 /** Paused, Exo still is at something, or will be: a helper's report comes back to it. The bar, the live line and the circle all go by this. */
 export const isFinishing = (now: Pick<Shown, "exo" | "shortens">): boolean => now.exo.paused && (isBusy(now) || helpersAtWork(now.exo) > 0);
 
-function lineOf({ exo, sending, shortens, waiting, t }: Shown): string {
+function lineOf({ exo, sending, shortens, listens, t }: Shown): string {
   if (exo.paused) return t(isFinishing({ exo, shortens }) ? "exoFinishes" : "exoPaused");
-  if (waiting) return t("exoWaits");
-  // What became of the look before says nothing of this one.
-  if (isLooking({ exo, sending })) return t("exoIdle");
+  // What became of the look before says nothing of this one, nor of the one to come.
+  if (listens || isLooking({ exo, sending })) return t("exoIdle");
   // What ended in one round ended at one moment.
   const newest = exo.causes.reduce((latest, { ended = "" }) => (ended > latest ? ended : latest), "");
   const last = exo.causes.filter(({ ended }) => ended !== undefined && ended === newest);

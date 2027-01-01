@@ -62,6 +62,9 @@ class Person {
     this.now = end;
   }
 
+  /** Whether something of hers is still to be looked at. */
+  get waits(): boolean { return this.changes.waits(linesOf(this.page)); }
+
   get named(): readonly (readonly string[])[] {
     return this.looks.map(({ refs }) => refs);
   }
@@ -75,12 +78,12 @@ void it("looks 2.5 seconds after a changed line is left, once", () => {
   const person = new Person();
   person.type("anna", " too");
   person.leave();
-  assert.equal(person.changes.waiting, true);
+  assert.equal(person.waits, true);
   person.wait(2499);
   assert.deepEqual(person.looks, []);
   person.wait(60_000);
   assert.deepEqual(person.looks, [{ at: 400 + 2500, refs: ["anna"] }]);
-  assert.equal(person.changes.waiting, false);
+  assert.equal(person.waits, false);
 });
 
 void it("looks 6 seconds after a whole thought, the person still in the line", () => {
@@ -96,19 +99,61 @@ void it("waits 15 seconds at half a sentence, and says so", () => {
     person.type("anna", half);
     person.wait(14_000);
     assert.deepEqual(person.looks, [], half);
-    assert.equal(person.changes.waiting, true, half);
+    assert.equal(person.waits, true, half);
     person.wait(60_000);
     assert.deepEqual(person.looks, [{ at: half.length * 100 + 15_000, refs: ["anna"] }], half);
   }
 });
 
-void it("rule: a finished sentence is a whole thought, also with a space behind it, a quote or a bracket at its end", () => {
-  for (const whole of [" too.", " too. ", " too! ", " too?  ", " too?! ", " “too.” ", ' "too." ', " (too.) ", " too.\n"]) {
+void it("rule: 4 seconds after a letter that finished a sentence, also with a space behind it, a quote or a bracket at its end", () => {
+  for (const whole of [" too.", " too. ", " too! ", " too?  ", " too?! ", " “too.” ", ' "too." ', " (too.) ", " too.\n", "も。 ", "「も！」　", " भी। ", " بھی۔ "]) {
     const person = new Person();
     person.type("anna", whole);
     person.wait(60_000);
-    assert.deepEqual(person.looks, [{ at: whole.length * 100 + 6000, refs: ["anna"] }], JSON.stringify(whole));
+    assert.deepEqual(person.looks, [{ at: whole.length * 100 + 4000, refs: ["anna"] }], JSON.stringify(whole));
   }
+});
+
+/** Ends that are no finished sentence: dots that trail off, a number alone, single letters with stops. */
+const STOPPED = [" too...", " too..", " 3.", " 12. ", " (3.)", " e.g.", " i.e. ", " z. B.", " at 3.30.", " plan B. "];
+void it("rule: a stop that may not end a sentence leaves the wait as it was: 6 seconds, or 15 with a space behind dots", () => {
+  for (const end of STOPPED) {
+    const person = new Person();
+    person.type("anna", end);
+    person.wait(60_000);
+    assert.deepEqual(person.looks, [{ at: end.length * 100 + 6000, refs: ["anna"] }], end);
+  }
+  for (const end of [" Don't.", " It’s.", " etc.", " G7.", " Is it 3?"]) {
+    const person = new Person();
+    person.type("anna", end);
+    person.wait(60_000);
+    assert.deepEqual(person.looks, [{ at: end.length * 100 + 4000, refs: ["anna"] }], end);
+  }
+});
+
+void it("rule: no look comes later than with 6 seconds for every whole thought, also when a menu closes or a look ends meanwhile", () => {
+  /** When it looked before there were 4 seconds: asked first after 6, then again after each wait of the menu's, or of the look's. */
+  const before = (busyUntil: number, lookingUntil: number, isHalf: boolean) => {
+    for (let at = 6000; ;) {
+      if (at <= busyUntil) at += 1500;
+      else if (isHalf && at < 15_000) at = 15_000;
+      else if (at <= lookingUntil) at += 4000;
+      else return at;
+    }
+  };
+  const half = [" and", " ,", " well... ", " (at one "];
+  for (const end of [" too", " too.", " too. ", " “too.” ", "も。 ", ...STOPPED, ...half])
+    for (const [busyUntil, lookingUntil] of Array.from({ length: 17 }, (_, n) => [[n * 500, 0], [0, n * 500]] as const).flat()) {
+      const person = new Person();
+      person.type("anna", end);
+      const typed = person.now;
+      for (let ms = 0; ms < 30_000; ms += 100) {
+        person.here = { ...person.here, busy: ms < busyUntil, looking: ms < lookingUntil };
+        person.wait(100);
+      }
+      const [look] = person.looks;
+      assert.ok(look !== undefined && look.at - typed <= before(busyUntil, lookingUntil, half.includes(end)), `${end}, a menu until ${String(busyUntil)}, a look until ${String(lookingUntil)}: after ${String((look?.at ?? NaN) - typed)}`);
+    }
 });
 
 void it("holds a line with an open request while the person is in it, and no other line", () => {
@@ -118,7 +163,7 @@ void it("holds a line with an open request while the person is in it, and no oth
     person.type("anna", open);
     person.wait(60_000);
     assert.deepEqual(person.named, [["book"]], open);
-    assert.equal(person.changes.waiting, true, open);
+    assert.equal(person.waits, true, open);
     person.leave();
     person.wait(60_000);
     assert.deepEqual(person.named, [["book"], ["anna"]], open);
@@ -181,7 +226,7 @@ void it("names nothing that says again what it said", () => {
   person.act(before);
   person.wait(60_000);
   assert.deepEqual(person.looks, []);
-  assert.equal(person.changes.waiting, false);
+  assert.equal(person.waits, false);
 });
 
 void it("names a line turned into another kind with the same words", () => {
@@ -225,7 +270,7 @@ void it("names nothing for a sort, its undo and its redo", () => {
   const person = new Person();
   for (const page of [PAGE.toReversed(), PAGE, PAGE.toReversed()]) {
     person.act(page);
-    assert.equal(person.changes.waiting, false);
+    assert.equal(person.waits, false);
     person.wait(60_000);
   }
   assert.deepEqual(person.looks, []);
@@ -267,7 +312,7 @@ void it("names nothing while paused, and nothing of it later", () => {
   person.type("anna", " too");
   person.leave();
   person.wait(60_000);
-  assert.equal(person.changes.waiting, false);
+  assert.equal(person.waits, false);
   person.changes.pause(false);
   person.wait(60_000);
   assert.deepEqual(person.looks, []);
@@ -306,4 +351,17 @@ void it("rule: what an act took along and did not tell goes with the next look, 
   person.changes.pause(false);
   person.wait(60_000);
   assert.equal(person.looks.length, 1);
+});
+
+void it("waits for nothing any more once what was typed is taken out again, and for the line again at its next letter", () => {
+  const person = new Person();
+  person.type("anna", " to");
+  assert.equal(person.waits, true);
+  person.act(PAGE, { typing: true });
+  assert.equal(person.waits, false);
+  person.type("anna", "!");
+  assert.equal(person.waits, true);
+  person.leave();
+  person.wait(60_000);
+  assert.deepEqual([person.named, person.waits], [[["anna"]], false]);
 });

@@ -2,6 +2,7 @@
 *.sh shell
 .githooks/pre-commit shell
 scripts/build shell
+scripts/exo-setup shell
 scripts/tested-content shell
 plugins/bb-plugin-exosurface/scripts/check shell
 plugins/bb-plugin-exosurface/demo/surfaces shell

@@ -1,6 +1,6 @@
-// The one live line above Exo's circle, or above its open field: what Exo is doing now. It is there from the moment something waits
-// for Exo until Exo is idle, in a row that is always kept free for it, so nothing moves as it comes and goes. What Exo is at comes from
-// the session's worker (../exo-activity.ts); that something waits for it, and whose, from its report.
+// The one live line above Exo's circle, or above its open field: what Exo is doing now, and that it listens while the reader writes. It is
+// there from the first letter a person types until Exo is idle, in a row that is always kept free for it, so nothing moves as it comes and
+// goes. What Exo is at comes from the session's worker (../exo-activity.ts); that something waits for it, and whose, from its report.
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
@@ -21,12 +21,12 @@ const STANDS_MS = 1_000;
 const LONGEST = 40;
 
 /**
- * What Exo is at now; undefined: nothing, or not known. Held from the moment the report says that Exo works or has something waiting,
- * until nothing goes on any more: to hold it would start a worker that sleeps.
+ * What Exo is at now; undefined: nothing, or not known. Held from the moment Exo listens to the reader, or the report says that it works
+ * or has something waiting, until nothing goes on any more: to hold it starts a worker that sleeps, so the look finds it awake.
  */
-export function useActivity(session: SessionId, { working, causes }: Pick<ExoOnSurface, "working" | "causes">): Activity | undefined {
+export function useActivity(session: SessionId, { working, causes }: Pick<ExoOnSurface, "working" | "causes">, listens: boolean): Activity | undefined {
   const [goesOn, setGoesOn] = useState(false);
-  const isAwaited = working || causes.some(({ state }) => state === "saved" || state === "taken");
+  const isAwaited = listens || working || causes.some(({ state }) => state === "saved" || state === "taken");
   const hold = useHeld(ExoActivity, isAwaited || goesOn ? { session } : undefined, ["now"]);
   const now = hold.kind === "ready" ? hold.held.data.now ?? undefined : undefined;
   if ((now !== undefined) !== goesOn) setGoesOn(now !== undefined);
@@ -93,6 +93,8 @@ interface Now {
   readonly on: Page | undefined;
   /** A look of this page's that Exo's report does not list yet. */
   readonly sending: boolean;
+  /** The reader changed something that Exo has yet to look at. */
+  readonly listens: boolean;
   /** Who reads it. */
   readonly person: string | undefined;
 }
@@ -134,16 +136,16 @@ function wordsAtWork({ exo, activity, isSilent, sending, person }: Now, said: st
   return said ?? t("doingWorks");
 }
 
-/** `words` once those before them stood long enough. The first come at once, and none stay when there are none. */
-function useSteady(words: string | undefined): string | undefined {
+/** `words` once those before them stood long enough, but for `yields`, which never keep others waiting. The first come at once, and none stay when there are none. */
+function useSteady(words: string | undefined, yields: string): string | undefined {
   const [shown, setShown] = useState<{ readonly words: string | undefined; readonly at: number }>({ words, at: 0 });
   useEffect(() => {
     if (words === shown.words) return undefined;
     const show = () => { setShown({ words, at: performance.now() }); };
-    const left = words === undefined || shown.words === undefined ? 0 : shown.at + STANDS_MS - performance.now();
+    const left = words === undefined || shown.words === undefined || shown.words === yields ? 0 : shown.at + STANDS_MS - performance.now();
     const timer = setTimeout(show, Math.max(0, left));
     return () => { clearTimeout(timer); };
-  }, [words, shown]);
+  }, [words, shown, yields]);
   return words === undefined ? undefined : shown.words ?? words;
 }
 
@@ -154,8 +156,10 @@ export function DoingLine(now: Now) {
   const isDrawn = useSyncExternalStore(on?.subscribe ?? NEVER, () => on !== undefined && on.lines.order().length > 0);
   // As the block said it when Exo came to it: it may be another, or gone, a moment later.
   const said = useMemo(() => activity && saidOf(activity, isDrawn ? on : undefined, t), [activity, on, isDrawn, t]);
-  const words = useSteady(wordsOf(now, said, t));
-  const isAtIt = words !== undefined || isFinishing({ exo, shortens: activity?.kind === "shortens" });
+  const does = wordsOf(now, said, t), listening = t("doingListens");
+  // What Exo does comes first. Paused, it looks at nothing the person writes.
+  const words = useSteady(does ?? (now.listens && !paused ? listening : undefined), listening);
+  const isAtIt = does !== undefined || isFinishing({ exo, shortens: activity?.kind === "shortens" });
   const [wasAtIt, setWasAtIt] = useState(isAtIt);
   if (isAtIt && !wasAtIt) setWasAtIt(true);
   return (

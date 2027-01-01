@@ -113,7 +113,7 @@ export const Activity = obj({ kind: oneOf(...ACTIVITIES), says: opt(str()), ref:
 export type Activity = Static<typeof Activity>;
 /**
  * What Exo is at now, read on the session's worker from Pi Roam's own state of the turn (exo-activity.ts), and saved nowhere. null:
- * neither a turn nor a compaction goes on. To hold it starts a worker that sleeps: only while Exo works or has something waiting.
+ * neither a turn nor a compaction goes on. To hold it starts a worker that sleeps: only while Exo listens to the reader, works or has something waiting.
  */
 export const ExoActivity = surfacesPlugin.remote("exo-activity", {
   version: 1,

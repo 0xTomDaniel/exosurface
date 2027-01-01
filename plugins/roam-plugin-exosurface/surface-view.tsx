@@ -240,7 +240,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   const [field, setField] = useState(CLOSED);
   const [target, setTarget] = useState<TargetNow>();
   const looking = useRef<Looking>(null);
-  const [waits, setWaits] = useState(false);
+  const [listens, setListens] = useState(false);
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const [page, setPage] = useState<LivePage>();
   const isSilent = useSilence(session);
@@ -364,7 +364,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
         neverIn: (ref, why) => { letters.current?.neverIn(ref, why); },
         diagram: placed,
       });
-      looking.current = openLooking({ box, lines: opened.lines, look: (finished) => { look.current(finished); }, waits: setWaits });
+      looking.current = openLooking({ box, lines: opened.lines, look: (finished) => { look.current(finished); }, listens: setListens });
       looking.current.notTold(untold.current);
       untold.current = [];
       setPage(opened);
@@ -385,13 +385,14 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   const isRead = useLate(versions.said, READ_MS);
   const mayAsk = versions.said === undefined || (questions.open.length > 0 && (versions.undo !== null || isRead));
   const looks = waiting.filter(({ kind }) => kind === "look");
-  const activity = useActivity(session, exo);
+  const activity = useActivity(session, exo, listens);
   const status = { exo, sending: looks.some(({ state }) => state !== "again"), shortens: activity?.kind === "shortens" };
   // While the page has no delivery, as when it takes the surface back, a look would go nowhere; of a person who may not edit it would be refused.
   const isLookOpen = delivery === undefined || live.mayEdit !== true || looks.length > 0;
+  const mayNot = live.mayEdit === false;
   useEffect(() => {
-    queueMicrotask(() => { looking.current?.follow({ paused, looking: isLookOpen }); });
-  }, [page, paused, isLookOpen]);
+    queueMicrotask(() => { looking.current?.follow({ paused, looking: isLookOpen, mayNot }); });
+  }, [page, paused, mayNot, isLookOpen]);
   /** Not behind the presses, which may wait for long; one after the other, so that the last one pressed holds. */
   const pausing = useRef<Promise<unknown>>(Promise.resolve());
   const pause = (now: boolean) => {
@@ -426,7 +427,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   return (
     <div className={versions.isLooking ? "exo-editor looks" : "exo-editor"}>
       {versions.look}
-      <ExoBar {...status} waiting={waits} said={versions.said} note={note} asks={mayAsk ? askedOf(questions, exo, me?.kind === "person" ? me.person : undefined) : undefined} t={t} onPause={mayType ? pause : undefined}>
+      <ExoBar {...status} listens={listens} said={versions.said} note={note} asks={mayAsk ? askedOf(questions, exo, me?.kind === "person" ? me.person : undefined) : undefined} t={t} onPause={mayType ? pause : undefined}>
         {versions.undo}
         {newsSays !== undefined && <BarButton id="news" name={newsSays}><span ref={setNews} className="news" /></BarButton>}
         {presence.find}
@@ -453,7 +454,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
           <AskExo session={session} at={field} onAt={setField} now={target} send={sendAsk} newId={uuidv7} takeAlong={() => looking.current?.takeAlong() ?? []}
             box={box} page={page} opener={asker} isNew={page !== undefined && mayType && live.revision === 0} asked={(ref) => { looking.current?.asked(ref); }} wordsOf={(ref) => page?.lines.said(ref)?.words ?? ""}
             posted={(block, thread) => { openThread(block, thread); }}
-            line={<DoingLine {...status} activity={activity} isSilent={isSilent} on={page} person={me?.kind === "person" ? me.person : undefined} />}
+            line={<DoingLine {...status} activity={activity} isSilent={isSilent} listens={listens} on={page} person={me?.kind === "person" ? me.person : undefined} />}
             ended={(end) => { void pressing.overlap(() => { setSaid(whyNot(end)); return Promise.resolve(); }); }}>
             <ExoCircle exo={exo} shortens={status.shortens} t={t} />
           </AskExo>

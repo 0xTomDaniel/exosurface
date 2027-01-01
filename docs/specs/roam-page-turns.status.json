@@ -147,8 +147,8 @@
     "acceptance-answer": {
       "status": "built",
       "pr": 660,
-      "record": "20261231T204825Z-01ad0460",
-      "commit": "6c620197e2cc5866729c1dabf8d837847feafac5",
+      "record": "20270101T000548Z-364b0e13",
+      "commit": "331261e5175ba5326d9fa90858013e6e798780c5",
       "tests": [
         "plugins/roam-plugin-exosurface/test/press.test.ts"
       ]

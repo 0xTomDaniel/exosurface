@@ -479,7 +479,8 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
             return { about: thereOf(changed?.refs).slice(-1) };
           };
           const found = await surfaces.save({ session }, () => mayRead.value, ctx, async (tx, rows, now) => ({ ...(await workedOn(tx, rows, now)), others: since === undefined ? [] : await now.othersChanged(since) }));
-          if (!found.ok) throw invalid("args", found.say);
+          // Exo's worker asks again on this one alone (view-now.ts); `read` below lets the same silence out as it is.
+          if (!found.ok) throw found.code === "busy" ? new ChordError({ code: "unavailable", reason: "busy", message: found.say }) : invalid("args", found.say);
           const now = await surfaces.read(session, () => mayRead.value, ctx);
           if (!now.ok) throw invalid("args", now.reason);
           const { about, changed, others } = found.value;

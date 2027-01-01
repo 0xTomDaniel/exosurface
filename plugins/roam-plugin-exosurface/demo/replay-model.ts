@@ -33,6 +33,9 @@ export interface Limits {
 /** One request as it went out and what the server gave back. */
 interface Exchange {
   readonly request: unknown;
+  /** When it went out and when the whole answer was there, milliseconds since the epoch. */
+  readonly began: number;
+  readonly ended: number;
   readonly status: number;
   /** The items of the answer: words, calls, reasoning. */
   readonly output: readonly unknown[];
@@ -76,27 +79,42 @@ export const EXOS: Allowed = {
   offered: ["exosurface__surfaces__tools", "pi__harness__codemode", "pi__harness__places", "pi__providers__model_provider", "pi__sessions__defaults", "pi__sessions__session", "pi__subagents__tools", "pi__things__workspace"],
   called: ["exosurface__surfaces__tools"],
 };
+/** What a demo without direct tools allows (without-direct.ts): a request that offers one goes nowhere. */
+export const byScriptsAlone = (allowed: Allowed): Allowed => ({ ...allowed, tools: ["codemode"] });
 /** The same with the made-up outside (replay-outside.ts), and with helpers, which get it too. */
 export const EXOS_OUTSIDE: Allowed = { tools: EXOS.tools, offered: [...EXOS.offered, "outside"], called: [...EXOS.called, "outside", "pi__subagents__tools"] };
 const jsonOf = (text: string): unknown => { try { return JSON.parse(text); } catch { return undefined; } };
 const isOf = (names: readonly string[]) => (name: string) => names.some((one) => name === one || name.startsWith(`${one}__`));
 
 const Texts = z.union([z.string(), z.array(z.looseObject({ text: z.string().optional() }))]);
+const Tools = z.array(z.looseObject({ type: z.string(), name: z.string().optional() }));
 const Asked = z.looseObject({
   instructions: z.string().nullish(),
-  tools: z.array(z.looseObject({ type: z.string(), name: z.string().optional() })).optional(),
-  input: z.array(z.looseObject({ role: z.string().optional(), content: Texts.optional() })),
+  tools: Tools.optional(),
+  input: z.array(z.looseObject({ type: z.string().default("message"), role: z.string().optional(), content: Texts.optional(), tools: Tools.optional() })),
 });
+/**
+ * What may stand in a talk. Pi Roam puts tools into the talk itself where a model's entry says that it takes them there, so the two
+ * that hold tools are read as `tools` is; what is not here may hold some too, and the door would not see them.
+ */
+const TALK = ["message", "reasoning", "function_call", "function_call_output", "tool_search_call"];
+const HOLDS_TOOLS = ["additional_tools", "tool_search_output"];
 /** The first thing `body` offers that is not allowed; also when it does not say what scripts can call. */
 function notOffered(body: string, { tools, offered }: Allowed): string | undefined {
   const read = Asked.safeParse(jsonOf(body));
   if (!read.success) return "what the door cannot read";
   const asked = read.data;
-  const direct = (asked.tools ?? []).map(({ type, name }) => name ?? type).find((name) => !tools.includes(name));
+  const holders = asked.input.filter(({ type }) => HOLDS_TOOLS.includes(type));
+  const unknown = asked.input.find(({ type }) => !TALK.includes(type) && !HOLDS_TOOLS.includes(type));
+  if (unknown !== undefined) return `an item the door does not know, ${unknown.type}`;
+  const empty = holders.find((one) => one.tools === undefined);
+  if (empty !== undefined) return `${empty.type} with no tools the door can read`;
+  const given = [asked.tools ?? [], ...holders.map((one) => one.tools ?? [])].flat();
+  const direct = given.map(({ type, name }) => name ?? type).find((name) => !tools.includes(name));
   if (direct !== undefined) return direct;
   const told = [asked.instructions ?? "", ...asked.input.filter(({ role }) => role === "developer" || role === "system").flatMap(({ content = "" }) => (typeof content === "string" ? [content] : content.map(({ text = "" }) => text)))].join("\n");
   const sections = [...told.matchAll(/<codemode>\n(.*?)\n<\/codemode>/gs)].map(([, section = ""]) => section);
-  if ((asked.tools ?? []).length > 0 && sections.length === 0) return "tools with no list of what scripts can call";
+  if (given.length > 0 && sections.length === 0) return "tools with no list of what scripts can call";
   // As pi-codemode writes them: a line a namespace, a heading a tool that is declared there, and one line of the others.
   const names = sections.flatMap((section) => [
     ...[...section.matchAll(/^- ([^\s:]+)/gm), ...section.matchAll(/^### `([^`]+)`/gm)].map(([, name = ""]) => name),
@@ -173,6 +191,7 @@ export async function doorTo(named: string, models: string, limits: Limits, allo
     const why = incoming.method === "POST" && incoming.url === "/v1/responses" ? barred(body) : `${String(incoming.method)} ${String(incoming.url)} is no request to a model`;
     if (why !== undefined) { refuse(response, why); return; }
     under++;
+    const began = Date.now();
     let status = 0;
     try {
       const answer = await fetch(`${baseUrl}/responses`, { method: "POST", body, headers: { "content-type": "application/json", accept: "text/event-stream", authorization: `Bearer ${key}` } });
@@ -187,7 +206,7 @@ export async function doorTo(named: string, models: string, limits: Limits, allo
       const { output, usage, failed, model: answered } = read(text);
       // A limit may also be told inside an answer that began well.
       if (failed !== undefined) { stopped ??= `the server broke off: ${failed}`; status = /rate|limit|quota/i.test(failed) ? 429 : 500; }
-      exchanges.push({ request: JSON.parse(body) as unknown, status, model: answered, output, usage });
+      exchanges.push({ request: JSON.parse(body) as unknown, began, ended: Date.now(), status, model: answered, output, usage });
       const foreign = notCalled(output, allowed);
       if (foreign !== undefined) { refuse(response, `the model called ${foreign}`); return; }
       response.writeHead(200, { "content-type": answer.headers.get("content-type") ?? "text/event-stream" });

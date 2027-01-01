@@ -1,6 +1,6 @@
 // #710: a surface whose model fails, or says nothing for too long, goes on with the start model and stays on it. At the calls a
 // page and Exo make, on Pi Roam's offline test server with real session workers; only the models are scripted, and a copy of
-// the plugin takes half a second for too long.
+// the plugin takes an hour for too long, by a clock that the test moves on, so how fast the machine is decides nothing.
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -15,6 +15,7 @@ import { follow, inWord, words } from "../demo/report-follower.ts";
 import { type Answer, wordsOf } from "../demo/scripted-model.ts";
 import { WayBack } from "../way-back/server.ts";
 import { SurfaceActs } from "../contract.ts";
+import { insert, plain } from "./every-kind.ts";
 import { eventually } from "./rounds.ts";
 import { PACKAGE, pluginsWith } from "./start-server.ts";
 import { storedAct, storedRows } from "./stored.ts";
@@ -22,14 +23,33 @@ import { providerOf } from "./support/compaction.ts";
 import { gone, removeSession, SENDING } from "./removal.ts";
 import { clientOf } from "./support.ts";
 import { inserts, isOver, twoModels } from "./support/two-models.ts";
+import { workerClock } from "./support/worker-clock.ts";
 
+const MINUTE = 60_000;
 let roam: Awaited<ReturnType<typeof twoModels>>;
+let clock: Awaited<ReturnType<typeof workerClock>>;
 before(async () => {
   const folder = await pluginsWith({});
-  await writeFile(join(folder, PACKAGE, "way-back/silent-ms.ts"), "export const SILENT_MS = 500;\n");
+  const limit = join(folder, PACKAGE, "way-back/silent-ms.ts");
+  await writeFile(limit, `export const SILENT_MS = ${String(60 * MINUTE)};\n`);
+  clock = await workerClock(limit);
   roam = await twoModels({ folder });
 });
 after(() => roam.close());
+
+type Surface = Pick<Awaited<ReturnType<typeof roam.surfaceOn>>, "session" | "asked" | "held">;
+/** Moves the clock of the surface's worker on. */
+async function pass(surface: Surface, minutes: number) {
+  const now = (await roam.server.workers(context))[surface.session];
+  assert.ok(now?.status === "running");
+  await clock.pass(minutes * MINUTE, now.pid);
+}
+/** What is told of the surface's request number `count` once its model has been silent for too long. `before`: the task of a silence that may still be told. */
+async function silenceOf(surface: Surface, count: number, before?: number) {
+  await eventually(`request ${String(count)}`, () => surface.asked().length === count);
+  await pass(surface, 61);
+  return until((await surface.held()).silent, (now) => now !== null && now.task !== before, within("the silence", context));
+}
 
 const NO: Answer = { refuse: "No such model." };
 /** Waits until Pi Roam offers the model `id`, or no longer. */
@@ -107,7 +127,7 @@ void it("a comment that joins while the model is silent goes on with the round b
   const surface = await joinedAt(new Promise<Answer>(() => undefined));
   roam.answers["start"] = [{ say: "Outside, for b." }, { say: "Outside again, for b." }];
   const held = await surface.held();
-  const silent = await until(held.silent, (now) => now !== null, within("the silence", context));
+  const silent = await silenceOf(surface, 2);
   assert.deepEqual(await held.goOn({ task: silent?.task ?? 0 }, context), { went: true });
   const { a, b } = await surface.states();
   assert.deepEqual([a.at(-1), b.at(-1)], ["done", "failed: undelivered"]);
@@ -182,7 +202,7 @@ void it("a silent model is told, and one press of a person ends its request and 
   roam.answers["start"] = [inserts("two")];
   await surface.ask("a");
   const held = await surface.held();
-  const silent = await until(held.silent, (now) => now !== null, within("the silence", context));
+  const silent = await silenceOf(surface, 2);
   assert.deepEqual({ from: silent?.from, to: silent?.to }, { from: "other", to: "start" });
   assert.deepEqual(surface.asked(), ["other", "other"]);
   const task = silent?.task ?? 0;
@@ -202,10 +222,10 @@ void it("a silent start model is tried again by a press, and one that begins to 
   roam.answers["start"] = [first.promise, second.promise];
   await surface.ask("a");
   const held = await surface.held();
-  const silent = await until(held.silent, (now) => now !== null, within("the silence", context));
+  const silent = await silenceOf(surface, 1);
   assert.equal(silent?.from, silent?.to);
   assert.deepEqual(await held.goOn({ task: silent?.task ?? 0 }, context), { went: true });
-  await until(held.silent, (now) => now !== null && now.task !== silent?.task, within("the second silence", context));
+  await silenceOf(surface, 2, silent?.task);
   second.resolve(inserts("one"));
   await until(held.silent, (now) => now === null, within("the end of the silence", context));
   await surface.ends("a");
@@ -216,12 +236,13 @@ void it("a silent start model is tried again by a press, and one that begins to 
 void it("the tries Pi Roam makes by itself count as one silence", async () => {
   const surface = await roam.surfaceOn("other");
   const { promise, resolve } = Promise.withResolvers<Answer>();
-  roam.answers["other"] = [{ refuse: "Too busy.", status: 503 }, promise];
+  roam.answers["other"] = [async () => { await pass(surface, 40); return { refuse: "Too busy.", status: 503 }; }, promise];
   const held = await surface.held();
   const heard: (number | undefined)[] = [];
   until(held.silent, (now) => { if (heard.at(-1) !== now?.task) heard.push(now?.task); return false; }, context).catch(() => undefined);
   await surface.ask("a");
   await eventually("the second try", () => surface.asked().length === 2);
+  await pass(surface, 40);
   const silent = await until(held.silent, (now) => now !== null, within("the silence", context));
   resolve({ say: "" });
   await surface.ends("a");
@@ -236,24 +257,34 @@ async function silences(surface: Awaited<ReturnType<typeof roam.surfaceOn>>) {
   until((await surface.held()).silent, (now) => { if (now !== null) heard.add(now); return false; }, context).catch(() => undefined);
   return heard;
 }
-/** A healthy model takes a while, though less than a silence. */
-const after200 = (answer: Answer) => async () => { await sleep(200); return answer; };
+/** Moves the clock on, and leaves a silence that is wrongly told the time to be heard. However long that takes, it is no hour. */
+const passUnheard = async (surface: Surface, minutes: number) => { await pass(surface, minutes); await sleep(200); };
+/** A healthy model takes a while: less than a silence, though two such answers take longer than one. */
+const after40 = (surface: Surface, answer: Answer) => async () => { await passUnheard(surface, 40); return answer; };
 
 void it("a tool at work is no silent model, nor is the healthy request after it", async () => {
   const surface = await roam.surfaceOn("other");
-  roam.answers["other"] = [{ run: `for (let left = 160; left > 0; left -= 1) await tools.${TOOLS}__read({}); return 1;` }, after200({ say: "" })];
+  const page = await clientOf(roam.server, roam.tom, surface.session);
+  // At work from its line "one" until the page has the line "go".
+  const { run } = inserts("one") as { run: string };
+  roam.answers["other"] = [
+    { run: `await (async () => { ${run} })(); for (;;) if ((await tools.${TOOLS}__read({})).section.blocks.some(({ ref }) => ref === "go")) return 1;` },
+    after40(surface, { say: "" }),
+  ];
   const heard = await silences(surface);
-  const from = Date.now();
   await surface.ask("a");
+  await eventually("the tool at work", async () => (await surface.lines()).includes("one"));
+  await passUnheard(surface, 90);
+  assert.deepEqual(surface.asked(), ["other"], "the tool was at work for longer than a silence");
+  assert.ok((await page.act(insert("go", plain, { "": "go" }))).ok);
   await surface.ends("a");
-  assert.ok(Date.now() - from > 1_000, "the tool was at work for longer than a silence");
   assert.deepEqual(surface.asked(), ["other", "other"]);
   assert.deepEqual([...heard], []);
 });
 
 void it("a turn of many short steps that takes longer than a silence is no silent model", async () => {
   const surface = await roam.surfaceOn("other");
-  roam.answers["other"] = [...Array.from({ length: 6 }, () => after200({ run: "return 1;" })), after200({ say: "" })];
+  roam.answers["other"] = [...Array.from({ length: 6 }, () => after40(surface, { run: "return 1;" })), after40(surface, { say: "" })];
   const heard = await silences(surface);
   await surface.ask("a");
   await surface.ends("a");
@@ -266,7 +297,7 @@ void it("a silent start model that a surface has think at its own level is tried
   roam.answers["start"] = [new Promise<Answer>(() => undefined), inserts("one")];
   await surface.ask("a");
   const held = await surface.held();
-  const silent = await until(held.silent, (now) => now !== null, within("the silence", context));
+  const silent = await silenceOf(surface, 1);
   assert.equal(silent?.from, silent?.to);
   assert.deepEqual(await held.goOn({ task: silent?.task ?? 0 }, context), { went: true });
   assert.deepEqual(words(await surface.ends("a")), ["done"]);
@@ -281,7 +312,7 @@ void it("a start model that is no longer offered is not what a silent one goes o
     roam.answers["other"] = [new Promise<Answer>(() => undefined), inserts("one")];
     await surface.ask("a");
     const held = await surface.held();
-    const silent = await until(held.silent, (now) => now !== null, within("the silence", context));
+    const silent = await silenceOf(surface, 1);
     assert.deepEqual([silent?.from, silent?.to], ["other", "other"]);
     assert.deepEqual(await held.goOn({ task: silent?.task ?? 0 }, context), { went: true });
     assert.deepEqual(words(await surface.ends("a")), ["done"]);
@@ -297,7 +328,7 @@ void it("a person who stops Exo and one who presses the button at the same momen
   roam.answers["other"] = [new Promise<Answer>(() => undefined)];
   await surface.ask("a");
   const held = await surface.held();
-  const silent = await until(held.silent, (now) => now !== null, within("the silence", context));
+  const silent = await silenceOf(surface, 1);
   const stop = () => roam.server.host.root(async (ctx) => (await ctx.get(SessionControl, { session: surface.session })).stop({}, ctx), context);
   const [{ went }] = await Promise.all([held.goOn({ task: silent?.task ?? 0 }, context), stop()]);
   const end = words(await surface.ends("a"));
@@ -314,7 +345,7 @@ void it("a server that stops between the end of a silent request and going on go
   roam.answers["start"] = [two, two, two];
   await surface.ask("a");
   const held = await surface.held();
-  const silent = await until(held.silent, (now) => now !== null, within("the silence", context));
+  const silent = await silenceOf(surface, 2);
   const before = roam.model.givenUp();
   held.goOn({ task: silent?.task ?? 0 }, context).catch(() => undefined);
   await eventually("the request to be given up", () => roam.model.givenUp() > before);
@@ -330,8 +361,7 @@ async function diedOnPress(next: Promise<Answer>) {
   const surface = await roam.surfaceOn("other");
   roam.answers["other"] = [new Promise<Answer>(() => undefined), next];
   await surface.ask("a");
-  const silent = async () => until((await surface.held()).silent, (now) => now !== null, within("the silence", context));
-  const { task = 0 } = (await silent()) ?? {};
+  const { task = 0 } = (await silenceOf(surface, 1)) ?? {};
   // A worker that stands still ends no request: the press has its row and nothing more.
   const now = (await roam.server.workers(context))[surface.session];
   assert.ok(now?.status === "running");
@@ -341,7 +371,7 @@ async function diedOnPress(next: Promise<Answer>) {
   await eventually("the row of the press", isKept);
   process.kill(now.pid, "SIGKILL");
   await roam.restart();
-  return { surface, isKept, again: await silent() };
+  return { surface, isKept, again: await until((await surface.held()).silent, (now) => now !== null, within("the silence", context)) };
 }
 
 void it("a server that stops between a press and the end of the silent request leaves a button that works", async () => {

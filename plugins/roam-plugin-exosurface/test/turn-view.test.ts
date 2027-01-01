@@ -18,6 +18,7 @@ import { type Answer, type ModelRequest, type ScriptedModel, scriptedModel } fro
 import { present } from "../present.ts";
 import { viewNow } from "../view-now.ts";
 import { insert, plain } from "./every-kind.ts";
+import { SILENT, SILENT_LOOK, VIEW_HELD_MS, VIEWS_ASKED } from "./silent-server.ts";
 import { clientOf, personAt, startServer } from "./support.ts";
 
 const heading = { type: "text", text: true, value: { as: "heading", level: 1 } } as const;
@@ -55,11 +56,11 @@ type Asks = (cause: string, ...answers: (Answer | (() => Promise<Answer>))[]) =>
 /** A request about these blocks, which the person selected. */
 type AsksAbout = (cause: string, about: string[], text: string, ...answers: (Answer | (() => Promise<Answer>))[]) => Promise<void>;
 /** A person who comments, asks and finishes changes on it; each waits until Exo's turn for it is over. */
-async function talking(use: (at: { server: TestServer; session: SessionId; requests: readonly ModelRequest[]; model: ScriptedModel; comment: Says; asks: Asks; request: AsksAbout; finishes: (cause: string, block: string) => Promise<void>; restart: () => Promise<void>; mine: Awaited<ReturnType<typeof clientOf>> }) => Promise<void>) {
+async function talking(use: (at: { server: TestServer; session: SessionId; requests: readonly ModelRequest[]; model: ScriptedModel; comment: Says; asks: Asks; request: AsksAbout; finishes: (cause: string, block: string) => Promise<void>; restart: () => Promise<void>; mine: Awaited<ReturnType<typeof clientOf>> }) => Promise<void>, on?: Parameters<typeof startServer>[0]) {
   const next: (Answer | (() => Promise<Answer>))[] = [];
   const model = await scriptedModel(() => { const one = next.shift() ?? { say: "" }; return typeof one === "function" ? one() : one; });
   try {
-    let server = await startServer();
+    let server = await startServer(on);
     try {
       const tom = await owner(server, context);
       const session = await startSession(server, tom, model);
@@ -361,23 +362,93 @@ void it("rule: who typed last is named only where that is sure, after Enter too,
   talking(async ({ server, session, requests, asks }) => bySetClock(async (pass) => {
     const [ann, bob] = [await personAt(server, "Ann"), await personAt(server, "Bob")];
     const [anns, bobs] = [await clientOf(server, ann, session), await clientOf(server, bob, session)];
-    const says = async (what: string) => { await asks(what); return besideTime(requests.at(-1) ?? { messages: [] }); };
+    /** Red, it shows all that stood there: whether the server's answer was there without the name, or no answer at all, late or refused. */
+    const says = async (what: string, said: string | undefined) => {
+      await asks(what);
+      const request = requests.at(-1) ?? { messages: [] };
+      assert.equal(besideTime(request), said, `${what}: not ${JSON.stringify(said)} beside the time, in\n${request.view ?? "a request without a view"}`);
+    };
     const edit = async (by: typeof anns, value: number) => { assert.ok((await by.act({ do: "value", ref: "days", field: "level", value })).ok); };
     await types(anns, "days");
     assert.ok((await anns.act({ do: "split", ref: "days", at: null, made: "next" })).ok);
-    assert.equal(await says("she went to the next line"), "Ann is typing now, in days.");
+    await says("she went to the next line", "Ann is typing now, in days.");
     await types(anns, "days");
     await edit(bobs, 2);
     pass(3);
-    assert.equal(await says("Bob changed the block"), "Ann last typed 3 s ago, in days.");
+    await says("Bob changed the block", "Ann last typed 3 s ago, in days.");
     await edit(anns, 3);
     await edit(bobs, 1);
-    assert.equal(await says("both changed it since"), "The person last typed 3 s ago, in days.");
+    await says("both changed it since", "The person last typed 3 s ago, in days.");
     pass(200);
-    assert.equal(await says("later"), "The person last typed 3 min ago, in days.");
+    await says("later", "The person last typed 3 min ago, in days.");
     pass(97);
-    assert.equal(await says("much later"), undefined);
+    await says("much later", undefined);
   })));
+
+const SILENT_SERVER = { facets: { "server.ts": "./test/silent-server.ts" } } as const;
+const UNREAD = /<now>\n[A-Z][a-z]{2} [^\n]+\n<\/now>\n<surface>\nThis could not be read at this request\./;
+
+void it("rule: who types is told with every view that comes in time, and where none comes the time stands alone, with no older word of it", () =>
+  talking(async ({ requests, mine, comment }) => bySetClock(async () => {
+    const held = (ms: number) => { process.env[VIEW_HELD_MS] = String(ms); };
+    try {
+      await comment("late", "limit", "Enough?",
+        async () => { await types(mine, "limit"); held(600); return { run: "return 1;" }; },
+        () => { held(3_000); return Promise.resolve({ run: "return 2;" }); },
+        DONE);
+    } finally {
+      held(0);
+    }
+    const [, late, never] = requests;
+    assert.ok(late && never);
+    assert.match(besideTime(late) ?? "", / is typing now, in limit\.$/);
+    assert.ok(viewOf(late));
+    assert.match(never.view ?? "", /<now>\n[A-Z][a-z]{2} [^\n]+\n<\/now>\n<surface>\nThis could not be read at this request\./);
+  }), SILENT_SERVER));
+
+
+void it("rule: a moment in which Pi Roam does not say who Exo is costs it neither the surface nor who types, wherever in the view it falls", () =>
+  talking(async ({ requests, mine, comment }) => bySetClock(async () => {
+    const LOOKS = 8, fell: number[] = [];
+    await types(mine, "limit");
+    try {
+      await comment("moments", "limit", "Enough?",
+        ...Array.from({ length: LOOKS }, (_, n) => () => {
+          if (n > 0 && process.env[SILENT_LOOK] === "0") fell.push(n);
+          process.env[SILENT_LOOK] = String(n + 1);
+          return Promise.resolve({ run: `return ${String(n)};` });
+        }),
+        DONE);
+    } finally {
+      process.env[SILENT_LOOK] = "";
+    }
+    assert.ok(fell.length >= 4 && fell.length < LOOKS - 1, `each look of the save and of the read after it had its silence: ${fell.join()}`);
+    assert.deepEqual(requests.map((request) => [viewOf(request) !== null, besideTime(request)?.endsWith(" is typing now, in limit.")]), requests.map(() => [true, true]));
+  }), SILENT_SERVER));
+
+void it("rule: where Pi Roam goes on not saying who Exo is the request leaves with the time alone, a real no is asked once, and a good answer too", () =>
+  talking(async ({ requests, comment }) => {
+    const asked: number[] = [];
+    const next = (silent: string) => () => {
+      asked.push(Number(process.env[VIEWS_ASKED]));
+      process.env[VIEWS_ASKED] = "0";
+      process.env[SILENT] = silent;
+      return Promise.resolve(silent === "over" ? DONE : { run: "return 1;" });
+    };
+    process.env[VIEWS_ASKED] = "0";
+    try {
+      await comment("silent", "limit", "Enough?", next("yes"), next("no"), next(""), next("over"));
+    } finally {
+      process.env[SILENT] = "";
+    }
+    const [good, silent, no, again] = requests;
+    assert.ok(good && silent && no && again);
+    for (const { view } of [silent, no]) assert.match(view ?? "", UNREAD);
+    for (const request of [good, again]) assert.ok(viewOf(request));
+    const [, many = 0] = asked;
+    assert.deepEqual(asked, [1, many, 1, 1]);
+    assert.ok(many > 1 && many <= 1_900 / 50 + 1, `asked ${String(many)} times`);
+  }, SILENT_SERVER));
 
 void it("rule: a name is one line of data beside the time, and one without a letter is none", () =>
   talking(async ({ server, session, requests, asks }) => bySetClock(async () => {

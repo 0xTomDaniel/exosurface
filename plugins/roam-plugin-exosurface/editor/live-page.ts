@@ -1041,6 +1041,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
           let { one: line, until } = was;
           for (let next = line && insteadOf.get(line); next; next = line && insteadOf.get(line)) ({ one: line, until } = next);
           if (!line) continue;
+          // The refusal joined the line to its text if that was open: it is typed in here until its text is opened anew.
+          part(keyOf(ref, ""));
           early.set(ref, line);
           if (until === undefined) waitsFor.delete(ref);
           else waitsFor.set(ref, until);

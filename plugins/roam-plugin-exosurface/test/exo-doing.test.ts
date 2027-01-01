@@ -501,6 +501,31 @@ void it("rule: a page that is only open starts no worker, and one that showed a 
   }
 });
 
+void it("rule: Exo's worker wakes at the first letter a person types, its model is asked nothing for it, and the line says no more than that Exo listens", { skip }, async () => {
+  const trip = await presence();
+  try {
+    const { ann, server, session } = trip;
+    await ann.wait(`document.querySelector('.b[data-id="castle"] .txt').isContentEditable`);
+    await asleep(server, session);
+    await listens(ann);
+    await ann.clickLine("castle");
+    await ann.end();
+    await ann.type(" and");
+    const end = Date.now() + 10_000;
+    while (!Object.hasOwn(await server.workers(context), session)) {
+      if (Date.now() > end) assert.fail("Exo's worker sleeps on");
+      await new Promise((done) => setTimeout(done, 50));
+    }
+    // Long enough for a turn to reach the model, and shorter than the wait in the middle of a sentence (15 s).
+    await new Promise((done) => setTimeout(done, 3_000));
+    assert.equal(trip.asked().length, 0);
+    assert.deepEqual([await lines(ann), await heard(ann)], [["", "Listening"], [""]]);
+    assert.deepEqual(trip.errors(), []);
+  } finally {
+    await trip.close();
+  }
+});
+
 for (const [how, ends] of [["breaks", "Exo stopped before it finished"], ["is stopped", null]] as const)
   void it(`rule: a round that ${how} leaves no line behind, and the next one does not begin with its words`, { skip }, async () => {
     const trip = await presence({ first: own("read", { ref: "sunday" }), breaks: { refuse: "the model is out of order" }, again: { run: "return await tools.bash({ command: \"true\" });" }, ends: { say: "" } });
@@ -551,6 +576,59 @@ void it("rule: a finished change that Exo looks at is in the line, for the other
     goOn("ends");
     await both(trip, null, RESTS);
     assert.equal(await bar(ann), "Exo looked and had nothing to add.");
+  } finally {
+    await trip.close();
+  }
+});
+
+void it("rule: what Exo does stands in the place of Listening at once, though that came a moment before, and Listening never stands over it", { skip }, async () => {
+  const trip = await presence();
+  try {
+    const { ann, goOn } = trip;
+    const types = async (words: string) => {
+      await ann.browser.evaluate(`{ const words = document.querySelector('.b[data-id="l1"] .txt'); words.focus(); getSelection().selectAllChildren(words); getSelection().collapseToEnd(); }`);
+      await ann.type(words);
+    };
+    await ann.wait(`document.querySelector('.b[data-id="l1"] .txt').isContentEditable`);
+    // By the page's clock no time passes from here on, so a line that is to stand its second stands for good.
+    await ann.browser.evaluate(`{ const at = performance.now(), set = window.setTimeout; performance.now = () => at; window.setTimeout = (does, ms, ...given) => set(does, ms > 100 && ms <= 1000 ? 1e8 : ms, ...given); }`);
+    await types(" and");
+    await lineIs(ann, "Listening", "");
+    await trip.asks("When does the castle open?");
+    const others = `(document.querySelector(".asking .doing>p")?.textContent ?? "Listening") !== "Listening"`;
+    await ann.wait(others);
+    await types(" then");
+    await ann.wait(`document.querySelector('.b[data-id="l1"]').innerText.includes("and then")`);
+    assert.equal(await ann.browser.evaluate(others), true);
+    goOn("ends");
+    assert.deepEqual(trip.errors(), []);
+  } finally {
+    await trip.close();
+  }
+});
+
+void it("rule: while Exo listens the bar says nothing of the look before", { skip }, async () => {
+  const trip = await presence({ ends: { say: "" } });
+  try {
+    const { ann } = trip;
+    const types = async (ref: string, words: string) => {
+      await ann.wait(`document.querySelector('.b[data-id="${ref}"] .txt').isContentEditable`);
+      await ann.browser.evaluate(`{ const words = document.querySelector('.b[data-id="${ref}"] .txt'); words.focus(); getSelection().selectAllChildren(words); getSelection().collapseToEnd(); }`);
+      await ann.type(words);
+    };
+    const barIs = (words: string) => ann.wait(`document.querySelector(".exo-bar [role=status]").textContent === ${JSON.stringify(words)}`);
+    await types("l1", " too");
+    await ann.browser.evaluate("document.activeElement.blur()");
+    trip.goOn("ends");
+    await barIs("Exo looked and had nothing to add.");
+    await types("l2", " and");
+    await lineIs(ann, "Listening", RESTS);
+    // Read at once: later the next look has begun.
+    assert.equal(await ann.browser.evaluate(`document.querySelector(".exo-bar [role=status]").textContent`), "Exo can edit here. A purple edge marks its changes.");
+    // Taken out again, there is nothing to listen to.
+    for (let n = 0; n < 4; n++) for (const type of ["keyDown", "keyUp"]) await ann.browser.call("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+    await barIs("Exo looked and had nothing to add.");
+    assert.deepEqual(trip.errors(), []);
   } finally {
     await trip.close();
   }

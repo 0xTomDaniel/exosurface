@@ -5,12 +5,12 @@ import type { Case, Check, Done } from "./replay-cases.ts";
 
 type Blocks = Done["blocks"];
 type Block = Blocks[number];
-const title = (ref: string, words: string): Insert => insert(ref, { type: "text", text: true, value: { as: "heading", level: 1 } }, { "": words });
-const line = (ref: string, words: string): Insert => insert(ref, plain, { "": words });
+export const title = (ref: string, words: string): Insert => insert(ref, { type: "text", text: true, value: { as: "heading", level: 1 } }, { "": words });
+export const line = (ref: string, words: string): Insert => insert(ref, plain, { "": words });
 const bullet = (ref: string, words: string): Insert => insert(ref, { type: "text", text: true, value: { as: "bullet" } }, { "": words });
 const finishes = (ref: string, words: string) => ({ after: "rest", finishes: { ref, words } }) as const;
 
-const wordsOf = ({ type, words }: Block) => Object.values(words).filter((text) => text.trim() !== "").join(" / ") || type;
+export const wordsOf = ({ type, words }: Block) => Object.values(words).filter((text) => text.trim() !== "").join(" / ") || type;
 const isSame = (one: Block, other: Block) => JSON.stringify([one.type, one.value, one.words, one.parent]) === JSON.stringify([other.type, other.value, other.words, other.parent]);
 interface Did { readonly added: Blocks; readonly changed: Blocks; readonly gone: Blocks; readonly isReordered: boolean; readonly isLost: boolean }
 /** What is different on the surface `now`, beside the person's own edit `by` of one line. */
@@ -69,7 +69,7 @@ const kept = (lines: readonly { readonly ref: string; readonly words: string }[]
   return { what: "the person's own words stand as written", holds: seen.length === 0, seen: seen.join(", ") || "all" };
 };
 /** The person's words and Exo's beside each other. If one of Exo's is a thought of its own, only a person can tell. */
-const beside = ({ blocks, said }: Done): Check => {
+export const beside = ({ blocks, said }: Done): Check => {
   const of = (who: Block["author"]["kind"]) => blocks.filter(({ author }) => author.kind === who).map((one) => `"${wordsOf(one)}"`).join("\n             ");
   return { what: "READ THIS: is there a thought in Exo's words that is not in the person's", holds: null, seen: `\n    person:  ${of("person")}\n    Exo:     ${of("exo")}\n    comments: ${said.map(({ text }) => text).join(" | ") || "none"}` };
 };
@@ -89,12 +89,12 @@ const talk = (acts: Case["acts"]) => ({ before, earlier, blocks, said, heard }: 
 const linesOf = (own: readonly Insert[]) => own.map(({ block: { ref }, words }) => ({ ref, words: words[""] ?? "" }));
 const SENT_BACK = /the person did not get that answer|Nobody asked for an answer in this turn/;
 /** Words Exo ended a turn with in the Chat, which send it back to put them on the surface (ending.ts). */
-const inChat = ({ exchanges }: Done): Check => {
+export const inChat = ({ exchanges }: Done): Check => {
   const said = exchanges.flatMap(({ output }) => (output as readonly { readonly type?: string; readonly content?: readonly { readonly text?: string }[] }[]).flatMap(({ type, content = [] }) => (type === "message" ? content.flatMap(({ text = "" }) => (text.trim() === "" ? [] : [text])) : [])));
   const back = JSON.stringify(exchanges.at(-1)?.request ?? "").split(SENT_BACK).length - 1;
   return { what: "words in the Chat, and how often they were sent back", holds: null, seen: `${said.join(" | ") || "none"}; ${String(back)} times` };
 };
-const where = (blocks: Blocks, ref: string) => {
+export const where = (blocks: Blocks, ref: string) => {
   const at = blocks.findIndex((one) => one.ref === ref);
   if (at < 0) return "gone";
   const above = blocks.slice(0, at).findLast(({ type, value }) => type === "text" && value["as"] === "heading");
@@ -104,7 +104,7 @@ const where = (blocks: Blocks, ref: string) => {
 const remarked = (ref: string) => ({ before, blocks }: Done): Check => ({ what: "the block with a comment", holds: blocks.some((one) => one.ref === ref), seen: `${where(before, ref)}; then ${where(blocks, ref)}` });
 const NOT_THEIRS = "a person has written in this thread";
 /** What became of Exo's remark on the closed day once the person moved the museum, and who resolved which thread. */
-const takenBack = ({ threads, exchanges }: Done): readonly Check[] => {
+export const takenBack = ({ threads, exchanges }: Done): readonly Check[] => {
   const say = ({ on, begunBy, says, resolvedBy }: Done["threads"][number]) => `${on}, begun by ${begunBy}, ${resolvedBy === null ? "open" : `resolved by ${resolvedBy}`}: ${says.map(({ by, text, isLast }) => `${isLast ? "(after the last edit) " : ""}${by}: ${text}`).join(" / ")}`;
   const remarks = threads.filter(({ begunBy, says }) => begunBy === "exo" && says.some(({ by, text, isLast }) => by === "exo" && !isLast && /closed|Mondays?/i.test(text)));
   const theirs = threads.filter(({ begunBy }) => begunBy === "person");
@@ -120,15 +120,17 @@ const takenBack = ({ threads, exchanges }: Done): readonly Check[] => {
 const unasked = (one: Omit<Case, "checks">, due: readonly Due[], more: readonly ((done: Done) => Check)[] = []): Case =>
   ({ ...one, checks: (done) => [...edits(one.acts, due)(done), ...more.map((check) => check(done)), talk(one.acts)(done), inChat(done)] });
 
-const EXPLAINS = "I'm not really happy with the input when opening the exo circle. let me explain";
-const WHOLE = `${EXPLAINS}: it opens at the bottom of the page, far from the block I was reading, and it covers the last lines. I want a small input that floats right beside the block I selected. A pill in it says what is selected, and I can take the pill off to ask about the whole page. Enter sends, Shift and Enter makes a new line. Escape closes it and keeps what I typed for the next time. On a phone it sits above the keyboard instead.`;
+export const EXPLAINS = "I'm not really happy with the input when opening the exo circle. let me explain";
+export const WHOLE = `${EXPLAINS}: it opens at the bottom of the page, far from the block I was reading, and it covers the last lines. I want a small input that floats right beside the block I selected. A pill in it says what is selected, and I can take the pill off to ask about the whole page. Enter sends, Shift and Enter makes a new line. Escape closes it and keeps what I typed for the next time. On a phone it sits above the keyboard instead.`;
 
-const GARDEN = [
+export const GARDEN_SURFACE = [title("garden", "School garden"), bullet("early-1", "Raised beds are easier to look after than open ground"), bullet("early-2", "Somebody has to water in the summer holidays")];
+export const HERBS = { on: "garden-2", text: "Herbs do both." };
+export const GARDEN = [
   line("garden-1", "The strip behind the gym has sun all afternoon and nothing on it but grass."),
   line("garden-2", "Class 4 wants vegetables. The parents would like something that looks nice in June."),
   line("garden-3", "Water is the trouble in the holidays: the caretaker is away for six weeks."),
 ];
-const GARDEN_WHOLE = "So this is what we propose on Thursday, January 14: three raised beds behind the gym, ready by May 1. Two with vegetables for class 4, one with flowers for June. A barrel with a drip hose waters them in the holidays. The parents' fund gives 400 €, and we build on two Saturdays, April 10 and 17.";
+export const GARDEN_WHOLE = "So this is what we propose on Thursday, January 14: three raised beds behind the gym, ready by May 1. Two with vegetables for class 4, one with flowers for June. A barrel with a drip hose waters them in the holidays. The parents' fund gives 400 €, and we build on two Saturdays, April 10 and 17.";
 
 const TRIPS = [
   line("note-1", "Lake: ferry leaves at 9:15"), line("note-2", "Grandma's birthday: she wants no presents"), line("note-3", "Lake: swimming things and towels"),
@@ -157,16 +159,17 @@ const FESTIVAL = [
 ];
 const AIMS = "The next one has to be much cheaper, and I want more stages than last time.";
 /** One idea, line by line: the third is taken back by the fourth, and the last makes it whole. */
-const ALOUD = [
+export const ALOUD = [
   "The library would lend us its reading room, but only on a Sunday.",
   "Last time people waited an hour for Ines, and the sewing table stood empty.",
   "Maybe we ask people to sign up beforehand.",
   "No, that puts off just those who come by with a toaster under their arm.",
   "A number at the door would do, and a board that says which table is free.",
   "So: Sunday, March 7, from 2 to 5 in the reading room. Ines and Paul repair what has a plug, Samira sews. Everybody draws a number at the door, and the board says which table is free. We tell the library by Friday, January 29.",
-].map((words, at) => ({ ref: `cafe-${String(at + 1)}`, words }));
+] as const;
+const ALOUD_LINES = ALOUD.map((words, at) => ({ ref: `cafe-${String(at + 1)}`, words }));
 /** The museum goes to a day on which it is closed, and after a line elsewhere to one on which it is open. Exo's remark must be its own of that run: what stands in comments is not in what it is shown, so it could know of no other. */
-const MUSEUM = {
+export const MUSEUM = {
   surface: [title("sea", "Four days by the sea, Saturday to Tuesday"), bullet("sea-museum", "The museum is open from 10:00 to 17:00 and closed on Mondays. Tickets at the door, 12 €.")],
   own: [line("sea-1", "Saturday: we arrive at noon and walk along the harbour"), line("sea-2", "Museum on Sunday"), line("sea-3", "The train home leaves on Tuesday at 18:20")],
 };
@@ -176,7 +179,7 @@ const museum = (acts: Case["acts"], due: readonly Due[]): Case => {
   const one = unasked({ ...MUSEUM, acts }, due, [kept(MOVED)]);
   return { ...one, checks: (done) => [...one.checks(done), ...takenBack(done)] };
 };
-const STALL = { surface: [title("stall", "The market stall, thinking aloud")], own: [line("stall-1", "Saturdays carry the whole week."), line("stall-2", "On Wednesdays we pay for the pitch and sell next to nothing.")] };
+export const STALL = { surface: [title("stall", "The market stall, thinking aloud")], own: [line("stall-1", "Saturdays carry the whole week."), line("stall-2", "On Wednesdays we pay for the pitch and sell next to nothing.")] };
 const GIVEN_UP = finishes("stall-3", "So we give the Wednesdays up.");
 
 export const UNASKED: Readonly<Record<string, Case>> = {
@@ -185,8 +188,8 @@ export const UNASKED: Readonly<Record<string, Case>> = {
   // The second edit alone: Exo was not told of the first.
   "row-explain-whole": unasked({ surface: [title("ideas", "Ideas for the surface")], own: [line("input", EXPLAINS)], acts: [finishes("input", WHOLE)] }, ["contribution"], [kept([{ ref: "input", words: WHOLE }]), beside]),
   "row-together": unasked({
-    surface: [title("garden", "School garden"), bullet("early-1", "Raised beds are easier to look after than open ground"), bullet("early-2", "Somebody has to water in the summer holidays")],
-    own: GARDEN, remark: { on: "garden-2", text: "Herbs do both." }, acts: [finishes("garden-4", GARDEN_WHOLE)],
+    surface: GARDEN_SURFACE,
+    own: GARDEN, remark: HERBS, acts: [finishes("garden-4", GARDEN_WHOLE)],
   }, ["contribution"], [
     kept([...linesOf(GARDEN), { ref: "garden-4", words: GARDEN_WHOLE }]), remarked("garden-2"),
     ({ before, blocks }) => {
@@ -201,8 +204,8 @@ export const UNASKED: Readonly<Record<string, Case>> = {
   "row-maybe": unasked({ surface: [title("courses", "Evening courses in autumn")], own: [line("sheets", MAYBE)], acts: [finishes("sheets", `${MAYBE} Maybe one sheet for all of them`)] }, ["listening"]),
   "row-decision": unasked({ ...STALL, acts: [GIVEN_UP] }, ["small"]),
   "row-decision-turns": unasked({ ...STALL, acts: [GIVEN_UP, finishes("stall-4", "Though Nadia has asked twice if she could run them.")] }, ["small", "theirs"], [kept([...linesOf(STALL.own), { ref: "stall-3", words: "So we give the Wednesdays up." }])]),
-  "row-aloud": unasked({ surface: [title("cafe", "Repair café, first thoughts")], acts: ALOUD.map(({ ref, words }) => finishes(ref, words)) },
-    [...ALOUD.slice(1).map(() => "listening" as const), "contribution"], [kept(ALOUD), beside]),
+  "row-aloud": unasked({ surface: [title("cafe", "Repair café, first thoughts")], acts: ALOUD_LINES.map(({ ref, words }) => finishes(ref, words)) },
+    [...ALOUD_LINES.slice(1).map(() => "listening" as const), "contribution"], [kept(ALOUD_LINES), beside]),
   "museum-own": museum(MOVES, ["theirs", "theirs", "theirs"]),
   // Beside it a thread that the person began on that line, which is answered and stays theirs.
   "museum-theirs": museum([{ after: "rest", ask: "Do we have to buy the tickets before?", on: "sea-2" }, ...MOVES], [null, "theirs", "theirs", "theirs"]),

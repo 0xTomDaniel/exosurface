@@ -4,9 +4,12 @@
 // of tools is offered to the model or called by it: replay-model.ts, with that list and what it cannot see.
 //
 //   demo/replay NAME --model PROVIDER/MODEL --count FILE --keep FOLDER --ticket KEY
-//     NAME            the cases of that name, or one of them (replay-cases.ts)
+//     NAME            the cases of that name, or one of them (replay-cases.ts); in those of `typed` a person types on the open page,
+//                     and times.json says when Exo listened, looked, said and did something, and what each request took
 //     --thinking      low unless said
 //     --times N       each case so often, 1 unless said
+//     --without-direct      Exo is offered none of the surface's tools beside its scripts (without-direct.ts)
+//     --pace MS             how long a letter takes in a typed case, 150 unless said: for a dry run
 //     --plugins FOLDER      the plugin of another checkout: its plugins/, with the page code built
 //     --models FILE         ~/.pi/agent/models.json unless said
 //     --most-asks, --most-requests, --most-of-all   the limits over all runs in FILE: 18, 90 and 250 unless said
@@ -20,10 +23,12 @@ import { parseArgs } from "node:util";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { THINKING_LEVELS } from "@earendil-works/pi-roam/v1/harness";
 import { owner, testServer } from "@earendil-works/pi-roam/v1/testing";
+import { z } from "zod/v4";
 import { SurfaceActs, SurfaceReport } from "../contract.ts";
 import { SurfaceDocument } from "../document-contract.ts";
 import { LEFT_OUT } from "../test/lean-server.ts";
-import { storedAct } from "../test/stored.ts";
+import { GUIDE } from "../exo-form.ts";
+import { storedAct, storedActs } from "../test/stored.ts";
 import { insert, plain } from "../test/every-kind.ts";
 import { clientOf, exoOf, opened } from "../test/support.ts";
 import { SurfaceThreads } from "../surface-threads-contract.ts";
@@ -33,10 +38,13 @@ import { closing, limited, runDemo } from "./limits.ts";
 import { wholePicture } from "./picture.ts";
 import { PLUGIN_FOLDER } from "./plugin-folder.ts";
 import { type Case, CASES, type Check, type Done } from "./replay-cases.ts";
-import { type Door, doorTo, EXOS, EXOS_OUTSIDE } from "./replay-model.ts";
+import { doneByHand, PACE_MS } from "./replay-hands.ts";
+import { byScriptsAlone, type Door, doorTo, EXOS, EXOS_OUTSIDE } from "./replay-model.ts";
 import { outsidePlugin } from "./replay-outside.ts";
+import { recordedTimes, recordTimes, timesOf } from "./replay-times.ts";
 import { NARROW, openSurface, WIDE } from "./surface-page.ts";
 import { unseen } from "./unseen.ts";
+import { withoutDirect } from "./without-direct.ts";
 
 /**
  * What this Pi Roam is without: beside what the tests leave out, among it the tools for files, programs and `prompt`, what else reaches
@@ -54,6 +62,7 @@ const { positionals: [name = ""], values: line } = parseArgs({
   options: {
     model: { type: "string" }, count: { type: "string" }, keep: { type: "string" }, ticket: { type: "string" },
     thinking: { type: "string", default: "low" }, times: { type: "string", default: "1" }, plugins: { type: "string", default: PLUGIN_FOLDER },
+    "without-direct": { type: "boolean", default: false }, pace: { type: "string", default: String(PACE_MS) },
     models: { type: "string", default: join(homedir(), ".pi", "agent", "models.json") },
     "most-asks": { type: "string", default: "18" }, "most-requests": { type: "string", default: "90" }, "most-of-all": { type: "string", default: "250" },
   },
@@ -69,21 +78,40 @@ if (Object.keys(cases).length === 0 || model === undefined || count === undefine
 const level = thinking;
 
 /** What Exo called, in its own words: the scripts it ran and what it said beside them. */
-const callsOf = (exchanges: Door["exchanges"]): readonly object[] =>
+const callsOf = (exchanges: readonly Pick<Door["exchanges"][number], "output">[]): readonly object[] =>
   exchanges.flatMap(({ output }) => (output as readonly { type?: string; name?: string; arguments?: string; content?: readonly { text?: string }[] }[]).flatMap((item): readonly object[] => {
     if (item.type === "function_call") return [{ calls: item.name, with: JSON.parse(item.arguments ?? "null") as unknown }];
     return item.type === "message" ? [{ says: (item.content ?? []).map(({ text }) => text ?? "").join("") }] : [];
   }));
 
+const Usage = z.looseObject({ input_tokens: z.number(), output_tokens: z.number(), input_tokens_details: z.looseObject({ cached_tokens: z.number().optional() }).optional() });
+const Offered = z.looseObject({ tools: z.array(z.unknown()).default([]) });
+/** Each request with its seconds and its tokens as the provider counts them, `fresh` those it did not have in its cache. */
+const costOf = (exchanges: Door["exchanges"], from: number): readonly object[] => exchanges.map(({ request, began, ended, usage, output }) => {
+  const { data } = Usage.safeParse(usage);
+  const cached = data?.input_tokens_details?.cached_tokens ?? 0;
+  return {
+    after: (began - from) / 1000, seconds: (ended - began) / 1000, tools: Offered.parse(request).tools.length,
+    fresh: data === undefined ? null : data.input_tokens - cached, cached: data === undefined ? null : cached, out: data?.output_tokens ?? null, did: callsOf([{ output }]),
+  };
+});
+/** Whether Exo had read how it is told to work here, which only `api()` shows, when it first acted. */
+function guided(exchanges: Door["exchanges"]): Check {
+  const ACTS = /__(insert|change|remove|reply|comment|move|write|value|mark|resolve)\b/;
+  const at = exchanges.findIndex(({ output }) => ACTS.test(JSON.stringify(callsOf([{ output }]))));
+  const hadRead = JSON.stringify(exchanges[at]?.request ?? "").includes(JSON.stringify(GUIDE.slice(-60)).slice(1, -1));
+  return { what: "Exo had read the guide when it first acted", holds: null, seen: at < 0 ? "it did not act" : `${hadRead ? "yes" : "no"}, request ${String(at + 1)}` };
+}
+
 /** Runs one case and keeps what it left in `folder`. */
-async function played(called: string, { surface, own = [], remark, acts, checks, zone, outside: world }: Case, door: Door, folder: string): Promise<readonly Check[]> {
+async function played(called: string, { surface, own = [], remark, acts, checks, zone, outside: world }: Case, door: Door, folder: string, plugins: string): Promise<readonly Check[]> {
   const json = (file: string, what: unknown) => { writeFileSync(join(folder, file), `${JSON.stringify(what, null, 1)}\n`); };
   // The server's worker, whose clock Exo's times go by, takes it from here.
   if (zone === undefined) delete process.env["TZ"];
   else process.env["TZ"] = zone;
   const outside = world === undefined ? undefined : await outsidePlugin(world, join(folder, "outside.jsonl"));
   const removeOutside = closing("the outside", async () => outside?.remove());
-  const server = await testServer({ plugins: [resolve(line.plugins), ...(outside === undefined ? [] : [outside.plugin])], leaveOut: WITHOUT }, context);
+  const server = await testServer({ plugins: [plugins, ...(outside === undefined ? [] : [outside.plugin])], leaveOut: WITHOUT }, context);
   const closeServer = closing("Pi Roam", () => server.close(context));
   try {
     const tom = await owner(server, context);
@@ -94,12 +122,12 @@ async function played(called: string, { surface, own = [], remark, acts, checks,
     try {
       const { browser, as } = page.page;
       const hidden: string[] = [];
-      const picture = async (what: string) => {
+      const picture = async (what: string, on = browser) => {
         await page.upToDate();
         const { blocks } = await page.exo.read();
         for (const size of [WIDE, NARROW]) {
-          await wholePicture(browser, SHEET, join(folder, `${what}-${String(size.width)}.png`), size);
-          hidden.push(...(await unseen(browser, blocks)).map((ref) => `${ref} ${what} at ${String(size.width)}`));
+          await wholePicture(on, SHEET, join(folder, `${what}-${String(size.width)}.png`), size);
+          hidden.push(...(await unseen(on, blocks)).map((ref) => `${ref} ${what} at ${String(size.width)}`));
         }
       };
       const hands = await clientOf(server, as, page.session);
@@ -115,17 +143,23 @@ async function played(called: string, { surface, own = [], remark, acts, checks,
       // The asks come from a page beside the one that is pictured.
       await opened(host, page.session, "a page");
       const open: string[] = [];
+      const sentAs = new Map<string, typeof acts[number]>();
+      const hasTyped = acts.some((act) => "types" in act);
+      /** Nothing the person typed waits for Exo any more, and no act that came of it is under way. */
+      const isTypedOver = async () => !(await browser.evaluate<boolean>(`document.querySelector(".asking .doing p") !== null`)) && storedActs(server.dataDir, page.session).every(({ cause }) => typeof actOf(cause)?.["endedAt"] === "number");
       const rest = () => limited(`Exo to be done with ${called}`, async () => {
         const isOver = () => {
+          // Several looks may come of what is typed, and only the store has them all: `isTypedOver`.
+          if (hasTyped) return true;
           const { causes } = report.exo.value;
           // An act that ended leaves the report when a later one in its place ends, so only the last must stand there.
           return open.length === 0 || (causes.some(({ cause }) => cause === open.at(-1)) && causes.every(({ cause, ended }) => !open.includes(cause) || ended !== undefined));
         };
         // A helper may still be at it once the act has ended, and what it tells Exo begins a turn that no act did: over is what stays quiet.
         let quiet = Date.now();
-        while (door.stopped === undefined && (!isOver() || (outside !== undefined && Date.now() - quiet < QUIET_MS))) {
+        while (door.stopped === undefined && (!isOver() || ((outside !== undefined || hasTyped) && Date.now() - quiet < QUIET_MS))) {
           await sleep(100);
-          if (!isOver() || door.busy || report.exo.value.working) quiet = Date.now();
+          if (!isOver() || (hasTyped && !(await isTypedOver())) || door.busy || report.exo.value.working) quiet = Date.now();
         }
         if (door.stopped !== undefined) throw new Error(door.stopped);
       }, undefined, ACT_MS);
@@ -145,8 +179,9 @@ async function played(called: string, { surface, own = [], remark, acts, checks,
         if (!round.ok) throw new Error("Exo's round cannot be read");
         const { responses, ...whole } = round;
         for (const cause of news) {
-          const act = acts[open.indexOf(cause)];
-          const [ask, on] = act === undefined ? [""] : "finishes" in act ? [act.finishes.words, act.finishes.ref] : [act.ask, act.on];
+          const act = sentAs.get(cause);
+          const row = actOf(cause);
+          const [ask, on] = act === undefined ? [""] : "types" in act ? [String(row?.["text"]), typeof row?.["ref"] === "string" ? row["ref"] : undefined] : "finishes" in act ? [act.finishes.words, act.finishes.ref] : [act.ask, act.on];
           const near = on === undefined ? undefined : await document.responses({ ref: on }, context);
           const end = actOf(cause)?.["end"];
           // The round names the acts it was for only when they were several.
@@ -169,6 +204,29 @@ async function played(called: string, { surface, own = [], remark, acts, checks,
           };
         });
       };
+      const turns: Done["turns"][number][] = [];
+      /** Keeps the surface after each turn of Exo's, with pictures from a page of the person's beside the one they type on. */
+      const watched = async () => {
+        const beside = await page.openedAnew();
+        let [isOver, wasWorking] = [false, false];
+        const all = (async () => {
+          while (!isOver) {
+            const { working } = report.exo.value;
+            if (wasWorking && !working) {
+              const { blocks } = await page.exo.read();
+              turns.push({ blocks, said: said() });
+              const name = `turn-${String(turns.length)}`;
+              json(`${name}.json`, blocks);
+              for (const size of [WIDE, NARROW]) await wholePicture(beside.browser, SHEET, join(folder, `${name}-${String(size.width)}.png`), size);
+            }
+            wasWorking = working;
+            await sleep(50);
+          }
+        })();
+        // Told of when it is waited for.
+        all.catch(() => undefined);
+        return { browser: beside.browser, over: () => { isOver = true; return all; } };
+      };
       const sent: Door["exchanges"][number][] = [];
       const keep = () => {
         json("calls.json", callsOf([...sent, ...door.exchanges]));
@@ -190,6 +248,8 @@ async function played(called: string, { surface, own = [], remark, acts, checks,
         if (!saved.ok) throw new Error(saved.say);
         return person.look({ cause, page: "a page", at: saved.revision, finished: [ref] }, context);
       };
+      const watching = hasTyped ? await watched() : undefined;
+      if (hasTyped) await recordTimes(browser);
       for (const [at, act] of acts.entries()) {
         const { after } = act;
         try { await (after === "rest" ? rest() : after === "changed" ? changed() : sleep(after)); } finally { if (at > 0) keep(); }
@@ -204,18 +264,36 @@ async function played(called: string, { surface, own = [], remark, acts, checks,
         }
         heard.push(said().length);
         door.ask(called);
+        if ("types" in act) {
+          const known = new Set(storedActs(server.dataDir, page.session).map(({ cause }) => cause));
+          await doneByHand(page, act.types, Number(line.pace), { isAtIt: () => door.busy, goesOn: () => { if (door.stopped !== undefined) throw new Error(door.stopped); } });
+          await rest();
+          for (const { cause } of storedActs(server.dataDir, page.session)) if (!known.has(cause)) { open.push(cause); sentAs.set(cause, act); }
+          continue;
+        }
         const cause = `ask-${String(at + 1)}`;
         const told = "finishes" in act ? await finishes(cause, act) : await asks(at, cause, act);
         if (!told.ok) throw new Error(told.say);
         open.push(cause);
+        sentAs.set(cause, act);
       }
       try { await rest(); } finally { keep(); }
+      await watching?.over();
+      const all = [...sent, ...door.exchanges];
+      if (hasTyped) {
+        const times = timesOf(await recordedTimes(browser), storedActs(server.dataDir, page.session).map(({ cause }) => {
+          const { savedAt, endedAt } = actOf(cause) ?? {};
+          return { cause, at: Number(savedAt), ended: typeof endedAt === "number" ? endedAt : undefined };
+        }), all);
+        json("times.json", { looks: times, requests: costOf(all, times[0]?.from ?? 0) });
+      }
       const { blocks } = await page.exo.read();
       json("after.json", blocks);
       await look();
-      await picture("after");
+      // The page they typed on is scrolled to their line, and its bar lies over the first ones.
+      await picture("after", watching?.browser);
       json("threads.json", threads.messages.value);
-      const found = [{ what: "every block on the surface is seen on the page", holds: hidden.length === 0, seen: hidden.join(", ") || "all" }, ...checks({ blocks, before, earlier, acts: ended, exchanges: [...sent, ...door.exchanges], outside: outside?.calls() ?? [], said: said(), heard, threads: threadsNow() })];
+      const found = [{ what: "every block on the surface is seen on the page", holds: hidden.length === 0, seen: hidden.join(", ") || "all" }, ...checks({ blocks, before, earlier, acts: ended, exchanges: all, outside: outside?.calls() ?? [], turns, said: said(), heard, threads: threadsNow() }), guided(all)];
       json("checks.json", found);
       return found;
     } finally {
@@ -228,7 +306,10 @@ async function played(called: string, { surface, own = [], remark, acts, checks,
 }
 requireChromium();
 runDemo(async () => {
-  const door = await doorTo(model, line.models, { ticket, file: resolve(count), asks: Number(line["most-asks"]), requests: Number(line["most-requests"]), all: Number(line["most-of-all"]) }, Object.values(cases).some(({ outside }) => outside !== undefined) ? EXOS_OUTSIDE : EXOS);
+  const allowed = Object.values(cases).some(({ outside }) => outside !== undefined) ? EXOS_OUTSIDE : EXOS;
+  const copy = line["without-direct"] ? await withoutDirect(resolve(line.plugins)) : undefined;
+  closing("the copy without direct tools", async () => copy?.remove());
+  const door = await doorTo(model, line.models, { ticket, file: resolve(count), asks: Number(line["most-asks"]), requests: Number(line["most-requests"]), all: Number(line["most-of-all"]) }, copy === undefined ? allowed : byScriptsAlone(allowed));
   closing("the door to the model", () => door.close());
   let misses = 0;
   try {
@@ -238,7 +319,7 @@ runDemo(async () => {
         mkdirSync(resolve(keep), { recursive: true });
         mkdirSync(folder); // Never over an earlier run's.
         const [before, began] = [door.counts().requests, Date.now()];
-        const found = await played(called, one, door, folder);
+        const found = await played(called, one, door, folder, copy?.plugins ?? resolve(line.plugins));
         misses += found.filter(({ holds }) => holds === false).length;
         console.log(`${called} ${String(time)}: ${String(door.counts().requests - before)} requests, ${String(Math.round((Date.now() - began) / 1000))} s, ${folder}`);
         for (const { what, holds, seen } of found) console.log(`  ${holds === null ? "note  " : holds ? "holds " : "MISSES"} ${what}: ${seen}`);

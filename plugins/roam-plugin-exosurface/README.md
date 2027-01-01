@@ -4,6 +4,8 @@ The plugin `exosurface.surfaces` for Pi Roam 1.11.0. Private, not published.
 
 ## Setting it up
 
+To set up Exo from nothing, with a Pi of its own, a model and an Exocortex: [docs/setup.md](../../docs/setup.md).
+
 Once the plugin is on a Pi, an owner picks Exo as its Start app, once: Preferences, This Pi, Start app, Exo. From then on everyone who opens the Pi lands on their own Home in Exo. Until then the sidebar tells owners, and only them.
 
 ## Where things are kept
@@ -130,6 +132,8 @@ A session's surface is its view `Surface`. People type in its lines, several in 
 - `demo/long-table` draws a page longer than BB allows, whole, and prints how long a table of 14 and one of 200 rows takes to draw and to change by one letter. Same needs.
 
 ## How Pi Roam gets it
+
+For a person's own Exo follow [docs/setup.md](../../docs/setup.md); this section says why its steps are so.
 
 Pi Roam is handed `plugins/`, not this folder, and loads only the plugins that `plugins/package.json` lists. A file added to or removed from the BB plugin does not rebuild or restart anything, and open pages stay as they are. A change in this package waits until someone presses Apply. The running Roam must not be installed inside `plugins/`, so `pnpm exec pi-roam` from this package cannot install it: use a Roam of the same version installed elsewhere. This repository's own is in `tools/pi-roam/`.
 
