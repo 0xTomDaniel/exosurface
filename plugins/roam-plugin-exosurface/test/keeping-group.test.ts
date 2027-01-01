@@ -101,3 +101,33 @@ void it("acceptance-keep-copy: a blank copy stands below the group, with its wor
     await surface.close();
   }
 });
+
+void it("Enter in the title of a column of a kept group makes a line that is in the group: shown so, open to Exo until the person types there", { skip }, async () => {
+  const columns: BlockBody = { type: "group", text: false, value: { as: "columns" } };
+  const stack: BlockBody = { type: "group", text: true, value: { as: "stack" } };
+  const surface = await open([
+    line("day", "Monday", heading), insert("both", columns, {}), line("am", "Morning", stack, "both"), line("bag", "Pack", plain, "am"),
+    line("pm", "Evening", stack, "both"), line("eat", "Dinner", plain, "pm"), line("last", "Go"), { ...keep, with: ["both"] },
+  ] as readonly Insert[]);
+  try {
+    const { hers } = surface;
+    await surface.putCaret("am");
+    await surface.press("Enter");
+    await surface.saved((blocks) => { assert.equal(blocks.size, 8); });
+    const { blocks } = await surface.exo.read();
+    const made = blocks.find(({ parent }) => parent === "am")?.ref ?? "";
+    assert.notEqual(made, "bag");
+    assert.equal(await surface.caret(), `${made}: |`);
+    await hers.together(["day", "am", made, "bag", "pm", "eat"]);
+    await surface.saved((now) => { assert.deepEqual([now.get(made)?.keep?.group, now.get(made)?.keep?.open], [now.get("am")?.keep?.group, "untyped"]); });
+    assert.ok((await surface.exo.act({ do: "text", ref: made, old: "", new: "Tickets" })).ok);
+    await surface.says(made, "Tickets");
+    await surface.putCaret(made);
+    await surface.typeEach("!");
+    await surface.saved((now) => { assert.deepEqual([now.get(made)?.words[""], now.get(made)?.keep?.open], ["Tickets!", undefined]); });
+    assert.equal((await surface.exo.act({ do: "text", ref: made, old: "Tickets", new: "Keys" })).ok, false);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});

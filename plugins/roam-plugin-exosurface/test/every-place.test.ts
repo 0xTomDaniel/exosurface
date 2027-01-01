@@ -433,3 +433,52 @@ void it("Enter in a column's title makes the first line of the column, also of o
     await surface.close();
   }
 });
+
+for (const [how, hers, clicks] of [["by her undo, the cursor put there", true, false], ["by her undo, with a click at once", true, true], ["by another person who types in it, with a click", false, true]] as const) void it(`a column's title that was emptied and is brought back ${how} takes letters, and they are saved and seen by both`, { skip }, async () => {
+  const surface = await openSurface(TICKED, WIDE);
+  try {
+    const { browser } = surface;
+    const bob = await surface.another("Bob");
+    // His line stays while his cursor is in it.
+    if (!hers) await bob.putCaret("am");
+    await surface.putCaret("am");
+    for (let left = 2; left > 0; left--) await surface.press("Backspace");
+    await surface.saved((now) => { assert.equal(now.get("am")?.words[""], ""); });
+    await surface.putCaret("bag");
+    await browser.wait(`${TITLE} === null`);
+    if (hers) await undoingOn(browser).undo();
+    else await bob.typeEach("AM");
+    await browser.wait(`${TITLE}?.textContent === "AM"`);
+    if (clicks) await surface.click(TITLE);
+    else await surface.putCaret("am");
+    await surface.typeEach("!?");
+    await surface.saved((now) => { assert.equal(Array.from(now.get("am")?.words[""] ?? "").toSorted().join(""), "!?AM"); });
+    for (const one of [browser, bob.browser]) await one.wait(`[...(${TITLE}?.textContent ?? "")].toSorted().join("") === "!?AM"`);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("the cursor in a column's title stays at its letter when another person removes the column beside it", { skip }, async () => {
+  const surface = await openSurface(TITLED, WIDE);
+  try {
+    const { browser } = surface;
+    const bob = await surface.another("Bob");
+    await surface.putCaret("pm", 4);
+    await bob.browser.evaluate(`[...document.querySelectorAll("button")].find((one) => one.ariaLabel === "Remove: Morning").click()`);
+    await browser.wait(`document.querySelector(".cols") === null`);
+    await browser.wait(`document.activeElement.matches(".txt")`);
+    assert.equal(await surface.caret(), "pm: Even|ing");
+    await surface.typeEach("!?");
+    await surface.saved((now) => { assert.equal(now.get("pm")?.words[""], "Even!?ing"); });
+    await surface.putCaret("pm", 2);
+    await undoingOn(bob.browser).undo();
+    await browser.wait(`document.querySelectorAll(".cols > .col > .b[data-type=title]").length === 2`);
+    await browser.wait(`document.activeElement.matches(".txt")`);
+    assert.equal(await surface.caret(), "pm: Ev|en!?ing");
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});

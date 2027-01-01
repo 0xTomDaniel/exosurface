@@ -82,7 +82,8 @@ function open(...first: Insert[]) {
       return caret.part === "value" ? `value of ${caret.ref}` : `${caret.ref} ${String(caret.at)}`;
     },
     picks: (ref: Ref) => picksFor(lines(), ref),
-    keep: (ref: Ref) => { assert.equal(take([{ do: "keep", ref, keep: "words" }]), null); },
+    keep: (ref: Ref, ...others: readonly Ref[]) => { assert.equal(take([{ do: "keep", ref, keep: "words", ...(others.length > 0 && { with: others }) }]), null); },
+    groupOf: (ref: Ref) => surface.blocks.get(ref)?.keep?.group,
     revision: () => surface.revision,
   };
 }
@@ -191,6 +192,16 @@ void it("rule: Backspace leaves a titled column its only line; Enter in the titl
   assert.equal(page.act(ENTER, "c2"), "new2 0");
   assert.deepEqual(page.shows(), ["columns", '  stack "Morning"', "    plain", "    plain", '  stack "Evening"', "    plain"]);
   assert.equal(page.act(BACKSPACE, "l"), "new1 0", "not the only one");
+});
+
+void it("rule: in a kept group the line that Enter makes in a column's title is in the group, as one made beside its lines", () => {
+  const page = open(insert("top", plain, said("Top")), insert("cols", columns, {}), insert("c1", stack, said("Morning"), "cols"), insert("l", plain, said("left"), "c1"), insert("c2", stack, said("Evening"), "cols"), insert("r", plain, said("right"), "c2"));
+  page.keep("top", "cols");
+  const group = page.groupOf("c1");
+  assert.ok(group !== undefined);
+  assert.equal(page.act(ENTER, "l"), "new1 0");
+  assert.equal(page.act(ENTER, "c1"), "new2 0");
+  assert.deepEqual(["new1", "new2"].map((ref) => page.groupOf(ref)), [group, group]);
 });
 
 void it("rule: under columns the cursor goes to the last line of the last one, or to its title where it holds none", () => {

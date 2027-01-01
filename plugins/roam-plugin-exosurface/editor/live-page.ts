@@ -263,6 +263,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   let nextBack: ReturnType<typeof setTimeout> | undefined;
   /** It was in a cell or a field, whose text is not open yet. */
   let backIn: CursorPlace | undefined;
+  /** It was in a line that this draw gives a new frame. Never kept after the draw, so it takes no cursor from where the person is later. */
+  let inOld: CursorPlace | undefined;
   /** Its texts are to be open wherever it is: an undo changes them. */
   let undoes: Ref | undefined;
   /** What the person does now, for the undo of it. */
@@ -507,6 +509,9 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     picked: (choice, option) => { set(choice, option); },
     moved: (slider, to) => { set(slider, to); },
     framed: (ref, frame) => {
+      const on = document.activeElement?.closest<HTMLElement>(".txt");
+      const selected = getSelection();
+      if (on && selected?.rangeCount && box.contains(on) && !frame.contains(on) && lineIn() === ref) inOld = { ref, slot: on.dataset["slot"] ?? "", at: startIn(on, selected.getRangeAt(0)) };
       // A block that is drawn in another way now, as a row whose drawing has other fields, has a new frame: its texts are joined to that.
       for (const key of [...typings.keys()]) if (frame.row ? key.startsWith(`${ref} `) : key === keyOf(ref, "")) part(key);
       for (const [cell, field] of frame.row?.values ?? []) followField(field, { ...writes(ref, `cell:${cell}`), set: (said) => { set(ref, said, cell); }, done: () => { putCaret(ref, Infinity); } });
@@ -1293,8 +1298,15 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     const left = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>(".b")?.dataset["id"] : undefined;
     if (left !== undefined && left === draft && shown.length > 0) queueMicrotask(() => { if (!closed()) show(); });
   }, { signal: life.signal });
+  /** Puts the cursor in the new frame of its line, if that can be typed in and the person is nowhere else. */
+  const toNewFrame = () => {
+    const old = inOld;
+    inOld = undefined;
+    if (old && mayType && typings.has(keyOf(old.ref, old.slot)) && document.activeElement === document.body) putCaret(old.ref, old.at, old.slot);
+  };
   const show = (asks = false) => {
     for (const typing of typings.values()) typing.hear();
+    inOld = undefined;
     const before = draft;
     const now = blocksNow(asks);
     for (const [ref, one] of early)
@@ -1339,6 +1351,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       join(key.slice(0, at), key.slice(at + 1));
     }
     allow();
+    toNewFrame();
     tellWanted();
     // On a surface with nothing on it the cursor is there, unless the person is elsewhere. What opened it, as a row of a sidebar, is not.
     const isElsewhere = isOpening ? isField(document.activeElement) : document.activeElement?.contains(box) === false;
