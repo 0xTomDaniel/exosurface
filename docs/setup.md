@@ -84,11 +84,11 @@ scripts/exo-setup exocortex
 
 #### A skill that could not be fetched
 
-A source can name a skill at another address, one you may have no access to. Then the rest is made, and the step names that skill, its address and what git said, and ends without an error. `check` names it until it is there.
+A source can name a skill at another address, one you may have no access to. Then the rest is made, and the step names that skill, its address and what git said, and ends without an error. `check` names it until it is there. Only if nothing at all of the list could be fetched, the step stops and makes nothing.
 
 To add it later: **You:** sign git in, or ask whoever offers the skill for access. Then run `scripts/exo-setup exocortex` again. It fetches what is missing and nothing else, writes over nothing, and a skill of that name that you made yourself stays as it is. If you do not want the skill, take its line out of `.agents/needs.txt` in your Exocortex: the missing ones stand there, each with its address, commit and checksum.
 
-`check` names the skills on your disk and the commands they need that are missing; you install those yourself. Node is not among them on a Mac with `HANDS=yes`: Exo's commands find the one `install` brings, unless you have your own, which goes first. That is no proof that a talk uses a skill: ask Exo to use one by its name.
+`check` names the skills on your disk and the commands they need that are missing; you install those yourself. Node is not among them on a Mac with `HANDS=yes`: Exo's commands find the one `install` brings, unless you have your own, which goes first. `install` tries that, and says so if they can't run it: then a skill that needs Node needs one of your own. That is no proof that a talk uses a skill: ask Exo to use one by its name.
 
 ## 4. Start
 
@@ -154,7 +154,7 @@ Each is `NAME=ADDRESS`, with a space between two. They are kept with your other 
 
 - **On a Mac with `HANDS=yes`** Exo changes files and runs commands behind a wall. The wall keeps them out of Exo's own folder and any other Pi Roam of yours. **It holds nothing else: Exo's commands can read, change and delete everything else that you can**, your Exocortex included.
 - **Exo's commands can change what `check` and `exocortex` read.** Both read the list `.agents/needs.txt` as it stands in your Exocortex now, not as the source brought it, and both run outside the wall, as you. `check` runs `COMMAND --version` for each command in it. `exocortex` fetches the missing skills in it with your git: it holds each line to the same rules as a source's list, and names each address before it fetches. Look at the list first if you are in doubt.
-- **The Node in Exo's own folder** is the one thing there that Exo's commands may read and run. They can't change it.
+- **In Exo's own folder, `PLACE`,** Exo's commands can read `hands`, `home` and `node`, the Node that Exo brings, and write in `hands/tmp` and `home/Library`. The rest of it is closed to them.
 - **What `HANDS=yes` was shown to give is files and commands:** on a Mac with Apple silicon, Exo was reported to write in the Exocortex and to run a command. **Control of app windows is not given by this set-up:** nothing here sets it up or asks macOS for it.
 - **The running backup is not behind the wall.** Pi Roam writes it by the same way, so Exo's commands could change or delete it. Keep a copy of the backup folder elsewhere.
 - **With `HANDS=no`, and always on Linux,** Exo has no tool to change a file or run a command, nor to list or search files: it reads a file that is named to it. To find things in your Exocortex by itself it needs `HANDS=yes` on a Mac.

@@ -8,7 +8,8 @@
 #        MCP="NAME=ADDRESS NAME=ADDRESS" (the MCP servers Exo may use, by https; what Exo asks goes to them)  | empty: none
 #   look               changes nothing: what this machine has and what is missing
 #   install            makes PLACE: Node, pnpm and Pi Roam as this repository pins them, and the commit this clone is at
-#   exocortex          uses the one at EXOCORTEX as it is, or clones EXOCORTEX_FROM, or takes what BEGIN_FROM's list names, or makes a plain start
+#   exocortex          uses the one at EXOCORTEX as it is, or clones EXOCORTEX_FROM, or takes what BEGIN_FROM's list names, or makes a plain start.
+#                      One that is there also gets the skills that could not be fetched before, and nothing else
 #   start | stop       now, and on macOS at each login too; start prints a sign-in link, and moves the surfaces when EXOCORTEX is another folder now
 #   link               a new sign-in link, good once, for ten minutes. Each step that has used the last one up ends with a new one
 #   model              without MODEL: what your sign-in offers. With it: for new surfaces, and each that has none
@@ -215,7 +216,10 @@ X
   ! "${HANDWALL[@]}" /usr/bin/touch "$d" 2>/dev/null && [[ ! -e $d ]] || stop_ "the hands' wall lets Exo's own data be written"
   ! "${HANDWALL[@]}" /bin/cat "$A/MARK" >/dev/null 2>&1 && ! "${HANDWALL[@]}" /bin/ls "$A/data" >/dev/null 2>&1 || stop_ "the hands' wall lets Exo's own data be read"
   "${HANDWALL[@]}" /usr/bin/stat "$A/data" >/dev/null || stop_ "the hands cannot look up the data folder: Pi Roam needs that"
-  echo "the hands' wall holds"; }
+  echo "the hands' wall holds"
+  # no-node: for check, which then does not count that Node
+  if (cd / && "${HANDWALL[@]}" /usr/bin/env -i "HOME=$H" "TMPDIR=$A/hands/tmp" PATH=/usr/bin:/bin "$A/node/bin/node" --version) >/dev/null 2>&1; then rm -f "$A/hands/no-node"; echo "Exo's commands can run the Node that Exo brings"
+  else : > "$A/hands/no-node"; echo "         Exo's commands can't run the Node that Exo brings. All else works; only a skill that needs Node needs one of your own: install Node yourself"; fi; }
 
 label_free() { # LABEL   nothing of that name is there, or it is this place's own
   if [[ -e $AGENTS/$1.plist ]]; then grep -qF "<key>WorkingDirectory</key><string>$A</string>" "$AGENTS/$1.plist"; else ! loaded "$1"; fi; }
@@ -514,7 +518,7 @@ skills() { # what check says of the skills: what is on disk, and the commands th
   for f in "$EXOCORTEX"/.agents/skills/*/SKILL.md "$EXOCORTEX"/.pi/skills/*/SKILL.md; do [[ ! -f $f ]] || { f=${f%/SKILL.md}; names+=", ${f##*/}"; }; done
   if [[ -z $names ]]; then echo "         no skills in your Exocortex"; else ok "skills on disk: ${names#, }"; echo "         that is no proof that a talk uses them: ask Exo to use one by its name"; fi
   if [[ ! -f $list ]]; then [[ -z $names ]] || echo "         which commands they need is not known: there is no $list"; return 0; fi
-  [[ -z $WITH_HANDS ]] || path=$H/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:$PATH:$A/node/bin # as Exo's commands have it
+  [[ -z $WITH_HANDS ]] || path=$H/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:$PATH$([[ -e $A/hands/no-node ]] || echo ":$A/node/bin") # as Exo's commands have it
   while read -r kind c least more <&3 || [[ -n $kind ]]; do
     [[ $kind != git ]] || ! command_name "$c" || [[ -e $EXOCORTEX/.agents/skills/$c || -L $EXOCORTEX/.agents/skills/$c ]] || no "the skill $c, which could not be fetched: scripts/exo-setup exocortex fetches it"
     [[ $kind == need && -z $more ]] && command_name "$c" || continue
