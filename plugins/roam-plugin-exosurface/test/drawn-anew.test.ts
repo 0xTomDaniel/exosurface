@@ -4,9 +4,11 @@ import { after, it } from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { SurfaceActs } from "../contract.ts";
-import { type handsOn, NARROW, openSurface } from "../demo/surface-page.ts";
+import { type handsOn, NARROW, openSurface, WIDE } from "../demo/surface-page.ts";
 import { editable } from "./applied-again.ts";
 import { commenter } from "./comments/screen.ts";
+import { foldingOn, heading } from "./folding-hands.ts";
+import { insert, plain } from "./every-kind.ts";
 import { skip } from "./one-server.ts";
 import { exoOf, personAt } from "./support.ts";
 import { typedThroughBuilds } from "./typed-through-builds.ts";
@@ -124,13 +126,130 @@ void it("a person who types while the page is drawn anew has every letter in the
   assert.deepEqual(surface.errors(), []);
 });
 
+/** What scrolls around the lines. */
+const SCROLLER = `(() => {
+  let one = document.querySelector(".sheet");
+  while (one !== null && !["auto", "scroll"].includes(getComputedStyle(one).overflowY)) one = one.parentElement;
+  return one ?? document.documentElement;
+})()`;
+/** The lines in sight, by their refs, each with how far below the top of the window it stands. */
+const inSight = ({ browser }: Hands) => browser.evaluate<Readonly<Record<string, number>>>(`Object.fromEntries([...document.querySelectorAll(".sheet .b")]
+  .map((one) => [one.dataset.id, Math.round(one.getBoundingClientRect().top)]).filter(([, top]) => top >= ${SCROLLER}.getBoundingClientRect().top && top < innerHeight))`);
+/** Scrolls as a reader does, until that line stands 200 below the top, and touches nothing. */
+const readsAt = ({ browser, part }: Hands, ref: string) => browser.evaluate(`${SCROLLER}.scrollTop += ${part(ref, ".txt")}.getBoundingClientRect().top - 200`);
+for (const [width, size] of [["1100", WIDE], ["390", NARROW]] as const)
+  void it(`a person who only reads has the same lines at the same place after the page is drawn anew, at ${width} wide`, { skip }, async () => {
+    assert.ok(surface);
+    const lines = Array.from({ length: 60 }, (_, n) => line(`r${String(n)}`, `Line ${String(n)}, ${"and some more words ".repeat(n % 5)}`));
+    const long = await openSurface(lines, size, surface.page.server);
+    try {
+      const bob = await long.another("Bob");
+      await bob.browser.size(size);
+      const people = [long, bob];
+      /** New page code is drawn for both; `meanwhile` happens before their new pages have the surface. */
+      const drawnAnew = async (meanwhile?: () => Promise<void>) => {
+        for (const one of people) await one.browser.evaluate(HOLDS);
+        const made = await plugins.edit("page");
+        await surface.page.server.apply(context);
+        for (const one of people) await isDrawn(one, made);
+        await meanwhile?.();
+        for (const one of people) {
+          await one.browser.evaluate("window.letGo()");
+          await one.browser.wait(`document.querySelector('.exo-editor.${made} .b[data-id="r59"] .txt') !== null`);
+        }
+        await long.upToDate();
+        // What comes late may still push the lines.
+        await pause(1000);
+      };
+      // Each where they read: nobody is taken to the other's place.
+      await readsAt(long, "r30");
+      await readsAt(bob, "r45");
+      const before = [await inSight(long), await inSight(bob)];
+      assert.equal(before[0]?.["r30"] !== undefined && before[1]?.["r45"] !== undefined, true);
+      await drawnAnew();
+      assert.deepEqual([await inSight(long), await inSight(bob)], before);
+
+      // More above them, and the first lines they saw are gone: what is left of those stays at its place.
+      const [first = ""] = Object.keys(before[0] ?? {});
+      await drawnAnew(async () => {
+        assert.ok((await long.exo.act(...["n1", "n2", "n3"].map((ref) => insert(ref, plain, { "": "New above" }, null, "r2")), { do: "remove", ref: first })).ok);
+      });
+      const [left, now] = [Object.entries(before[0] ?? {}).filter(([ref]) => ref !== first), await inSight(long)];
+      const [second] = left;
+      assert.ok(second);
+      assert.equal(now[second[0]], second[1]);
+      assert.deepEqual(await inSight(bob), before[1]);
+
+      // All they saw is gone: what came after it stands there.
+      await readsAt(long, "r12");
+      const seen = Object.entries(await inSight(long));
+      const next = `r${String(Number(seen.at(-1)?.[0].slice(1)) + 1)}`;
+      await drawnAnew(async () => { assert.ok((await long.exo.act(...seen.map(([ref]) => ({ do: "remove" as const, ref })))).ok); });
+      assert.equal((await inSight(long))[next], seen[0]?.[1]);
+
+      // At the very top they see what comes there.
+      await long.browser.evaluate(`${SCROLLER}.scrollTop = 0`);
+      const top = await inSight(long);
+      await drawnAnew();
+      assert.deepEqual(await inSight(long), top);
+      assert.equal(await long.browser.evaluate("document.activeElement.closest('.b') === null"), true);
+      assert.deepEqual(long.errors(), []);
+    } finally {
+      await long.close();
+    }
+  });
+
+void it("what the person does right after the page is drawn anew wins over the place it keeps for them: a wheel, a finger, a jump by the outline", { skip }, async () => {
+  assert.ok(surface);
+  const lines = Array.from({ length: 60 }, (_, n) => line(`r${String(n)}`, `Line ${String(n)}`));
+  const long = await openSurface([...lines, heading("last", "Last part"), line("end", "The end")], WIDE, surface.page.server);
+  const { browser } = long;
+  const stands = () => browser.evaluate<number>(`Math.round(${long.part("r30", ".txt")}.getBoundingClientRect().top)`);
+  /** Does it as soon as the lines are there, and gives how far line 30 went by it; what comes after that moves it no more. */
+  const wentBy = async (does: () => Promise<unknown>) => {
+    await readsAt(long, "r30");
+    await pause(300);
+    const before = await stands(), made = await plugins.edit("page");
+    await surface.page.server.apply(context);
+    await browser.wait(`document.querySelector('.exo-editor.${made} .b[data-id="end"] .txt') !== null`);
+    await does();
+    // A finger's scroll glides on for a while.
+    let then = await stands();
+    for (let last = NaN; last !== then; then = await stands()) {
+      last = then;
+      await pause(300);
+    }
+    assert.ok((await long.exo.act(line(`new-${made}`, "New at the end"))).ok);
+    await pause(1000);
+    // A finger leaves the page between two pixels: which of them it is then is rounding.
+    assert.ok(Math.abs(await stands() - then) <= 1, `${String(await stands())}, not ${String(then)}`);
+    return before - then;
+  };
+  try {
+    assert.equal(await wentBy(() => browser.call("Input.dispatchMouseEvent", { type: "mouseWheel", x: 400, y: 500, deltaX: 0, deltaY: 240 })), 240);
+    const hers = foldingOn(browser);
+    await wentBy(async () => {
+      await hers.outline();
+      await hers.jump("Last part");
+    });
+    assert.ok(await isInSight(long, "last"));
+    await browser.size(NARROW);
+    const byFinger = await wentBy(async () => {
+      for (const y of [600, 560, 520, 480, 440, 400]) await browser.call("Input.dispatchTouchEvent", { type: y === 600 ? "touchStart" : "touchMove", touchPoints: [{ x: 200, y }] });
+      await browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    });
+    assert.ok(byFinger > 100, String(byFinger));
+    assert.deepEqual(long.errors(), []);
+  } finally {
+    await long.close();
+  }
+});
+
 void it("on a phone, letters typed while the new page is on its way for three seconds go to their line", { skip }, async () => {
   assert.ok(surface && others);
   const { bob } = others;
   await bob.browser.size(NARROW);
   const [first = ""] = (await saved(surface)).slice(above.length);
-  // His page is at its top since it was drawn anew: a line far below takes letters only once he is near it.
-  await bob.browser.evaluate(`${bob.part("b2", ".txt")}.scrollIntoView({ block: "center" })`);
   await bob.putCaret("b2", 5);
   await bob.browser.evaluate(HOLDS);
   const made = await plugins.edit("page");

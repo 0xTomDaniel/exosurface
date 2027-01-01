@@ -10,6 +10,7 @@ import type { Change, Lines } from "./finished-changes.ts";
 import { Folds } from "./folds.ts";
 import { saidOf } from "./looking.ts";
 import { openPlaying } from "./playing.ts";
+import { openSight, type Sight } from "./sight.ts";
 import { isAtTop, steady } from "./steady.ts";
 import { openSuggestions, type Suggested, valueIn } from "./suggestion.ts";
 import { type Live, type News, type Shown, SurfaceCopy } from "./surface-copy.ts";
@@ -155,6 +156,10 @@ export interface LivePage {
   toFirst(at: number): boolean;
   /** Asks for what the page before left as soon as this one can tell what may be typed in: its letters go in their line, or back to the person, and the cursor where it was if it `stays`. */
   putBack(left: () => LeftCursor | undefined): void;
+  /** What the person sees of the surface; undefined at its very top. */
+  inSight(): Sight | undefined;
+  /** Asks for what they saw on the page before as soon as this one has the surface's lines, and brings it in sight again. */
+  sees(left: () => Sight | undefined): void;
   /** Puts the cursor there again, after something that stood over the page. False: that text can be typed in no more. */
   returnTo(place: CursorPlace): boolean;
   close(): void;
@@ -260,6 +265,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   const closed = () => life.signal.aborted;
   let told = "";
   let back: (() => LeftCursor | undefined) | undefined;
+  let seenBefore: (() => Sight | undefined) | undefined;
   let nextBack: ReturnType<typeof setTimeout> | undefined;
   /** It was in a cell or a field, whose text is not open yet. */
   let backIn: CursorPlace | undefined;
@@ -542,6 +548,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     redraw: () => { show(); },
   });
   const scroller = scrollerOf(box);
+  const person = openSight({ box, scroller, signal: life.signal });
   /** Where a line's words stand, where it shows them itself. */
   const lineOn = (ref: Ref) => {
     const line = drawing.frames.get(ref)?.p?.t;
@@ -1348,6 +1355,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       settle(key.slice(0, at));
       join(key.slice(0, at), key.slice(at + 1));
     }
+    if (known) seeAgain();
+    // Then the cursor, which may be elsewhere.
     allow();
     tellWanted();
     // On a surface with nothing on it the cursor is there, unless the person is elsewhere. What opened it, as a row of a sidebar, is not.
@@ -1355,6 +1364,11 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     if (draft !== undefined && draft !== before && !isElsewhere) putCaret(draft, 0);
     if (known && mayType) isOpening = false; // Comments and marks have it drawn before it is known.
     tellReaders();
+  };
+  const seeAgain = () => {
+    const sight = seenBefore?.();
+    seenBefore = undefined;
+    if (sight) person.again(sight);
   };
   comments.drawnBy(() => { show(); });
   for (const what of ["pointerdown", "keydown", "beforeinput"] as const) box.addEventListener(what, () => { comingBack = undefined; }, { capture: true, signal: life.signal });
@@ -1582,6 +1596,11 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     putBack(left) {
       back = left;
       allow();
+    },
+    inSight: () => person.now(),
+    sees(left) {
+      seenBefore = left;
+      if (known) seeAgain();
     },
     returnTo(place) {
       const { ref, slot, at } = place;
