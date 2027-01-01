@@ -63,8 +63,8 @@ const NOT_TOLD: Said = { kind: "not told", words: "?" };
 const OPEN = /([\s,:;(\u2013\u2014-]|\b(a|an|the|and|or|but|to|of|for|with|in|on|at|from|by|is|are|that|if|when|because|my|your|our))$/i;
 /** A sentence that is over, in any script, also with a space behind it. One that ends in dots may still go on. */
 const OVER = /(?<!\.)\p{Sentence_Terminal}["'\p{Pi}\p{Pf}\p{Pe}]*\s*$/u;
-/** A stop behind a number or a single letter, as in "3." or "e.g.", may end none. Behind a longer word it counts as an end, also in "etc.". */
-const SHORT = /(?<![\p{L}\p{M}\p{N}]|\p{L}['’])(\p{N}+|\p{L}\p{M}*)\.["'\p{Pi}\p{Pf}\p{Pe}]*\s*$/u;
+/** A stop that may end none: behind a single letter, as in "e.g.", or a number alone in its line, as a list begins. Behind a longer word it counts as an end, also in "etc.". */
+const SHORT = /(?:(?<![\p{L}\p{M}\p{N}]|\p{L}['’])\p{L}\p{M}*|(?<=^|\n)[^\S\n]*["'\p{Pi}\p{Ps}]*\p{N}+(?:\.\p{N}+)*)\.["'\p{Pi}\p{Pf}\p{Pe}]*\s*$/u;
 /** The start of a request. */
 const ASKING = /(^|\s)@(p|e|ex)?$/i;
 

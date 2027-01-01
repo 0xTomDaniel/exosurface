@@ -21,6 +21,8 @@ export interface DryRequest {
 /** What the model does: a tool of its own with what it takes, or without one its last words, none when empty. */
 export type DryAnswer = { readonly calls: string; readonly args: object } | { readonly say: string };
 
+const inPieces = (input: string): readonly string[] => input.match(/[^]{1,40}/g) ?? [];
+
 /** `answer` is asked for each request, which is answered after `ms`. `models`: the file for `--models`; the model is `dry/m`. */
 export async function dryModel(answer: (request: DryRequest) => DryAnswer, ms = 0) {
   const folder = await mkdtemp(join(tmpdir(), "replay-dry-"));
@@ -41,6 +43,7 @@ export async function dryModel(answer: (request: DryRequest) => DryAnswer, ms = 
       const usage = { input_tokens: 1_000 * count, output_tokens: 10, total_tokens: 1_000 * count + 10, input_tokens_details: { cached_tokens: 900 * (count - 1) } };
       const events = [
         { type: "response.created", response: { id: `resp_${id}`, model: "m" } }, { type: "response.output_item.added", output_index: 0, item: { ...item, ...("calls" in given && { arguments: "" }) } },
+        ...("calls" in given ? inPieces(JSON.stringify(given.args)).map((delta) => ({ type: "response.function_call_arguments.delta", output_index: 0, delta })) : []),
         { type: "response.output_item.done", output_index: 0, item }, { type: "response.completed", response: { id: `resp_${id}`, model: "m", status: "completed", usage } },
       ];
       response.writeHead(200, { "content-type": "text/event-stream" });

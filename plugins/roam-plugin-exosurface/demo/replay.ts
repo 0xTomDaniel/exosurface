@@ -87,17 +87,21 @@ const callsOf = (exchanges: readonly Pick<Door["exchanges"][number], "output">[]
 const Usage = z.looseObject({ input_tokens: z.number(), output_tokens: z.number(), input_tokens_details: z.looseObject({ cached_tokens: z.number().optional() }).optional() });
 const Offered = z.looseObject({ tools: z.array(z.unknown()).default([]) });
 /** Each request with its seconds and its tokens as the provider counts them, `fresh` those it did not have in its cache. */
-const costOf = (exchanges: Door["exchanges"], from: number): readonly object[] => exchanges.map(({ request, began, ended, usage, output }) => {
+const costOf = (exchanges: Door["exchanges"], from: number): readonly object[] => exchanges.map(({ request, began, ended, usage, output, calls }) => {
   const { data } = Usage.safeParse(usage);
   const cached = data?.input_tokens_details?.cached_tokens ?? 0;
   return {
     after: (began - from) / 1000, seconds: (ended - began) / 1000, tools: Offered.parse(request).tools.length,
     fresh: data === undefined ? null : data.input_tokens - cached, cached: data === undefined ? null : cached, out: data?.output_tokens ?? null, did: callsOf([{ output }]),
+    // When the input of each call came, in milliseconds from `after` on.
+    arrives: calls,
   };
 });
+const seconds = (ms: number | null | undefined): string => (typeof ms === "number" ? `${(ms / 1000).toFixed(1)} s` : "never");
 /** Whether Exo had read how it is told to work here, which only `api()` shows, when it first acted. */
 function guided(exchanges: Door["exchanges"]): Check {
-  const ACTS = /__(insert|change|remove|reply|comment|move|write|value|mark|resolve)\b/;
+  // A script that only asks what a tool takes names it too, but does not call it.
+  const ACTS = /("calls":"|\btools\W+)\w+__(insert|change|remove|reply|comment|move|write|value|mark|resolve)\b/;
   const at = exchanges.findIndex(({ output }) => ACTS.test(JSON.stringify(callsOf([{ output }]))));
   const hadRead = JSON.stringify(exchanges[at]?.request ?? "").includes(JSON.stringify(GUIDE.slice(-60)).slice(1, -1));
   return { what: "Exo had read the guide when it first acted", holds: null, seen: at < 0 ? "it did not act" : `${hadRead ? "yes" : "no"}, request ${String(at + 1)}` };
@@ -248,7 +252,28 @@ async function played(called: string, { surface, own = [], remark, acts, checks,
         if (!saved.ok) throw new Error(saved.say);
         return person.look({ cause, page: "a page", at: saved.revision, finished: [ref] }, context);
       };
+      /** Keeps pictures of each part that comes while Exo is at work, from a page of its own, so that the turns are not missed for them. */
+      const inParts = async () => {
+        const { browser: on } = await page.openedAnew();
+        const state = { isOver: false };
+        const refs = () => on.evaluate<string>(`[...document.querySelectorAll(".sheet .b[data-id]")].map((one) => one.dataset.id).join()`);
+        const all = (async () => {
+          let [was, count] = [await refs(), 0];
+          while (!state.isOver) {
+            await sleep(100);
+            const now = await refs();
+            if (now === was) continue;
+            was = now;
+            if (!report.exo.value.working) continue;
+            count++;
+            for (const size of [WIDE, NARROW]) await wholePicture(on, SHEET, join(folder, `part-${String(count)}-${String(size.width)}.png`), size);
+          }
+        })();
+        all.catch(() => undefined);
+        return { over: () => { state.isOver = true; return all; } };
+      };
       const watching = hasTyped ? await watched() : undefined;
+      const parts = hasTyped ? await inParts() : undefined;
       if (hasTyped) await recordTimes(browser);
       for (const [at, act] of acts.entries()) {
         const { after } = act;
@@ -279,12 +304,14 @@ async function played(called: string, { surface, own = [], remark, acts, checks,
       }
       try { await rest(); } finally { keep(); }
       await watching?.over();
+      await parts?.over();
       const all = [...sent, ...door.exchanges];
       if (hasTyped) {
         const times = timesOf(await recordedTimes(browser), storedActs(server.dataDir, page.session).map(({ cause }) => {
           const { savedAt, endedAt } = actOf(cause) ?? {};
           return { cause, at: Number(savedAt), ended: typeof endedAt === "number" ? endedAt : undefined };
-        }), all);
+        }), all, new Map((await page.exo.read()).blocks.filter(({ author }) => author.kind === "exo").map(({ ref, type, value }) => [ref, !["group", "items"].includes(type) && value["as"] !== "heading"])));
+        for (const { look, first, says, parts, ended: end } of times) console.log(`  times  from the last letter: look ${seconds(look)}, first ${first?.what ?? "words"} ${seconds(first?.after)}, first block that says something ${seconds(says?.after)}, ${String(parts.length)} parts at ${parts.map(({ after }) => seconds(after)).join(", ") || "no time"}, end ${seconds(end)}`);
         json("times.json", { looks: times, requests: costOf(all, times[0]?.from ?? 0) });
       }
       const { blocks } = await page.exo.read();

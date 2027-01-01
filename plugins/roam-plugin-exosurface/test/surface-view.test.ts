@@ -115,7 +115,7 @@ void it("draws what a card and an open toggle hold once, a diagram in a card as 
     for (const said of ["Hotel", "Near the river", "Rules", "Quiet after ten", "Nights", "The way"]) assert.equal(words.split(said).length, 2, `${said}, once, in: ${words}`);
     assert.equal(await surface.page.browser.evaluate(`document.querySelectorAll(".sheet .sk").length`), 0);
     await surface.shows("airport");
-    // Its source stands there until it is drawn.
+    // Drawn, not its source.
     await surface.page.browser.wait(`!document.querySelector(".sheet").innerText.includes("graph LR")`);
     await surface.page.browser.wait(`document.querySelector('[data-id="slider"] input[type=range]').matches(":enabled")`);
     assert.deepEqual(surface.errors(), []);
@@ -123,6 +123,82 @@ void it("draws what a card and an open toggle hold once, a diagram in a card as 
     await surface.close();
   }
 });
+
+const WAY = "flowchart TD\n  home[Leave home] --> gate{Early?}\n  gate -->|yes| coffee[Coffee]\n  gate -->|no| train[Train]";
+/** What loads the drawing of diagrams in Pi Roam's page. */
+const ENGINE = "*/lazy.*.js";
+/** In the page: each frame of the diagram `way` in which its source can be read, and each new height of its drawing. A pixel, which it can lose when its font comes, is none. */
+const EACH_FRAME = `{
+  window.read = []; window.heights = [];
+  const look = () => {
+    const drawing = document.querySelector('[data-id="way"] .viz');
+    if (drawing) {
+      if (drawing.innerText.includes("-->")) window.read.push(Math.round(performance.now()));
+      const height = Math.round(drawing.getBoundingClientRect().height);
+      if (!(Math.abs(window.heights.at(-1) - height) < 2)) window.heights.push(height);
+    }
+    requestAnimationFrame(look);
+  };
+  look();
+}`;
+const way = insert("way", { type: "diagram", text: true, value: {} }, { "": "The way", source: WAY });
+/** From now on Pi Roam's service worker answers nothing, so that the page's own requests can be held or refused. */
+const byItself = async (browser: { readonly call: (method: string, params: object) => Promise<unknown> }) => {
+  await browser.call("Network.enable", {});
+  await browser.call("Network.setBypassServiceWorker", { bypass: true });
+};
+const WAY_DRAWN = `document.querySelector('[data-id="way"] .viz [data-state="drawn"] svg')`;
+const WAY_LOADS = `document.querySelector('[data-id="way"] .viz [data-state="loading"]')`;
+
+void it("a diagram of Exo's has a quiet place until it is drawn, never its source, and grows once", { skip }, async () => {
+  const surface = await openSurface([insert("line", plain, { "": "Pack bags" })]);
+  try {
+    const { page: { browser }, exo } = surface;
+    await surface.shows("Pack bags");
+    await browser.evaluate(EACH_FRAME);
+    await byItself(browser);
+    await browser.call("Fetch.enable", { patterns: [{ urlPattern: ENGINE }] });
+    assert.ok((await exo.act(way)).ok);
+    await browser.wait(WAY_LOADS);
+    await sleep(300);
+    assert.equal(await browser.evaluate(`Boolean(${WAY_LOADS})`), true, "the drawing is held back");
+    await browser.call("Fetch.disable", {});
+    await browser.wait(WAY_DRAWN);
+    await sleep(300);
+    assert.deepEqual(await browser.evaluate("window.read"), [], "frames with the source in them");
+    const heights = await browser.evaluate<readonly number[]>("window.heights");
+    assert.equal(heights.length, 2, `its quiet height, then the drawing's: ${heights.join(", ")}`);
+    assert.ok((heights[0] ?? 0) < (heights[1] ?? 0), `it grows: ${heights.join(", ")}`);
+
+    await browser.evaluate("window.heights = []");
+    assert.ok((await exo.act({ do: "text", ref: "way", slot: "source", old: "Coffee", new: "Tea" })).ok);
+    await browser.wait(`${WAY_DRAWN}?.textContent.includes("Tea")`);
+    await sleep(300);
+    assert.deepEqual(await browser.evaluate("window.read"), [], "nor when Exo changes it");
+    assert.equal(await browser.evaluate("window.heights.length"), 1, "a change of a word moves nothing below it");
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+for (const [what, method, params] of [
+  ["cannot be loaded", "Network.setBlockedURLs", { urls: [ENGINE] }],
+  ["never comes", "Fetch.enable", { patterns: [{ urlPattern: ENGINE }] }],
+] as const)
+  void it(`a diagram whose drawing ${what} shows its source in the end`, { skip }, async () => {
+    const surface = await openSurface([insert("line", plain, { "": "Pack bags" })]);
+    try {
+      const { page: { browser }, exo } = surface;
+      await surface.shows("Pack bags");
+      await byItself(browser);
+      await browser.call(method, params);
+      assert.ok((await exo.act(way)).ok);
+      await browser.wait(`document.querySelector('[data-id="way"] .viz')?.innerText.includes("gate -->|yes| coffee[Coffee]")`);
+    } finally {
+      await surface.close();
+    }
+  });
 
 void it("draws a table of 200 rows and a cell of 3,000 letters whole", { skip }, async () => {
   const letters = "long ".repeat(600).trim();
