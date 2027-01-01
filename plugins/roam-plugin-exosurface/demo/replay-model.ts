@@ -90,8 +90,6 @@ export const EXOS: Allowed = {
   offered: ["exosurface__surfaces__tools", "pi__harness__codemode", "pi__harness__places", "pi__providers__model_provider", "pi__sessions__defaults", "pi__sessions__session", "pi__subagents__tools", "pi__things__workspace"],
   called: ["exosurface__surfaces__tools"],
 };
-/** What a demo without direct tools allows (without-direct.ts): a request that offers one goes nowhere. */
-export const byScriptsAlone = (allowed: Allowed): Allowed => ({ ...allowed, tools: ["codemode"] });
 /** The same with the made-up outside (replay-outside.ts), and with helpers, which get it too. */
 export const EXOS_OUTSIDE: Allowed = { tools: EXOS.tools, offered: [...EXOS.offered, "outside"], called: [...EXOS.called, "outside", "pi__subagents__tools"] };
 const jsonOf = (text: string): unknown => { try { return JSON.parse(text); } catch { return undefined; } };

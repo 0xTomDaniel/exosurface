@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod/v4";
 
-const Asked = z.looseObject({ input: z.array(z.looseObject({ type: z.string().optional(), role: z.string().optional() })), tools: z.array(z.looseObject({ name: z.string().optional() })).default([]) });
+const Asked = z.looseObject({ input: z.array(z.looseObject({ type: z.string().optional(), role: z.string().optional() })) });
 export interface DryRequest {
   /** All of the talk, as it arrived. */
   readonly talk: string;
@@ -16,7 +16,6 @@ export interface DryRequest {
   readonly news: string;
   /** What each call so far gave back, oldest first. */
   readonly given: readonly string[];
-  readonly tools: readonly string[];
 }
 /** What the model does: a tool of its own with what it takes, or without one its last words, none when empty. */
 export type DryAnswer = { readonly calls: string; readonly args: object } | { readonly say: string };
@@ -31,10 +30,10 @@ export async function dryModel(answer: (request: DryRequest) => DryAnswer, ms = 
     const chunks: Buffer[] = [];
     incoming.on("data", (chunk: Buffer) => chunks.push(chunk)).on("end", () => void (async () => {
       const body = Buffer.concat(chunks).toString("utf8");
-      const { input, tools } = Asked.parse(JSON.parse(body));
+      const { input } = Asked.parse(JSON.parse(body));
       await sleep(ms);
       const own = input.findLastIndex(({ type, role }) => type === "function_call" || type === "reasoning" || role === "assistant");
-      const given = answer({ talk: body, news: JSON.stringify(input.slice(own + 1)), given: input.flatMap((item) => (item.type === "function_call_output" ? [JSON.stringify(item["output"])] : [])), tools: tools.flatMap(({ name }) => name ?? []) });
+      const given = answer({ talk: body, news: JSON.stringify(input.slice(own + 1)), given: input.flatMap((item) => (item.type === "function_call_output" ? [JSON.stringify(item["output"])] : [])) });
       count++;
       const id = String(count);
       const item = "calls" in given

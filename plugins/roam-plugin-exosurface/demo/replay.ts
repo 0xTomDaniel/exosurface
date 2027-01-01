@@ -8,7 +8,6 @@
 //                     and times.json says when Exo listened, looked, said and did something, and what each request took
 //     --thinking      low unless said
 //     --times N       each case so often, 1 unless said
-//     --without-direct      Exo is offered none of the surface's tools beside its scripts (without-direct.ts)
 //     --pace MS             how long a letter takes in a typed case, 150 unless said: for a dry run
 //     --plugins FOLDER      the plugin of another checkout: its plugins/, with the page code built
 //     --models FILE         ~/.pi/agent/models.json unless said
@@ -39,12 +38,11 @@ import { wholePicture } from "./picture.ts";
 import { PLUGIN_FOLDER } from "./plugin-folder.ts";
 import { type Case, CASES, type Check, type Done } from "./replay-cases.ts";
 import { doneByHand, PACE_MS } from "./replay-hands.ts";
-import { byScriptsAlone, type Door, doorTo, EXOS, EXOS_OUTSIDE } from "./replay-model.ts";
+import { type Door, doorTo, EXOS, EXOS_OUTSIDE } from "./replay-model.ts";
 import { outsidePlugin } from "./replay-outside.ts";
 import { recordedTimes, recordTimes, timesOf } from "./replay-times.ts";
 import { NARROW, openSurface, WIDE } from "./surface-page.ts";
 import { unseen } from "./unseen.ts";
-import { withoutDirect } from "./without-direct.ts";
 
 /**
  * What this Pi Roam is without: beside what the tests leave out, among it the tools for files, programs and `prompt`, what else reaches
@@ -62,7 +60,7 @@ const { positionals: [name = ""], values: line } = parseArgs({
   options: {
     model: { type: "string" }, count: { type: "string" }, keep: { type: "string" }, ticket: { type: "string" },
     thinking: { type: "string", default: "low" }, times: { type: "string", default: "1" }, plugins: { type: "string", default: PLUGIN_FOLDER },
-    "without-direct": { type: "boolean", default: false }, pace: { type: "string", default: String(PACE_MS) },
+    pace: { type: "string", default: String(PACE_MS) },
     models: { type: "string", default: join(homedir(), ".pi", "agent", "models.json") },
     "most-asks": { type: "string", default: "18" }, "most-requests": { type: "string", default: "90" }, "most-of-all": { type: "string", default: "250" },
   },
@@ -334,9 +332,7 @@ async function played(called: string, { surface, own = [], remark, acts, checks,
 requireChromium();
 runDemo(async () => {
   const allowed = Object.values(cases).some(({ outside }) => outside !== undefined) ? EXOS_OUTSIDE : EXOS;
-  const copy = line["without-direct"] ? await withoutDirect(resolve(line.plugins)) : undefined;
-  closing("the copy without direct tools", async () => copy?.remove());
-  const door = await doorTo(model, line.models, { ticket, file: resolve(count), asks: Number(line["most-asks"]), requests: Number(line["most-requests"]), all: Number(line["most-of-all"]) }, copy === undefined ? allowed : byScriptsAlone(allowed));
+  const door = await doorTo(model, line.models, { ticket, file: resolve(count), asks: Number(line["most-asks"]), requests: Number(line["most-requests"]), all: Number(line["most-of-all"]) }, allowed);
   closing("the door to the model", () => door.close());
   let misses = 0;
   try {
@@ -346,7 +342,7 @@ runDemo(async () => {
         mkdirSync(resolve(keep), { recursive: true });
         mkdirSync(folder); // Never over an earlier run's.
         const [before, began] = [door.counts().requests, Date.now()];
-        const found = await played(called, one, door, folder, copy?.plugins ?? resolve(line.plugins));
+        const found = await played(called, one, door, folder, resolve(line.plugins));
         misses += found.filter(({ holds }) => holds === false).length;
         console.log(`${called} ${String(time)}: ${String(door.counts().requests - before)} requests, ${String(Math.round((Date.now() - began) / 1000))} s, ${folder}`);
         for (const { what, holds, seen } of found) console.log(`  ${holds === null ? "note  " : holds ? "holds " : "MISSES"} ${what}: ${seen}`);
