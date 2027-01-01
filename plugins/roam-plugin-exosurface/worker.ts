@@ -37,7 +37,6 @@ export default defineFacet((host) => {
   contribute(host, surfacesPlugin.id("tools"), (self) => {
     const runtime = self.registry(WorkerRuntime);
     const settings = self.registry(SessionSettings);
-    const holding = self.registry(HeldThings);
     const main = () => { const now = settings.value; return now?.known === true ? conversationId(now.main) : undefined; };
     /** `main`, waited for: what is told for the whole conversation is in its first request too. */
     const mainOnceKnown = async (context: Context) => { await until(settings, (now) => now !== undefined, context); return main(); };
@@ -144,7 +143,8 @@ export default defineFacet((host) => {
         parameters: Asked,
         structuredOutputSchema: Told,
         scope: "main",
-        execute: async (asked: Static<typeof Asked>, _api, context) => answered(await chord(async (ctx) => (await ctx.get(ExoSettings, { session: runtime.value.session })).ask({ asked, machineFile: machineFileOf(holding.value) }, ctx), context)),
+        // Looked at here, not declared as the registries above are: where nobody serves it the plugin would wait for it, and give no tool at all.
+        execute: async (asked: Static<typeof Asked>, _api, context) => answered(await chord(async (ctx) => (await ctx.get(ExoSettings, { session: runtime.value.session })).ask({ asked, machineFile: machineFileOf(runtime.value.host.usableRegistry(HeldThings)?.value) }, ctx), context)),
       })],
     });
   });

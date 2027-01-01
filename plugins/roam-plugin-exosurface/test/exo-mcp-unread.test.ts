@@ -4,17 +4,18 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, it } from "node:test";
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { TOOLS } from "../demo/estimate.ts";
 import { withEntry } from "../home/stays/entry.ts";
+import { eventually } from "./rounds.ts";
 import { PACKAGE, pluginsWith } from "./start-server.ts";
 import { saidTo } from "./support/exo-tries.ts";
 import { send } from "./support/naming.ts";
-import { twoModels } from "./support/two-models.ts";
+import { inserts, twoModels } from "./support/two-models.ts";
 
 interface Told { readonly ok: boolean; readonly why?: string; readonly now?: { readonly start: string; readonly servers: unknown } }
 
@@ -39,13 +40,11 @@ const UNKNOWN = {
 };
 interface Place { readonly dataDir: string; readonly folder: string }
 const set = (config: object) => ({ dataDir }: Place) => writeFile(join(dataDir, "pi.json"), withEntry(JSON.stringify(config)) ?? "");
-/** As before Pi Roam has said what this Exo holds: no setting of its own brings that about at will. */
+/** The plugin's own worker code, unchanged, where nobody serves it what the session's agents hold (without-held.ts). */
 const saysNothing = async ({ folder }: Place) => {
   const worker = join(folder, PACKAGE, "worker.ts");
-  const text = await readFile(worker, "utf8");
-  const silent = text.replace("machineFileOf(holding.value)", "machineFileOf(undefined)");
-  assert.notEqual(silent, text);
-  await writeFile(worker, silent);
+  await rename(worker, join(folder, PACKAGE, "worker-of-now.ts"));
+  await writeFile(worker, 'import { withoutHeld } from "./test/without-held.ts";\nimport worker from "./worker-of-now.ts";\nexport default withoutHeld(worker);\n');
 };
 const STATES = [
   ["its switch is off and locked", UNREAD, set({ kinds: { "pi.mcp.files": { value: { machineFile: false, projectFile: false }, lock: true } } })],
@@ -91,5 +90,10 @@ for (const [state, { why, list }, begins] of STATES) {
     const [refusedAdd, undone] = await asks(fresh.session, add("four"), { do: "undo" });
     assert.deepEqual([refusedAdd, undone?.why], [refused, "Nothing was changed: there is no change left that was made from this surface."]);
     assert.deepEqual([existsSync(mcpFile), await fresh.set()], [false, []]);
+
+    // Its other tools work all the same.
+    roam.answers["start"] = [inserts("after")];
+    await send(roam.server, roam.tom, fresh.session, "request", "Write.");
+    await eventually("the line that Exo writes", async () => (await fresh.lines()).includes("after"));
   });
 }
