@@ -120,7 +120,7 @@ export function openBlockMenu(beside: HTMLElement, signal: AbortSignal): BlockMe
     beside.after(box);
     box.showPopover();
     button.setAttribute("aria-expanded", "true");
-    leave = keepAt(box, button, 10);
+    leave = keepAt(box, button, 10, () => items[at]);
     go(0);
   };
   box.addEventListener("keydown", (event) => {
