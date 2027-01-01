@@ -309,7 +309,17 @@ if (way === "set" && was.length > 0) { // the Exocortex is another folder now: w
   } catch { stuck++; console.log(`MISSING  the surface "${name}" could not be moved to ${folder}`); } }
   for (const [from, count] of gone) console.log(`ok       surfaces moved: ${count}, from ${from} to ${folder}`);
 }
-if (way === "state") { const now = await modelOf(); say(now === null ? `a model for new surfaces: ${button}, then scripts/exo-setup model` : `model for new surfaces: ${now.model}, thinking ${now.thinking}`, now !== null); }
+interface Provider { id: string; name: string; isIn: boolean; why: string; models: string[] }
+const providers = async (): Promise<Provider[]> => (await Promise.all(([CompatibleKind, ...builtInModelProviders()] as any[]).map(async (Kind) => Promise.all((await until(await things(Kind), () => true, context) as any).rows.map(async (row: any) => {
+  const { models, info } = await host.get(Kind.contract, { workspace: PI_WORKSPACE, thing: idOf(Kind, row) }, context) as any, read = async () => (await until(models, () => true, context) as any).rows.map((m: any) => m.model);
+  let ids = await read(); for (let i = 0; i < 10 && ids.length === 0; i++) { await sleep(500, context); ids = await read(); } // just started, it may still read them
+  const { status, catalog } = await until(info, () => true, context) as any; return { id: idOf(Kind, row), name: row.name, isIn: status === "signedIn", why: catalog.kind === "failed" ? ` (${catalog.message})` : "", models: ids }; }))))).flat();
+const offered = (all: Provider[]) => all.filter((p) => p.isIn).flatMap((p) => p.models.map((id) => ({ provider: p.id, name: p.name, id })));
+const toAModel = (all: Provider[]) => { // what helps while nothing is offered. Exo's page has its button only as long as no provider lists a model, signed in or not
+  const settings = `in its settings, from Pi Roam's Home, ${origin}/?app=pi.home.app`, empty = all.find((p) => p.isIn), out = all[0];
+  return empty !== undefined ? `${empty.name} is signed in, but offers no model${empty.why}: add one ${settings}` : out !== undefined ? `${out.name} is there, but not signed in: do that ${settings}` : button; };
+if (way === "state") { const now = await modelOf(), all = now === null ? await providers() : [];
+  say(now !== null ? `model for new surfaces: ${now.model}, thinking ${now.thinking}` : `a model for new surfaces: ${offered(all).length > 0 ? "you are signed in, none is chosen yet. See them and choose: scripts/exo-setup model" : `${toAModel(all)}, then scripts/exo-setup model`}`, now !== null); }
 if (way === "state") for (const entry of (process.env["MCP"] ?? "").split(" ").filter(Boolean)) {
   const name = entry.slice(0, entry.indexOf("=")), url = entry.slice(entry.indexOf("=") + 1); let found: any, id = "";
   for (let i = 0; i < 20 && found === undefined; i++) { if (i > 0) await sleep(500, context); // just started, Pi Roam may still make it
@@ -321,16 +331,13 @@ if (way === "state") for (const entry of (process.env["MCP"] ?? "").split(" ").f
   const tools = (await until(found.tools, () => true, context) as any[]).map((tool) => tool.name); say(`MCP server ${name}, signed in: ${signedIn ? "yes" : "it does not ask for that"}`, true); say(`MCP server ${name}, tools: ${tools.length === 0 ? "it has none" : tools.join(", ")}`, tools.length > 0);
 }
 if (way === "model") {
-  const found = (await Promise.all(([CompatibleKind, ...builtInModelProviders()] as any[]).map(async (Kind) => Promise.all((await until(await things(Kind), () => true, context) as any).rows.map(async (row: any) => {
-    const provider = idOf(Kind, row), { models } = await host.get(Kind.contract, { workspace: PI_WORKSPACE, thing: provider }, context) as any; let rows = (await until(models, () => true, context) as any).rows;
-    for (let i = 0; i < 10 && rows.length === 0; i++) { await sleep(500, context); rows = (await until(models, () => true, context) as any).rows; } // just started, it may still read them
-    return rows.map((m: any) => ({ provider, name: row.name, id: m.model })); }))))).flat(2) as { provider: string; name: string; id: string }[];
-  if (found.length === 0) { console.log(`MISSING  this Exo has no model yet: ${button}, then run this again. If your browser is not signed in yet, open the link below first`); wrong++; }
+  const all = await providers(), found = offered(all);
+  if (found.length === 0) { console.log(`MISSING  this Exo has no model yet: ${toAModel(all)}, then run this again. If your browser is not signed in yet, open the link below first`); wrong++; }
   else if (wanted === "") { console.log("your sign-in offers:"); for (const m of found) console.log(`  ${m.id}   (${m.name})`); console.log("take one: scripts/exo-setup set MODEL=NAME, then scripts/exo-setup model"); }
   else { const one = found.find((m) => m.id === wanted); if (one === undefined) { console.log(`MISSING  your sign-in does not offer ${wanted}`); wrong++; } else {
     const want = { provider: one.provider, model: one.id, thinking }; await defaults.setFields({ model: want }, context); say(`new surfaces start with ${one.id}, thinking ${thinking}`, (await until(defaults.defaults, (d: any) => d.model?.model === one.id, context) as any).model.model === one.id);
-    const all = await surfaces(); let set = 0; for (const { agent } of all) if (agent !== undefined && await until(agent.model, () => true, context) === null) { await agent.setModel({ model: want }, context); set++; }
-    console.log(`ok       set on ${set} of ${all.length} surfaces, Home among them; the others keep the one they have`); } }
+    const every = await surfaces(); let set = 0; for (const { agent } of every) if (agent !== undefined && await until(agent.model, () => true, context) === null) { await agent.setModel({ model: want }, context); set++; }
+    console.log(`ok       set on ${set} of ${every.length} surfaces, Home among them; the others keep the one they have`); } }
 }
 if (way === "backup") { const b = await only(BackupKind, "manage"); await until(b.server, (now: any) => now?.kind === "synced", context); const counts = await until(b.counts, (c: any) => c.synced > 0 && Object.entries(c).every(([k, v]) => k === "synced" || v === 0), context) as any; console.log(`ok       backed up: Pi Roam's own data and ${counts.synced} surfaces, Home among them`); }
 const mine = signInOf(token); if (mine !== undefined) await host.get(MySignIns, {}, context).then((m: any) => m.revoke({ signIn: mine }, context)).catch(() => undefined);
