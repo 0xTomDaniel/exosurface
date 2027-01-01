@@ -665,16 +665,24 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     const answer = act(id, sent, copy.revision);
     if (answer === undefined) return undefined;
     folds.open(touches);
-    // The undo of an act is no act more to take back.
-    if (edits[0]?.do !== "undo")
+    // The document has the lines it takes away without the letters no text has yet: an undo brings those in again itself. Not in a line that goes with what holds it: its text gets them before the act.
+    const typedGone = new Set(edits.flatMap((edit) => (edit.do === "remove" && typedLine(edit.ref) ? [edit.ref] : [])));
+    const tell = () => {
+      for (const ref of typedGone) untype(ref);
       undoing.did({ id, saved: answer, moved: doing?.moved, cleared: doing?.cleared, refs: withHeld([...(doing?.refs ?? []), ...refsOf(edits)]), writes: writtenBy(edits), made: edits.flatMap((edit) => (edit.do === "insert" ? [edit.block.ref] : edit.do === "split" ? [edit.made] : [])) });
+    };
+    // The undo of an act is no act more to take back.
+    if (typedGone.size > 0) {
+      const { refused } = undoing.trying([...typedGone], tell);
+      void answer.then((revision) => { if (revision === null && !closed()) refused(typedGone); });
+    } else if (edits[0]?.do !== "undo") tell();
     const lines = linesAfter(id, edits, made);
     const done = ahead.add(edits);
     // And those around where they stand now.
     folds.lead(touches);
     for (const [ref, one] of lines) {
       // What was typed in a line that is joined goes on in the one line; else it went with the act.
-      const isTyped = early.get(ref)?.line.typed === true;
+      const isTyped = typedGone.has(ref) || early.get(ref)?.line.typed === true;
       const goesOn = isTyped && edits.some((edit) => edit.do === "join" && (edit.ref === ref || edit.into === ref));
       if (!goesOn && early.has(ref)) putAside(ref, id, { givesBack: !isTyped }); // `takeWords` has it, and gives it back.
       if (one === undefined) {
