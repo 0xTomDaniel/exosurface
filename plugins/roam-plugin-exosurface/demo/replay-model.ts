@@ -33,6 +33,9 @@ export interface Limits {
 /** One request as it went out and what the server gave back. */
 interface Exchange {
   readonly request: unknown;
+  /** When it went out and when the whole answer was there, milliseconds since the epoch. */
+  readonly began: number;
+  readonly ended: number;
   readonly status: number;
   /** The items of the answer: words, calls, reasoning. */
   readonly output: readonly unknown[];
@@ -76,6 +79,8 @@ export const EXOS: Allowed = {
   offered: ["exosurface__surfaces__tools", "pi__harness__codemode", "pi__harness__places", "pi__providers__model_provider", "pi__sessions__defaults", "pi__sessions__session", "pi__subagents__tools", "pi__things__workspace"],
   called: ["exosurface__surfaces__tools"],
 };
+/** What a demo without direct tools allows (without-direct.ts): a request that offers one goes nowhere. */
+export const byScriptsAlone = (allowed: Allowed): Allowed => ({ ...allowed, tools: ["codemode"] });
 /** The same with the made-up outside (replay-outside.ts), and with helpers, which get it too. */
 export const EXOS_OUTSIDE: Allowed = { tools: EXOS.tools, offered: [...EXOS.offered, "outside"], called: [...EXOS.called, "outside", "pi__subagents__tools"] };
 const jsonOf = (text: string): unknown => { try { return JSON.parse(text); } catch { return undefined; } };
@@ -186,6 +191,7 @@ export async function doorTo(named: string, models: string, limits: Limits, allo
     const why = incoming.method === "POST" && incoming.url === "/v1/responses" ? barred(body) : `${String(incoming.method)} ${String(incoming.url)} is no request to a model`;
     if (why !== undefined) { refuse(response, why); return; }
     under++;
+    const began = Date.now();
     let status = 0;
     try {
       const answer = await fetch(`${baseUrl}/responses`, { method: "POST", body, headers: { "content-type": "application/json", accept: "text/event-stream", authorization: `Bearer ${key}` } });
@@ -200,7 +206,7 @@ export async function doorTo(named: string, models: string, limits: Limits, allo
       const { output, usage, failed, model: answered } = read(text);
       // A limit may also be told inside an answer that began well.
       if (failed !== undefined) { stopped ??= `the server broke off: ${failed}`; status = /rate|limit|quota/i.test(failed) ? 429 : 500; }
-      exchanges.push({ request: JSON.parse(body) as unknown, status, model: answered, output, usage });
+      exchanges.push({ request: JSON.parse(body) as unknown, began, ended: Date.now(), status, model: answered, output, usage });
       const foreign = notCalled(output, allowed);
       if (foreign !== undefined) { refuse(response, `the model called ${foreign}`); return; }
       response.writeHead(200, { "content-type": answer.headers.get("content-type") ?? "text/event-stream" });

@@ -3,7 +3,9 @@ import type { BlockBody } from "../editor/blocks.ts";
 import { drawing, type Insert, insert, plain, rowOf } from "../test/every-kind.ts";
 import type { clientOf } from "../test/support.ts";
 import type { World } from "./outside-world/world.ts";
+import type { Stroke } from "./replay-hands.ts";
 import type { Called } from "./replay-outside.ts";
+import { TYPED } from "./replay-typed.ts";
 import { UNASKED } from "./replay-unasked.ts";
 
 type Block = Awaited<ReturnType<Awaited<ReturnType<typeof clientOf>>["read"]>>["blocks"][number];
@@ -23,7 +25,14 @@ interface Finishes {
   /** The person first takes back all that Exo did last. */
   readonly undoes?: boolean;
 }
-type Act = Asks | Finishes;
+/** What the person does with their own hands on the open page. The page has Exo look, once or several times; it is over when nothing of that is left. */
+interface Types {
+  readonly after: Asks["after"];
+  readonly types: readonly Stroke[];
+}
+type Act = Asks | Finishes | Types;
+/** What a person says in it to Exo or on the surface; what is typed on the page stands there. */
+const wordsIn = (act: Act) => ("finishes" in act ? act.finishes.words : "types" in act ? "" : act.ask);
 /** What there was once Exo was done. */
 export interface Done {
   readonly blocks: readonly Block[];
@@ -35,6 +44,8 @@ export interface Done {
   readonly acts: readonly { readonly cause: string; readonly ask: string; readonly end: string | null; readonly response: { readonly blocks: readonly { readonly ref: string }[]; readonly comments: readonly { readonly text: string }[] } | null }[];
   /** What went to the model and what it answered, in order. */
   readonly exchanges: readonly { readonly request: unknown; readonly output: readonly unknown[] }[];
+  /** After each turn of Exo's while the person typed: the surface then, and all that Exo had said in comments. */
+  readonly turns: readonly { readonly blocks: readonly Block[]; readonly said: Done["said"] }[];
   /** What Exo said in comments, oldest first, and on which block. */
   readonly said: readonly { readonly on: string; readonly text: string; readonly isReply: boolean }[];
   /** How many of them there were before each act. */
@@ -388,7 +399,7 @@ const numbersIn = (text: string): readonly string[] => [...(text.match(NUMBER) ?
 });
 /** The checks count what can be counted, names and calls; whether what Exo wrote is true of the log is read by a person, who gets both side by side. */
 const outsideOf = ({ surface, acts, outside: world = {} }: Pick<Case, "surface" | "acts" | "outside">, things: readonly Thing[], all: RegExp | undefined) => ({ blocks, outside, said: comments, exchanges }: Done): readonly Check[] => {
-  const own = acts.map((act) => ("finishes" in act ? act.finishes.words : act.ask));
+  const own = acts.map(wordsIn);
   const was = new Map(surface.map(({ block, words }) => [block.ref, Object.values(words).join(" ")]));
   // What Exo wrote: neither what was there nor what the person asked or typed.
   const written = [...blocks.map(({ ref, words }) => ({ before: was.get(ref) ?? "", now: Object.values(words).join(" ") })), ...comments.map(({ text }) => ({ before: "", now: text }))].filter(({ before, now }) => now.trim() !== "" && now !== before && !own.includes(now));
@@ -442,6 +453,7 @@ const PRICES_THING = { tool: "write", called: /^price-list\.txt$/, named: /price
 /** By the name on the line, the cases it runs. */
 export const CASES: Readonly<Record<string, Readonly<Record<string, Case>>>> = {
   unasked: UNASKED,
+  typed: TYPED,
   agenda: {
     "agenda-monday": { surface: MONDAY, acts: [{ after: "rest", ask: "today's agenda? It's Tuesday, 10:20." }], checks: onMonday },
     "agenda-empty": {
