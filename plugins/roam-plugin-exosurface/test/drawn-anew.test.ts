@@ -129,6 +129,8 @@ void it("on a phone, letters typed while the new page is on its way for three se
   const { bob } = others;
   await bob.browser.size(NARROW);
   const [first = ""] = (await saved(surface)).slice(above.length);
+  // His page is at its top since it was drawn anew: a line far below takes letters only once he is near it.
+  await bob.browser.evaluate(`${bob.part("b2", ".txt")}.scrollIntoView({ block: "center" })`);
   await bob.putCaret("b2", 5);
   await bob.browser.evaluate(HOLDS);
   const made = await plugins.edit("page");

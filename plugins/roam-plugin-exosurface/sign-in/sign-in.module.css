@@ -1,0 +1,18 @@
+.needed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--semantic-dimension-space-gap-small) var(--semantic-dimension-space-gap-medium);
+  padding: var(--semantic-dimension-space-gap-medium);
+  border-block-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-primary);
+}
+
+.needed > p {
+  margin: 0;
+}
+
+.alone {
+  flex-basis: 100%;
+  color: var(--semantic-color-text-secondary);
+  font-size: 0.9rem;
+}

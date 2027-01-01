@@ -2,6 +2,8 @@
 
 **This is the earlier way. To set up Exo today, go to [Set up Exo on Pi Roam](../setup.md).** This page is for whoever still runs Exo as a plugin of [BB](https://getbb.app), stock, without a fork.
 
+**With which BB it was tried:** the plugin ran in **BB 0.45.0**, on one Mac. With BB 0.48.0 it is only built and packaged, in this repository's checks; it was not run there. **BB 0.52.1 refuses it** when it loads it, as somebody who tried it reported: "Only plugins that ship with bb can keep tables in its database for now. Use Storage." That is not mended here, and no version between these was tried.
+
 **Source-build spike, not a finished one-click installer.** Install the normal BB desktop app, then the **one consolidated plugin** at [`plugins/bb-plugin-exosurface`](../../plugins/bb-plugin-exosurface). Do not install the two older spike plugins alongside it for a fresh setup.
 
 The source build, BB registration and the real **Initialize Exo** step (since replaced by **Set up Exo** in the Exo tab's settings; native conversation created and bound, no inference) have been exercised in an isolated BB instance running BB.app's own server and host daemon. In that instance a real conversation (GPT-6.1 Sol via a ChatGPT sign-in), a page with a textbox and button, a button action and a reopen after restarting BB and the owner also worked once. This is a working-spike claim on one Mac, not an end-to-end installation guarantee; a physically fresh Mac has not been tried.
