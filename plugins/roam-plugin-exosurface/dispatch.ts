@@ -744,7 +744,7 @@ interface Acts {
 /**
  * Holds the session's worker until Exo has nothing under way. Pi Roam starts a held worker again when it dies, and the turn
  * goes on; one that nobody holds stays dead, its turn "working" for good. A worker that dies at every start is not tried for
- * ever: its turn's acts are told as failed, the last start stops that turn and no other, and Exo goes on with the acts behind it, or is at one sent since. When that
+ * ever: its turn's acts are told as failed, the last start stops that turn, one without any act too, and no other, and Exo goes on with the acts behind it, or is at one sent since. When that
  * start dies too, or no worker lived for too long (`LONGEST_GONE`), the session is let go: the acts behind are told as failed as well, though Pi Roam still has them. An act
  * kept after that tells Exo that they are over, and stops the turn first unless someone's own words are in it (`stopLeft`). One that
  * was on its way already may do neither: it waits behind the old turn if that is taken up again, and only a change that names
@@ -814,9 +814,10 @@ function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: Session
       const isDead = (await runtime.runner(root))?.state()[session]?.status === "failed";
       for (const all = deaths?.count() ?? 0; counted < all; counted += 1) {
         const act = died < STARTS ? await acts.first() : diedAt; // From the last start on, its acts have their end.
-        died = act === diedAt ? died + 1 : 1;
+        const count = act === diedAt ? died + 1 : 1;
+        if (count === STARTS) failed = [...failed, ...(await acts.broke())]; // Before `died` says so: `ask` may be under way.
+        died = count;
         diedAt = act;
-        if (died === STARTS) failed = [...failed, ...(await acts.broke())];
       }
       if (atRest !== undefined) return { looked: atRest };
       if (died > STARTS || deaths?.isGone()) {

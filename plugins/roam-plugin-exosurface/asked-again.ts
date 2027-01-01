@@ -4,7 +4,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { allow, constant, deny, sleep, until, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import { conversationId } from "@earendil-works/pi-roam/v1/harness";
-import type { ContextEdit, Conversation, EntryRecord } from "@earendil-works/pi-roam/v1/worker";
+import type { ContextEdit, Conversation, EntryId, EntryRecord } from "@earendil-works/pi-roam/v1/worker";
 import { SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ExoConversation, type Repeated } from "./contract.ts";
 import { causeOf, endSilent, endTurnOf, goOn, standingOf, tellBroken, underWay, wentOn } from "./ending.ts";
@@ -23,7 +23,8 @@ const AGAIN_MS = 20;
 /** The longest it waits for that. */
 const CHOSEN_MS = 30_000;
 
-export function serveConversation(host: ServerHost, free: Held["free"]): void {
+/** `found`: the turn that was under way as this worker started. */
+export function serveConversation(host: ServerHost, free: Held["free"], found: Promise<EntryId | undefined>): void {
   host.serve(
     ExoConversation,
     ({ session }, _caller, _admitted, self) => {
@@ -63,7 +64,7 @@ export function serveConversation(host: ServerHost, free: Held["free"]): void {
         endTurnOf: async ({ causes }, ctx) => {
           const own = await opened(ctx);
           await own?.open.ready(ctx); // Pi Roam takes all of the session's work up with it.
-          if (own !== undefined) await endTurnOf(own.open.durable, own.id, causes, ctx);
+          if (own !== undefined) await endTurnOf(own.open.durable, own.id, causes, await found, ctx);
           return {};
         },
         wentOn: async ({ task, model }, ctx) => {

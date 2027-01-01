@@ -10,7 +10,6 @@ import {
   Locate,
   NOT_ASKED,
   type SessionId,
-  type WorkspaceId,
   sessionOf,
   SIGN_IN_STORAGE,
   ThingsList,
@@ -305,8 +304,8 @@ export async function estimateServer(): Promise<EstimateServer> {
 export const notTheOwner: typeof owner = async (server, ctx) =>
   person(server, { name: "Ann", in: [(await thingsStore(server.host, ctx)).pi] }, ctx);
 
-/** Makes a session on `server`, in Pi's workspace or in `place`, whose agent answers with `model`; nothing is asked of it yet. */
-export async function startSession(server: TestServer, as: PagePerson, model: ScriptedModel, place?: WorkspaceId): Promise<SessionId> {
+/** Makes a session on `server` whose agent answers with `model`; nothing is asked of it yet. */
+export async function startSession(server: TestServer, as: PagePerson, model: ScriptedModel): Promise<SessionId> {
   await writeFile(join(server.dataDir, "models.json"), JSON.stringify({ providers: { scripted: {
     api: "openai-completions", baseUrl: model.baseUrl, apiKey: "offline",
     models: [{ id: "scripted", contextWindow: 200_000, maxTokens: 8_000 }],
@@ -324,7 +323,7 @@ export async function startSession(server: TestServer, as: PagePerson, model: Sc
       const input = { model: { provider, model: "scripted" as ModelId, thinking: "off" as const } };
       const by = { kind: "person", person: as.person } as const;
       const made = await makeWorkspace(
-        await root.get(Things, {}), SessionWorkspace, { workspace: place ?? pi, name: "Estimate", input, by }, root,
+        await root.get(Things, {}), SessionWorkspace, { workspace: pi, name: "Estimate", input, by }, root,
       );
       return sessionOf(made.workspace);
     }, context);

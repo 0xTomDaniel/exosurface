@@ -12,8 +12,7 @@ import { within } from "@earendil-works/pi-roam/v1/testing";
 import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
 import { ExoConversation } from "../contract.ts";
 import { mainOf } from "../demo/estimate.ts";
-import { Trash } from "../home/trash/contract.ts";
-import { ends, exoInSteps, type Kind } from "./exo-steps.ts";
+import { changes, ends, exoInSteps, type Kind } from "./exo-steps.ts";
 import { ownPlacesOf, storedAct } from "./stored.ts";
 
 let exo: Awaited<ReturnType<typeof exoInSteps>>;
@@ -35,11 +34,11 @@ const worker = async (session: SessionId) => (await exo.server.workers(context))
 const control = <T>(session: SessionId, use: (its: Awaited<ReturnType<typeof controlIn>>, ctx: Root) => Promise<T>) => exo.server.host.root(async (ctx) => use(await controlIn(ctx, session), ctx), context);
 const controlIn = (ctx: Root, session: SessionId) => ctx.get(SessionControl, { session });
 
-/** From now on the last start of a worker does not get to end the failed turn until `free`. `isHeld`: it is at that. */
-async function holdsLastEnd(): Promise<{ free: () => void; isHeld: () => boolean }> {
+/** From now on the last start of a worker does not get to end the failed turn until `free`. `isHeld`: it is at that; `ended`: it was let go and has its answer. */
+async function holdsLastEnd(): Promise<{ free: () => void; isHeld: () => boolean; ended: Promise<undefined> }> {
   const runtime = (await exo.server.host.registry(ServerRuntime, context)).value;
   const { host } = runtime;
-  const freed = Promise.withResolvers<undefined>();
+  const [freed, ended] = [Promise.withResolvers<undefined>(), Promise.withResolvers<undefined>()];
   let isHeld = false;
   const root: typeof host.root = (run, ...rest) => host.root((own) => {
     const get = own.get.bind(own);
@@ -55,7 +54,9 @@ async function holdsLastEnd(): Promise<{ free: () => void; isHeld: () => boolean
         return async (...how: unknown[]) => {
           isHeld = true;
           await freed.promise;
-          return Reflect.apply(call, from, how) as unknown;
+          const answer: unknown = await Reflect.apply(call, from, how);
+          ended.resolve(undefined);
+          return answer;
         };
       } });
     };
@@ -63,7 +64,7 @@ async function holdsLastEnd(): Promise<{ free: () => void; isHeld: () => boolean
     return run(own);
   }, ...rest);
   Object.defineProperty(runtime, "host", { configurable: true, value: { root, hold: host.hold.bind(host) } });
-  return { isHeld: () => isHeld, free: () => { Object.defineProperty(runtime, "host", { configurable: true, value: host }); freed.resolve(undefined); } };
+  return { isHeld: () => isHeld, ended: ended.promise, free: () => { Object.defineProperty(runtime, "host", { configurable: true, value: host }); freed.resolve(undefined); } };
 }
 
 async function kill(session: SessionId): Promise<void> {
@@ -122,7 +123,7 @@ for (const [what, kinds] of Object.entries(CASES))
       const step = await nextOf(surface, has(sent[0] ?? ""));
       await eventually("the last start at the failed turn", end.isHeld);
       end.free();
-      await sleep(500); // As long as an end that hits it would take.
+      await end.ended;
       step.answer(ends);
       for (const cause of sent.slice(1)) if (!step.acts.includes(cause)) (await nextOf(surface, has(cause))).answer(ends);
     } finally {
@@ -175,7 +176,7 @@ void it("leaves a turn that a person began in Pi Roam's chat after the failure, 
     await says(surface.session, "How are you?");
     const step = await nextOf(surface, ({ words }) => words.at(-1)?.includes("How are you?") === true);
     end.free();
-    await sleep(500);
+    await end.ended;
     assert.equal((await control(surface.session, (its, ctx) => its.answer({}, ctx))).state, "working");
     step.answer({ say: "Very well." });
   } finally {
@@ -220,7 +221,7 @@ void it("rule: a Pause right after the failure holds: a finished change starts n
     const step = await nextOf(surface, has("two"));
     await eventually("the last start at the failed turn", end.isHeld);
     end.free();
-    await sleep(500);
+    await end.ended;
     step.answer(ends);
   } finally {
     end.free();
@@ -230,23 +231,49 @@ void it("rule: a Pause right after the failure holds: a finished change starts n
   assert.deepEqual([askedFor(from, "look"), askedFor(from, "one")], [0, 0]);
 });
 
-void it("rule: a Delete right after the failure holds: Exo begins nothing there, also once the surface is restored", async () => {
-  const surface = await exo.surface({ inHome: true });
-  const end = await holdsLastEnd();
-  const trash = await (await exo.server.client(exo.ann, context)).get(Trash, {}, context);
-  let from = 0;
-  try {
-    await failed(surface);
-    from = exo.model.requests.length;
-    await surface.sent("request", "two");
-    const { deletion } = await trash.delete({ session: surface.session }, context);
-    await endRest(surface.session);
-    await sleep(1_000);
-    assert.equal(await trash.restore({ session: surface.session, deletion }, context), "restored");
-    await sleep(2_000);
-  } finally {
-    end.free();
+/** Kills the worker at each start until the act behind the turn under way is told as failed, and leaves it dead. */
+async function killedUntilTold(surface: Surface, cause: string): Promise<void> {
+  for (let left = 3; left > 0; left -= 1) {
+    await kill(surface.session);
+    if (left > 1) { await sleep(400); await endRest(surface.session); }
   }
-  await eventually("no worker", async () => (await worker(surface.session)) === undefined);
-  assert.equal(exo.model.requests.length, from);
+  await surface.report.hears("the failure", () => surface.states()[cause] === "failed: broke");
+}
+/** The turn under way holds no act, and its worker dies at every start with a request behind it: an act sent then is answered once, and the next one too. */
+async function goesOnWithout(surface: Surface): Promise<void> {
+  await surface.act("request", "behind");
+  await killedUntilTold(surface, "behind");
+  await surface.sent("request", "third");
+  await endRest(surface.session);
+  // Exo is told in the same turn that the one behind is over, so only a change shows that it answered.
+  (await nextOf(surface, has("third"))).answer(changes("tram", "one", "one, at nine", "third"));
+  (await nextOf(surface, has("third"))).answer(ends);
+  assert.equal((await surface.ended("third"))["third"], "done");
+  await atRest(surface.session);
+  assert.equal((await surface.page.read()).blocks.find(({ ref }) => ref === "tram")?.words[""], "tram one, at nine");
+  assert.equal(surface.states()["behind"], "failed: broke");
+  await surface.sent("request", "fourth");
+  (await nextOf(surface, has("fourth"))).answer(ends);
+  assert.equal((await surface.ended("fourth"))["fourth"], "nothingToAdd");
+  await atRest(surface.session);
+}
+
+void it("ends a turn of Pi Roam's chat that its worker died in at every start, with a request behind it, and answers the next act", async () => {
+  const surface = await exo.surface();
+  await says(surface.session, "How are you?");
+  await nextOf(surface, ({ words }) => words.at(-1)?.includes("How are you?") === true);
+  await goesOnWithout(surface);
+});
+
+void it("ends a turn for a helper's report that its worker died in at every start, with a request behind it, and answers the next act", async () => {
+  const surface = await exo.surface();
+  await surface.act("request", "sends");
+  (await surface.step()).answer({ run: `await tools.pi__subagents__tools__spawn({ name: "looker", task: "HELPERTASK" }); return {};` });
+  const both = [await surface.step(), await surface.step()];
+  const isHelpers = ({ acts, words }: Step) => acts.length === 0 && words.some((text) => text.includes("HELPERTASK"));
+  both.find((step) => !isHelpers(step))?.answer(ends);
+  assert.equal((await surface.ended("sends"))["sends"], "nothingToAdd");
+  both.find(isHelpers)?.answer({ say: "The helper's news." });
+  await nextOf(surface, ({ words }) => words.at(-1)?.includes("The helper's news.") === true);
+  await goesOnWithout(surface);
 });

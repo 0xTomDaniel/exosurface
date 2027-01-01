@@ -272,18 +272,21 @@ export const underWay = (durable: Pick<Conversation, "commit">, conversationId: 
     return causes;
   }, context);
 
+/** The turn under way, by its first entry: the same for as long as it goes on, and no other turn's. */
+export const roundUnderWay = (durable: Pick<Harness, "commit">, conversationId: ConversationId, context: Context): Promise<EntryId | undefined> =>
+  durable.commit(async (tx) => (await tx.doc(LiveDoc, conversationId)).run?.first, context);
 /**
- * Ends the turn under way if it answers one of the acts `over` and no other. By the task of its request, so it reaches no other turn, whatever begins
+ * Ends the turn under way if it answers one of the acts `over` and no other, or if it is `found` and answers none. By the task of its request, so it reaches no other turn, whatever begins
  * between the look and the end. A request that was done by then has handed the turn on to the next, so it looks until that turn is gone.
  */
-export async function endTurnOf(durable: Pick<Harness, "commit" | "abortTask" | "waitForTask">, conversationId: ConversationId, over: readonly CauseId[], context: Context): Promise<void> {
+export async function endTurnOf(durable: Pick<Harness, "commit" | "abortTask" | "waitForTask">, conversationId: ConversationId, over: readonly CauseId[], found: EntryId | undefined, context: Context): Promise<void> {
   for (;;) {
     const task = await durable.commit(async (tx) => {
       const { run } = await tx.doc(LiveDoc, conversationId);
       if (run?.first === undefined) return undefined;
       const entries: HookApi["entries"] = (range, limit, next) => tx.scanEntries({ ...range, conversationId }, limit, next);
       const causes = await causesIn({ entries }, run.first, undefined, context);
-      return causes.length > 0 && causes.every((cause) => over.includes(cause)) ? run.taskId : undefined;
+      return causes.every((cause) => over.includes(cause)) && (causes.length > 0 || run.first === found) ? run.taskId : undefined;
     }, context);
     if (task === undefined) return;
     await durable.abortTask(task, context);
