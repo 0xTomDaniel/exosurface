@@ -21,13 +21,16 @@ export function useBetweenPresses<T extends string | object>(wanted: T | undefin
   const free = useRef(0);
   useEffect(() => {
     const life = new AbortController();
-    const on = (what: "pointerdown" | "pointerup" | "pointercancel", ms: number) => {
-      // Of a mouse the left button alone: another one opens a menu, which stands where it is.
-      document.addEventListener(what, ({ button }) => { if (button <= 0) free.current = performance.now() + ms; }, { capture: true, passive: true, signal: life.signal });
+    const on = (what: "pointerdown" | "pointerup" | "pointercancel" | "touchend" | "touchcancel", ms: number) => {
+      document.addEventListener(what, (event) => {
+        // Of a mouse the left button alone: another one opens a menu, which stands where it is. And a finger that begins to scroll is
+        // called off as a pointer while it is still down: its touch tells when it leaves.
+        if ("button" in event && (event.button > 0 || (what === "pointercancel" && event.pointerType === "touch"))) return;
+        free.current = performance.now() + ms;
+      }, { capture: true, passive: true, signal: life.signal });
     };
     on("pointerdown", LONGEST_MS);
-    on("pointerup", CLICK_MS);
-    on("pointercancel", CLICK_MS);
+    for (const end of ["pointerup", "pointercancel", "touchend", "touchcancel"] as const) on(end, CLICK_MS);
     return () => { life.abort(); };
   }, []);
   useEffect(() => {

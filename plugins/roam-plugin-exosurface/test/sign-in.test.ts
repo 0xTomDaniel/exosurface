@@ -5,7 +5,7 @@ import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { owner, type PagePerson, person, type TestServer } from "@earendil-works/pi-roam/v1/testing";
+import { type Browser, owner, type PagePerson, person, type TestServer } from "@earendil-works/pi-roam/v1/testing";
 import { type ScriptedModel, scriptedModel } from "../demo/scripted-model.ts";
 import { NARROW, openSurface, WIDE } from "../demo/surface-page.ts";
 import { line } from "./writing-live.ts";
@@ -139,21 +139,42 @@ void it("an empty surface with the words above it is as high as the window, in E
   }
 });
 
-void it("the words go neither while somebody presses nor before the click of a tap, and a line in sight stays where it is as they go", async () => {
+/** Keeps what the server says to the page, from its next load on. */
+const HEARS = `(() => {
+  const { send } = WebSocket.prototype, known = new Set();
+  window.heard = [];
+  WebSocket.prototype.send = function (data) {
+    if (!known.has(this)) this.addEventListener("message", ({ data }) => { window.heard.push(typeof data === "string" ? data : new TextDecoder().decode(data)); });
+    known.add(this);
+    send.call(this, data);
+  };
+})()`;
+/** Once the page has heard `words`, and has then had ten turns of 50 ms by its own clock to draw by them, however slow it is. */
+async function drawnBy(browser: Browser, words: string): Promise<void> {
+  await browser.wait(`window.heard.some((one) => one.includes(${JSON.stringify(words)}))`);
+  await browser.evaluate("new Promise((done) => { let turns = 0; const each = setInterval(() => { if (++turns === 10) { clearInterval(each); done(); } }, 50); })");
+}
+
+for (const [finger, moves] of [["rests", 0], ["scrolls the page", 12]] as const) void it(`the words go neither while a finger ${finger} nor before the click of a tap, and a line in sight stays where it is as they go`, async () => {
   const own = await openSurface(Array.from({ length: 60 }, (_, n) => line(`l${String(n)}`, `Line ${String(n)}`)), NARROW, server);
   try {
     const { browser } = own;
     const isThere = () => browser.evaluate<boolean>(`document.querySelector("[data-exo-sign-in]") !== null`);
-    const place = () => browser.evaluate<{ readonly top: number }>(`(() => { const { top, left, height } = document.querySelector('.b[data-id="l30"] .txt').getBoundingClientRect(); return { top: Math.round(top), x: left + 9, y: top + height / 2 }; })()`);
-    await browser.wait(`document.querySelector("[data-exo-sign-in]") !== null`);
+    const place = () => browser.evaluate<{ readonly top: number; readonly x: number; readonly y: number }>(`(() => { const { top, left, height } = document.querySelector('.b[data-id="l30"] .txt').getBoundingClientRect(); return { top: Math.round(top), x: left + 9, y: top + height / 2 }; })()`);
+    await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: HEARS });
+    await browser.reload();
+    await browser.wait(`document.querySelector("[data-exo-sign-in]") !== null && document.querySelector('.b[data-id="l30"] .txt') !== null`);
     await browser.evaluate(`document.querySelector('.b[data-id="l30"]').scrollIntoView({ block: "center" })`);
-    const before = await place();
-    await browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [before] });
+    const from = await place();
+    await browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
+    for (let n = 1; n <= moves; n++) await browser.call("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from.x, y: from.y - 10 * n }] });
+    if (moves > 0) await browser.wait(`document.querySelector('.b[data-id="l30"] .txt').getBoundingClientRect().top < ${String(from.top - 50)}`);
     await setModel(server, tom, model.baseUrl);
     await providerOf(server, "scripted");
-    // Long enough for the page to have heard of it.
-    await new Promise((done) => setTimeout(done, 1_000));
+    // What tells the page that Exo waits for no model any more.
+    await drawnBy(browser, '["waitsForModel"]');
     assert.equal(await isThere(), true, "while the finger is down");
+    const before = await place();
     await browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await browser.wait(`document.querySelector("[data-exo-sign-in]") === null`);
     assert.equal((await place()).top, before.top);
@@ -178,6 +199,7 @@ void it("the words do not come while somebody presses, also when the page learns
   const own = await openSurface([line("one", "Line one")], NARROW, server);
   try {
     const { browser } = own;
+    await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: HEARS });
     await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: HOLDS });
     await browser.reload();
     await browser.wait(`window.waits && document.querySelector('.b[data-id="one"] .txt') !== null`);
@@ -185,8 +207,7 @@ void it("the words do not come while somebody presses, also when the page learns
     const at = await browser.evaluate<object>(`(() => { const { left, top, height } = document.querySelector('.b[data-id="one"] .txt').getBoundingClientRect(); return { x: left + 9, y: top + height / 2 }; })()`);
     await browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
     await browser.evaluate("window.letGo()");
-    // Long enough for the answer.
-    await new Promise((done) => setTimeout(done, 1_000));
+    await drawnBy(browser, '"implements"');
     assert.equal(await browser.evaluate(THERE), false, "while the finger is down");
     await browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await browser.wait(THERE);
