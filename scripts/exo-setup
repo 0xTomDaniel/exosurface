@@ -56,7 +56,7 @@ valid() { # KEY VALUE   takes one setting, or says what is wrong with it, never 
       v=${v%/}; [[ $v != "$H" && $v != "$CLONE" && $v != "$CLONE"/* ]] || stop_ "$k is to be a folder of its own, not your home folder and not in this clone" ;;
     PORT) [[ $v =~ ^[1-9][0-9]{3,4}$ ]] && ((v >= 1024 && v <= 65535 && v != 8799)) || stop_ "PORT is to be a number from 1024 to 65535, and not 8799, Pi Roam's usual one" ;;
     HANDS) [[ $v == yes || $v == no ]] || stop_ "HANDS is to be yes or no" ;;
-    EXOCORTEX_FROM) case "$v" in *://*:*@* | http*://*@* | *\?*) stop_ "EXOCORTEX_FROM has a login in it: give the address without it, git asks for the login itself" ;; -*) stop_ "EXOCORTEX_FROM is to be a git address" ;; esac ;;
+    EXOCORTEX_FROM) open_address "$v" || stop_ "EXOCORTEX_FROM is to be a git address without a login in it: git asks for the login itself" ;;
     BEGIN_FROM)
       # shellcheck disable=SC2088 # the two letters as they were written
       case "$v" in '~/'*) v=$H/${v#??} ;; esac
@@ -232,10 +232,10 @@ hands_on() { [[ -n $WITH_HANDS ]] || return 0; hands_off
   plist "$HANDLABEL" "<key>inetdCompatibility</key><dict><key>Wait</key><false/></dict><key>Sockets</key><dict><key>Listeners</key><dict><key>SockPathName</key><string>$A/hands/s</string><key>SockPathMode</key><integer>384</integer></dict></dict><key>ProgramArguments</key><array>$(strings "${HANDWALL[@]}" /usr/bin/env -i "HOME=$A/home" "TMPDIR=$A/hands/tmp" PATH=/usr/bin:/bin "EXO_SHELL=$A/hands/exo-shell.sh" "EXO_PIENV=$A/hands/pi-env" /bin/bash "$A/hands/hands.sh")</array>"
   load "$HANDLABEL" || return 1
   local i; for i in 1 2 3 4 5; do [[ ! -S $A/hands/s ]] || return 0; sleep "$((i > 3 ? 2 : 1))"; done; echo "the hands do not start"; return 1; }
-config() { # the Pi's pi.json, whole each time; the wall and the switches in it are not the person's to turn by mistake
+config() { # [backup]   the Pi's pi.json, whole each time; the wall and the switches in it are not the person's to turn by mistake. backup: that entry alone, for an Exo that runs, which takes the rest at its next start
   local backup=; [[ ! -e $A/backup-on ]] || backup=1
-  env "A=$A" "PORT=$PORT" "EXOCORTEX=$EXOCORTEX" "B=$B" "WITH=$WITH_HANDS" "BACKUP=$backup" "MCP=$MCP" "$NODE" -e '
-const { A, PORT, EXOCORTEX, B, WITH, BACKUP, MCP } = process.env, fs = require("fs"), here = { thing: "pi.environments.this-device" };
+  env "A=$A" "PORT=$PORT" "EXOCORTEX=$EXOCORTEX" "B=$B" "WITH=$WITH_HANDS" "BACKUP=$backup" "MCP=$MCP" "ONLY=${1-}" "$NODE" -e '
+const { A, PORT, EXOCORTEX, B, WITH, BACKUP, MCP, ONLY } = process.env, fs = require("fs"), here = { thing: "pi.environments.this-device" };
 const off = ["pi.terminals", "pi.ssh", "pi.radius", "pi.vcs", "pi.git", "pi.ports", "pi.model-tools", "pi.html-widgets", "pi.agent-to-agent", "pi.docs", "pi.onboarding", "pi.canvas", "pi.markdown-documents", ...(WITH ? [] : ["pi.subagents"]), ...(MCP ? [] : ["pi.mcp"])];
 const pi = { port: Number(PORT), plugins: { sources: [A + "/live/plugins"], on: ["exosurface.surfaces"], updateChecks: false, off }, kinds: {
   "exosurface.surfaces.homes-stay": { value: { homesStay: true }, lock: true },
@@ -246,6 +246,7 @@ const pi = { port: Number(PORT), plugins: { sources: [A + "/live/plugins"], on: 
   "pi.sessions.defaults": { value: { location: { kind: "folder", location: { machine: here, folder: EXOCORTEX } } } },
   "pi.backup.backup": { value: BACKUP ? { enabled: true, target: { type: "folder", settings: { machine: here, path: B + "/live" } } } : { enabled: false } } } };
 const write = (name, what) => { fs.writeFileSync(A + "/data/" + name + ".new", JSON.stringify(what, null, 1) + "\n"); fs.renameSync(A + "/data/" + name + ".new", A + "/data/" + name); };
+if (ONLY) { const now = JSON.parse(fs.readFileSync(A + "/data/pi.json", "utf8")), entry = "pi.backup.backup"; now.kinds[entry] = pi.kinds[entry]; write("pi.json", now); process.exit(); }
 // Pi Roam makes one MCP server of each entry in its own mcp.json, and takes it away with the entry
 if (MCP) write("mcp.json", { mcpServers: Object.fromEntries(MCP.split(" ").filter(Boolean).map((one) => [one.slice(0, one.indexOf("=")), { url: one.slice(one.indexOf("=") + 1) }])) }); else fs.rmSync(A + "/data/mcp.json", { force: true });
 write("pi.json", pi);'; }
@@ -304,7 +305,8 @@ const { EXOCORTEX: folder, WAS = "" } = process.env, real = (path: string) => { 
 if (way === "set" && was.length > 0) { // the Exocortex is another folder now: what stands on one before it moves, what stands elsewhere stays. New surfaces follow pi.json
   const before = (path?: string) => path !== undefined && (was.includes(path) || was.includes(real(path))), all = await surfaces(), gone = new Map<string, number>();
   for (const { name, agent } of all) { const soon = withAbortSignal(AbortSignal.timeout(10_000), context); try {
-    const at = agent === undefined ? null : await until(agent.location, () => true, soon) as any; if (!before(at?.folder)) continue;
+    if (agent === undefined) { stuck++; console.log(`MISSING  the surface "${name}" could not be looked at: you may not change it, so it stays where it is`); continue; }
+    const at = await until(agent.location, () => true, soon) as any; if (!before(at?.folder)) continue;
     await agent.moveLocation({ conversation: await until(agent.main, (key: unknown) => key !== null, soon), location: { machine: at.machine, folder } }, soon); gone.set(at.folder, (gone.get(at.folder) ?? 0) + 1);
   } catch { stuck++; console.log(`MISSING  the surface "${name}" could not be moved to ${folder}`); } }
   for (const [from, count] of gone) console.log(`ok       surfaces moved: ${count}, from ${from} to ${folder}`);
@@ -420,7 +422,8 @@ stayed() ( # what of the source did not come: its top by name, the rest by numbe
     else while IFS= read -r -d '' f; do is_taken "$f" || rest=$((rest + 1)); done < <(find "$e" ! -type d -print0); fi
   done
   ((rest == 0)) || names+=", and $rest more file$( ((rest == 1)) || echo s) beside what came"
-  echo "         stayed in the source, by path from its top: ${names:+${names#, }, }${names:+and }its history" )
+  [[ ! -e $TOP/.git ]] || names+=", and its history"
+  names=${names#, }; echo "         stayed in the source${names:+, by path from its top}: ${names:-nothing}" )
 begin() {
   local near=$EXOCORTEX at='' folder list l kind a b c d e more from needs='' came=''
   while [[ ! -d $near ]]; do near=${near%/*}; near=${near:-/}; done; near=$(cd "$near" && pwd -P)
@@ -433,7 +436,7 @@ begin() {
   folder=$TOP; [[ -z $BEGIN_FOLDER ]] || folder=$(real_in "$TOP" "$BEGIN_FOLDER") || stop_ "the source has no folder $BEGIN_FOLDER. Nothing was made"
   folder=${folder#"$TOP"}; folder=${folder#/}; folder=${folder:+$folder/}
   l=$(real_in "$TOP" "${folder}new-owner.txt") && [[ -f $l ]] || stop_ "the source has no new-owner.txt in ${BEGIN_FOLDER:-its top folder}, the list of what a new owner gets. Its folder: set BEGIN_FOLDER=FOLDER. Nothing was made"
-  list=$l TAKEN=$l$'\n'
+  list=$l TAKEN=$l$'\n'$TOP/${folder}new-owner.txt$'\n'
   while IFS= read -r l <&3 || [[ -n $l ]]; do
     LINE=$((LINE + 1)); l=${l%$'\r'}; IFS=$' \t' read -r kind a b c d e more <<< "${l%%#*}"
     case "$kind" in
@@ -443,7 +446,7 @@ begin() {
         from=$(real_in "$TOP" "$a") || bad "what it names is not in the source, or a link leads out of it"
         if [[ $kind == file ]]; then [[ -f $from ]] || bad "it names no file"; put "$from" "${a#"$folder"}" "$a"
         else [[ -f $from/SKILL.md ]] || bad "it names no skill: a folder with a SKILL.md"; closed "$from" || bad "the skill holds a link that leads out of it, or a .git"; put "$from" ".agents/skills/${a##*/}" "$a"; fi
-        TAKEN+=$from$'\n' came=1 ;;
+        TAKEN+=$from$'\n'$TOP/$a$'\n' came=1 ;; # where a link leads, and the link
       git) [[ $a =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && $c =~ ^[0-9a-f]{40}$ && $d =~ ^[0-9a-f]{64}$ && -z $more ]] || bad "git takes NAME ADDRESS COMMIT SHA256 [PATH], the commit and the checksum in full"
         open_address "$b" && [[ $b == /* || $b == *:* ]] || bad "its address is to be a git address without a login in it"
         e=${e%/}; [[ -z $e ]] || own_path "$e" || bad "its path is to be one in that repository, without .. in it"
@@ -456,14 +459,16 @@ begin() {
   [[ -n $came ]] || stop_ "the source's new-owner.txt names nothing to take. Nothing was made"
   if [[ -n $needs ]]; then [[ ! -e $NEW/.agents/needs.txt ]] || stop_ "the source brings an .agents/needs.txt of its own; that name is this command's. Nothing was made"; mkdir -p "$NEW/.agents"; { echo "# commands the skills here call; scripts/exo-setup check looks for them"; printf %s "$needs"; } > "$NEW/.agents/needs.txt"; fi
   stayed; mkdir -p "${EXOCORTEX%/*}"; into_place "$NEW" "$EXOCORTEX" || there_now || stop_ "$EXOCORTEX could not be made"
-  ok "a new Exocortex was made in $EXOCORTEX, from $BEGIN_FROM, $([[ -n $at ]] && echo "at commit $at" || echo "which names no commit")"
-  [[ $TOP == "$WORK"/* ]] || echo "         its files were taken as they are in that folder now, committed or not"
+  ok "a new Exocortex was made in $EXOCORTEX, from $BEGIN_FROM$([[ -z $at ]] || echo ", at commit $at")"
+  [[ $TOP == "$WORK"/* ]] || echo "         its files were taken as they are in that folder now$([[ ! -e $TOP/.git ]] || echo ", committed or not")"
   [[ -e $EXOCORTEX/AGENTS.md ]] || echo "         it has no AGENTS.md, from which Exo would take your instructions"
   echo "         it is yours now: read its AGENTS.md and its skills, which Exo follows, and fill in what is about you"; }
 command_name() { [[ $1 =~ ^[A-Za-z0-9._+-]+$ && $1 != -* && $1 != . && $1 != .. ]]; }
 at_least() { # VERSION LEAST
   local h w i; IFS=. read -r -a h <<< "$1"; IFS=. read -r -a w <<< "$2"
   for ((i = 0; i < ${#w[@]}; i++)); do ((10#${h[i]:-0} == 10#${w[i]})) || { ((10#${h[i]:-0} > 10#${w[i]})); return; }; done; }
+version_of() ( # COMMAND   the first 4000 bytes it says to --version, in 10 seconds at most; then it is ended with all it started, for the list it stands in may be somebody else's. A Mac has no timeout
+  set -m; { "$1" --version 2>&1 </dev/null | head -c 4000; } & for ((i = 0; i < 100; i++)); do kill -0 $! || break; sleep 0.1; done; kill -KILL -- -$! || true ) 2>/dev/null
 skills() { # what check says of the skills: what is on disk, and the commands they call
   [[ -d $EXOCORTEX ]] || return 0
   local f names='' kind c least more said v lack='' path=$PATH list=$EXOCORTEX/.agents/needs.txt
@@ -474,7 +479,7 @@ skills() { # what check says of the skills: what is on disk, and the commands th
   while read -r kind c least more <&3 || [[ -n $kind ]]; do
     [[ $kind == need && -z $more ]] && command_name "$c" || continue
     if ! (PATH=$path; type -P "$c" >/dev/null); then lack+=", $c"
-    elif [[ $least =~ $VERSION ]]; then said=$(PATH=$path; "$c" --version 2>&1 </dev/null) || true
+    elif [[ $least =~ $VERSION ]]; then said=$(PATH=$path; version_of "$c") || true
       if [[ $said =~ $DOTTED || $said =~ [0-9]+ ]]; then v=${BASH_REMATCH[0]}; at_least "$v" "$least" || lack+=", $c $least or later (here: $v)"; else lack+=", $c $least or later (it does not say its version)"; fi; fi
   done 3< "$list"
   if [[ -z $lack ]]; then ok "the commands the skills need are there"
@@ -543,7 +548,7 @@ case "$STEP" in
   stop) installed; alone; off ;;
   link) installed; runs || stop_ "Exo does not run. First: scripts/exo-setup start"; link ;;
   model) installed; alone; runs || stop_ "Exo does not run. First: scripts/exo-setup start"; as_owner model || MISSING=1 ;;
-  backup) installed; alone; runs || stop_ "Exo does not run. First: scripts/exo-setup start"; mkdir -p "$B/live"; touch "$A/backup-on"; rm -f "$A/backup-good"; config; echo "waiting until all is in the backup ..."; if as_owner backup; then echo "$B" > "$A/backup-good"; else no "the backup is on, but not all is in it yet: run this again"; fi ;;
+  backup) installed; alone; runs || stop_ "Exo does not run. First: scripts/exo-setup start"; mkdir -p "$B/live"; touch "$A/backup-on"; rm -f "$A/backup-good"; config backup || stop_ "$A/data/pi.json could not be read: scripts/exo-setup stop, start, then backup"; echo "waiting until all is in the backup ..."; if as_owner backup; then echo "$B" > "$A/backup-good"; else no "the backup is on, but not all is in it yet: run this again"; fi ;;
   check) check; skills; if [[ $MISSING == 0 ]]; then echo "all that is needed stands"; fi ;;
 esac
 [[ -z $USED ]] || link

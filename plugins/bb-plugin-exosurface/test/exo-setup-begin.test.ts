@@ -4,7 +4,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { cleanEnv, git } from './gate-fixture.ts';
 import { exoSetup } from './exo-setup.ts';
@@ -117,6 +117,34 @@ void test('exo-setup check: names the skills on disk and the commands they lack,
   assert.match(out, /no proof that a talk uses them/u);
   assert.match(out, /no-such-command-here/u);
   assert.doesNotMatch(out, /\bsh\b.*(not there|missing)/u);
+});
+
+void test('exo-setup check: a command that never ends, or says no end of things, is ended, with all it started', async (t) => {
+  const { home, ok, runWith } = await begin(t);
+  ok('exocortex');
+  const bin = join(home, 'bin');
+  mkdirSync(bin);
+  for (const [name, text] of Object.entries({ silent: `sleep 1000 &\necho $! > '${home}/started'\nwait`, endless: 'while :; do echo no number; done', good: 'echo good 3.4.1', old: 'echo old 3.3' })) writeFileSync(join(bin, name), `#!/bin/sh\n${text}\n`, { mode: 0o700 });
+  writeFileSync(join(home, 'Exocortex/.agents/needs.txt'), 'need silent 1\nneed endless 1\nneed good 3.4\nneed old 3.4\n');
+  const { code, out } = runWith({ PATH: `${bin}:${process.env['PATH'] ?? ''}` }, 'check');
+  assert.notEqual(code, null, 'check came to its end');
+  const [, lack] = /commands the skills need[^:]*: (.*?)\. /u.exec(out) ?? [];
+  assert.equal(lack, 'silent 1 or later (it does not say its version), endless 1 or later (it does not say its version), old 3.4 or later (here: 3.3)', out);
+  assert.throws(() => process.kill(Number(readFileSync(join(home, 'started'), 'utf8')), 0), { code: 'ESRCH' });
+});
+
+void test('exo-setup exocortex: of a source that is no git repository it speaks of no history, and a link its list names came over', async (t) => {
+  const { home, ok, files } = await exoSetup(t).then((exo) => ({ ...exo, files: (dir: string) => readdirSync(join(exo.home, dir)).sort() }));
+  const source = join(home, 'plain');
+  mkdirSync(join(source, 'for-you'), { recursive: true });
+  writeFileSync(join(source, 'for-you/new-owner.txt'), 'file pl.md\n');
+  writeFileSync(join(source, 'real.md'), 'plain\n');
+  symlinkSync('../real.md', join(source, 'for-you/pl.md'));
+  ok('set', `BEGIN_FROM=${source}`, 'BEGIN_FOLDER=for-you');
+  const out = ok('exocortex');
+  assert.deepEqual(files('Exocortex'), ['pl.md']);
+  assert.match(out, /stayed in the source: nothing$/mu);
+  assert.doesNotMatch(out, /history|commit/u);
 });
 
 void test("exo-setup exocortex: the source and a pinned skill are both fetched with the git set-up on the person's PATH", async (t) => {

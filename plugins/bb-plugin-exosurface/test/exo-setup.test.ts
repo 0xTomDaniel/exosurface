@@ -1,7 +1,7 @@
 // scripts/exo-setup, the command that sets an Exo up on Pi Roam: its output, exit code and files. What is played: exo-setup.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { exoSetup, onlyLinux, privateRepository } from './exo-setup.ts';
@@ -59,61 +59,45 @@ void test("exo-setup: the Exocortex's AGENTS.md reaches Exo by the folder alone,
   assert.deepEqual(kinds['pi.sessions.defaults']?.value, { location: { kind: 'folder', location: { machine: { thing: 'pi.environments.this-device' }, folder: join(home, 'Exocortex') } } });
 });
 
-void test('exo-setup: when the Exocortex is another folder, start goes on moving the surfaces until all are moved', onlyLinux, async (t) => {
-  const { home, install, ok, run, goodLink, ownerEnds, movedFrom } = await exoSetup(t);
-  install();
-  const [first, link, second, third] = ['Exocortex', 'link', 'Second', 'Third'].map((name) => join(home, name)) as [string, string, string, string];
-  mkdirSync(second); mkdirSync(third);
-  symlinkSync(first, link);
-  const start = (exocortex: string, ends: number) => { run('stop'); ok('set', `EXOCORTEX=${exocortex}`); ownerEnds(ends); return run('start'); };
-  start(first, 0);
-  assert.deepEqual(movedFrom(), [], 'nothing before the first');
-  start(link, 0);
-  assert.deepEqual(movedFrom(), [], 'the same folder by a link');
+void test('exo-setup: a running Exo gets no other Exocortex and no other MCP servers, by start or by backup', onlyLinux, async (t) => {
+  const { home, install, ok, run, read, has } = await exoSetup(t);
+  install(); ok('start');
+  const second = join(home, 'Second');
+  mkdirSync(second);
+  ok('set', `EXOCORTEX=${second}`, 'MCP=exa=https://mcp.exa.ai/mcp');
+  const given = read('exosurface-app/data/pi.json');
+  const refused = () => {
+    const { code, err } = run('start');
+    assert.equal(code, 1);
+    assert.match(err, /stop, then start/u);
+  };
+  refused();
+  assert.equal(read('exosurface-app/data/pi.json'), given);
+  ok('backup');
+  const now = z.object({ kinds: z.record(z.string(), z.unknown()) }).loose();
+  const [was, is] = [given, read('exosurface-app/data/pi.json')].map((text) => now.parse(JSON.parse(text)));
+  assert.ok(was !== undefined && is !== undefined);
+  const key = 'pi.backup.backup';
+  assert.notDeepEqual(is.kinds[key], was.kinds[key], 'the backup is on');
+  assert.deepEqual({ ...is, kinds: { ...is.kinds, [key]: was.kinds[key] } }, was, 'and nothing else is another');
+  assert.ok(!has('exosurface-app/data/mcp.json'));
+  refused();
+  ok('stop'); ok('start');
+  assert.match(read('exosurface-app/data/pi.json'), /Second/u);
+});
 
-  const cut = start(second, 1);
+void test("exo-setup: start says so when the owner's calls break off or not every surface could be moved", onlyLinux, async (t) => {
+  const { install, run, goodLink, ownerEnds } = await exoSetup(t);
+  install();
+  ownerEnds(1);
+  const cut = run('start');
   assert.equal(cut.code, 1);
-  assert.deepEqual(movedFrom(), [link, first]);
-  const stuck = start(second, 3);
-  assert.deepEqual(movedFrom(), [link, first], 'asked again');
+  assert.match(cut.err, /Run start again/u);
+  ownerEnds(3);
+  const stuck = run('start');
   assert.equal(stuck.code, 1);
   assert.match(stuck.out, /^MISSING +Exo runs, but not all is moved/mu);
   assert.equal(stuck.out.trimEnd().split('\n').at(-1), goodLink(), 'Exo runs, with a link');
-  start(third, 0);
-  assert.deepEqual([...new Set(movedFrom())], [link, first, second], 'some stand on the first, some on the second');
-  start(third, 0);
-  assert.deepEqual(movedFrom(), [], 'all moved');
-
-  // Pi Roam sends new surfaces to the folder it was started with, so moving the others alone would part them.
-  ok('set', `EXOCORTEX=${second}`);
-  const running = run('start');
-  assert.equal(running.code, 1);
-  assert.match(running.err, /stop, then start/u);
-  run('stop'); ok('start');
-  assert.deepEqual([...new Set(movedFrom())], [third], 'nothing was lost by it');
-});
-
-void test('exo-setup: start asks for the folder before only where one is written down whole', onlyLinux, async (t) => {
-  const { home, place, install, ok, read, movedFrom } = await exoSetup(t);
-  install();
-  const [note, settings] = [join(place, 'exocortex-was'), join(place, 'data/pi.json')];
-  const before = JSON.stringify({ kinds: { 'pi.sessions.defaults': { value: { location: { kind: 'folder', location: { folder: '/before' } } } } } });
-  for (const [what, was, pi, asked] of [
-    ['an earlier version, which has it in pi.json', undefined, before, ['/before']],
-    ['pi.json without the entry', undefined, '{"kinds":{}}', []],
-    ['pi.json that is no JSON', undefined, '{"kinds":', []],
-    ['an empty note', '', before, ['/before']],
-    ['a note cut off', '/bef', before, ['/before']],
-    ['an empty note and nothing in pi.json', '', '{}', []],
-  ] as const) {
-    ok('stop');
-    rmSync(note, { force: true });
-    if (was !== undefined) writeFileSync(note, was);
-    writeFileSync(settings, pi);
-    ok('start');
-    assert.deepEqual(movedFrom(), asked, what);
-    assert.deepEqual([...new Set(read('exosurface-app/exocortex-was').split('\n'))], [join(home, 'Exocortex'), ''], what);
-  }
 });
 
 const pi = z.object({ plugins: z.object({ off: z.array(z.string()) }), kinds: z.record(z.string(), z.object({ value: z.unknown(), lock: z.boolean().optional() })) });

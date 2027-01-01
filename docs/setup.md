@@ -205,7 +205,7 @@ For whoever offers one: `new-owner.txt` says what a new owner gets, and stands i
 | `file PATH` | that file of the list's own folder, at the same place |
 | `skill PATH` | that skill's folder, its path from the source's top, in `.agents/skills/` |
 | `git NAME ADDRESS COMMIT SHA256 [PATH]` | a skill from another repository at that full commit, or the folder `PATH` in it, as `.agents/skills/NAME`. The checksum is of `git -c core.autocrlf=false -c tar.umask=0002 archive --format=tar COMMIT` |
-| `need COMMAND [LEAST-VERSION]` | nothing: `check` looks for that command, and with a version runs `COMMAND --version` |
+| `need COMMAND [LEAST-VERSION]` | nothing: `check` looks for that command, and with a version runs `COMMAND --version`, for 10 seconds at most |
 
 ## What was not tried
 
