@@ -15,8 +15,8 @@ import { whenOf } from "./when.ts";
 
 /** The longest it is asked whether this is a surface: less than a render has (present.ts), so a plain chat waits for no more. */
 const ASK_MS = 1_000;
-/** The longest the time waits for who types: it is there without that too. */
-const TYPED_MS = 500;
+/** The longest a request waits for what the server says: one wait for both renders. A little less than a render has (present.ts), so the time still stands where no answer comes. */
+const SEE_MS = 1_900;
 /** So long it is told where a person typed last. Past that, where they were says no more what they are at. */
 const RECENT_MS = 5 * 60_000;
 
@@ -64,13 +64,16 @@ export function viewNow(session: () => SessionId, main: () => ConversationId | u
   /** What the server said for each request: both renders are of the same moment. */
   const seen = new WeakMap<object, Promise<Viewed | undefined>>();
   const seenFor = (request: object, api: HookApi, context: Context) => {
-    const there = seen.get(request) ?? see(api, context);
-    seen.set(request, there);
-    return there;
+    const there = seen.get(request);
+    if (there !== undefined) return there;
+    const inTime = withAbortSignal(AbortSignal.timeout(SEE_MS), context);
+    const asked = awaitWithContext(see(api, inTime), inTime);
+    seen.set(request, asked);
+    return asked;
   };
   return {
     now: async (request, api, context) => {
-      const typed = awaitWithContext(seenFor(request, api, context), withAbortSignal(AbortSignal.timeout(TYPED_MS), context)).then((now) => now && typedLine(now), () => undefined);
+      const typed = seenFor(request, api, context).then((now) => now && typedLine(now), () => undefined);
       if ((await turnHere(api, context)) === undefined) return undefined;
       return [whenOf(Date.now()), await typed].filter((line) => line !== undefined).join("\n");
     },
