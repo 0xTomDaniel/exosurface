@@ -127,6 +127,12 @@ export function serveWayBack(host: ServerHost): void {
       let what = kept;
       const conversation = await server.get(ExoConversation, { session });
       const { is } = await conversation.standing({ task: what.task }, server);
+      const isOther = what.why !== "changing" && what.from !== what.to.model;
+      if (is === "over" && isOther && isDeepStrictEqual((await agentOf(session, server)).model, what.to)) {
+        // A server stopped once the model was chosen, and another turn began since.
+        await put(session, { ...what, went: false }, true, server);
+        return false;
+      }
       if (is === "running" || is === "over") {
         // Nothing was done for it, or nothing can be: a Stop stays one, and the button is there anew.
         await drop(session, what, server);
@@ -142,7 +148,8 @@ export function serveWayBack(host: ServerHost): void {
       }
       // `wentOn`: sent on by a server that stopped before it could say so here.
       const went = is === "wentOn" || (await conversation.wentOn({ task: what.task, model: what.to }, server)).went;
-      await put(session, { ...what, went }, went && what.why !== "changing", server);
+      // The surface stays on the model that was chosen, also when its turn did not go on.
+      await put(session, { ...what, went }, isOther || (went && what.why !== "changing"), server);
       return went;
     };
     /** Does what `what` says, with its row kept first. */

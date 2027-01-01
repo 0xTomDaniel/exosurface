@@ -60,7 +60,7 @@ interface Host { root<T>(run: (root: Root) => Promise<T>, ctx: Context): Promise
 interface Self { registry(asked: unknown): { readonly value: { readonly host: Host } } }
 
 /** `self`, by which each act that is sent to Pi Roam says so and waits for the test. The sender's context ends its wait, not the way of the act. */
-const saysSends = <S,>(self: S): S => {
+export const saysSends = <S,>(self: S): S => {
   const own = self as Self;
   /** The act's send: held while a test listens, else as ever. */
   const sent = async (host: Host, params: unknown, control: Control, asked: { readonly requestId: string }, ctx: Context): Promise<unknown> => {

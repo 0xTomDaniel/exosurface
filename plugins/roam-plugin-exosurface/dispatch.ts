@@ -344,9 +344,10 @@ export function dispatchesOf(self: RowStore, isPaused: IsPaused, stopIsDue: Stop
         const isBehind = await self.tx((tx) => isBehindBroken(tx, row), ctx);
         const over = await self.tx((tx) => overBefore(tx, row), ctx);
         const asked = over.length === 0 ? row : { ...row, text: withData(row.text, "surface-over", { acts: over, say: OVER }) };
+        const isBehindOpen = (await self.tx((tx) => accepted(tx, session), ctx)).length > 0;
         const areOver = async (causes: readonly CauseId[]) => (await self.tx((tx) => openOf(tx, session, causes), ctx)).length === 0;
         underWay.add(session);
-        const passed = await unlessDying(runtime.value, session, (own, wakes) => passOn(runtime.value, asked, isBehind ? areOver : undefined, stopIsDue, (start) => handOver(row, start, own), wakes, own), () => self.tx((tx) => calledBack(tx, row), ctx), ctx)
+        const passed = await unlessDying(runtime.value, session, (own, wakes) => passOn(runtime.value, asked, isBehind ? areOver : undefined, isBehindOpen, stopIsDue, (start) => handOver(row, start, own), wakes, own), () => self.tx((tx) => calledBack(tx, row), ctx), ctx)
           .finally(() => { underWay.delete(session); });
         if (passed === "called back") continue;
         if (passed.dropped === undefined) await firstWords(row, ctx);
@@ -567,17 +568,19 @@ const FOR_GOOD: ReadonlySet<string> = new Set(["invalid", "forbidden", "too_larg
 /** How often an input may break the session's own code before the acts behind it go on without it. */
 const BREAKS = 5;
 
-/** Has Pi Roam accept the row, however often a reply is lost or the session cannot be reached, or says why it never will. `areOver`: given behind a turn that broke. `handOver`: hands a look over, unless Exo is paused. */
+/** Has Pi Roam accept the row, however often a reply is lost or the session cannot be reached, or says why it never will. `areOver`: given behind a turn that broke. `isBehindOpen`: an act before it has no end yet. `handOver`: hands a look over, unless Exo is paused. */
 async function passOn(
   runtime: Pick<ServerRuntime, "host">,
   row: Dispatch,
   areOver: ((causes: readonly CauseId[]) => Promise<boolean>) | undefined,
+  isBehindOpen: boolean,
   stopIsDue: StopIsDue,
   handOver: (start: () => Promise<void>) => Promise<boolean>,
   wakes: () => void,
   ctx: Context,
 ): Promise<Pick<Dispatch, "acceptedAt" | "dropped"> | "called back"> {
   let breaks = 0;
+  const decidedBy = performance.now() + LONGEST_DECIDED;
   for (let wait = 1_000; ; wait = Math.min(wait * 2, LONGEST_WAIT)) {
     try {
       // While Pi Roam does not say, the act waits: only a real no drops it.
@@ -593,6 +596,7 @@ async function passOn(
       // Wakes the session's worker as the stop does, so it stays behind `wakes`, which counts its deaths.
       // A look has it up first, with nothing to take out: handed to a worker that is starting, it could not be called back for seconds.
       if (row.repeats !== undefined || row.kind === "edit") await takeBack(runtime, row.session, { cause: row.cause, acts: [...(row.repeats ?? [])] }, ctx);
+      if (isBehindOpen) await decided(runtime, row.session, decidedBy - performance.now(), ctx);
       if (row.kind !== "edit") await start(runtime, row, ctx);
       else if (!(await handOver(() => start(runtime, row, ctx)))) {
         await callBack(runtime, row.session, ctx);
@@ -646,6 +650,29 @@ async function callBack({ host }: Pick<ServerRuntime, "host">, session: SessionI
   await host.root(async (root) => { await (await root.get(ExoConversation, { session })).looksBack({}, root); }, context);
 }
 
+/**
+ * Waits until it is decided whether a turn that just failed goes on (way-back/), for `left` ms at most: an act that Pi Roam gets before that begins a
+ * turn of its own, and the failed one is over. With a turn under way, or none that failed, the worker answers at once. One that takes acts but lacks
+ * the plugin's part, as while that does not start, holds the act for `LONGEST_UNSERVED` only.
+ */
+async function decided({ host }: Pick<ServerRuntime, "host">, session: SessionId, left: number, ctx: Context): Promise<void> {
+  if (left <= 0) return;
+  const { context, cancel } = withCancel(ctx);
+  try {
+    await Promise.race([host.root(async (root) => {
+      await root.get(SessionControl, { session }); // The act waits for this much anyway.
+      const conversation = await Promise.race([root.get(ExoConversation, { session }), sleep(LONGEST_UNSERVED, root).then(() => undefined)]);
+      await conversation?.tellBroken({}, root);
+    }, context), sleep(left, context)]);
+  } catch (error) {
+    // A worker that is away is asked again, as for the act itself. A no to how the turn ended is none to the act.
+    if (ctx.abortSignal?.aborted || (isChordError(error) && !FOR_GOOD.has(error.code))) throw error;
+    reportError("exosurface: the end of a turn was not told", error, ctx);
+  } finally {
+    cancel();
+  }
+}
+
 /** What Exo is told of the acts in its turn that were told as failed before it got them. */
 const OVER = "These acts are over: the person was told that they failed. Do nothing for them, even where they stand in this turn. Answer only the others.";
 
@@ -687,6 +714,9 @@ const SETTLES = 20;
 const LONGEST_GONE = 90_000;
 /** How long an act waits for what is of before a Delete to be stopped. */
 const LONGEST_HELD = 90_000;
+/** How long an act waits for it to be decided whether the turn before it goes on. */
+const LONGEST_DECIDED = 30_000;
+const LONGEST_UNSERVED = 2_000;
 /** How long Pause and Resume wait for the looks of before to be called back. */
 const LONGEST_ASKED = 1_000;
 
