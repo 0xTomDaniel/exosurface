@@ -174,6 +174,16 @@ void it("rule: under a group with a title or a table the cursor goes to that tit
   assert.equal(page.act(BACKSPACE, "e2"), "t 5");
 });
 
+void it("rule: Backspace in the empty first line of a column goes to the end of the column's title, and where it has none to the line before the column", () => {
+  const page = open(
+    insert("a", plain, said("one")), insert("cols", columns, {}), insert("c1", stack, said("Morning"), "cols"), insert("l", plain, said(""), "c1"), insert("l2", plain, said("left"), "c1"),
+    insert("c2", stack, said(""), "cols"), insert("r", plain, said(""), "c2"), insert("r2", plain, said("right"), "c2"),
+  );
+  assert.equal(page.act(BACKSPACE, "l"), "c1 7");
+  assert.equal(page.act(BACKSPACE, "r"), "l2 4");
+  assert.deepEqual(page.shows(), ['plain "one"', "columns", '  stack "Morning"', '    plain "left"', "  stack", '    plain "right"']);
+});
+
 void it("rule: Backspace in the empty first or only line of a card, a toggle or a tab does nothing: their titles take no cursor", () => {
   const tabs = insert("tabs", { type: "group", text: false, value: { as: "tabs" } }, {});
   for (const holder of [

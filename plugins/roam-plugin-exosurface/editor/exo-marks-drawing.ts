@@ -32,7 +32,7 @@ interface Drawn {
   readonly did: HTMLElement;
 }
 
-const NOTHING: Marks = { on: new Map(), lit: new Set(), gone: [], summary: null };
+const NOTHING: Marks = { on: new Map(), lit: new Set(), mixed: new Set(), gone: [], summary: null };
 
 function element(tag: string, text = "", name = ""): HTMLElement {
   const made = document.createElement(tag);
@@ -201,7 +201,7 @@ export class ExoMarks {
   reworded(ref: Ref): void {
     if ((this.#response ?? this.#round)?.blocks.some((block) => block.ref === ref) !== true) return;
     const [now, stands] = this.#marksNow();
-    if (kindsOf(now) !== kindsOf(this.#marks) || now.lit.size !== this.#marks.lit.size || kindsOf(stands) !== kindsOf(this.#standsNow)) queueMicrotask(() => { this.#redraw?.(); });
+    if (kindsOf(now) !== kindsOf(this.#marks) || now.lit.size !== this.#marks.lit.size || kindsOf(stands) !== kindsOf(this.#standsNow) || stands.mixed.size !== this.#standsNow.mixed.size) queueMicrotask(() => { this.#redraw?.(); });
   }
 
   /** Puts a removed block back, and shows it once it stands. */
@@ -332,8 +332,9 @@ export class ExoMarks {
     const written = this.#written.get(ref) ?? [];
     frame.classList.toggle("add", this.#marks.lit.has(ref) || written.length > 0);
     // Without it a long line would have room for more words in a row.
-    const isLeft = this.#keeps && this.#edited.has(ref) && !remove.hidden;
-    remove.hidden = !isLeft && (!this.#mayEdit || still?.what !== "added" || this.#stays.has(ref));
+    const isMixed = this.#standsNow.mixed.has(ref);
+    const isLeft = this.#keeps && (this.#edited.has(ref) || isMixed) && !remove.hidden;
+    remove.hidden = !isLeft && (!this.#mayEdit || still?.what !== "added" || this.#stays.has(ref) || isMixed);
     // Neither seen nor reached by a key or a screen reader.
     remove.style.visibility = isLeft ? "hidden" : "";
     remove.disabled = isLeft || this.#going.has(JSON.stringify({ do: "remove", ref }));

@@ -61,10 +61,10 @@ export function openVersion({ box, blocks, diagram, bringBack }: VersionDrawingO
   drawing.allow({ line: () => false, values: false });
   drawing.show(all);
 
-  /** Columns, and each one of them: they have no line that could say anything. */
+  /** Columns, and each one of them without a title: they have no line that could say anything. */
   const isPlace = (ref: Ref): boolean => {
     const block = by.get(ref);
-    return block?.value["as"] === "columns" || (block?.parent != null && by.get(block.parent)?.value["as"] === "columns");
+    return block?.value["as"] === "columns" || (block?.parent != null && words(ref, "") === "" && by.get(block.parent)?.value["as"] === "columns");
   };
   /** The nearest block with a line that holds `ref`, itself first; undefined: only columns do. */
   const holder = (ref: Ref | null): Ref | undefined => {

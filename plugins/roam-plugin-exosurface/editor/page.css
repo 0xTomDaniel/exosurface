@@ -63,6 +63,7 @@ button.main{background:var(--pi);border-color:var(--pi);color:var(--on);font-wei
 .viz{padding:6px 0 10px;cursor:auto;font-size:14px;line-height:1.4;font-weight:400}
 .b[data-type=view]{margin:10px 0}
 .b[data-type=view]>.ln>.txt{font-size:18px;font-weight:650}
+.b[data-type=title]>.ln>.txt{font-weight:650}
 .viz .exo-canvas{padding:0;overflow:visible}
 /* What a bullet holds stands under its words. */
 .b[data-type=bullet]>.viz:not(:has(.held)){display:none}

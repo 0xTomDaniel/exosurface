@@ -47,8 +47,8 @@ interface Parts {
   /** The drawing area. */
   readonly viz: HTMLElement;
 }
-/** A block's element: `p` are its parts, which a row of columns and a column have not; `row` those of a step or a table's row beside them. */
-type Frame = HTMLElement & { p?: Parts; row?: RowParts; line?: Line; drawnAs?: string; locked?: boolean };
+/** A block's element: `p` are its parts, which a row of columns and a column without a title have not; `row` those of a step or a table's row beside them; `head` the line of a column's title, whose parts the column has. */
+type Frame = HTMLElement & { p?: Parts; head?: Frame; row?: RowParts; line?: Line; drawnAs?: string; locked?: boolean };
 
 /** An element of the page's own among the blocks: beside a block, or in a column (null: the page) that holds none. */
 export type Beside = { readonly element: HTMLElement } & ({ readonly before: Ref } | { /** Right under this step or row, where that is drawn. */ readonly under?: Ref; readonly after: Ref } | { readonly in: Ref | null });
@@ -141,7 +141,7 @@ function Block({ id, children }: { readonly id: string; readonly children: React
   const ref = refOf(id);
   const type = surface?.componentsModel.get(id)?.type ?? "";
   if (type === "List") return <Holds.Provider value="bullets">{children}</Holds.Provider>;
-  if (ref === undefined) return null; // A column's title: today's columns have none.
+  if (ref === undefined) return null; // A column's title: a line that the column's frame has.
   if (type === "Row") {
     frameOf(ref, "cols");
     return <Holds.Provider value="columns">{children}</Holds.Provider>;
@@ -487,11 +487,11 @@ const CATALOG = exoCatalog({
 
 const WRITE = "Write, / for blocks, @Exo to ask";
 const HINTS: Readonly<Record<string, string>> = {
-  view: "Caption", text: WRITE, small: WRITE, h1: "Page title", h2: "Heading", bullet: "List item",
+  view: "Caption", title: "Column title", text: WRITE, small: WRITE, h1: "Page title", h2: "Heading", bullet: "List item",
   todo: "To-do", time: "What happens?", amount: "What for?", callout: "Callout",
 };
 const NAMES: Readonly<Record<string, string>> = {
-  view: "Caption", text: "Text", h1: "Big heading", h2: "Heading", h3: "Heading", h4: "Heading", h5: "Heading", bullet: "Bullet", todo: "To-do", time: "Time and plan",
+  view: "Caption", title: "Column title", text: "Text", h1: "Big heading", h2: "Heading", h3: "Heading", h4: "Heading", h5: "Heading", bullet: "Bullet", todo: "To-do", time: "Time and plan",
   amount: "Number or amount", callout: "Callout", divider: "Divider",
 };
 function element<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, className: string): HTMLElementTagNameMap[Tag] {
@@ -742,7 +742,29 @@ export function openDrawing({ box, words, framed, picked, moved = () => undefine
   let mayType: (ref: Ref, slot?: string) => boolean = () => true;
   /** Those of the lines inside drawings: React holds their places. */
   const inner = new Set<Frame>();
+  /** A title that is emptied keeps its line while the cursor is in it. */
+  const isHeaded = ({ head }: Frame) => head !== undefined && (head.line?.words !== "" || head.contains(document.activeElement));
+  /** Makes a column show its title in a line, the first time that it has one. */
+  const settleHead = (column: Frame) => {
+    const ref = column.dataset["id"] ?? "";
+    const title = words(ref, "");
+    let { head } = column;
+    if (head === undefined) {
+      if (title === "") return;
+      head = newFrame(ref);
+      column.head = head;
+      if (head.p) column.p = head.p;
+      head.addEventListener("focusout", () => { queueMicrotask(() => { if (!closed.signal.aborted && !isHeaded(column)) arrange(); }); });
+      framed(ref, head);
+    }
+    head.line = { type: "title", words: title };
+    settle(head);
+  };
   const settle = (frame: Frame) => {
+    if (frame.classList.contains("col")) {
+      settleHead(frame);
+      return;
+    }
     if (frame.row) {
       const ref = frame.dataset["id"] ?? "";
       if (frame.line?.row) fillRow(frame.row, frame.line.row, { words: (slot) => words(ref, slot), write, mayType: (slot) => mayType(ref, slot), mayChange });
@@ -803,12 +825,14 @@ export function openDrawing({ box, words, framed, picked, moved = () => undefine
       const ids = childrenOf(surface, id);
       const held = ids.flatMap((one) => (one.startsWith("list_") ? childrenOf(surface, one) : [one])).flatMap((one) => refOf(one) ?? []);
       const own = (one: Ref) => frames.get(one) ?? [];
-      plan.push([into, held.length === 0 ? at("in", ref) : held.flatMap((one) => [...at("before", one), own(one), ...at("after", one)].flat())]);
+      const column = ref === null ? undefined : frames.get(ref);
+      const head = column?.head && isHeaded(column) ? [column.head] : [];
+      plan.push([into, [...head, ...(held.length === 0 ? at("in", ref) : held.flatMap((one) => [...at("before", one), own(one), ...at("after", one)].flat()))]]);
       scale(held.flatMap(own));
       for (const one of held) {
         stand.add(one);
         const frame = frames.get(one);
-        if (frame && !frame.p) walk(frame, idOf(one), one);
+        if (frame && (!frame.p || frame.head)) walk(frame, idOf(one), one);
       }
     };
     walk(box, "root", null);
@@ -854,7 +878,9 @@ export function openDrawing({ box, words, framed, picked, moved = () => undefine
       page = { ...page, data: { ...page.data, [ref]: { ...page.data[ref], [name]: value } } };
       draw([{ version: "1.0", updateDataModel: { surfaceId: SURFACE, path, value } }]);
       const frame = frames.get(ref);
-      if (frame) settle(frame);
+      if (!frame) return;
+      settle(frame);
+      if (frame.head && frame.head.isConnected !== isHeaded(frame)) arrange();
     },
     allow({ line, values }) {
       mayType = line;

@@ -29,14 +29,11 @@ function isFolded(blocks: readonly Block[], { parent }: Block): boolean {
   return (as === "toggle" && open === false) || isBehind || isFolded(blocks, holder);
 }
 
-/** A column, whose title no page shows. */
-const isColumn = (blocks: readonly Block[], { parent }: Block) => blocks.find(({ ref }) => ref === parent)?.value["as"] === "columns";
-
-/** The blocks whose words are not on the page as it is now drawn, but for those folded away and the titles of columns. Words that several have must be there as often. */
+/** The blocks whose words are not on the page as it is now drawn, but for those folded away. Words that several have must be there as often. */
 export async function unseen(browser: Browser, blocks: readonly Block[]): Promise<readonly string[]> {
   let seen = bare(await browser.evaluate<string>(SEEN));
   // The longest first: a shorter one may be a part of it.
-  const wanted = blocks.filter((block) => !isFolded(blocks, block) && !isColumn(blocks, block)).map(({ ref, words }) => ({ ref, words: bare(words[""] ?? "") })).toSorted((one, other) => other.words.length - one.words.length);
+  const wanted = blocks.filter((block) => !isFolded(blocks, block)).map(({ ref, words }) => ({ ref, words: bare(words[""] ?? "") })).toSorted((one, other) => other.words.length - one.words.length);
   const missing = new Set(wanted.flatMap(({ ref, words }) => {
     const at = seen.indexOf(words);
     if (at < 0) return [ref];

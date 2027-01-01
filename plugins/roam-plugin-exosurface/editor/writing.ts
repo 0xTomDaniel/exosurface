@@ -240,7 +240,7 @@ function beforeOf(lines: Lines, line: Line): Line | undefined {
   return all[all.indexOf(line) - 1];
 }
 const holderOf = ({ blocks }: Lines, { parent }: Line) => blocks.find(({ ref }) => ref === parent);
-/** Columns, a column and tabs have no line of their own on the page. */
+/** Columns, a column and tabs have no line of their own on the page, but for a column's title. */
 function isLayout(lines: Lines, line: Line): boolean {
   if (line.type !== "group") return false;
   const holder = holderOf(lines, line);
@@ -251,7 +251,7 @@ function lineAbove(lines: Lines, line: Line): Line | undefined {
   const before = beforeOf(lines, line);
   if (before === undefined) {
     const holder = holderOf(lines, line);
-    if (holder && isLayout(lines, holder)) return lineAbove(lines, holder);
+    if (holder && isLayout(lines, holder)) return holder.text && holder.type === "group" && holder.value.as === "stack" && lines.words(holder.ref, "") !== "" ? holder : lineAbove(lines, holder);
     return holder?.type === "group" && ["card", "toggle", "tab"].includes(holder.value.as) ? undefined : holder; // Their titles take no cursor.
   }
   let above = before;
