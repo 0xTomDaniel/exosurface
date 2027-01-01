@@ -37,14 +37,15 @@ type Words = SaveNow["words"];
 /** The rows that are saved with a change of the surface, or in a save of their own beside it. */
 const rowsOf = (self: RowsSelf) => {
   const pauses = pausesOf(self);
+  const turns = turnsOf(self);
   /** Every helper whose rows are a session's own: what is named here goes when the session is deleted. */
   const own = {
     cursors: cursorsOf(self),
-    dispatches: dispatchesOf(self, pauses.standing, async (session, ctx) => (await (await ctx.get(TrashStore, {})).due({ session }, ctx)) !== null),
+    dispatches: dispatchesOf(self, pauses.standing, async (session, ctx) => (await (await ctx.get(TrashStore, {})).due({ session }, ctx)) !== null, turns.letGo),
     known: knownOf(self),
     pages: openPagesOf(self),
     pauses,
-    turns: turnsOf(self),
+    turns,
     threads: threadsOf(self),
   };
   return {

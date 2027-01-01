@@ -44,10 +44,10 @@ export interface ExoOnSurface {
    *
    * A failed "edit" is cleared as soon as a later "edit" on this surface is taken, whoever sent it. One of another kind is
    * cleared when the same author sends the next cause on that block and thread, an "undelivered" one in the same save that
-   * puts its answer on the surface. There is no dismiss: closing a failure message is the screen's own.
+   * puts its answer on the surface, or in a thread in the one that takes their try again of it. There is no dismiss: closing a failure message is the screen's own.
    */
   readonly causes: readonly CauseState[];
-  /** One for each cause that failed as "undelivered"; empty once delivered. */
+  /** One for each cause that failed as "undelivered"; empty once delivered. Words for several of one author in a thread are with the newest alone. */
   readonly undelivered: readonly Undelivered[];
 }
 

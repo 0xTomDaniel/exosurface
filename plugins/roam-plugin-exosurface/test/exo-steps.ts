@@ -100,6 +100,12 @@ export async function exoInSteps(beside: readonly string[] = [], facets?: Readon
           assert.deepEqual(await comment({ ...by(cause), message: `m ${cause}`, text, on: { thread } }, context), { ok: true });
           await has(cause);
         },
+        /** Ann presses Try again at her comment `cause`, as the page sends it: the act is `cause+`. */
+        again: async (cause: string, thread: string, text = `About ${cause}`) => {
+          const told = await comment({ ...by(`${cause}+`), message: `m ${cause.replace(/\++$/, "")}`, text, on: { thread } }, context);
+          if (told.ok) await has(`${cause}+`);
+          return told;
+        },
         /** Ann does it without waiting for more than its answer. */
         sent: (kind: Kind, cause: string) => acts[kind](cause),
         pause: (paused: boolean) => pause({ page: "a page", paused }, context),

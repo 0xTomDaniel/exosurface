@@ -340,6 +340,100 @@ void it("rule: two helpers of one comment left words outside: who asked reads bo
   }
 });
 
+for (const [isAskedAgain, end] of [[false, "answered"], [true, "answered"], [true, "failed: broke"], [true, "stopped"]] as const)
+  void it(`rule: words outside were left for a comment${isAskedAgain ? ", which was tried again and answered: they are not offered any more" : ": who asked reads them once"}, while a newer one there is at work and once that is ${end}, also after a reload`, { skip }, async () => {
+    const surface = await exo.surface();
+    const pages = [await screenOf(exo.server, exo.ann, surface.session, WIDE), await screenOf(exo.server, exo.ann, surface.session, NARROW), await pageOf(surface, isAskedAgain ? "Ivy" : "Hal")];
+    const [wide] = pages;
+    assert.ok(wide);
+    const words = "It opens at ten.";
+    const opens = async (page: Screen) => {
+      const count = `[...document.querySelectorAll(".marks .bub")].find((one) => one.ariaLabel.startsWith("Comments on lunch one"))`;
+      await page.wait(`${count} !== undefined`);
+      await page.browser.evaluate(`((one) => { if (one.ariaExpanded !== "true") one.click(); })(${count})`);
+    };
+    /** How often each page offers them: in the thread, and by a button at the foot. */
+    const shown = `[document.querySelectorAll('.thread [aria-label="Exo’s answer"]').length, [...document.querySelectorAll(".foot button")].filter((one) => one.textContent === "Show answer" && one.checkVisibility()).length]`;
+    const areAt = async (when: string, thread: number, foot: number) => {
+      for (const [at, page] of pages.entries()) {
+        const want = JSON.stringify(at === 2 ? [0, 0] : [thread, foot]);
+        await page.wait(`JSON.stringify(${shown}) === ${JSON.stringify(want)}`).catch(async (error: unknown) => { throw new Error(`${when}, page ${String(at)}: ${JSON.stringify(await page.browser.evaluate(shown))}, not ${want}`, { cause: error }); });
+      }
+    };
+    try {
+      await surface.act("comment", "ask");
+      for (let times = 2; times > 0; times--) (await surface.step()).answer({ say: words });
+      await surface.ended("ask");
+      for (const page of pages) await opens(page);
+      await areAt("kept", 1, 0);
+      if (isAskedAgain) {
+        await wide.click("Try again");
+        (await surface.step()).answer(replies("t ask", words));
+        (await surface.step()).answer(ends);
+        await surface.report.hears("the answer", ({ working, causes }) => !working && causes.some((one) => one.cause === "ask+" && inWord(one) === "answered"));
+        await areAt("answered", 0, 0);
+      }
+      await surface.reply("newer", "t ask", "And when does it close?");
+      const step = await surface.step();
+      await surface.report.hears("it at work", ({ causes }) => causes.some((one) => one.cause === "newer" && inWord(one) === "taken"));
+      const foot = isAskedAgain ? 0 : 1;
+      // A sign on each page that it has heard of the newer one.
+      for (const page of pages) await page.wait(`document.querySelector(".thread").innerText.includes("And when does it close?")`);
+      await areAt("the newer one at work", 0, foot);
+      if (end === "stopped") await exo.server.host.root(async (ctx) => (await ctx.get(SessionControl, { session: surface.session })).stop({}, ctx), context);
+      else step.answer(end === "answered" ? replies("t ask", "At six.") : { refuse: "out of order" });
+      if (end === "answered") (await surface.step()).answer(ends);
+      assert.equal((await surface.ended("newer"))["newer"], end);
+      await surface.pause(true);
+      for (const reload of [false, true]) {
+        for (const page of pages) {
+          if (reload) { await page.reload(); await opens(page); }
+          await heardAll(page);
+        }
+        await areAt(reload ? "over, after a reload" : "the newer one over", 0, foot);
+        if (!isAskedAgain) for (const page of pages.slice(0, 2)) {
+          await page.click("Show answer");
+          await page.wait(`document.querySelector('.foot [aria-label="Exo’s answer"]')?.textContent === ${JSON.stringify(words)}`);
+          await page.click("Hide answer");
+        }
+      }
+      assert.deepEqual(pages.flatMap((page) => page.errors()), []);
+    } finally {
+      for (const page of pages) await page.close();
+    }
+  });
+
+void it("rule: late words for a comment whose try again failed: the thread says that it failed, and who asked reads them once at the foot, also after a reload", { skip }, async () => {
+  const surface = await exo.surface();
+  const page = await screenOf(exo.server, exo.ann, surface.session, WIDE);
+  try {
+    await surface.act("comment", "ask");
+    (await surface.step()).answer(sends("scout"));
+    const [own, scout] = await stepsOf(surface, "scout");
+    own?.answer({ say: "Old words." });
+    (await surface.step()).answer({ say: "Old words." });
+    await surface.ended("ask");
+    assert.deepEqual(await surface.again("ask", "t ask"), { ok: true });
+    (await surface.step()).answer({ refuse: "out of order" });
+    await surface.ended("ask+");
+    scout?.answer({ say: "At ten." });
+    for (let times = 2; times > 0; times--) (await surface.step()).answer({ say: "It opens at ten." });
+    await surface.report.hears("them kept", ({ working, undelivered }) => !working && undelivered.length > 0);
+    for (const reload of [false, true]) {
+      if (reload) await page.reload();
+      const count = `[...document.querySelectorAll(".marks .bub")].find((one) => one.ariaLabel.startsWith("Comments on lunch one"))`;
+      await page.wait(`${count} !== undefined`);
+      await page.browser.evaluate(`((one) => { if (one.ariaExpanded !== "true") one.click(); })(${count})`);
+      await page.wait(`document.querySelector(".thread .rec")?.textContent.endsWith("Try again") === true`);
+      await page.click("Show answer");
+      await page.wait(`JSON.stringify([...document.querySelectorAll('[aria-label="Exo’s answer"]')].map((one) => [one.closest(".foot") !== null, one.textContent])) === ${JSON.stringify(JSON.stringify([[true, "It opens at ten."]]))}`);
+    }
+    assert.deepEqual(page.errors(), []);
+  } finally {
+    await page.close();
+  }
+});
+
 void it("shared-page#acceptance-helpers: over a restart of the server the row says again what is at work, and goes once that is done", { skip }, async () => {
   const surface = await exo.surface();
   await surface.act("request", "first");

@@ -215,8 +215,11 @@ type StopIsDue = (session: SessionId, ctx: RunCtx) => Promise<boolean>;
 /** Whether Exo is paused on the session's surface, in that very save (pause.ts). */
 type IsPaused = (tx: Tx, session: SessionId) => Promise<boolean>;
 
-/** The rows, for the store that keeps the surface: it keeps an act in its own transaction, and that sends it. `stopIsDue`: none is, where nobody says. */
-export function dispatchesOf(self: RowStore, isPaused: IsPaused, stopIsDue: StopIsDue = () => Promise.resolve(false)) {
+/** Lets go of the words kept for these acts, in that very save (turns.ts). */
+type LetGo = (tx: Tx, session: SessionId, causes: readonly CauseId[]) => Promise<void>;
+
+/** The rows, for the store that keeps the surface: it keeps an act in its own transaction, and that sends it. `stopIsDue`: none is, where nobody says. `letGo`: nothing, where no words are kept. */
+export function dispatchesOf(self: RowStore, isPaused: IsPaused, stopIsDue: StopIsDue = () => Promise.resolve(false), letGo: LetGo = () => Promise.resolve()) {
   const rows = self.table(Dispatches);
   const runtime = self.registry(ServerRuntime);
   const firstWaiting = async (tx: Tx, session: SessionId): Promise<Dispatch | undefined> => {
@@ -410,8 +413,11 @@ export function dispatchesOf(self: RowStore, isPaused: IsPaused, stopIsDue: Stop
         session, cause, kind, operation: uuidv7(), person, name, ...asked, ...(repeats.length > 0 && { repeats }), savedAt: epochNow(), place, waiting: true,
         begun: false, changed: false, listed: true,
       };
+      // In a thread an act takes the place of words that are not on the surface, if it asks the same again: what comes for that act later is new.
+      const undelivered = asked.thread === undefined ? [] : failed.filter((last) => !isCleared(last));
+      if (undelivered.length > 0) await letGo(tx, session, undelivered.map((last) => last.cause));
       // Trying again is a new act: it clears what failed of the same person's, in the same thread, whose line may be another by now, or on the same block outside all threads.
-      for (const last of before) if (isCleared(last)) unlist(tx, last);
+      for (const last of before) if (isCleared(last) || undelivered.includes(last)) unlist(tx, last);
       tx.put(rows, row);
       tx.start(sending, { session }, { key: session });
       return row;
@@ -487,8 +493,8 @@ export function dispatchesOf(self: RowStore, isPaused: IsPaused, stopIsDue: Stop
       const acts = await openOf(tx, session, causes);
       if (acts.length === 0) {
         for (const act of await Promise.all((await withNewest(tx, session, causes)).map((cause) => tx.get(rows, { session, cause })))) {
-          // A failure that left the report was asked again since.
-          if (act === undefined || act.kind === "edit" || (isFailed(act.end) && !act.listed) || (await answerTo(act)) !== "words") continue;
+          // One that left the report as it was asked again is back with words that came since: those of before were let go.
+          if (act === undefined || act.kind === "edit" || (await answerTo(act)) !== "words") continue;
           tx.update(rows, { session, cause: act.cause }, { end: "undelivered", listed: true });
         }
         return;

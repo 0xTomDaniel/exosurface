@@ -478,16 +478,20 @@ function whyNot(end: Settled): string | undefined {
   return (end.answer as { readonly say?: string }).say;
 }
 
+const isUndelivered = ({ state }: CauseState): boolean => typeof state === "object" && state.failed === "undelivered";
 /**
- * Whether the receipt in a thread, which is of the person's `newest` act there, leaves no room for the words of an older one: it says that
- * the newest failed, or is of one that was stopped, or what became of a try again of that. A try again of the older one itself has taken the place of its words.
+ * Whether the receipt in a thread, which is of the person's `newest` act there, leaves no room for what became of an older one. Words of the
+ * older one never have any there; its own failure has none when the newest failed or was stopped, or is a try again of another.
  */
-const standBehind = (older: string, newest: CauseState | undefined): boolean =>
-  newest !== undefined && newest.cause !== older && !newest.cause.startsWith(againAfter(older)) && (newest.cause.endsWith(againAfter("")) || newest.state === "stopped" || (typeof newest.state === "object" && newest.state.failed !== "undelivered"));
+const standBehind = (older: CauseState, newest: CauseState | undefined): boolean =>
+  newest !== undefined && newest.cause !== older.cause && (isUndelivered(older)
+    || (!newest.cause.startsWith(againAfter(older.cause)) && (newest.cause.endsWith(againAfter("")) || newest.state === "stopped" || (typeof newest.state === "object" && !isUndelivered(newest)))));
 /** Why the failed acts of `person` came to nothing, the newest first. A look that failed is the bar's to say, but Exo's words that answer one can be read here alone; and an act with a thread is its receipt's, while the block it is on `isThere`, or its words `standBehind`. */
 const failuresOf = ({ causes, undelivered }: Report, person: string, isThere: (ref: Ref) => boolean): readonly Wrong[] =>
-  causes.flatMap(({ cause, author, kind, ref, thread, state }) => {
-    if (typeof state === "string" || author.kind !== "person" || author.person !== person || (thread !== undefined && ref !== null && isThere(ref) && !standBehind(cause, actIn(thread, person, causes)))) return [];
+  causes.flatMap((act) => {
+    const { cause, author, kind, ref, thread, state } = act;
+    if (typeof state === "string" || author.kind !== "person" || author.person !== person || (thread !== undefined && ref !== null && isThere(ref) && !standBehind(act, actIn(thread, person, causes)))) return [];
     const words = undelivered.find((one) => one.cause === cause)?.text;
-    return kind === "edit" && words === undefined ? [] : [{ why: state.say, cause, words }];
+    // Without words here, an act in a thread has them with a newer one there.
+    return words === undefined && (kind === "edit" || (thread !== undefined && isUndelivered(act))) ? [] : [{ why: state.say, cause, words }];
   }).reverse();

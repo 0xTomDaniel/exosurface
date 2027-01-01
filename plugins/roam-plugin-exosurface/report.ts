@@ -41,9 +41,11 @@ function reportOf(acts: readonly Reported[], left: readonly Ended[], paused: boo
         ...(thread !== undefined && { thread }), ...(endedAt !== undefined && { ended: at(endedAt) }),
       };
     }),
-    undelivered: acts.flatMap(({ cause, end }) => {
+    undelivered: acts.flatMap(({ cause, end, thread, person }, index) => {
+      // Words for several acts of one person in a thread stand with the newest of those alone.
+      const newer = thread === undefined ? [] : acts.slice(index + 1).filter((one) => one.thread === thread && one.person === person && one.end === "undelivered");
       // Several turns may have left words for one act: all of them as one, the oldest first.
-      const texts = end === "undelivered" ? left.filter(({ causes }) => causes.includes(cause)).map(({ text }) => text) : [];
+      const texts = end === "undelivered" ? left.filter(({ causes }) => causes.includes(cause) && !newer.some((one) => causes.includes(one.cause))).map(({ text }) => text) : [];
       return texts.length === 0 ? [] : [{ cause, text: [...new Set(texts)].join("\n\n") }];
     }),
   };

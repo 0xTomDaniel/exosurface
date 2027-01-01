@@ -30,7 +30,7 @@ const Turns = surfacesPlugin.table("turns", {
     session: SessionId,
     /** The round, and one more for each act it had beside its first: below the next round, as each act is an entry of its own. */
     round: int(),
-    /** Exo answered each of these acts on the surface after it ended in words, or said newer ones for it, or nobody asked for the words: `text` is empty. */
+    /** Exo answered each of these acts on the surface after it ended in words, or said newer ones for it, or nobody asked for the words, or its person asked again: `text` is empty. */
     answered: bool(),
     /** The acts the words are for, in the order Exo got them. */
     causes: json(arr(str<CauseId>()), { version: 1 }),
@@ -94,6 +94,8 @@ export function turnsOf(self: Pick<StoreSelf, "table" | "queries">) {
       if (how === "said" || its.some((row) => !row.answered && row.causes.some((one) => beside.includes(one)))) for (const thread of beside) tx.put(replies, { session, round, thread });
       settle(tx, its, beside);
     },
+    /** The person asked these acts again, in the transaction that keeps that: the words of before are done with. */
+    letGo: async (tx: Tx, session: SessionId, causes: readonly CauseId[]): Promise<void> => { settle(tx, await from(tx, session, 0), causes); },
     /** Those of these acts that Exo has not answered in a comment in `round`. */
     unanswered: async (tx: Tx, session: SessionId, round: number, causes: readonly CauseId[], actOf: ActOf): Promise<CauseId[]> =>
       (await Promise.all(causes.map(async (cause) => ((await isAnswered(tx, session, round, cause, (await actOf(cause))?.act)) ? [] : [cause])))).flat(),
