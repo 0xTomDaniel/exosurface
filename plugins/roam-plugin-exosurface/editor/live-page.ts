@@ -600,6 +600,23 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     else copy.close(ref);
   };
   const lineIn = () => document.activeElement?.closest<HTMLElement>(".b, .thread")?.dataset["id"];
+  const cursor = (): ReturnType<LivePage["cursor"]> => {
+    const on = document.activeElement;
+    const ref = lineIn();
+    if (ref === undefined || !box.contains(on)) return undefined;
+    if (on instanceof HTMLTextAreaElement) return on === fields.get(ref) ? { ref, slot: "value", at: on.selectionStart, isNew: false } : undefined;
+    const selected = getSelection();
+    return on instanceof HTMLElement && on.matches(".txt") && selected?.rangeCount ? { ref, slot: on.dataset["slot"] ?? "", at: startIn(on, selected.getRangeAt(0)), isNew: ref === draft } : undefined;
+  };
+  /** The cursor, and after how many blocks its line stands. */
+  const stood = () => {
+    const was = cursor(), at = shown.findIndex(({ ref }) => ref === was?.ref);
+    return was?.slot === "" && at >= 0 ? { was, at } : undefined;
+  };
+  /** The same of a line that went with the cursor in it while an act on it waits for its answer. */
+  let fell: ReturnType<typeof stood>;
+  /** The line that had the cursor at the last refusal, until the person presses anything: the news that it is gone can come after the answer. */
+  let putIn: Ref | undefined;
   /** One of a long paste, or that the person was at, now far from the screen and with nothing typed that its text has not: the page holds its words, and opens its text when it comes near. */
   const isLeft = (ref: Ref, { line, saved }: Early) => saved !== undefined && saved <= copy.revision && !line.typed && !near.has(ref) && ref !== lineIn();
   /** Lets go of the lines the person has left. Not at once: the focus goes out of one line before it is in the next, which a press may have just opened. */
@@ -663,8 +680,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     }
     return lines;
   };
-  /** Shows the edits of one act at once and sends them; undefined: they cannot be sent now. `made`: the line that they insert. `touches`: the blocks whose folds open before; Keep changes no line. */
-  const did = (edits: readonly (Edit | ValueEdit)[], made?: EarlyLine, touches: readonly Ref[] = refsOf(edits.filter((edit) => edit.do !== "keep"))): Sent | undefined => {
+  /** Shows the edits of one act at once and sends them; undefined: they cannot be sent now. `made`: the line that they insert. `touches`: the blocks whose folds open before; Keep changes no line. `began`: where what goes with it began. */
+  const did = (edits: readonly (Edit | ValueEdit)[], made?: EarlyLine, touches: readonly Ref[] = refsOf(edits.filter((edit) => edit.do !== "keep")), began?: CursorPlace): Sent | undefined => {
     const sent: SentEdit[] = [];
     for (const edit of edits) {
       const text = edit.do === "split" ? texts.get(keyOf(edit.ref, "")) : undefined;
@@ -707,6 +724,9 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     }
     void answer.then((revision) => {
       if (revision === undefined || closed()) return;
+      // Once the letters that wait for this answer too are given back (`takeWords`).
+      if (revision === null) queueMicrotask(keepingCursor(stood() ?? fell, began));
+      fell = undefined;
       if (revision !== null) done.saved(revision);
       else done.refused();
       for (const [ref, one] of lines) {
@@ -884,14 +904,26 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     decided();
     show();
   };
-  const putCaret = (ref: Ref, at: number, slot = "") => {
+  const putCaret = (ref: Ref, at: number, slot = "", isSought = true) => {
     folds.open([ref]);
     const line = lineFor(ref, slot);
     if (!line) return;
     several.endWords(); // While they are selected no line takes the cursor.
     line.focus({ preventScroll: true });
     getSelection()?.collapse(line.firstChild ?? line, Math.min(at, line.textContent.length));
-    line.scrollIntoView({ block: "nearest" });
+    if (isSought) line.scrollIntoView({ block: "nearest" });
+  };
+  /** The cursor as it stands, for after a refusal: the browser takes it out of a line that is no field for a moment, or goes. Not behind where what comes back `began`. */
+  const keepingCursor = (before: ReturnType<typeof stood>, began?: CursorPlace) => () => {
+    if (!before || closed()) return;
+    const { was, at } = before;
+    putIn = was.ref;
+    if (document.activeElement?.contains(box) === false || lineIn() !== undefined) return;
+    const near = shown.map(({ ref }, now) => ({ ref, far: now < at ? at - now : now - at + 1, at: now < at ? Infinity : 0 })).sort((one, other) => one.far - other.far);
+    const place = takesCursor(was.ref) ? { ref: was.ref, at: began?.ref === was.ref ? Math.min(was.at, began.at) : was.at } : near.find(({ ref }) => takesCursor(ref));
+    if (!place) return;
+    typeEarly(place.ref);
+    putCaret(place.ref, place.at, "", place.ref !== was.ref);
   };
   /** One act of the handles; `moved`: the blocks it moves, as Exo hears of them. */
   const byHandle = (edits: readonly (Edit | ValueEdit)[], moved: readonly Ref[], caret?: Ref, at = 0) => {
@@ -1066,7 +1098,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
           redraw(edit.ref, "");
           return [];
         });
-        return edits.length === 0 ? "typed" : did(edits);
+        return edits.length === 0 ? "typed" : did(edits, undefined, undefined, caret);
       });
       const its = new Map(refs.map((ref) => [ref, early.get(ref)]));
       /** Nothing goes: each line is as it was, with the letters that no text has yet. */
@@ -1348,7 +1380,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   }, { signal: life.signal });
   const show = (asks = false) => {
     for (const typing of typings.values()) typing.hear();
-    const before = draft;
+    const before = draft, left = stood();
     const now = blocksNow(asks);
     for (const [ref, one] of early)
       if (isLeft(ref, one)) {
@@ -1357,6 +1389,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       }
     const there = new Set(now.map(({ ref }) => ref));
     for (const key of typings.keys()) if (!there.has(key.slice(0, key.indexOf(" ")))) part(key);
+    if (left && !there.has(left.was.ref) && early.has(left.was.ref) && waitsFor.has(left.was.ref)) fell = left;
+    if (left && !there.has(left.was.ref) && putIn === left.was.ref) queueMicrotask(keepingCursor(left));
     // Removed before its text was open. When it comes back it is a line like any other.
     for (const [ref, { saved }] of early) if (saved !== undefined && saved <= copy.revision && !copy.block(ref)) giveUp(ref, "gone");
     for (const [key, { ref, field }] of writing)
@@ -1412,7 +1446,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     if (sight) person.again(sight);
   };
   comments.drawnBy(() => { show(); });
-  for (const what of ["pointerdown", "keydown", "beforeinput"] as const) box.addEventListener(what, () => { comingBack = undefined; }, { capture: true, signal: life.signal });
+  for (const what of ["pointerdown", "keydown", "beforeinput"] as const) box.addEventListener(what, () => { comingBack = putIn = undefined; }, { capture: true, signal: life.signal });
   /** From when a button or finger goes down until its click is over; "waits": Exo's rows are to be drawn then. */
   let button: "none" | "down" | "waits" = "none";
   // A tap's mouse events come after its pointer is up.
@@ -1607,14 +1641,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       draft = undefined;
       if (known) show();
     },
-    cursor() {
-      const on = document.activeElement;
-      const ref = lineIn();
-      if (ref === undefined || !box.contains(on)) return undefined;
-      if (on instanceof HTMLTextAreaElement) return on === fields.get(ref) ? { ref, slot: "value", at: on.selectionStart, isNew: false } : undefined;
-      const selected = getSelection();
-      return on instanceof HTMLElement && on.matches(".txt") && selected?.rangeCount ? { ref, slot: on.dataset["slot"] ?? "", at: startIn(on, selected.getRangeAt(0)), isNew: ref === draft } : undefined;
-    },
+    cursor,
     chosen: () => several.chosen(),
     endChoice: () => { several.end(); },
     left: (refs) => (known ? refs.filter((ref) => shown.some((block) => block.ref === ref)) : refs),
