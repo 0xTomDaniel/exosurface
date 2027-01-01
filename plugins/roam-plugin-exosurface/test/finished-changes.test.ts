@@ -114,8 +114,10 @@ void it("rule: 4 seconds after a letter that finished a sentence, also with a sp
   }
 });
 
-/** Ends that are no finished sentence: dots that trail off, a number alone, single letters with stops. */
-const STOPPED = [" too...", " too..", " 3.", " 12. ", " (3.)", " e.g.", " i.e. ", " z. B.", " at 3.30.", " plan B. "];
+/** Ends that are no finished sentence behind other words: dots that trail off, single letters with stops. */
+const STOPPED = [" too...", " too..", " e.g.", " i.e. ", " z. B.", " plan B. "];
+/** A number with its stop, as a list begins, with nothing before it in its line. */
+const NUMBERED = ["3.", " 12. ", "(3.)", "1.2. ", "Bags\n3."];
 void it("rule: a stop that may not end a sentence leaves the wait as it was: 6 seconds, or 15 with a space behind dots", () => {
   for (const end of STOPPED) {
     const person = new Person();
@@ -123,7 +125,13 @@ void it("rule: a stop that may not end a sentence leaves the wait as it was: 6 s
     person.wait(60_000);
     assert.deepEqual(person.looks, [{ at: end.length * 100 + 6000, refs: ["anna"] }], end);
   }
-  for (const end of [" Don't.", " It’s.", " etc.", " G7.", " Is it 3?"]) {
+  for (const words of NUMBERED) {
+    const person = new Person();
+    person.type("blank", words);
+    person.wait(60_000);
+    assert.deepEqual(person.looks, [{ at: words.length * 100 + 6000, refs: ["blank"] }], words);
+  }
+  for (const end of [" Don't.", " It’s.", " etc.", " G7.", " Is it 3?", " April 10 and 17.", " at 3. ", " at 3.30.", " (at 3.)"]) {
     const person = new Person();
     person.type("anna", end);
     person.wait(60_000);
@@ -142,10 +150,11 @@ void it("rule: no look comes later than with 6 seconds for every whole thought, 
     }
   };
   const half = [" and", " ,", " well... ", " (at one "];
-  for (const end of [" too", " too.", " too. ", " “too.” ", "も。 ", ...STOPPED, ...half])
+  const behind = [" too", " too.", " too. ", " “too.” ", "も。 ", " at 3. ", ...STOPPED, ...half];
+  for (const [ref, end] of [...behind.map((one) => ["anna", one] as const), ...NUMBERED.map((one) => ["blank", one] as const)])
     for (const [busyUntil, lookingUntil] of Array.from({ length: 17 }, (_, n) => [[n * 500, 0], [0, n * 500]] as const).flat()) {
       const person = new Person();
-      person.type("anna", end);
+      person.type(ref, end);
       const typed = person.now;
       for (let ms = 0; ms < 30_000; ms += 100) {
         person.here = { ...person.here, busy: ms < busyUntil, looking: ms < lookingUntil };
