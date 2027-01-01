@@ -5,6 +5,7 @@ import { it, type TestContext } from "node:test";
 import { NARROW, WIDE } from "../demo/surface-page.ts";
 import { dragOverOn } from "./drag-over-hands.ts";
 import { dragWordsOn } from "./drag-words-hands.ts";
+import { insert } from "./every-kind.ts";
 import { keepingOn } from "./keeping-hands.ts";
 import { handleOn } from "./moving-hands.ts";
 import { oneServer, skip } from "./one-server.ts";
@@ -182,9 +183,22 @@ void it("rule: a person who has gone to the title while the Redo of their Delete
   const title = `document.activeElement.matches(".surface-name [role=textbox]")`;
   assert.equal(await ann.ann.browser.evaluate(title), true);
   await release();
+  await ann.saves(without(["b", "c"]));
   await ann.shows(without(["b", "c"]));
   await ann.ann.browser.evaluate("new Promise((done) => setTimeout(done, 300))");
   assert.equal(await ann.ann.browser.evaluate(title), true, "they are in the title");
+});
+void it("rule: an Undo that only moves a divider back, with the focus in no line, puts the cursor in none", { skip }, async (t) => {
+  const ann = await open(t, WIDE, [...LINES.slice(0, 3), insert("r", { type: "group", text: false, value: { as: "divider" } }, {}), ...LINES.slice(3)]);
+  const order = (refs: string) => ann.ann.saved((now) => { assert.equal([...now.keys()].join(" "), refs); });
+  await ann.hand.press("r");
+  await ann.hand.choose("Move up");
+  await order("a b r c d e");
+  await ann.ann.browser.evaluate("document.activeElement.blur()");
+  await ann.undo();
+  await order("a b c r d e");
+  await ann.ann.browser.evaluate("new Promise((done) => setTimeout(done, 300))");
+  assert.equal(await ann.caret(), "BODY");
 });
 const KEYS = {
   Delete: { key: "Delete", code: "Delete", windowsVirtualKeyCode: 46 },

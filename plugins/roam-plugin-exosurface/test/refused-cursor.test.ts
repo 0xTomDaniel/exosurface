@@ -135,16 +135,17 @@ void it("rule: the line that has the cursor since a refusal is removed long afte
   assert.equal(await ann.browser.evaluate("document.activeElement === document.body"), true, "nothing took the focus");
   assert.ok(await ann.browser.evaluate<number>(`${SCROLLER}.scrollTop`) > 500, "the page is where they read");
 });
-void it("rule: a person who has scrolled away from the line before their Delete is refused stays where they read, and the cursor is in the line", { skip }, async (t) => {
+for (const isGone of [false, true]) void it(`rule: a person who has scrolled away from the line before their Delete is refused${isGone ? ", and that line was removed," : ""} stays where they read, and the cursor is in ${isGone ? "the nearest line" : "the line"}`, { skip }, async (t) => {
   let before = 0;
   const reads = ({ browser }: Ann) => browser.evaluate<number>(`document.querySelector('[data-id="m40"]').getBoundingClientRect().top`);
-  const one = await refused(t, DELETES, { blocks: LONG, lines: [...REFUSED, ...MORE], goes: async (ann) => {
+  const lines = [...(isGone ? WITHOUT_A : REFUSED), ...MORE];
+  const one = await refused(t, DELETES, { blocks: LONG, lines, ...(isGone && { meanwhile: removedBefore("a") }), goes: async (ann) => {
     await scrolls(ann);
     before = await reads(ann);
   } });
   await sleep(100);
   assert.ok(Math.abs(await reads(one.ann) - before) < 2, "the lines on the screen stay where they are");
-  await writesOn(one, "a", "Pack |the bags", [...REFUSED, ...MORE]);
+  await (isGone ? writesOn(one, "b", "|Book the train", lines) : writesOn(one, "a", "Pack |the bags", lines));
 });
 void it("rule: a Backspace that joins two lines is refused, as the line above was removed: the cursor is in the nearest line", { skip }, async (t) => {
   const lines = ["Pack the bags", "Locsk the door", "Leave the keys", "Go home now", "Seats"];

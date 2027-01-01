@@ -836,7 +836,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     },
     takeBack: ({ id, refs, moved, cleared }) => {
       const [before, order] = [new Map(refs.map((ref) => [ref, lines.said(ref)])), lines.order()];
-      const at = shown.findIndex(({ ref }) => refs.includes(ref));
+      const at = shown.findIndex(({ ref }) => refs.includes(ref)), had = refs.filter(stands);
       const sent = did([{ do: "undo", operation: id }], undefined, refs);
       const start = performance.now();
       if (sent && cleared === true) {
@@ -857,7 +857,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
           if (first !== undefined && !isAway()) {
             typeEarly(first);
             putCaret(first, Infinity);
-          } else if (first === undefined && at >= 0 && document.activeElement?.contains(box) !== false) putNear(at); // They went, with the cursor.
+          } else if (first === undefined && had.some((ref) => !stands(ref)) && document.activeElement?.contains(box) !== false) putNear(at); // They went, with the cursor.
           if (comingBack === "lines") comingBack = "row";
           return revision;
         }),
@@ -914,17 +914,17 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     if (isSought) line.scrollIntoView({ block: "nearest" });
   };
   /** Puts the cursor at the end of the nearest line above the place after `at` blocks; is there none, at the start of the one below. */
-  const putNear = (at: number) => {
+  const putNear = (at: number, isSought = true) => {
     const refs = shown.map(({ ref }) => ref), above = refs.slice(0, at).findLast(takesCursor), line = above ?? refs.slice(at).find(takesCursor);
     if (line === undefined) return;
     typeEarly(line);
-    putCaret(line, above === undefined ? 0 : Infinity);
+    putCaret(line, above === undefined ? 0 : Infinity, "", isSought);
   };
   /** The cursor as it stood before a refusal: the browser takes it out of a line that is no field for a moment, or goes. Not behind where what comes back `began`. */
   const putAgain = ({ was: { ref, at }, at: after }: NonNullable<ReturnType<typeof stood>>, began?: CursorPlace) => {
     if (closed() || document.activeElement?.contains(box) === false || lineIn() !== undefined) return;
     if (!takesCursor(ref)) {
-      putNear(after);
+      putNear(after, false);
       return;
     }
     typeEarly(ref);
@@ -937,7 +937,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   document.addEventListener("pointerdown", ({ target, pointerType }) => {
     if (!(target instanceof Element && target.closest(".menu"))) isShut = pointerType !== "mouse" && !isField(document.activeElement);
   }, { capture: true, signal: life.signal });
-  /** The key pressed last, and the one that deleted blocks: still held, it does nothing in the line where the cursor is then. Where it was let go the page may not hear. */
+  /** The key pressed last, and the one that deleted blocks: still held, it does nothing more anywhere on the page. Where it was let go the page may not hear. */
   let lastKey: string | undefined, spent: string | undefined;
   document.addEventListener("keydown", (event) => {
     isShut = false;
