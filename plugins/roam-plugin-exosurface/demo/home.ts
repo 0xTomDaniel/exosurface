@@ -12,6 +12,9 @@ import { TOOLS } from "./estimate.ts";
 import { closing, limited, runDemo } from "./limits.ts";
 import { type ScriptedModel, scriptedModel } from "./scripted-model.ts";
 import { NARROW, WIDE } from "./surface-page.ts";
+import { editable } from "../test/applied-again.ts";
+import { insert, plain } from "../test/every-kind.ts";
+import { clientOf, exoOf } from "../test/support.ts";
 import { placeAndSession, RoamWindow, setStartApp, type Shown, startRoam } from "../test/support/roam-window.ts";
 import { asksNothing, asksWhich, closeModels, openModels, pickModel, pickThinking, useIt } from "../test/support/choosing.ts";
 import { addModel, needed, notNeeded, openSignIn, signIn, signInClosed } from "../test/support/sign-in.ts";
@@ -107,7 +110,54 @@ async function firstModel(server: TestServer, tom: PagePerson, window: RoamWindo
   await pictures(window, "with-model");
 }
 
-async function play(server: TestServer, model: ScriptedModel): Promise<void> {
+/** What scrolls around the lines of the surface. */
+const SCROLLER = `(() => {
+  let one = document.querySelector(".exo-editor .sheet");
+  while (one !== null && !["auto", "scroll"].includes(getComputedStyle(one).overflowY)) one = one.parentElement;
+  return one ?? document.documentElement;
+})()`;
+/** The lines in sight and how far below the top of the window each stands. */
+const IN_SIGHT = `[...document.querySelectorAll(".exo-editor .sheet .b > .ln > .txt")].map((one) => [one.textContent, Math.round(one.getBoundingClientRect().top)])
+  .filter(([, top]) => top >= ${SCROLLER}.getBoundingClientRect().top && top < innerHeight)`;
+/** New page code is applied while a person reads far down on a long surface, with the cursor in no line (#846). */
+async function drawnAnew(server: TestServer, window: RoamWindow, plugins: Awaited<ReturnType<typeof editable>>): Promise<void> {
+  const { browser } = window;
+  const { session } = placeAndSession(await window.surface());
+  const exo = await clientOf(server, exoOf(session), session);
+  const days = Array.from({ length: 15 }, (_, n) => [`Day ${String(n + 1)}`, `Breakfast at ${String(7 + (n % 3))}`, "A walk by the river, and lunch where it is not too loud", "Back before it gets dark"]).flat();
+  const added = await exo.act(...days.map((words, n) => insert(`day-${String(n)}`, n % 4 === 0 ? { type: "text", text: true, value: { as: "heading", level: 2 } } : plain, { "": words })));
+  assert.ok(added.ok);
+  const last = `document.querySelector('.b[data-id="day-${String(days.length - 1)}"] .txt')`;
+  for (const [width, viewport] of [["1100", WIDE], ["390", NARROW]] as const) {
+    await browser.size(viewport);
+    await browser.wait(`${last} !== null`);
+    await browser.evaluate(`document.activeElement?.blur(); ${SCROLLER}.scrollTop += document.querySelector('.b[data-id="day-28"]').getBoundingClientRect().top - 200`);
+    const settled = () => browser.evaluate(`new Promise((done) => setTimeout(done, 1000))`);
+    const both = async (when: string) => {
+      for (const colors of ["light", "dark"] as const) {
+        await browser.colorScheme(colors);
+        await picture(window, `roam-home-drawn-anew-${width}-${colors}-${when}.png`);
+      }
+      await browser.colorScheme("light");
+    };
+    await settled();
+    const before = await browser.evaluate<readonly (readonly [string, number])[]>(IN_SIGHT);
+    await both("1-before");
+    const made = await plugins.edit("page");
+    await server.apply(context);
+    await browser.wait(`document.querySelector(".exo-editor.${made}") !== null && ${last} !== null`);
+    await settled();
+    const after = await browser.evaluate<typeof before>(IN_SIGHT);
+    await both("2-after");
+    const said = (lines: typeof before) => `${String(lines.length)} lines, from "${String(lines[0]?.[0])}" at ${String(lines[0]?.[1])} to "${String(lines.at(-1)?.[0])}" at ${String(lines.at(-1)?.[1])}`;
+    console.log(`a long surface read far down, ${width} wide, and new page code applied\n  in sight before: ${said(before)}\n  in sight after: ${said(after)}`);
+    assert.ok(before.length > 5 && before.every(([words]) => words !== "Day 1"), "the person has scrolled down");
+    assert.deepEqual(after, before, "the same lines at the same place");
+  }
+  await browser.size(WIDE);
+}
+
+async function play(server: TestServer, model: ScriptedModel, plugins: Awaited<ReturnType<typeof editable>>): Promise<void> {
   await setStartApp(server, await owner(server, context));
   const things = await thingsStore(server.host, context);
   // A made-up person: the machine's owner has the name of the account, which would stand in every picture.
@@ -151,6 +201,7 @@ async function play(server: TestServer, model: ScriptedModel): Promise<void> {
   await things.setArchived({ workspace: session, parent: place, archived: false }, context);
   await one.open();
   assert.equal(show("restored, / opened again", await one.surface()).session, left.session, "the same Home as before");
+  await drawnAnew(server, one, plugins);
   await one.close();
   assert.deepEqual(server.errors, []);
 }
@@ -158,19 +209,21 @@ async function play(server: TestServer, model: ScriptedModel): Promise<void> {
 requireChromium();
 runDemo(async () => {
   const work = await mkdtemp(join(tmpdir(), "exo-home-demo-"));
+  // A copy, whose page code can be changed.
+  const plugins = await editable();
   let starting: Promise<TestServer> | undefined;
   const answers = [{ run: `const { revision } = await tools.${TOOLS}__read({}); return await tools.${TOOLS}__insert({ revision, blocks: [{ ref: "hello", type: "text", value: { as: "plain" }, words: { "": ${JSON.stringify(HELLO)} } }] });` }];
   const model = await scriptedModel(() => answers.shift() ?? { say: "" });
   closing("the windows, the server and its data", async () => {
     // Each is tried, also when one before it failed.
     const ended = [];
-    for (const end of [() => RoamWindow.closeAll(), async () => (await starting)?.close(context), () => model.close(), () => rm(work, { recursive: true, force: true })]) {
+    for (const end of [() => RoamWindow.closeAll(), async () => (await starting)?.close(context), () => model.close(), () => plugins.remove(), () => rm(work, { recursive: true, force: true })]) {
       ended.push(...(await Promise.allSettled([end()])));
     }
     const failed = ended.flatMap((one) => (one.status === "rejected" ? [one.reason as unknown] : []));
     if (failed.length > 0) throw new AggregateError(failed, "the demo did not clean up");
   });
-  const server = await limited("Pi Roam's start", () => (starting = startRoam({ everything: true, dataDir: join(work, "data") })));
-  await limited("the demo's steps", () => play(server, model), undefined, STEPS_MS);
+  const server = await limited("Pi Roam's start", () => (starting = startRoam({ plugin: plugins.folder, everything: true, dataDir: join(work, "data") })));
+  await limited("the demo's steps", () => play(server, model, plugins), undefined, STEPS_MS);
   console.log("home: ok");
 });

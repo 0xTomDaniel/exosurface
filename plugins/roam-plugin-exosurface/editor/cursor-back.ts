@@ -2,11 +2,13 @@
 // on. The old page leaves the place of the cursor to the next one of the same surface in the same tab. Where that was in a line, it
 // leaves an unseen field too, which has the focus until the next page takes it: what is typed meanwhile goes to the line then. Until
 // that page has it, the device keeps all of it as an offer: whoever opens the surface otherwise can copy it.
+// It leaves what the person sees too: with the cursor in no line they read on at the same lines.
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { plugin, slotOf, useHost } from "@earendil-works/pi-roam/v1/web";
 import { type RefObject, useLayoutEffect } from "react";
 import type { FieldOffer, Letters } from "./letters.ts";
 import type { CursorPlace, LeftCursor, LivePage } from "./live-page.ts";
+import type { Sight } from "./sight.ts";
 
 /** Longer ago, the person does something else by now, unless the field still has the focus. */
 const FRESH_MS = 2_000;
@@ -15,8 +17,11 @@ const LONGEST_MS = 10_000;
 /** Where the cursor was, by surface, in a text that held `words`, and what was `typed` there since, also as an `offer` on the device. In the tab's memory alone, which new page code finds as it was. */
 export const LeftSlot = plugin("exosurface.surfaces").pageSlot<{ readonly place: Pick<LeftCursor, keyof CursorPlace | "isNew">; readonly words: string; readonly until: number; readonly typed: string; readonly offer?: Pick<FieldOffer, keyof FieldOffer> } | undefined>("left-cursor", { initial: undefined });
 
+/** What they saw then, by surface. Beside the cursor's and not in it: the page that takes it may be of older code, which knows only a place with a cursor. */
+const SeenSlot = plugin("exosurface.surfaces").pageSlot<{ readonly sight: Pick<Sight, keyof Sight>; readonly until: number } | undefined>("left-sight", { initial: undefined });
+
 export function useCursorBack(page: LivePage | undefined, session: SessionId, letters: RefObject<Pick<Letters, "offerField" | "fieldIn"> | null>): void {
-  const slot = slotOf(useHost(), LeftSlot, session);
+  const slot = slotOf(useHost(), LeftSlot, session), seen = slotOf(useHost(), SeenSlot, session);
   useLayoutEffect(() => {
     if (page === undefined) return;
     const address = addressNow();
@@ -33,9 +38,19 @@ export function useCursorBack(page: LivePage | undefined, session: SessionId, le
       };
       return { ...left.place, words: left.words, typed: left.typed, stays: isThere, taken };
     };
+    queueMicrotask(() => {
+      page.sees(() => {
+        const left = seen.read();
+        seen.remove();
+        return left && Date.now() <= left.until ? left.sight : undefined;
+      });
+    });
     if (slot.read()) queueMicrotask(() => { page.putBack(now); });
     // While the old page is still there: its lines go right after this.
     return () => {
+      const sight = address === addressNow() ? page.inSight() : undefined;
+      // Without one, what the page before left stays for the next: this one may be gone before it had the lines.
+      if (sight) seen.set({ sight, until: Date.now() + LONGEST_MS });
       const place = page.cursor(), line = document.activeElement;
       if (!place || !(line instanceof HTMLElement)) return;
       slot.set({ place, words: line.textContent, until: Date.now() + FRESH_MS, typed: "" });
@@ -49,7 +64,7 @@ export function useCursorBack(page: LivePage | undefined, session: SessionId, le
         slot.set({ ...left, typed, ...(offer && { offer }) });
       });
     };
-  }, [page, session, slot, letters]);
+  }, [page, session, slot, seen, letters]);
 }
 /** What stands in place of the surface says that it is not to be had here: from then on nobody types in it. */
 export function useNoField(isOver: boolean): void {
