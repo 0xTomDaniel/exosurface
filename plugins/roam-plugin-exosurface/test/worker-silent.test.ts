@@ -48,7 +48,7 @@ const turns = (model: ScriptedModel) => model.requests.map(({ messages }) => /Do
 
 for (const [worker, cuts] of [
   ["of an older build, which knows nothing of the question", [OLD_CONTRACT, NO_FREE]],
-  ["that does not serve the conversation", [["worker.ts", "\n  serveConversation(host, async (context, anew) => (await held.promise).free(context, anew));", ""]]],
+  ["that does not serve the conversation", [["worker.ts", "\n  serveConversation(host, async (context, anew) => (await held.promise).free(context, anew), found.promise);", ""]]],
   ["whose part never becomes ready", [["worker.ts", "    held.resolve(afterTrash);\n", ""]]],
 ] as const satisfies readonly (readonly [string, readonly Cut[]])[])
   void it(`rule: with a worker ${worker}, requests on a surface that was never in Trash reach Exo in order, each once`, async () => {
