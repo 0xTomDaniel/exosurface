@@ -8,4 +8,5 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 PATH="$(just pinned-path)" # the Node mise.toml pins (justfile)
 echo "surface-update: node $(node --version)" >&2 # stdout is the demo's result
 node ../roam-page-code/build.ts
-exec demo/in-own-root node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register demo/surface-update.ts "$@"
+# Every wait of the demo has its own limit; were it to hang all the same, this ends it and all it started. The longest step measured: 13 s.
+exec timeout -k 40 300 demo/in-own-root node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register demo/surface-update.ts "$@"
