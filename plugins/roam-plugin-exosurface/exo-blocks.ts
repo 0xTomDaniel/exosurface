@@ -56,6 +56,16 @@ const Diagram = kind("diagram", obj({}), '"": its caption, which says what the d
 export const NewBlock = union([Text, Group, Items, Item, Input, Option, Button, Diagram]);
 export type NewBlock = Static<typeof NewBlock>;
 
+const isObject = (one: unknown): one is object => typeof one === "object" && one !== null && !Array.isArray(one);
+/**
+ * What `insert` is called with, where each diagram that leaves out its `value` gets the only one there is. Exo leaves it out now and
+ * then, and its whole call was refused for it (#731). All else stays as it came, for the shape to take or refuse.
+ */
+export const withDiagramValues = (asked: unknown): unknown =>
+  isObject(asked) && "blocks" in asked && Array.isArray(asked.blocks)
+    ? { ...asked, blocks: asked.blocks.map((block: unknown) => (isObject(block) && "type" in block && block.type === "diagram" && !("value" in block) ? { ...block, value: {} } : block)) }
+    : asked;
+
 /** What may be left out is so by name: as an optional field alone, TypeScript lets a union that differs in it pass. */
 type Whole<T> = T extends object ? { -readonly [K in keyof T]-?: Whole<Exclude<T[K], undefined>> | (undefined extends T[K] ? "left out" : never) } : T;
 type Values<B extends { type: string; value: unknown }> = Whole<{ [T in B["type"]]: Extract<B, { type: T }>["value"] }>;

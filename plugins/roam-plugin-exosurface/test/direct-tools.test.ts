@@ -97,3 +97,32 @@ void it("once Exo's worker knows that a tool is switched off it offers it no mor
     await surface.ended("first");
   } finally { await turn(true); }
 });
+
+const DRAWN = { ref: "drawn", type: "diagram", words: { "": "How it goes", source: "graph TD; a-->b" } };
+const WAYS: readonly (readonly [way: string, insert: (asked: object) => Answer])[] = [
+  ["by itself", (asked) => calls(["insert", asked])],
+  ["from a script", (asked) => ({ run: `return await tools.${TOOLS}__insert(${JSON.stringify(asked)});` })],
+];
+for (const [way, insert] of WAYS)
+  void it(`a diagram that leaves out its empty value stands with the rest of its call, ${way}; a text without one and a wrong one are refused`, async () => {
+    const surface = await exo.surface();
+    await surface.act("request", "first");
+    const { revision } = await surface.page.read();
+    let step = await surface.step();
+    for (const [block, refusal] of [
+      [{ ref: "bare", type: "text", words: { "": "bare" } }, "blocks.1.value: missing"],
+      [{ ...DRAWN, value: "graph" }, "blocks.1.value: expected object, got string"],
+      [{ ...DRAWN, value: null }, "blocks.1.value: expected object, got null"],
+    ] as const) {
+      step.answer(insert({ revision, blocks: [line("beside", "beside"), block] }));
+      step = await surface.step();
+      assert.ok(step.words.at(-1)?.includes(`Validation failed for tool "${TOOLS}__insert":\n  - ${refusal}`), step.words.at(-1));
+    }
+    step.answer(insert({ revision, blocks: [line("beside", "beside"), DRAWN] }));
+    step = await surface.step();
+    const told = step.words.at(-1);
+    step.answer(ends);
+    await surface.ended("first");
+    const { blocks } = await surface.page.read();
+    assert.deepEqual(blocks.filter(({ ref }) => ["beside", "bare", "drawn"].includes(ref)).map(({ ref, value }) => [ref, value]), [["beside", { as: "plain" }], ["drawn", {}]], told);
+  });
