@@ -2,6 +2,7 @@
 // without a script goes the way of one from a script. A real session worker; only the model is scripted.
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
+import { z } from "zod";
 import { BACKGROUND_CONTEXT as context, PI_WORKSPACE, ThingsList, until } from "@earendil-works/pi-roam/v1";
 import { within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceToolsKind } from "../contract.ts";
@@ -15,8 +16,10 @@ after(() => exo.close());
 
 const calls = (...all: readonly (readonly [tool: string, args: object])[]): Answer => ({ calls: all.map(([tool, args]) => ({ tool: `${TOOLS}__${tool}`, args })) });
 const line = (ref: string, words: string) => ({ ref, type: "text", value: { as: "plain" }, words: { "": words } });
+/** What these tests read of the tools in a request, as Pi Roam wrote it. */
+const Offered = z.array(z.object({ function: z.object({ name: z.string() }) }));
 /** The names of the surface's tools the model was offered in its last request. */
-const offered = () => ((exo.model.requests.at(-1)?.tools ?? []) as readonly { readonly function: { readonly name: string } }[]).map((one) => one.function.name).filter((name) => name.startsWith(TOOLS)).map((name) => name.slice(TOOLS.length + 2)).sort();
+const offered = () => Offered.parse(exo.model.requests.at(-1)?.tools).map((one) => one.function.name).filter((name) => name.startsWith(TOOLS)).map((name) => name.slice(TOOLS.length + 2)).sort();
 const USUAL = ["change", "comment", "insert", "remove", "reply"];
 
 void it("Exo's first act needs no look at what the tools take, and what one request began with the next begins with too, over turns", async () => {
