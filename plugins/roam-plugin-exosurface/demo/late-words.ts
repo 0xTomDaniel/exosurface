@@ -15,6 +15,7 @@ import { limited } from "./limits.ts";
 import { askedOn, asksSignIn, hotels } from "./made-up-questions.ts";
 import { PLUGIN_FOLDER } from "./plugin-folder.ts";
 import { type Answer, scriptedModel } from "./scripted-model.ts";
+import { receipt } from "./surface-answers.ts";
 import { NARROW, WIDE } from "./surface-page.ts";
 
 /** Opens the comments on the line that Ann wrote about. */
@@ -55,6 +56,7 @@ async function afterAHelper(): Promise<void> {
           for (const when of ["", ", after a reload too"]) {
             if (when !== "") await page.reload();
             await opens(page);
+            if (!isAnswered) await receipt(page, `${SENTENCE}Try again`);
             await answersAre(page, "thread", ...(isAnswered ? [] : [words]));
             const times = await page.browser.evaluate<number>(`document.querySelector(".thread").innerText.split(${JSON.stringify(words)}).length - 1`);
             assert.equal(times, 1, "the words stand once");
@@ -100,6 +102,7 @@ async function afterASignIn(): Promise<void> {
     await press("Sign in");
     await closed();
     console.log(`he signs in; Exo goes on by itself, and writes outside the surface twice: ${words}`);
+    const said = `[...document.querySelectorAll(".foot [role=alert]")].filter((one) => one.checkVisibility()).map((one) => one.textContent)`;
     const show = `[...document.querySelectorAll(".foot button")].find((one) => one.textContent === "Show answer" && one.checkVisibility())`;
     for (const viewport of [WIDE, NARROW]) {
       await browser.size(viewport);
@@ -109,6 +112,7 @@ async function afterASignIn(): Promise<void> {
           await browser.wait(`${show} !== undefined`);
           await browser.evaluate(`${show}.click()`);
         }
+        await browser.wait(`JSON.stringify(${said}) === ${JSON.stringify(JSON.stringify([SENTENCE]))}`);
         await browser.wait(`${boxesIn("foot")}[0]?.textContent === ${JSON.stringify(words)}`);
         console.log(`${String(viewport.width)} wide, at the foot${when}: ${SENTENCE} [Show answer] ${words}`);
       }

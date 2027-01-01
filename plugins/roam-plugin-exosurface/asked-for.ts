@@ -1,6 +1,7 @@
 // Which acts of people a turn is for that none of them began: a helper of Exo's reports in it, or it goes on after a question or a
 // sign-in. Told from the transcript alone, on the session's worker: the report names the helper, Exo's call that sent it stands
-// further up, and before that call the act Exo was at. Nothing of it is saved.
+// further up, and before that call the acts of that very turn, whose begin the task tells that placed each input (`cameInto`). Nothing
+// of it is saved.
 //
 // Where the transcript does not tell, nobody asked: a script that was stopped keeps no calls, and of a message to a helper that was
 // there already Pi Roam keeps 200 letters of the arguments, which may lack the name.
@@ -66,6 +67,17 @@ function sentIn({ model = [] }: EntryRecord, { conversation, name }: Helper): "b
 const isAnswer = ({ model = [] }: EntryRecord): boolean =>
   model.some((message) => message.role === "assistant" && !message.content.some(({ type }) => type === "toolCall"));
 
+/** Something Exo's model said or called. */
+const isExos = ({ model = [] }: EntryRecord): boolean => model.some(({ role }) => role === "assistant");
+/**
+ * Whether the input `next` came into a turn under way, in which Exo made `before`, its newest entry by then. Pi Roam places such an input with the
+ * very task that `before` is of. One that begins a turn has another task or none: also behind a turn that broke, which may leave no words of its end.
+ */
+const cameInto = (next: EntryRecord, before: EntryRecord): boolean => next.byTaskId !== undefined && next.byTaskId === before.byTaskId && !isAnswer(before);
+/** Whether two inputs with nothing of Exo's between them were placed in one step: of one task, or, where none placed them, at one moment. */
+const cameTogether = (one: EntryRecord, next: EntryRecord): boolean =>
+  one.byTaskId === next.byTaskId && (one.byTaskId !== undefined || one.model?.[0]?.timestamp === next.model?.[0]?.timestamp);
+
 /** What the turn from entry `first` to `last` (none: so far) is for. */
 export async function askedFor(pageAt: PageAt, first: EntryId, last?: EntryId): Promise<AskedFor> {
   const before = async function* (id: EntryId): AsyncGenerator<EntryRecord> {
@@ -76,13 +88,24 @@ export async function askedFor(pageAt: PageAt, first: EntryId, last?: EntryId): 
     const acts = [...new Set(origins.flatMap((one) => (typeof one === "object" ? one : [])))];
     return acts.length === 0 && origins.includes("elsewhere") ? "elsewhere" : acts;
   };
-  /** What Exo was at when it made the entry `id`: the inputs since it ended a turn. Words it was sent back for ended none. */
+  /** What Exo was at when it made the entry `id`: the inputs of that turn so far. Words it was sent back for ended none. */
   const at = async (id: EntryId): Promise<Origin> => {
     const inputs: Origin[] = [];
+    /** The oldest of them, and whether Exo had made something in the turn before it. */
+    let oldest: EntryRecord | undefined;
+    let isInto = false;
     for await (const entry of before(id)) {
-      if (inputs.length > 0 && isAnswer(entry)) break;
+      if (isExos(entry)) {
+        if (oldest !== undefined && !isInto && !cameInto(oldest, entry)) break;
+        isInto = oldest !== undefined;
+        continue;
+      }
       const origin = await originOf(entry);
-      if (origin !== undefined) inputs.unshift(origin);
+      if (origin === undefined) continue;
+      if (oldest !== undefined && !isInto && !cameTogether(entry, oldest)) break;
+      inputs.unshift(origin);
+      oldest = entry;
+      isInto = false;
     }
     return together(inputs);
   };

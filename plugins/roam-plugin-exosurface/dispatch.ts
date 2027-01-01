@@ -488,7 +488,7 @@ export function dispatchesOf(self: RowStore, isPaused: IsPaused, stopIsDue: Stop
       const at = its && (await withNewest(tx, session, [its.cause])).at(-1);
       return at === undefined || at === its?.cause ? its : tx.get(rows, { session, cause: at });
     },
-    /** The turn that answers these acts is over; `answerTo` says what each was left with (turns.ts). An act that ended before stays as it ended, unless all of them did: then a report went back to them, and one it left words for is told so. When it ended stays too: nothing of it goes on. */
+    /** The turn that answers these acts is over; `answerTo` says what each was left with (turns.ts). An act that ended before stays as it ended, unless all of them did: then one that has words is told so. That is so when a report went back to them, when the end of their own turn is told again, and when they were told as broken before it was over (Trash, a worker that died). When it ended stays too: nothing of it goes on. */
     over: async (tx: Tx, session: SessionId, { causes, how }: Pick<Over, "causes" | "how">, answerTo: (act: Dispatch) => Promise<"reply" | "words" | undefined>): Promise<void> => {
       const acts = await openOf(tx, session, causes);
       if (acts.length === 0) {
