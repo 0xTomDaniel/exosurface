@@ -22,19 +22,30 @@ interface PlaceShown {
 type Tab = "first" | "second";
 const placeIn = (tab: Tab) => `${tab === "first" ? "window" : "window.second"}?.document?.querySelector("[data-place]")`;
 
-/** A browser of its own, signed in to `server` as `who`. */
-export async function signedIn(server: TestServer, { person, name }: Pick<Awaited<ReturnType<typeof personAt>>, "person" | "name">): Promise<Browser> {
-  const { token } = await server.host.root(
+type Who = Pick<Awaited<ReturnType<typeof personAt>>, "person" | "name">;
+/** A new sign-in of theirs: what a browser keeps to be signed in. */
+export const signInOf = async (server: TestServer, { person, name }: Who): Promise<string> =>
+  (await server.host.root(
     async (ctx) => (await ctx.get(SignIns, {})).issue({ person, name, provider: "test", subject: person, label: "browser test", kind: "browser" }, ctx),
     context,
-  );
+  )).token;
+/** Every sign-in of theirs ends, as one that ran out: their open pages lose their link. */
+export const endSignIns = async (server: TestServer, { person }: Pick<Who, "person">): Promise<void> => {
+  await server.host.root(async (ctx) => (await ctx.get(SignIns, {})).revokeOf({ persons: [person] }, ctx), context);
+};
+/** Keeps the sign-in where every page of the origin that `browser` shows finds it. */
+export const keepSignIn = (browser: Browser, token: string) => browser.evaluate(`localStorage.setItem(${JSON.stringify(SIGN_IN_STORAGE)}, ${JSON.stringify(token)})`);
+
+/** A browser of its own, signed in to `server` as `who`. */
+export async function signedIn(server: TestServer, who: Who): Promise<Browser> {
+  const token = await signInOf(server, who);
   const browser = await Browser.start();
   try {
     await browser.size(DESKTOP);
     const origin = `http://127.0.0.1:${String(server.port)}`;
     // One page of the origin keeps the token; every page there then signs in with it.
     await browser.open(`${origin}/_pi-roam/signed-in`);
-    await browser.evaluate(`localStorage.setItem(${JSON.stringify(SIGN_IN_STORAGE)}, ${JSON.stringify(token)})`);
+    await keepSignIn(browser, token);
     return browser;
   } catch (error) {
     await browser.close();

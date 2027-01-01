@@ -45,6 +45,32 @@ export const Kept = obj({ last: Counted, taken: map(Counted), sittings: arr(Sitt
 export type Kept = Static<typeof Kept>;
 export const NOTHING: Kept = { last: 0, taken: {}, sittings: [], offered: [] };
 
+/**
+ * Two marks inside strings that the form has already: page code from before refuses a whole record with a field it does not
+ * know, and all letters in it. No space is in the id of an act, which a page makes (uuidv7), nor in that of a line: the document
+ * takes no block whose ref is no plain name (`isName` in plugins/bb-plugin-exosurface/legacy/surface/src/live-blocks.ts), whoever makes it.
+ *
+ * A sitting put aside has in `until` the act `by` that took its letters out of the line, and the act `own` they waited for
+ * before; `refused`: the act that first took them was refused, and a later one has the line.
+ */
+interface Aside {
+  readonly by: string;
+  readonly own: string | undefined;
+  readonly refused?: boolean;
+}
+const asideMark = ({ by, own = "-", refused = false }: Aside) => `aside ${by} ${own}${refused ? " refused" : ""}`;
+function asideOf({ until = "" }: Sitting): Aside | undefined {
+  const [mark, by, own, refused] = until.split(" ");
+  return mark === "aside" && by !== undefined ? { by, own, refused: refused !== undefined } : undefined;
+}
+/**
+ * And letters have it in their name that an act took out of a line and put in `again`: is the act refused, they are in what was
+ * put aside. Or that what the line still has on its way holds too (`kept`), typed and then taken out: is the line never made, that offers them.
+ */
+const earlyId = (ref: string, count: number, mark?: "again" | "kept"): Id => ["", mark ? `${mark} ${ref}` : ref, count];
+const isMarked = (act: Act, mark: "again" | "kept") => "text" in act && act.id[0] === "" && act.id[1].startsWith(`${mark} `);
+const isAgain = (act: Act) => isMarked(act, "again");
+
 const NEAR = 24;
 export const nearOf = (before: string) => before.slice(-NEAR);
 const sizeOf = (act: Act) => ("text" in act ? act.text.length : 1);
@@ -142,6 +168,11 @@ interface Inside extends LettersState {
   readonly unsent: boolean;
 }
 
+export interface PutAside {
+  readonly cut?: { readonly near: string; readonly cut: string } | undefined;
+  readonly givesBack?: boolean;
+}
+
 /** One page's letters on one surface. */
 export class Letters {
   readonly #slotOf: (page: string) => SlotHandle<Kept>;
@@ -159,8 +190,10 @@ export class Letters {
    * change nothing.
    */
   readonly #answered = new Set<string>();
-  /** The letters, by number, that an act took out of a line and put in another: is it refused, they are in theirs. Not stored: a later page has that line no more, and offers them. */
-  readonly #again = new Set<number>();
+  /** The sittings put aside whose lines on this page give their letters back themselves when the act is refused. */
+  readonly #mine = new Set<number>();
+  /** The offers of what the person still writes in the field of a value, by its place: on the device for the page after this one, and told to nobody here. */
+  readonly #writing = new Map<string, number>();
   /** The acts the document took. */
   readonly #landed = new Set<string>();
 
@@ -201,6 +234,8 @@ export class Letters {
   takeOver(older: readonly string[], field?: FieldOffer): void {
     const gone = new Set(this.#early.values());
     this.#early.clear();
+    this.#mine.clear();
+    this.#writing.clear();
     this.#now = { ...this.#now, sittings: this.#now.sittings.map((one) => (gone.has(one.key) ? { ...one, left: true } : one)) };
     this.#copy(older, (page, all) => (page === field?.page ? { ...all, last: Math.min(all.last, field.after), offered: all.offered.filter(({ id }) => id <= field.after) } : all));
   }
@@ -252,6 +287,29 @@ export class Letters {
     return { page: this.#page, after, id: this.#now.last };
   }
 
+  /** All that stands in the field of a value while the person writes there, in place of what it was told before; "": nothing that would be lost with the page. */
+  writes(ref: string, slot: string, words: string): void {
+    const place = `${ref} ${slot}`, before = this.#writing.get(place);
+    if (before === undefined && words === "") return;
+    this.together(() => {
+      if (before !== undefined) this.dismiss(before);
+      this.#writing.delete(place);
+      if (words === "") return;
+      this.#offer({ ref, slot }, words, "refused");
+      this.#writing.set(place, this.#now.last);
+    });
+  }
+  /** The person cannot write there any more, and it is not sent: what the device has of it is offered here too. */
+  written(ref: string, slot: string, why: Why): void {
+    const place = `${ref} ${slot}`, hidden = this.#now.offered.find(({ id }) => id === this.#writing.get(place));
+    if (hidden === undefined) return;
+    this.together(() => {
+      this.dismiss(hidden.id);
+      this.#writing.delete(place);
+      this.#offer({ ref, slot }, hidden.words, why);
+    });
+  }
+
   /** Makes every change of `use` one write. */
   together(use: () => void): void {
     this.#holding = true;
@@ -273,15 +331,40 @@ export class Letters {
       this.#early.set(ref, key);
       if (until !== undefined && !this.#landed.has(until)) this.#change(key, (sitting) => ({ ...sitting, early: true, until }));
       // No text gave these letters names yet: whoever brings them home finds their place by the words before it.
-      const nowhere: Id = ["", "", 0];
+      const nowhere = earlyId("", 0);
       let count = 0;
       for (const { near, cut, words, again } of steps) {
         if (cut !== "") this.typed(key, { from: nowhere, to: nowhere, near, cut });
-        if (words !== "" && again) this.#again.add(this.#now.last + 1);
-        if (words !== "") this.typed(key, { after: near === "" ? null : nowhere, near, id: ["", ref, count], text: words });
+        if (words !== "") this.typed(key, { after: near === "" ? null : nowhere, near, id: earlyId(ref, count, again && "again"), text: words });
         count += words.length + 1;
       }
     });
+  }
+  /**
+   * The act `by` takes out what was typed early in the line, or of it only `cut`: that is put aside until the act is decided.
+   * Is it refused, it goes home from here, unless the line `givesBack` its letters itself. Without an act: it has done so.
+   */
+  putAside(ref: string, by: string | undefined, { cut, givesBack = true }: PutAside = {}): void {
+    this.together(() => {
+      if (by === undefined) {
+        for (const { key } of this.#now.sittings.filter((one) => one.ref === ref && this.#mine.has(one.key))) this.end(key);
+        return;
+      }
+      const early = this.#early.get(ref);
+      const key = cut ? this.sit(ref, "") : early;
+      if (key === undefined) return;
+      const { until: own, acts = [] } = (early === undefined ? undefined : this.sitting(early)) ?? {};
+      const last = acts.at(-1);
+      if (cut) this.typed(key, { after: cut.near === "" ? null : earlyId("", 0), near: cut.near, id: earlyId(ref, 0, last && !("text" in last) ? "kept" : undefined), text: cut.cut });
+      else this.#early.delete(ref);
+      if (givesBack) this.#mine.add(key);
+      this.#change(key, (sitting) => ({ ...sitting, early: true, until: asideMark({ by, own }) }));
+    });
+  }
+  /** What was put aside is offered. */
+  #offerAside({ key, acts }: Sitting, why: Why): void {
+    this.offer(key, acts.filter((act) => !isAgain(act)), why);
+    this.end(key);
   }
   /** The text of the line is open, and `use` types its words there. */
   movedIn(ref: string, use: () => void): void {
@@ -303,7 +386,22 @@ export class Letters {
   /** The document took the act, and the lines typed in after it can be brought home; without it: no act waits any more. */
   landed(act?: string): void {
     if (act !== undefined) this.#landed.add(act);
-    const waits = (one: Sitting) => one.early === true && act !== undefined && one.until !== undefined && one.until !== act;
+    const aside = this.#now.sittings.filter((one) => asideOf(one) !== undefined);
+    if (act === undefined && aside.length > 0) {
+      // Nobody decides these any more. Not at once: the lines on this page may be about to give theirs back.
+      setTimeout(() => {
+        if (!this.#state.elsewhere) this.together(() => { for (const { key } of aside) for (const one of this.#now.sittings) if (one.key === key) this.#offerAside(one, "unknown"); });
+      });
+    }
+    this.together(() => {
+      for (const one of aside) {
+        const { by, refused } = asideOf(one) ?? {};
+        if (act === undefined || by !== act) continue;
+        if (!refused) this.end(one.key);
+        else if (!this.#mine.has(one.key)) this.#offerAside(one, "refused");
+      }
+    });
+    const waits = (one: Sitting) => asideOf(one) !== undefined || one.early === true && act !== undefined && one.until !== undefined && one.until !== act;
     if (!this.#now.sittings.some((one) => one.early && !waits(one))) return;
     this.#write({ ...this.#now, sittings: this.#now.sittings.map((one) => {
       const { key, ref, slot, left, batches, acts } = one;
@@ -315,9 +413,23 @@ export class Letters {
     this.together(() => {
       if (words !== "") this.#offer({ ref: "", slot: "" }, words, "refused");
       for (const { key, ref, acts } of this.#now.sittings.filter((one) => one.early && one.until === act)) {
-        this.offer(key, acts.filter(({ n }) => !this.#again.has(n)), "refused");
+        this.offer(key, acts.filter((one) => !isAgain(one)), "refused");
         this.end(key);
         this.#early.delete(ref);
+      }
+      const all = this.#now.sittings;
+      for (const one of all) {
+        const aside = asideOf(one), isMine = this.#mine.has(one.key);
+        if (aside?.own === act) {
+          if (one.acts.some((letters) => isMarked(letters, "kept"))) this.end(one.key);
+          else if (isMine) this.#change(one.key, (sitting) => ({ ...sitting, until: asideMark({ ...aside, refused: true }), acts: sitting.acts.filter((letters) => !isAgain(letters)) }));
+          else this.#offerAside(one, "refused");
+        } else if (aside?.by === act) {
+          const next = all.flatMap((other) => (other.ref === one.ref ? (asideOf(other)?.by ?? other.until ?? []) : [])).find((by) => by !== act);
+          if (next !== undefined) this.#change(one.key, (sitting) => ({ ...sitting, until: asideMark({ ...aside, by: next, refused: true }) }));
+          else if (isMine) this.end(one.key);
+          else this.#change(one.key, ({ key, ref, slot, batches, acts }) => ({ key, ref, slot, left: true, batches, acts }));
+        }
       }
     });
   }
@@ -436,8 +548,11 @@ export class Letters {
     const same = left.length === this.#state.left.length && left.every((one, at) => one.key === this.#state.left[at]?.key);
     const unsaved = sittings.length > 0;
     const unsent = sittings.some((one) => !one.early);
-    if (same && unsaved === this.#state.unsaved && unsent === this.#state.unsent && kept === this.#state.kept && next.offered === this.#state.offered) return;
-    this.#state = { ...this.#state, unsaved, unsent, kept, offered: next.offered, left: same ? this.#state.left : left };
+    const written = new Set(this.#writing.values()), before = this.#state.offered;
+    const told = next.offered.filter(({ id }) => !written.has(id));
+    const offered = told.length === before.length && told.every((one, at) => one === before[at]) ? before : told;
+    if (same && unsaved === this.#state.unsaved && unsent === this.#state.unsent && kept === this.#state.kept && offered === before) return;
+    this.#state = { ...this.#state, unsaved, unsent, kept, offered, left: same ? this.#state.left : left };
     for (const changed of this.#followers) changed();
   }
 }

@@ -23,11 +23,11 @@ async function show(build: string): Promise<void> {
   };
   await lines(" on the page");
   say("offered to be copied", (await older.offered()).join(" | "));
-  assert.deepEqual(await older.offered(), [LEFT.offered]);
+  assert.deepEqual([...(await older.offered())].sort(), [...older.offers].sort());
   await older.reload();
   await lines(" after one more reload");
-  const [comment, question] = [await older.commenting("castle"), await older.commenting("dinner")];
-  say("there too", `the comment begun on the castle: "${String(comment)}"; the question begun at the circle about the dinner, now a comment on it: "${String(question)}"`);
+  const [comment, question] = [await older.commenting("castle"), await older.asking()];
+  say("there too", `the comment begun on the castle: "${String(comment)}"; the question begun at the circle about the dinner: "${String(question)}"`);
   assert.deepEqual([comment, question], [LEFT.commentBegun, LEFT.questionBegun]);
   const asked = await older.asked();
   const times = (words: string) => asked.filter((one) => one.includes(words)).length;

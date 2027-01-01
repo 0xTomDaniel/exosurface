@@ -93,6 +93,8 @@ type Field = HTMLElement & { value: string; dirty?: boolean };
 interface Follows {
   /** The first letter of a value, before it is taken. */
   readonly begins: () => void;
+  /** What stands in the field after each letter, until it is taken. */
+  readonly wrote: (said: string) => void;
   readonly set: (said: string) => void;
   readonly redraw: () => void;
   readonly done: () => void;
@@ -109,10 +111,11 @@ export function followControls(
   for (const field of [when, val]) followField(field, { set, ...then });
 }
 /** The same of one time or number. */
-export function followField(field: Field, { begins, set, redraw, done }: Follows): void {
+export function followField(field: Field, { begins, wrote, set, redraw, done }: Follows): void {
   field.addEventListener("input", () => {
     if (!field.dirty) begins();
     field.dirty = true;
+    wrote(field.value);
   });
   field.addEventListener("blur", () => {
     if (!field.dirty) return;
