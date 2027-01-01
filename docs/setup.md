@@ -142,7 +142,7 @@ scripts/exo-setup start
 scripts/exo-setup check
 ```
 
-Each is `NAME=ADDRESS`, with a space between two. They are kept with your other answers, so they outlast every start and update. `MCP=` takes all away. While Exo runs, a change of the list, also one that takes a server away, holds only after `scripts/exo-setup stop`, then `start`; until then Exo keeps the servers it was started with, and `check` names them. Servers for this Exo are added by this setting only: don't ask Exo to add one, for it may say that it did, and this Exo will not have it.
+Each is `NAME=ADDRESS`, with a space between two. They are kept with your other answers, so they outlast every start and update. `MCP=` takes all away. While Exo runs, a change of the list, also one that takes a server away, holds only after `scripts/exo-setup stop`, then `start`; until then Exo keeps the servers it was started with, and `check` names them. Servers for this Exo are added by this setting only: asked to add or remove one, Exo changes nothing and says that whoever runs this Pi does that.
 
 **It worked when** `check` says three things for each: that it is set, whether you are signed in, and which tools it has.
 

@@ -2,7 +2,7 @@
 import { agentTool, BACKGROUND_CONTEXT, type Context, contribute, defineFacet, invalid, type SessionId, type Static, until, uuidv7, withCancel } from "@earendil-works/pi-roam/v1";
 import { conversationId } from "@earendil-works/pi-roam/v1/harness";
 import { chord, withChordHost, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
-import { answered, defineTool, HarnessPlugins, SessionHarness, SessionSettings, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";
+import { answered, defineTool, HarnessPlugins, HeldThings, SessionHarness, SessionSettings, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";
 import { serveConversation } from "./asked-again.ts";
 import { SURFACE_TOOLS, SurfaceActs, SurfaceToolsKind } from "./contract.ts";
 import { serveEarlierChatOnWorker } from "./earlier-chat/worker.ts";
@@ -19,6 +19,7 @@ import { showingThings } from "./presenting.ts";
 import { cursorIn, saidWith } from "./said.ts";
 import { present } from "./present.ts";
 import { Asked, ExoSettings, SAYS as SETTINGS_SAYS, Told } from "./settings/contract.ts";
+import { machineFileOf } from "./settings/machine-file.ts";
 import { saidSteady, viewNow } from "./view-now.ts";
 import { silenceExtension } from "./way-back/silence.ts";
 
@@ -36,6 +37,7 @@ export default defineFacet((host) => {
   contribute(host, surfacesPlugin.id("tools"), (self) => {
     const runtime = self.registry(WorkerRuntime);
     const settings = self.registry(SessionSettings);
+    const holding = self.registry(HeldThings);
     const main = () => { const now = settings.value; return now?.known === true ? conversationId(now.main) : undefined; };
     /** `main`, waited for: what is told for the whole conversation is in its first request too. */
     const mainOnceKnown = async (context: Context) => { await until(settings, (now) => now !== undefined, context); return main(); };
@@ -142,7 +144,7 @@ export default defineFacet((host) => {
         parameters: Asked,
         structuredOutputSchema: Told,
         scope: "main",
-        execute: async (asked: Static<typeof Asked>, _api, context) => answered(await chord(async (ctx) => (await ctx.get(ExoSettings, { session: runtime.value.session })).ask(asked, ctx), context)),
+        execute: async (asked: Static<typeof Asked>, _api, context) => answered(await chord(async (ctx) => (await ctx.get(ExoSettings, { session: runtime.value.session })).ask({ asked, machineFile: machineFileOf(holding.value) }, ctx), context)),
       })],
     });
   });
