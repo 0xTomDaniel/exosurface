@@ -70,7 +70,6 @@ void it("shared-page#acceptance-helpers: the row counts those at work beside the
     const [own, trams, castle, table] = await stepsOf(surface, "compare-trams", "castle-hours", "book-table-2");
     assert.ok(own && trams && castle && table);
     await each((page) => rowIs(page, "3 helpers at work", null, BEGAN));
-    // Without a thought of its own the line may say either that it works or that a helper does: a step stays until the next one.
     const thought = Promise.withResolvers<Answer>();
     own.answer({ thinks: "**Planning the day**\n\nMore words.\n\n", rest: thought.promise });
     await each((page) => line(page, "Planning the day"));
@@ -126,6 +125,42 @@ void it("shared-page#acceptance-helpers: the row counts those at work beside the
     assert.deepEqual(pages.flatMap((page) => page.errors()), []);
   } finally {
     await each((page) => page.close());
+  }
+});
+
+void it("shared-page#acceptance-live-line: the line says that a helper works on it while Exo waits for one, also once another is done, and no longer; of one it does not wait for the row alone tells", { skip }, async () => {
+  const surface = await exo.surface();
+  const page = await pageOf(surface, "Bob");
+  const [HELPS, WORKS] = ["A helper works on it", "Working"];
+  try {
+    await surface.act("request", "first");
+    const waited = (name: string) => `tools.pi__subagents__tools__spawn(${JSON.stringify({ name, task: `${TASK} ${name}`, once: true, wait: true })})`;
+    (await surface.step()).answer({ run: `await Promise.all([${waited("trams")}, ${waited("castle")}]); return {};` });
+    const both = [await surface.step(), await surface.step()];
+    const of = (name: string) => both.find(({ words }) => words.some((one) => one.endsWith(`${TASK} ${name}`))) ?? assert.fail(`no request of ${name}`);
+    await rowIs(page, "2 helpers at work", null, BEGAN);
+    await line(page, HELPS);
+    of("castle").answer({ say: "At ten." });
+    await rowIs(page, "1 helper at work", null, BEGAN);
+    await sleep(1500); // Longer than the line keeps its words at least.
+    await line(page, HELPS);
+    of("trams").answer({ say: "Tram 22." });
+    // The model is at its next answer and has sent nothing of it yet.
+    const next = await surface.step();
+    await rowIs(page, null, null, DONE);
+    await line(page, WORKS);
+
+    next.answer(sends("table"));
+    const [own, table] = await stepsOf(surface, "table");
+    assert.ok(own && table);
+    await rowIs(page, "1 helper at work", null, BEGAN);
+    await line(page, WORKS);
+    own.answer(ends);
+    table.answer({ say: "At eight." });
+    await settled(surface);
+    assert.deepEqual(page.errors(), []);
+  } finally {
+    await page.close();
   }
 });
 

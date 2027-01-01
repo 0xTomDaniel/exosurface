@@ -46,7 +46,10 @@ export function serveActivity(host: ServerHost): void {
   );
 }
 
-/** Reads each state of one conversation after the other. A step stays the newest until another comes, as in Pi Roam's own line. */
+/** Has a helper work, until its answer is there where the script waits for it. */
+const HELPER = "pi__subagents__tools__spawn";
+
+/** Reads each state of one conversation after the other. A step stays the newest until another comes, as in Pi Roam's own line; but that a helper works is said only while the call for it runs. */
 function readingActivity(): (view: ConversationView) => Activity | null {
   let step: Activity | undefined;
   let turn: number | undefined;
@@ -59,7 +62,7 @@ function readingActivity(): (view: ConversationView) => Activity | null {
     // The next turn may begin in the very save that ends one.
     if (live?.run === undefined || (first !== undefined && turn !== undefined && first !== turn)) step = undefined;
     turn = live?.run === undefined ? undefined : first ?? turn;
-    if (live?.run !== undefined) step = stepIn(live, entries, nested) ?? step ?? answered(first, entries);
+    if (live?.run !== undefined) step = stepIn(live, entries, nested) ?? (step?.kind === "helper" ? undefined : step) ?? answered(first, entries);
     nested = live?.nestedTools?.at(-1)?.taskId ?? nested;
     if ((live?.compactions?.length ?? 0) > 0) return { kind: "shortens" };
     if (live?.run === undefined) return null;
@@ -85,7 +88,7 @@ function stepIn({ generation, tools = [], nestedTools = [] }: Readonly<LiveState
   const call = tools.findLast(runs);
   if (call !== undefined) return callOf(call.name, givenTo(call.callId, entries));
   // One that began and ended between two states is said too, but none that was there before: it would come back once another ends.
-  const over = nestedTools.findLast(({ name, status }) => name !== CODEMODE_TOOL_NAME && status === "done");
+  const over = nestedTools.findLast(({ name, status }) => name !== CODEMODE_TOOL_NAME && name !== HELPER && status === "done");
   if (over !== undefined && (told === undefined || over.taskId > told)) return callOf(over.name, over.arguments);
   // While tools run their answer is over.
   return tools.length === 0 && generation?.message !== undefined ? writtenIn(generation.message) : undefined;
@@ -153,7 +156,7 @@ const CALLS: ReadonlyMap<string, (given: Given) => Activity> = new Map<string, (
     const { what, number } = /^\s*gh (?<what>issue|pr) view #?(?<number>\d{1,8})(?=\s|$)/u.exec(textOf(command) ?? "")?.groups ?? {};
     return number === undefined ? { kind: "runs" } : saying(what === "pr" ? "pull" : "issue", number);
   }],
-  ["pi__subagents__tools__spawn", () => ({ kind: "helper" })],
+  [HELPER, () => ({ kind: "helper" })],
   [agentTool(SurfaceToolsKind.name, "resolve"), ({ resolved }) => ({ kind: resolved === false ? "reopens" : "resolves" })],
   // Of the change nothing goes with it: a server's address may be in it.
   [agentTool(SurfaceToolsKind.name, "settings"), ({ do: what }) => ({ kind: what === "look" ? "works" : "sets" })],
