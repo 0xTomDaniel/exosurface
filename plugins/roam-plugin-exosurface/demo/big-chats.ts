@@ -6,15 +6,14 @@ import { cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, r
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { BACKGROUND_CONTEXT as context, idOf, PI_WORKSPACE, type SessionId, ThingsList, until, uuidv7, withTicks } from "@earendil-works/pi-roam/v1";
-import { CompatibleKind, type ModelId } from "@earendil-works/pi-roam/v1/providers";
+import { BACKGROUND_CONTEXT as context, type SessionId, until, uuidv7, withTicks } from "@earendil-works/pi-roam/v1";
 import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
-import { within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs, SurfaceReport } from "../contract.ts";
 import { EarlierChat } from "../earlier-chat/contract.ts";
 import { MyHome } from "../home/contract.ts";
 import type { Connection } from "../import-bb/import.ts";
 import { opened } from "../test/support.ts";
+import { chooseBy } from "../test/support/roam-window.ts";
 import { backupInto, caughtUp } from "./backed-up.ts";
 import { chatPage, took } from "./chat-page.ts";
 import { requireChromium } from "./chromium.ts";
@@ -111,14 +110,11 @@ runDemo(async () => {
   });
   let roam = await limited("Pi Roam by its command", () => machine.start());
   let host: Connection = await roam.client(roam.owner, context);
-  const { list } = await host.get(ThingsList, { workspace: PI_WORKSPACE, kind: CompatibleKind.name, from: "" }, context);
-  const [row] = (await until(list, ({ rows }) => rows.length > 0, within("the scripted model", context))).rows;
-  const provider = row && idOf(CompatibleKind, row);
-  assert.ok(provider);
+  await chooseBy(host, "scripted", "off");
   const mine = await host.get(MyHome, {}, context);
   const sessions: SessionId[] = [];
   for (const thread of names) {
-    const { session } = await mine.newSurface({ act: thread, model: { provider, model: "scripted" as ModelId, thinking: "off" } }, context);
+    const { session } = await mine.newSurface({ act: thread }, context);
     assert.ok(session !== null);
     await (await host.get(EarlierChat, { session }, context)).place({ thread }, context);
     await mine.opened({ session }, context);

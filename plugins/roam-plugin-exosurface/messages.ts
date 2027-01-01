@@ -3,6 +3,7 @@ import { messages as homeMessages } from "./home/messages.ts";
 import { messages as homesStayMessages } from "./home/stays/messages.ts";
 import { messages as namingMessages } from "./naming/messages.ts";
 import { surfacesPlugin } from "./plugin.ts";
+import { messages as signInMessages } from "./sign-in/messages.ts";
 
 export const messages = surfacesPlugin.messages({
   en: {
@@ -121,6 +122,7 @@ export const messages = surfacesPlugin.messages({
     doingFinishes: (what: string) => `Finishing: ${what}`,
     doingHas: "Exo has your request",
     doingHasOf: (name: string) => `Exo has ${name}’s request`,
+    doingNoModel: "Exo waits for a model",
     doingLooks: "Looking at your change",
     doingLooksOf: (name: string) => `Looking at ${name}’s change`,
     doingShortens: "Shortening what it remembers of the work here",
@@ -164,4 +166,5 @@ export const pageTexts = [
   ...homeMessages.translations,
   ...homesStayMessages.translations,
   ...namingMessages.translations,
+  ...signInMessages.translations,
 ];

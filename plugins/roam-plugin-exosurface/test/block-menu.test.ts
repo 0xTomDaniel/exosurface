@@ -296,6 +296,37 @@ for (const [where, y] of [["near the top", 120], ["in the middle", 200], ["at th
   });
 }
 
+void it("shared-page#acceptance-item: on a phone held sideways the item that the keys are at stays in sight as the surface scrolls under the open list and leaves it less room", { skip }, async () => {
+  const surface = await openSurface(LONG);
+  try {
+    const { browser } = surface;
+    const hers = handleOn(browser);
+    await browser.size(LOW);
+    await hers.there("l15", true);
+    /** Scrolls the surface until this stands at `y`, and waits until the page was told. */
+    const bring = (one: string, y: number) => browser.evaluate(`new Promise((done) => { let on = ${one}.parentElement; while (on.parentElement && !(on.scrollHeight > on.clientHeight && /auto|scroll/.test(getComputedStyle(on).overflowY))) on = on.parentElement; on.scrollBy({ top: ${one}.getBoundingClientRect().top - ${String(y)}, behavior: "instant" }); requestAnimationFrame(() => requestAnimationFrame(() => done(true))); })`);
+    const lower = async (list: keyof typeof AT, one: string, last: string) => {
+      await bring(one, 100);
+      await surface.press("ArrowUp"); // From the first to the last.
+      assert.deepEqual(await browser.evaluate(SEEN_AT(list)), [last, true]);
+      await bring(one, 150);
+      assert.deepEqual(await browser.evaluate(SEEN_AT(list)), [last, true], `${list}, with less room`);
+    };
+    await bring(hers.handle("l16"), 100);
+    await hers.key("l16", "Enter");
+    await hers.items();
+    await lower("menu", hers.handle("l16"), "Delete");
+    await surface.press("Escape");
+    await surface.putCaret("l15");
+    await surface.type("/");
+    await browser.wait(`document.querySelector(".slash")`);
+    await lower("slash", surface.part("l15", ".txt"), "Divider");
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
 void it("a line made a divider is duplicated as one before the document has answered", { skip }, async () => {
   const surface = await openSurface([line("one", "Pack bags"), line("rule", "")]);
   try {

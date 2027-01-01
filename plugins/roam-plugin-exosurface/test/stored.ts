@@ -75,6 +75,16 @@ export function storedAct(dataDir: string, surface: string, cause: string): Read
   }
 }
 
+/** Puts the line `id` of `surface` in the store file, as another build would have left it, unseen; the server reads it at its next start. */
+export function putLine(dataDir: string, surface: string, id: string, what: object): void {
+  const database = new DatabaseSync(storeOf(dataDir), { timeout: 10_000 });
+  try {
+    database.prepare(`INSERT INTO "${PREFIX}way-back:${PREFIX}lines" (session, id, at, what, "what$v", shown, "$v") VALUES (?, ?, ?, ?, 1, 0, 1)`).run(surface, id, Date.now(), JSON.stringify(what));
+  } finally {
+    database.close();
+  }
+}
+
 /** The words of each act of `surface` as they are kept for Exo, in the order they came. */
 export function storedTurns(dataDir: string, surface: string): readonly string[] {
   const database = new DatabaseSync(storeOf(dataDir), { readOnly: true });

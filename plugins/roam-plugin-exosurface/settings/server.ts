@@ -19,7 +19,7 @@ import type { ServerCtx, ServerHost } from "../server-host.ts";
 import { StoreObject } from "../surface-store.ts";
 import type { Changed } from "../way-back/contract.ts";
 import { WayBack } from "../way-back/server.ts";
-import { type Asked, ExoSettings, type Now, type Told } from "./contract.ts";
+import { type Asked, ExoSettings, type MachineFile, type Now, type Told } from "./contract.ts";
 import { isObject, type Json, type Read, readFileOf, write } from "./files.ts";
 import { providerOf } from "./provider.ts";
 import { Refused } from "./refused.ts";
@@ -30,6 +30,17 @@ const CALL_MS = 180_000;
 /** More acts than a turn answers. */
 const MANY = 1_000;
 const ONLY_ADMIN = "only somebody who may change this Pi's settings can ask for that, by a request, a comment or a press on this surface.";
+/** Where the machine's mcp.json is not known to be read: why no server is added, removed or taken back, and what stands in the place of their list. */
+const NO_SERVERS: Record<Exclude<MachineFile, "read">, { readonly why: string; readonly list: string }> = {
+  unread: {
+    why: "this Pi takes no MCP servers from the file that Exo can write to. Whoever runs this Pi can add or remove one where Pi Roam or its set-up is configured.",
+    list: "This Pi takes no MCP servers from the file that Exo can write to. It may have others, set up elsewhere.",
+  },
+  unknown: {
+    why: "Pi Roam does not say now whether it takes MCP servers from the file that Exo can write to. Try again later.",
+    list: "Pi Roam does not say now which MCP servers are read.",
+  },
+};
 
 /** What there is to do. `done`: in words for Exo, once it is. */
 type Made = { readonly done: string } | { readonly done: string; readonly write: () => Promise<void>; readonly changed: Omit<Changed, "do" | "about"> };
@@ -62,12 +73,12 @@ export function serveExoSettings(host: ServerHost): void {
     ExoSettings,
     ({ session }, _caller, _admitted, self) => {
       const runtime = self.registry(ServerRuntime);
-      const answer = async (asked: Asked, ctx: ServerCtx): Promise<Told> => {
+      const answer = async (asked: Asked, machineFile: MachineFile, ctx: ServerCtx): Promise<Told> => {
         try {
           if (asked.do !== "look" && !(await isAdmins(session, ctx))) throw new Refused(ONLY_ADMIN);
           if (asked.do !== "look") await settle(runtime.value, ctx);
           const settings = await settingsOf(session, runtime.value, ctx);
-          const made = await settings.make(asked);
+          const made = await settings.make(asked, machineFile);
           if ("write" in made) {
             const back = await ctx.get(WayBack, {});
             const row = { session, id: `set ${uuidv7()}`, what: { do: "set", ...made.changed } } as const;
@@ -82,7 +93,7 @@ export function serveExoSettings(host: ServerHost): void {
             }
             await back.changed({ ...row, stands: true }, ctx);
           }
-          return { ok: true, done: made.done, now: await settings.now(asked.do === "look") };
+          return { ok: true, done: made.done, now: await settings.now(asked.do === "look", machineFile) };
         } catch (error) {
           if (error instanceof Refused) return { ok: false, why: `Nothing was changed: ${error.message}` };
           throw error;
@@ -90,8 +101,8 @@ export function serveExoSettings(host: ServerHost): void {
       };
       return {
         // In a context of its own: a file that is half way must come to its end though the worker is gone.
-        ask: (asked) => {
-          const run = () => runtime.value.host.root((ctx) => answer(asked, ctx), withAbortSignal(AbortSignal.timeout(CALL_MS), BACKGROUND_CONTEXT));
+        ask: ({ asked, machineFile }) => {
+          const run = () => runtime.value.host.root((ctx) => answer(asked, machineFile, ctx), withAbortSignal(AbortSignal.timeout(CALL_MS), BACKGROUND_CONTEXT));
           const mine = last.then(run, run);
           last = mine;
           return mine;
@@ -155,6 +166,9 @@ async function settingsOf(session: SessionId, { config }: Config, ctx: ServerCtx
       return pis?.state === "read" && pis.sources.every(({ state }) => state === "read") && file?.entries.some((one) => one.at === at && one.status === "applied") === true;
     });
   const saveServers = (read: Read, servers: Json) => write(read, "mcp.json", { ...read.value, mcpServers: servers }, () => Promise.resolve(true));
+  const needsRead = (machineFile: MachineFile) => {
+    if (machineFile !== "read") throw new Refused(NO_SERVERS[machineFile].why);
+  };
   const serversIn = (read: Read): Json => {
     const servers = read.value["mcpServers"] ?? {};
     if (!isObject(servers)) throw new Refused("this Pi's mcp.json is broken, and was left as it is. A person can change it by hand.");
@@ -177,7 +191,7 @@ async function settingsOf(session: SessionId, { config }: Config, ctx: ServerCtx
     return { done: said, write: () => defaults.set(choice), changed: { what: "default", name: choice?.model ?? "", more: choice?.thinking ?? "", back: { before, after: choice } } };
   };
 
-  const makes: Record<Exclude<Asked["do"], "look">, (asked: Asked) => Promise<Made>> = {
+  const makes: Record<Exclude<Asked["do"], "look">, (asked: Asked, machineFile: MachineFile) => Promise<Made>> = {
     add_model: async ({ model: id }) => {
       if (id === undefined) throw new Refused("say which model.");
       const own = await ownEntry();
@@ -215,7 +229,8 @@ async function settingsOf(session: SessionId, { config }: Config, ctx: ServerCtx
       if (model === undefined || provider === undefined) throw new Refused(`${String(model)} is not there. Add it first.`);
       return setDefault({ provider, model: model as ModelId, thinking: thinking ?? before?.thinking ?? "off" });
     },
-    add_mcp: async (asked) => {
+    add_mcp: async (asked, machineFile) => {
+      needsRead(machineFile);
       const { name = "" } = asked;
       const entry = entryOf(asked);
       const read = await serversFile();
@@ -223,7 +238,8 @@ async function settingsOf(session: SessionId, { config }: Config, ctx: ServerCtx
       if (Object.keys(servers).some((one) => isAlike(one, name))) throw new Refused("a server of that name is there already.");
       return { done: `${name} is there; its tools come in a moment, if it answers`, write: () => saveServers(read, { ...servers, [name]: entry }), changed: { what: "serverAdded", name, more: reachOf(entry) ?? "", back: { entry } } };
     },
-    remove_mcp: async ({ name = "" }) => {
+    remove_mcp: async ({ name = "" }, machineFile) => {
+      needsRead(machineFile);
       const read = await serversFile();
       const { [name]: entry, ...others } = serversIn(read);
       if (!isObject(entry)) throw new Refused("no server of that name is there.");
@@ -231,7 +247,7 @@ async function settingsOf(session: SessionId, { config }: Config, ctx: ServerCtx
       if (reach === null) throw new Refused("a person set that server up, and it may hold a key. A person can remove it.");
       return { done: `${name} is gone`, write: () => saveServers(read, others), changed: { what: "serverRemoved", name, more: reach, back: { entry } } };
     },
-    undo: async () => {
+    undo: async (_asked, machineFile) => {
       const found = await back.lastChange({ session }, ctx);
       if (found === null) throw new Refused("there is no change left that was made from this surface.");
       const { id, what: { what, name, back: former } } = found;
@@ -256,6 +272,7 @@ async function settingsOf(session: SessionId, { config }: Config, ctx: ServerCtx
           await isKept(name);
           return { done: `${name} is gone again`, write: () => saveModels(own, own.models.filter((one) => one !== there)), changed: { what: "modelRemoved", name, more: "", back: { entry } } };
         }
+        needsRead(machineFile);
         const read = await serversFile();
         const { [name]: there, ...others } = serversIn(read);
         const more = reachOf(entry) ?? "";
@@ -277,8 +294,8 @@ async function settingsOf(session: SessionId, { config }: Config, ctx: ServerCtx
       const there = what === "modelAdded" || what === "modelRemoved" ? (await ownEntry()).models.find((one) => one["id"] === name) : serversIn(await serversFile())[name];
       return what === "modelRemoved" || what === "serverRemoved" ? there === undefined : made !== null && "entry" in made && isDeepStrictEqual(there, made.entry);
     },
-    make: (asked: Asked): Promise<Made> => (asked.do === "look" ? Promise.resolve({ done: "looked, nothing changed" }) : makes[asked.do](asked)),
-    now: async (offers: boolean): Promise<Now> => {
+    make: (asked: Asked, machineFile: MachineFile): Promise<Made> => (asked.do === "look" ? Promise.resolve({ done: "looked, nothing changed" }) : makes[asked.do](asked, machineFile)),
+    now: async (offers: boolean, machineFile: MachineFile): Promise<Now> => {
       // Where there is nothing Exo may change, the rest is told all the same.
       const own = await orNothing(ownEntry());
       const servers = await orNothing(serversFile().then(serversIn));
@@ -287,7 +304,7 @@ async function settingsOf(session: SessionId, { config }: Config, ctx: ServerCtx
       const offered = offers && own !== undefined ? await orNothing(Promise.resolve().then(() => providerOf(own.entry).offered())) : undefined;
       return {
         models, start: start?.model ?? null, default: chosen && { model: chosen.model, thinking: chosen.thinking },
-        servers: Object.entries(servers ?? {}).map(([name, entry]) => ({ name, reach: reachOf(entry) })),
+        servers: machineFile === "read" ? Object.entries(servers ?? {}).map(([name, entry]) => ({ name, reach: reachOf(entry) })) : NO_SERVERS[machineFile].list,
         ...(offers && { offered: offered?.filter((id) => !models.includes(id)).sort() ?? null }),
       };
     },
