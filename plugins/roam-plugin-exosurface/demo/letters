@@ -7,6 +7,6 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 PATH="$(just pinned-path)" # the Node mise.toml pins (justfile)
 echo "letters: node $(node --version)" >&2 # stdout is the demo's result
 node ../roam-page-code/build.ts
-# Every wait of the demo has its own limit; were it to hang all the same, this ends it and all it started. Measured: 59 s, up to a check that is red now.
+# Every wait of the demo has its own limit; were it to hang all the same, this ends it and all it started. Measured: 63 s.
 exec timeout -k 40 600 demo/in-own-root node --disable-warning=ExperimentalWarning --import ./demo/chromium.ts --import @earendil-works/pi-roam/v1/testing/register \
   demo/letters-shown.ts
