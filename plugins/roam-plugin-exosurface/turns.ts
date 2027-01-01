@@ -86,15 +86,13 @@ export function turnsOf(self: Pick<StoreSelf, "table" | "queries">) {
       settle(tx, await from(tx, session, round), causes);
     },
     /**
-     * Exo answered `cause`, whose own turn is over, in `round`, in the transaction that keeps it: all words kept for it are done with, and those of this
-     * round for each of `beside`, the acts its report goes back to. As in an act's own turn a change is an answer only to words that came before it.
+     * Exo answered what a report brought in `round`, in the transaction that keeps it: `beside` are the acts that the report goes back to, whose own turn is
+     * over. Words that another turn left for them stay. As in an act's own turn a change is an answer only to words that came before it.
      */
-    landed: async (tx: Tx, session: SessionId, round: number, cause: CauseId, beside: readonly CauseId[], how: "drew" | "said"): Promise<void> => {
-      const its = await from(tx, session, 0);
-      const now = its.filter((row) => row.round >= round);
-      if (how === "said" || now.some((row) => !row.answered && row.causes.some((one) => beside.includes(one)))) for (const thread of beside) tx.put(replies, { session, round, thread });
-      settle(tx, its.filter((row) => row.round < round), [cause]);
-      settle(tx, now, beside);
+    landed: async (tx: Tx, session: SessionId, round: number, beside: readonly CauseId[], how: "drew" | "said"): Promise<void> => {
+      const its = await from(tx, session, round);
+      if (how === "said" || its.some((row) => !row.answered && row.causes.some((one) => beside.includes(one)))) for (const thread of beside) tx.put(replies, { session, round, thread });
+      settle(tx, its, beside);
     },
     /** Those of these acts that Exo has not answered in a comment in `round`. */
     unanswered: async (tx: Tx, session: SessionId, round: number, causes: readonly CauseId[], actOf: ActOf): Promise<CauseId[]> =>

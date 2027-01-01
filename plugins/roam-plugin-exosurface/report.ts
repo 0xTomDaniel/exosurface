@@ -29,7 +29,6 @@ function stateOf({ begun, end }: Reported): Report["causes"][number]["state"] {
 
 /** The report from the listed acts and the words that are not on the surface. */
 function reportOf(acts: readonly Reported[], left: readonly Ended[], paused: boolean, place: ExoPlace | undefined, own: AtWork): Report {
-  const texts = new Map(left.flatMap(({ causes, text }) => causes.map((cause) => [cause, text] as const)));
   return {
     working: own.works || acts.some(isTaken),
     paused,
@@ -43,8 +42,9 @@ function reportOf(acts: readonly Reported[], left: readonly Ended[], paused: boo
       };
     }),
     undelivered: acts.flatMap(({ cause, end }) => {
-      const text = end === "undelivered" ? texts.get(cause) : undefined;
-      return text === undefined ? [] : [{ cause, text }];
+      // Several turns may have left words for one act: all of them as one, the oldest first.
+      const texts = end === "undelivered" ? left.filter(({ causes }) => causes.includes(cause)).map(({ text }) => text) : [];
+      return texts.length === 0 ? [] : [{ cause, text: [...new Set(texts)].join("\n\n") }];
     }),
   };
 }

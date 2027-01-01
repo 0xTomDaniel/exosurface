@@ -141,16 +141,15 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
         const cause = await actFor(asked.answers, first, causes, ctx, late);
         const beside = besideOf(cause, causes, late);
         const operation = { id, round, seen: asked.revision, why: asked.why, edits: editsOf(asked) };
-        const told = await surfaces.operate({ session, ...operation, ...(cause !== undefined && { cause }) }, () => mayEdit.value, ctx,
+        // One of a report is a doing of its own: what Exo did in the act's own turn is not taken back with it.
+        const told = await surfaces.operate({ session, ...operation, ...(cause !== undefined && beside === undefined && { cause }) }, () => mayEdit.value, ctx,
           async (tx, { cursors, dispatches, known, turns }, { revision }) => {
             // Its edits were worked out on revision `on`, and hold for no other.
             if (on !== undefined && revision !== on + 1) throw new Outrun();
             if (cause !== undefined && beside === undefined) await dispatches.stillOn(tx, session, cause);
             known.know(tx, session, editedBy(operation.edits), revision);
-            if (cause !== undefined && beside !== undefined) {
-              await dispatches.landed(tx, session, cause, "drew");
-              await turns.landed(tx, session, operation.round, cause, beside, "drew");
-            } else if (cause !== undefined) {
+            if (beside !== undefined) await turns.landed(tx, session, operation.round, beside, "drew");
+            else if (cause !== undefined) {
               dispatches.drew(tx, session, cause);
               await turns.drew(tx, session, operation.round, cause);
             }
@@ -538,16 +537,13 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
             const open = (await dispatches.openOf(tx, session, its)).map((act) => act.cause);
             // And what a report brought for one that is over: for the newest there.
             const before = (await Promise.all([...new Set(late.flat())].map(async (one) => ((await dispatches.actOf(tx, session, one))?.act.thread === thread ? [one] : [])))).flat().at(-1);
-            const answers = (await turns.unanswered(tx, session, round, open, (one) => dispatches.actOf(tx, session, one)))[0] ?? open.at(-1) ?? before ?? cause;
+            const answers = (await turns.unanswered(tx, session, round, open, (one) => dispatches.actOf(tx, session, one)))[0] ?? open.at(-1) ?? cause;
             const taken = await threads.take(tx, session, { do: "reply", id, at: Date.now(), author: { kind: "exo", session }, thread, message: id, text }, now, madeFor(answers, round));
             if (!taken.ok) throw invalid("args", taken.say);
             // In a thread that nobody wrote in this turn it answers a finished change, as a new comment does; words for a request or a press still go back to Exo.
             const isToEdit = its.length === 0 && cause !== undefined && (await dispatches.actOf(tx, session, cause))?.act.kind === "edit";
             await turns.answered(tx, session, round, isToEdit ? [cause] : its);
-            if (before !== undefined) {
-              await dispatches.landed(tx, session, before, "said");
-              await turns.landed(tx, session, round, before, besideOf(before, causes, late) ?? [before], "said");
-            }
+            if (before !== undefined) await turns.landed(tx, session, round, besideOf(before, causes, late) ?? [before], "said");
             const about = await threads.about(tx, session, thread);
             if (about) cursors.put(tx, session, await now.standsAt(about.thread.block), "writing");
           });
@@ -561,16 +557,12 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           const beside = besideOf(cause, causes, late);
           const told = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, { cursors, dispatches, threads, turns }, now) => {
             if (cause !== undefined && beside === undefined) await dispatches.stillOn(tx, session, cause);
-            const taken = await threads.take(tx, session, { do: "add", id, at: Date.now(), author: { kind: "exo", session }, block: ref, thread: id, message: id, text }, now, madeFor(cause, round));
+            const taken = await threads.take(tx, session, { do: "add", id, at: Date.now(), author: { kind: "exo", session }, block: ref, thread: id, message: id, text }, now, madeFor(beside === undefined ? cause : undefined, round));
             if (!taken.ok) throw invalid("args", taken.code === "gone" ? `The block ${ref} is not on the surface. Nothing was added: find where it belongs now with search or read, and comment there.` : taken.say);
             cursors.put(tx, session, ref, "writing");
             // A person's comment is answered in its own thread alone.
             if (cause === undefined || (await dispatches.actOf(tx, session, cause))?.act.kind === "comment") return;
-            if (beside === undefined) await turns.answered(tx, session, round, [cause]);
-            else {
-              await dispatches.landed(tx, session, cause, "said");
-              await turns.landed(tx, session, round, cause, beside, "said");
-            }
+            await (beside === undefined ? turns.answered(tx, session, round, [cause]) : turns.landed(tx, session, round, beside, "said"));
           });
           if (!told.ok) throw invalid("args", told.say);
           return { thread: id };

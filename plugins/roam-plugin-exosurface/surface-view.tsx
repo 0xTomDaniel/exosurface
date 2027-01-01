@@ -479,10 +479,10 @@ function whyNot(end: Settled): string | undefined {
 
 /**
  * Whether the receipt in a thread, which is of the person's `newest` act there, leaves no room for the words of an older one: it says that
- * the newest failed, or what became of a try again of that. A try again of the older one itself has taken the place of its words.
+ * the newest failed, or is of one that was stopped, or what became of a try again of that. A try again of the older one itself has taken the place of its words.
  */
 const standBehind = (older: string, newest: CauseState | undefined): boolean =>
-  newest !== undefined && newest.cause !== older && !newest.cause.startsWith(againAfter(older)) && (newest.cause.endsWith(againAfter("")) || (typeof newest.state === "object" && newest.state.failed !== "undelivered"));
+  newest !== undefined && newest.cause !== older && !newest.cause.startsWith(againAfter(older)) && (newest.cause.endsWith(againAfter("")) || newest.state === "stopped" || (typeof newest.state === "object" && newest.state.failed !== "undelivered"));
 /** Why the failed acts of `person` came to nothing, the newest first. A look that failed is the bar's to say, but Exo's words that answer one can be read here alone; and an act with a thread is its receipt's, while the block it is on `isThere`, or its words `standBehind`. */
 const failuresOf = ({ causes, undelivered }: Report, person: string, isThere: (ref: Ref) => boolean): readonly Wrong[] =>
   causes.flatMap(({ cause, author, kind, ref, thread, state }) => {

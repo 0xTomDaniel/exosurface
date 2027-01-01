@@ -230,12 +230,12 @@ export function dispatchesOf(self: RowStore, isPaused: IsPaused, stopIsDue: Stop
     for await (const row of tx.rows(rows, inReport.orderBy((row) => row.place, "asc"))) all.push(row);
     return all;
   };
-  /** These acts, and after them the newest that is over in the thread of each: a thread shows what became of its person's last words alone, so a late answer belongs there. Not with one that failed: that goes on saying so. */
+  /** These acts, and after them the newest that is over in the thread of each: a thread shows what became of its person's last words alone, so a late answer belongs there. Not with one that failed or was stopped: that stays as it ended. */
   const withNewest = async (tx: Tx, session: SessionId, causes: readonly CauseId[]): Promise<CauseId[]> => {
     const acts = (await Promise.all(causes.map((cause) => tx.get(rows, { session, cause })))).filter((row) => row?.thread !== undefined);
     if (acts.length === 0) return [...causes];
     const there = (await listed(tx, session)).filter(isOver);
-    const newest = acts.flatMap((act) => there.findLast((one) => act !== undefined && placeOf(one) === placeOf(act) && one.place > act.place) ?? []).filter((one) => !isCleared(one)).map(({ cause }) => cause);
+    const newest = acts.flatMap((act) => there.findLast((one) => act !== undefined && placeOf(one) === placeOf(act) && one.place > act.place) ?? []).filter((one) => !isCleared(one) && one.end !== "stopped").map(({ cause }) => cause);
     return [...new Set([...causes.filter((cause) => !newest.includes(cause)), ...newest])];
   };
   const unlist = (tx: Tx, { session, cause }: Dispatch) => { tx.update(rows, { session, cause }, { listed: false }); };
@@ -474,20 +474,13 @@ export function dispatchesOf(self: RowStore, isPaused: IsPaused, stopIsDue: Stop
       tx.update(rows, { session, cause }, { changed: true });
     },
     withNewest,
-    /** Of the acts that a report goes back to, the one its words are for: the first without an answer of its own, else the first that asked. A finished edit asked nothing. */
+    /** Of the acts that a report goes back to, the one its words are for: the first without an answer of its own, else the first that asked. A finished edit asked nothing, and one that was stopped asks no more. */
     owedOf: async (tx: Tx, session: SessionId, causes: readonly CauseId[]): Promise<Pick<Dispatch, "cause" | "kind" | "ref" | "about"> | undefined> => {
-      const acts = (await Promise.all(causes.map((cause) => tx.get(rows, { session, cause })))).filter((row) => row !== undefined);
+      const acts = (await Promise.all(causes.map((cause) => tx.get(rows, { session, cause })))).filter((row) => row !== undefined).filter(({ end: its }) => its !== "stopped");
       const asked = acts.filter(({ kind }) => kind !== "edit");
       const its = asked.find(({ end }) => end !== "done" && end !== "answered") ?? asked[0] ?? acts[0];
       const at = its && (await withNewest(tx, session, [its.cause])).at(-1);
       return at === undefined || at === its?.cause ? its : tx.get(rows, { session, cause: at });
-    },
-    /** An answer to an act that was over is on the surface, in the transaction that keeps it: it is not told as missing any more. */
-    landed: async (tx: Tx, session: SessionId, cause: CauseId, how: "drew" | "said"): Promise<void> => {
-      const row = await tx.get(rows, { session, cause });
-      if (row === undefined) return;
-      const changed = row.changed || how === "drew";
-      tx.update(rows, { session, cause }, { changed, ...(row.end === "undelivered" && { end: changed ? "done" : "answered" }) });
     },
     /** The turn that answers these acts is over; `answerTo` says what each was left with (turns.ts). An act that ended before stays as it ended, unless all of them did: then a report went back to them, and one it left words for is told so. When it ended stays too: nothing of it goes on. */
     over: async (tx: Tx, session: SessionId, { causes, how }: Pick<Over, "causes" | "how">, answerTo: (act: Dispatch) => Promise<"reply" | "words" | undefined>): Promise<void> => {

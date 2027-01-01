@@ -84,22 +84,109 @@ void it("sent back, Exo changes the surface for the request: that is its answer,
   assert.deepEqual([(await surface.page.read()).blocks.find(({ ref }) => ref === "tram")?.words[""], await left(surface)], ["tram at ten", []]);
 });
 
-void it("words of a late turn that were kept are gone once a later report's turn answers in the comment", async () => {
-  const surface = await exo.surface();
+/** A comment whose turn sent two helpers and is over. */
+async function twoHelpers(surface: Surface): Promise<readonly [Step, Step]> {
   await surface.act("comment", "ask");
   const one = await helped(surface, await surface.step(), "first");
   const two = await helped(surface, one.own, "second");
   two.own.answer(ends);
   await surface.ended("ask");
-  one.helper.answer({ refuse: "out of order" });
+  return [one.helper, two.helper];
+}
+void it("two helpers of one comment report in turns of their own, and both answers stay outside: both are kept, the older first, also for who opens the surface later", async () => {
+  const surface = await exo.surface();
+  for (const [at, helper] of (await twoHelpers(surface)).entries()) {
+    helper.answer({ say: "Done." });
+    for (const words of ["Outside.", `Answer ${String(at)}.`]) (await surface.step()).answer({ say: words });
+    await surface.report.hears("it kept", ({ working, undelivered }) => !working && undelivered.some(({ text }) => text.endsWith(`Answer ${String(at)}.`)));
+  }
+  await rests(surface);
+  const both = [["ask", "Answer 0.\n\nAnswer 1."]];
+  assert.deepEqual(await left(surface), both);
+  const { undelivered } = await (await follow(exo.server, exo.ann, surface.session)).hears("the report", () => true);
+  assert.deepEqual(undelivered.map(({ cause, text }) => [cause, text]), both);
+});
+
+void it("words of a late turn that were kept stay when a later report is answered in the comment: that answers its own report alone", async () => {
+  const surface = await exo.surface();
+  const [first, second] = await twoHelpers(surface);
+  first.answer({ refuse: "out of order" });
   for (const words of ["Outside.", "Outside again."]) (await surface.step()).answer({ say: words });
   await surface.report.hears("them kept", ({ undelivered }) => undelivered.length > 0);
-  two.helper.answer({ say: "At ten." });
+  second.answer({ say: "At ten." });
+  (await surface.step()).answer({ say: "It opens at ten." });
   (await surface.step()).answer(replies("t ask", "It opens at ten."));
   (await surface.step()).answer(ends);
-  await surface.report.hears("them gone", ({ undelivered }) => undelivered.length === 0);
   await rests(surface);
-  assert.deepEqual(surface.states(), { ask: "answered" });
+  await isAskedNoMore(surface);
+  assert.deepEqual([surface.states(), await left(surface)], [{ ask: "failed: undelivered" }, [["ask", "Outside again."]]]);
+});
+
+void it("the newest comment in the thread has words of its own outside: late words of an older one are put behind them", async () => {
+  const surface = await exo.surface();
+  const helper = await waits(surface, "comment", "ask");
+  await surface.reply("newer", "t ask");
+  for (const words of ["Outside.", "Its own."]) (await surface.step()).answer({ say: words });
+  await surface.ended("newer");
+  helper.answer({ refuse: "out of order" });
+  for (const words of ["Outside.", "Late words."]) (await surface.step()).answer({ say: words });
+  await surface.report.hears("them kept", ({ undelivered }) => undelivered.some(({ text }) => text.endsWith("Late words.")));
+  await rests(surface);
+  assert.deepEqual(await left(surface), [["newer", "Its own.\n\nLate words."]]);
+});
+
+/** Ann stops Exo in its chat. */
+const stops = (surface: Surface) => exo.server.host.root(async (ctx) => (await ctx.get(SessionControl, { session: surface.session })).stop({}, ctx), context);
+void it("the person stopped the request that sent the helper: it stays stopped, and Exo's late words go back once as unasked and are not kept", async () => {
+  const surface = await exo.surface();
+  await surface.act("request", "ask");
+  const { helper } = await helped(surface, await surface.step());
+  await stops(surface);
+  assert.deepEqual(await surface.ended("ask"), { ask: "stopped" });
+  helper.answer({ say: "At ten." });
+  (await surface.step()).answer({ say: "It opens at ten." });
+  const again = await surface.step();
+  assert.match(again.words.at(-1) ?? "", new RegExp(UNASKED));
+  again.answer({ say: "It opens at ten." });
+  await rests(surface);
+  await isAskedNoMore(surface);
+  assert.deepEqual([surface.states(), await left(surface)], [{ ask: "stopped" }, []]);
+});
+
+void it("the person stopped a newer comment in the thread: it stays stopped, and the late words are kept for the one that asked for them", async () => {
+  const surface = await exo.surface();
+  const helper = await waits(surface, "comment", "ask");
+  await surface.reply("newer", "t ask");
+  await surface.step();
+  await stops(surface);
+  assert.equal((await surface.ended("newer"))["newer"], "stopped");
+  helper.answer({ say: "At ten." });
+  for (const words of ["Outside.", "Late words."]) (await surface.step()).answer({ say: words });
+  await surface.report.hears("them kept", ({ undelivered }) => undelivered.length > 0);
+  await rests(surface);
+  assert.deepEqual([surface.states()["newer"], await left(surface)], ["stopped", [["ask", "Late words."]]]);
+});
+
+void it("what Exo did last, which a person can take back, is what the report's turn did, without what the request's own turn did before", async () => {
+  const surface = await exo.surface();
+  await surface.act("request", "ask");
+  const { helper, own } = await helped(surface, await surface.step());
+  own.answer(changes("museum", "one", "two"));
+  (await surface.step()).answer({ run: `return await tools.${TOOLS}__comment({ ref: "dinner", text: "Is this late?" });` });
+  (await surface.step()).answer(ends);
+  await surface.ended("ask");
+  const did = async () => {
+    const told = await surface.document.round(context);
+    assert.ok("rounds" in told);
+    const { rounds, blocks, comments } = told;
+    return [rounds.length, blocks.map(({ ref }) => ref), comments.map(({ text }) => text)];
+  };
+  assert.deepEqual(await did(), [1, ["museum"], ["Is this late?"]]);
+  helper.answer({ say: "At ten." });
+  (await surface.step()).answer(changes("tram", "one", "at ten"));
+  (await surface.step()).answer(ends);
+  await rests(surface);
+  assert.deepEqual(await did(), [1, ["tram"], []]);
 });
 
 void it("a helper sent in a look at a finished edit: Exo's words go back once as unasked, and nothing is kept", async () => {
