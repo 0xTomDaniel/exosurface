@@ -19,6 +19,12 @@ interface Done {
 
 export class Ahead {
   readonly #acts = new Set<Done>();
+  readonly #title: (ref: Ref) => string;
+
+  /** `title`: the words of a column's title as these acts leave them. */
+  constructor(title: (ref: Ref) => string) {
+    this.#title = title;
+  }
 
   /** Shows `edits` until the page holds them, which `saved` says the revision of, or until they are `refused`. */
   add(edits: Done["edits"]): { saved(revision: number): void; refused(): void } {
@@ -39,7 +45,7 @@ export class Ahead {
       if (act.saved !== undefined && act.saved <= revision) this.#acts.delete(act);
       else {
         for (const edit of act.edits) change(all, edit);
-        columnsClosed(all);
+        columnsClosed(all, this.#title);
       }
     }
     return all;

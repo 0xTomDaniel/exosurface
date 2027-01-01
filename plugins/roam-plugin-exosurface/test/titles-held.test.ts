@@ -149,6 +149,64 @@ for (const [what, [value, part, written, sent]] of Object.entries(FIELDS)) for (
     assert.deepEqual(ann.errors(), []);
   });
 
+/** Empties the first column's title with Backspace, nothing of it sent until `release`, and waits until its line is gone and the page had the time to see that. */
+async function emptied(ann: Pick<Surface, "browser" | "part" | "press" | "putCaret" | "wait">) {
+  await ann.putCaret("q");
+  await ann.putCaret("left");
+  const { release } = await hold(ann);
+  for (let left = "Morning".length; left > 0; left--) await ann.press("Backspace");
+  await ann.putCaret("q");
+  await ann.wait(`${ann.part("left", ".txt")} === null`);
+  await ann.browser.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 100))))");
+  return release;
+}
+const titleIs = ({ browser, part }: Pick<Surface, "browser" | "part">, words: string) =>
+  until(`the title is ${words}`, () => browser.evaluate<boolean>(`${part("left", ".txt")}?.textContent === ${JSON.stringify(words)}`));
+void it("rule: a column's title is emptied and its line goes while nothing reaches the server: Undo brings it back at once, a press in it and a letter are taken, and all is saved once the connection is back", { skip }, async (t) => {
+  const { ann, undo } = await open(t, TITLED);
+  const release = await emptied(ann);
+  await undo();
+  await titleIs(ann, "Morning");
+  await ann.click(ann.part("left", ".txt"));
+  await ann.typeEach("K");
+  await ann.says("left", "MorningK");
+  await release();
+  const now = await decided(ann, hasLine);
+  assert.deepEqual({ ...now, lines: now.lines.filter(hasLine) }, { lines: TITLED.flatMap(({ words }) => words[""] ?? []).map((words) => (words === "Morning" ? "MorningK" : words)), offered: [] });
+});
+
+void it("rule: a column's title is emptied by one who may not edit any more before it is saved: it is back in its line without a reload", { skip }, async (t) => {
+  const { ann } = await open(t, TITLED);
+  const bob = await ann.another("Bob");
+  const release = await emptied(bob);
+  await ann.role(bob, "viewer");
+  await bob.wait(`${bob.part("q", ".txt")}.contentEditable === "false"`);
+  await release();
+  await titleIs(bob, "Morning");
+  assert.equal((await ann.exo.read()).blocks.find(({ ref }) => ref === "left")?.words[""], "Morning");
+  assert.deepEqual(ann.errors(), []);
+});
+
+void it("rule: a Delete from the line above into the column behind, whose title goes with it: what is left there is a line to type in before the answer too, and a line written above it meanwhile is saved, with the cursor in it", { skip }, async (t) => {
+  const { ann, mouse } = await open(t, TITLED);
+  const { release } = await hold(ann);
+  await mouse.selects([["a", 5], ["r", 5]]);
+  await ann.press("Delete");
+  await shows(ann, ["Pack ", "the lamp", "Go home"]);
+  await ann.putCaret("a");
+  await ann.press("Enter");
+  await ann.typeEach("Buy bread");
+  const at = await cursorIn(ann), all = ["Pack ", "Buy bread", "the lamp", "Go home"];
+  await shows(ann, all);
+  await release();
+  await until("saved", async () => same(await saved(ann), all), async () => JSON.stringify(await saved(ann)));
+  await sleep(500);
+  await shows(ann, all);
+  assert.equal(await cursorIn(ann), at);
+  const now = await decided(ann);
+  assert.deepEqual(now, { lines: all, offered: [] });
+});
+
 void it("rule: a column's title is emptied and its line goes, and Undo brings it back: a press in it and a letter as soon as its line is there are taken, and every letter is there once", { skip }, async (t) => {
   const { ann, undo } = await open(t, TITLED);
   await ann.putCaret("left");

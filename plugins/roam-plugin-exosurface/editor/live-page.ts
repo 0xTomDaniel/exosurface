@@ -237,7 +237,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   const typings = new Map<string, Typing>();
   const fields = new Map<Ref, HTMLTextAreaElement>();
   const near = new Set<Ref>();
-  const ahead = new Ahead();
+  const ahead = new Ahead((ref) => words(ref, ""));
   /** Until their text is open, and has the act. */
   const early = new Map<Ref, Early>();
   /** The marker of a priority that the person typed in a line and that is no tag yet. Any other stays text. */
@@ -579,7 +579,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     for (const { target, isIntersecting } of seen) {
       const ref = (target as HTMLElement).dataset["id"] ?? "";
       if (isIntersecting) near.add(ref);
-      else near.delete(ref);
+      // An emptied title has no line on the page, and is no farther from the screen for that: its text stays open, for an undo or a refusal.
+      else if (target.isConnected) near.delete(ref);
     }
     tellWanted();
     leave();

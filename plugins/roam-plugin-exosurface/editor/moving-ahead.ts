@@ -10,9 +10,9 @@ import type { Edit } from "./writing.ts";
 export function moved(all: SurfaceBlock[], edit: Extract<Edit, { do: "move" }>): void {
   work(all, (places) => { move(places, edit.ref, edit); });
 }
-/** Closes the columns in `all` that the document closes at the end of every act. */
-export function columnsClosed(all: SurfaceBlock[]): void {
-  if (all.some(isColumns)) work(all, closeColumns);
+/** Closes the columns in `all` that the document closes at the end of every act, where their titles are `title`. */
+export function columnsClosed(all: SurfaceBlock[], title: (ref: Ref) => string): void {
+  if (all.some(isColumns)) work(all, closeColumns, title);
 }
 export const isColumns = ({ type, value }: SurfaceBlock) => type === "group" && value.as === "columns";
 
@@ -52,16 +52,16 @@ export const sectionEndAt = (siblings: readonly SurfaceBlock[], at: number): num
 
 /** A person's act on what they see now, so nobody has moved a block since. */
 const ACTING = { by: { kind: "person", person: "", name: "" }, seen: Infinity, revision: 0 } as const;
-function placesOf(all: readonly SurfaceBlock[]): Places {
+function placesOf(all: readonly SurfaceBlock[], title?: (ref: Ref) => string): Places {
   const were = new Map(all.map((block) => [block.ref, block]));
   // Cast: a block that is only here yet has no more than this, and the rules of places read no more.
   const blocks = new Map(all.map((block) => [block.ref, { keep: null, moves: [], ...block } as unknown as Block]));
-  const words = (ref: Ref, slot: string) => (were.get(ref) as { readonly words?: Readonly<Record<string, string>> } | undefined)?.words?.[slot] ?? "";
+  const words = (ref: Ref, slot: string) => (slot === "" ? title?.(ref) : undefined) ?? (were.get(ref) as { readonly words?: Readonly<Record<string, string>> } | undefined)?.words?.[slot] ?? "";
   return new Places([...were.keys()], blocks, { ...ACTING, words });
 }
-function work(all: SurfaceBlock[], act: (places: Places) => void): void {
+function work(all: SurfaceBlock[], act: (places: Places) => void, title?: (ref: Ref) => string): void {
   const were = new Map(all.map((block) => [block.ref, block]));
-  const places = placesOf(all);
+  const places = placesOf(all, title);
   try {
     act(places);
   } catch (error) {
