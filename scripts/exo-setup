@@ -319,7 +319,7 @@ const providers = async (): Promise<Provider[]> => (await Promise.all(([Compatib
 const offered = (all: Provider[]) => all.filter((p) => p.isIn).flatMap((p) => p.models.map((id) => ({ provider: p.id, name: p.name, id })));
 const toAModel = (all: Provider[]) => { // what helps while nothing is offered
   const settings = `in its settings, from Pi Roam's Home, ${origin}/?app=pi.home.app`, empty = all.find((p) => p.isIn), out = all[0];
-  return empty !== undefined ? `${empty.name} is signed in, but offers no model${empty.why}: add one ${settings}` : out !== undefined ? `${out.name} is there, but not signed in: do that ${settings}` : button; };
+  return empty !== undefined ? `${empty.name} is signed in, but offers no model${empty.why}: add one ${settings}` : out !== undefined ? `${out.name} is there, but not signed in: ${all.length === 1 ? `on Exo's page, ${origin}, press "Sign in to ${out.name}"` : `do that ${settings}`}` : button; };
 if (way === "state") { const now = await modelOf(), all = now === null ? await providers() : [];
   say(now !== null ? `model for new surfaces: ${now.model}, thinking ${now.thinking}` : `a model for new surfaces: ${offered(all).length > 0 ? `you are signed in, none is chosen yet, and Exo asks none before. Choose ${choose}, or see them here: scripts/exo-setup model` : `${toAModel(all)}, then scripts/exo-setup model`}`, now !== null); }
 const named = (process.env["MCP"] ?? "").split(" ").filter(Boolean);

@@ -19,7 +19,7 @@ import { surfacesPlugin } from "../plugin.ts";
 import { endingAfter, type ServerCtx, type ServerHost } from "../server-host.ts";
 import { Changed, Failure, Line, SurfaceModel, Why } from "./contract.ts";
 
-/** A turn that went on. `task`: the request it ended at; `went`: whether it did, none while that is not known. */
+/** A turn that went on. `task`: the request it ended at; `went`: whether it did, none while that is not known; `from`: empty in a row of an earlier build, which chose a surface without a model the first by name. */
 const Went = obj({ do: lit("wentOn"), why: Why, round: int(), task: int(), from: str(), to: ModelChoice, went: opt(bool()) });
 type Went = Static<typeof Went>;
 
@@ -131,6 +131,11 @@ export function serveWayBack(host: ServerHost): void {
         return false;
       }
       if (is === "failed") {
+        // Nobody chose what it would go on with: the request is told as broken, and tried again it waits for a model.
+        if (what.from === "") {
+          await drop(session, what, server);
+          return false;
+        }
         const exo = await agentOf(session, server);
         if (!isDeepStrictEqual(exo.model, what.to)) await exo.choose(what.to);
       }

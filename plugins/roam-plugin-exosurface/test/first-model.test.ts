@@ -6,18 +6,20 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, beforeEach, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { BACKGROUND_CONTEXT as context, type SessionId, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, type SessionId, sessionOf, until, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { makeThing, makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { FIRST_DEFAULTS, SessionDefaultsKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { person, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { person, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../contract.ts";
 import { follow, words } from "../demo/report-follower.ts";
 import { wordsOf } from "../demo/scripted-model.ts";
 import type { ExoOnSurface } from "../editor/exo-on-surface.ts";
 import { Place } from "../home/contract.ts";
 import { Trash } from "../home/trash/contract.ts";
+import { ModelWanted } from "../sign-in/contract.ts";
 import { pressedSurface, removeSession } from "./removal.ts";
+import { eventually } from "./rounds.ts";
 import { providerOf } from "./support/compaction.ts";
 import { clientOf } from "./support.ts";
 import { chooseModel, copyStoppingBefore } from "./support/roam-window.ts";
@@ -132,14 +134,16 @@ void it("what waited as its surface went to Trash is over: brought back and with
   assert.deepEqual(roam.server.errors, []);
 });
 
-/** The statement at which Pi Roam is asked for a surface's own model. */
-const READS = "  const { list } = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name";
-for (const how of ["fails", "hangs"] as const)
-  void it(`while the read of a surface's own model ${how}, an act on one that has a model goes, and one on a surface without a model asks none and can be tried again`, async (t) => {
+/** The statements at which Pi Roam is asked for a surface's own model, for changes of it, and for the default. */
+const OWN = ["a surface's own model", "way-back/server.ts", "  const { list } = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name"] as const;
+const CHANGES = ["changes of a surface's own model", "way-back/server.ts", "for (const one of [settings, agent.model, agent.main])"] as const;
+const DEFAULT = ["the default", "sign-in/server.ts", "  const list = await (await ctx.get(ThingsList, { workspace, kind: SessionDefaultsKind.name"] as const;
+for (const [how, [what, file, reads]] of [["fails", OWN], ["hangs", OWN], ["hangs", CHANGES], ["hangs", DEFAULT]] as const)
+  void it(`while the read of ${what} ${how}, an act on one that has a model goes, and one on a surface without a model asks none and can be tried again`, async (t) => {
     const told: string[] = [];
     const { error } = console;
     t.mock.method(console, "error", (...line: unknown[]) => { told.push(line.map(String).join(" ")); error(...line); });
-    const copy = await copyStoppingBefore("way-back/server.ts", READS);
+    const copy = await copyStoppingBefore(file, reads);
     copy.goOn();
     let more = 0;
     const broken = await twoModels({ isChosen: false, folder: copy.dir, aside: () => { more += 1; return { say: "Trip plan" }; } });
@@ -153,16 +157,19 @@ for (const how of ["fails", "hangs"] as const)
       await has.ends("a");
       assert.deepEqual(has.asked().filter((one) => one === "other"), ["other"]);
       const from = broken.model.requests.length + more;
+      // A page that has it open, so that Exo looks again.
+      const page = await follow(broken.server, broken.tom, without.session);
       await sleep(8_000);
+      await eventually("it is told in the log", () => told.some((line) => line.includes("whether a surface has a model is not known")));
       clearInterval(dying);
       copy.goOn();
       const { causes } = await without.ends("b");
       assert.deepEqual(causes.map(({ cause, state }) => [cause, state]), [["b", { failed: "broke", say: "Exo stopped before it finished. What it already changed is still here. Try again." }]]);
       assert.equal(broken.model.requests.length + more, from);
-      assert.ok(told.some((line) => line.includes("whether a surface has a model is not known")), "it is told in the log");
-      // Tried again it waits, and goes after the choice.
+      // Tried again, once that is known, it waits, and goes after the choice.
+      await page.hears("that it waits", (now) => now.waitsForModel === true);
       await without.ask("again", "Do b.");
-      await (await follow(broken.server, broken.tom, without.session)).hears("that it waits", (now) => now.waitsForModel === true);
+      await page.hears("that this one waits", ({ causes }) => causes.some(({ cause, state }) => cause === "again" && state === "saved"));
       await chooseModel(broken.server, broken.tom, "start", "off");
       assert.equal(words(await without.ends("again")).at(-1), "nothingToAdd");
     } finally {
@@ -172,6 +179,32 @@ for (const how of ["fails", "hangs"] as const)
       await copy.remove();
     }
   });
+
+void it("while it hangs whether a surface's model can be asked an act there goes; and a page that names a provider to sign in to says so no more once that cannot be read", async () => {
+  const copy = await copyStoppingBefore("sign-in/server.ts", "if ((await (await ctx.get(Things, {})).kindOf(", "  const models = await ctx.get(SessionModels, { workspace: session as string");
+  copy.goOn();
+  const broken = await twoModels({ isChosen: false, folder: copy.dir });
+  const provide = (isIn: boolean, ...ids: readonly string[]) => writeFile(join(broken.server.dataDir, "models.json"), JSON.stringify({ providers: { scripted: { api: "openai-completions", baseUrl: broken.model.baseUrl, ...(isIn && { apiKey: "offline" }), models: ids.map((id) => ({ id, reasoning: true, contextWindow: 200_000, maxTokens: 8_000 })) } } }));
+  try {
+    const surface = await broken.surfaceOn("other");
+    copy.dieThere();
+    await surface.ask("a");
+    await surface.ends("a");
+    assert.deepEqual(surface.asked(), ["other"]);
+    copy.goOn();
+    await provide(false, "other", "start");
+    const { step } = await (await broken.server.client(broken.tom, context)).get(ModelWanted, { session: surface.session }, context);
+    await until(step, (now) => now === "signIn", within("the line", context));
+    copy.dieThere();
+    // A change, so that it looks again.
+    await provide(false, "other", "start", "third");
+    await until(step, (now) => now === null, within("the end of the line", context));
+  } finally {
+    copy.goOn();
+    await broken.close();
+    await copy.remove();
+  }
+});
 
 /** Of two providers with four models each, whose first by name is neither the first written nor the first by id. */
 async function twoProviders() {

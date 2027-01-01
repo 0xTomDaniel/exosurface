@@ -10,7 +10,6 @@
 // A session deleted for good ends its act: the act stays, without the session's id, and makes no other. Deleted between 2
 // and 3 it leaves nothing to know it by, and the act makes one again.
 import { forbidden, type PersonId, type SessionId, sessionOf, uuidv7, withTicks, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
-import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { ServerCtx } from "../server-host.ts";
@@ -25,15 +24,13 @@ export interface Press {
   readonly person: PersonId;
   /** Its id: pressed again under the same one, it gives the same session. */
   readonly act: string;
-  /** One the caller chose; null leaves it to the session defaults. */
-  readonly model: ModelChoice | null;
 }
 
 /** Runs `work` as the person, with what Pi Roam lets them do. */
 export type AsPerson = <T>(work: (ctx: ServerCtx) => Promise<T>) => Promise<T>;
 
 /** The session of `press`, or of the person's act before it that no window has shown yet; undefined when its session was deleted. `ctx` is the server's. */
-export async function makeSurface({ person, act: id, model }: Press, asPerson: AsPerson, ctx: ServerCtx): Promise<SessionId | undefined> {
+export async function makeSurface({ person, act: id }: Press, asPerson: AsPerson, ctx: ServerCtx): Promise<SessionId | undefined> {
   // First: while Pi Roam refuses the surfaces' store, a session made could not be opened, and would stay behind.
   await assertOpens(ctx);
   const store = await ctx.get(PlaceStore, {});
@@ -49,7 +46,7 @@ export async function makeSurface({ person, act: id, model }: Press, asPerson: A
   await store.saveAct(act, ctx);
   let session: SessionId;
   try {
-    session = await asPerson((own) => makeAsPerson(place, model, own));
+    session = await asPerson((own) => makeAsPerson(place, own));
   } catch (error) {
     // Refused, or made all the same and only the answer lost.
     const made = (await settleAct(person, ctx))?.session;
@@ -95,15 +92,14 @@ async function placeOf(person: PersonId, ctx: ServerCtx): Promise<WorkspaceId | 
   return (await (await ctx.get(PlaceStore, {})).places.ofPerson.page({ person }, 1, ctx)).items[0]?.place;
 }
 
-async function makeAsPerson(place: WorkspaceId, model: ModelChoice | null, own: ServerCtx): Promise<SessionId> {
+async function makeAsPerson(place: WorkspaceId, own: ServerCtx): Promise<SessionId> {
   const held = await own.get(Workspace, { workspace: place });
   try {
     const maker = withTicks(held, "make");
     // Pi Roam gives no making here to someone who may not, and no words for it.
     if (maker === undefined) throw forbidden("exosurface: the person may not make sessions in their place", { message: messages.message("mayNotMake") });
     // Opens with Exo as its place does, whatever view the session defaults name.
-    const input = { opensWith: null, ...(model === null ? {} : { model }) };
-    return sessionOf((await maker.makeWorkspace({ kind: SessionWorkspace.name, name: SURFACE_NAME, input }, own)).workspace);
+    return sessionOf((await maker.makeWorkspace({ kind: SessionWorkspace.name, name: SURFACE_NAME, input: { opensWith: null } }, own)).workspace);
   } finally {
     held.release();
   }

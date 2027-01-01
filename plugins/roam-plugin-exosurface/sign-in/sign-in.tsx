@@ -18,8 +18,11 @@ export function SignIn({ session }: { readonly session: SessionId }): ReactNode 
   /** Where the sign-in is made while its sheet is open: the Pi itself, so that it holds for every surface. */
   const [pi, setPi] = useState<WorkspaceId>();
   const close = () => { setPi(undefined); };
+  const { t } = useMessages(messages);
   return (
     <>
+      {/* There before its words come, or a screen reader says nothing of the question. */}
+      <span className={styles["unseen"]} role="status">{above?.is === "choose" ? t("choose") : above?.is === "ownerChooses" ? t("ownerChooses", window.location.host) : ""}</span>
       {above?.is === "signIn" && <Needed at={above.at} signIn={setPi} />}
       {above?.is === "signInTo" && <NeededAgain {...above} />}
       {above?.is === "choose" && <Choose defaults={above.defaults} />}

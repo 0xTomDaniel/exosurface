@@ -178,7 +178,7 @@ const chatOf = (roam: Connection, session: SessionId) => roam.get(EarlierChat, {
 /** A new surface that has the place for the chat of BB's `thread`. */
 async function newSurface(roam: Connection, mine: Awaited<ReturnType<typeof homeOf>>, thread: string, here: ReadonlyMap<SessionId, Standing>): Promise<SessionId> {
   for (let tries = 0; tries < 2; tries += 1) {
-    const { session } = await mine.newSurface({ act: randomUUID(), model: null }, context);
+    const { session } = await mine.newSurface({ act: randomUUID() }, context);
     if (session === null) break;
     const { now, gone } = here.get(session) ?? { now: [], gone: [] };
     const isUsed = now.length + gone.length > 0;

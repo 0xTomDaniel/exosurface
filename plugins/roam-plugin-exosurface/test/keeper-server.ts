@@ -6,7 +6,7 @@ import { Keeper } from "./keeper.ts";
 
 export default defineFacet((host) => {
   serveDispatch(host);
-  host.serve(Ready, () => ({ is: constant(true) })); // No session is here to have a model.
+  host.serve(Ready, () => ({ is: constant("yes") })); // No session is here to have a model.
   host.serve(Keeper, (_params, self) => {
     const dispatches = dispatchesOf(self, () => Promise.resolve(false));
     return {

@@ -42,8 +42,9 @@ void it("asks where the sign-in stood, without a reload; the pick and its thinki
   await needed(window);
   await provide();
   assert.deepEqual(await asksWhich(window), { says: "Choose a model for Exo", button: "Use this model (off)" });
+  assert.deepEqual(await window.browser.evaluate(`(([said]) => [said?.textContent, document.querySelector("[data-exo-choose]").getAttribute("role"), document.getElementById(document.querySelector("[data-exo-choose]").getAttribute("aria-labelledby"))?.textContent])([...document.querySelectorAll("[role=status]")].filter((one) => one.textContent === "Choose a model for Exo"))`), ["Choose a model for Exo", "group", "Choose a model for Exo"], "a screen reader hears the question, and by it knows the picker");
   const looks = () => window.browser.evaluate(`(({ opacity, cursor }) => [opacity, cursor])(getComputedStyle(document.querySelector("[data-exo-choose] .exo-button")))`);
-  assert.deepEqual(await looks(), ["0.45", "default"]);
+  assert.deepEqual(await looks(), ["0.6", "default"]);
   await openModels(window);
   await pickModel(window, "fair");
   assert.deepEqual(await looks(), ["1", "pointer"]);

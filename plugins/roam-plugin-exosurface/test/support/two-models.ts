@@ -88,15 +88,15 @@ export async function twoModels({ folder, aside, dataDir, isChosen = true }: { r
     answers, close, model, offers, surfaceAt, tom,
     /** Pi Roam as it runs now. */
     get server() { return server; },
-    /** Tom sets the model of his surface `session` itself, as its settings do. */
-    setOwn: async (session: SessionId, id: string) => {
+    /** Tom sets the model of his surface `session` itself, as its settings do; `of`: another provider's. */
+    setOwn: async (session: SessionId, id: string, of = provider) => {
       await (await server.client(tom, context)).root(async (ctx) => {
         const { list } = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
         const [row] = (await until(list, ({ rows }) => rows.length > 0, ctx)).rows;
         const thing = row && idOf(AgentKind, row);
         const agent = thing && withTicks(await ctx.get(AgentKind.contract, { workspace: session, thing }), "configure");
         assert.ok(agent);
-        await agent.setModel({ model: choice(id) }, ctx);
+        await agent.setModel({ model: { ...choice(id), provider: of } }, ctx);
       }, context);
     },
     restart: async () => { server = await server.restart(context); },

@@ -13,7 +13,7 @@
 
 /* Nothing is picked yet. */
 .needed > button:disabled {
-  opacity: 0.45;
+  opacity: 0.6;
   cursor: default;
 }
 
@@ -21,4 +21,14 @@
   flex-basis: 100%;
   color: var(--semantic-color-text-secondary);
   font-size: 0.9rem;
+}
+
+/* For a screen reader alone. */
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

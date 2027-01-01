@@ -17,7 +17,7 @@ const placeOf = (session: SessionId) => session as string as WorkspaceId;
 export async function pressNew(server: Server, who: Awaited<ReturnType<typeof personAt>>, act: string) {
   const mine = await (await server.client(who, context)).get(MyHome, {}, context);
   try {
-    const { session } = await mine.newSurface({ act, model: null }, context);
+    const { session } = await mine.newSurface({ act }, context);
     const place = await until(mine.place, (known) => known !== null, within("the person's place", context));
     const home = await until(mine.session, (known) => known !== null, within("the person's Home", context));
     if (place === null || home === null) throw new Error("the person has no Home");

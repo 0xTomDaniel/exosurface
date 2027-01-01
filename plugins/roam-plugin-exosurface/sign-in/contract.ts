@@ -12,7 +12,7 @@ export const ModelWanted = surfacesPlugin.remote("model-wanted", {
   hostAddress: () => Server(),
   admission: obj({}),
   /**
-   * `signIn`: no provider that reaches the surface is signed in and lists a model; `signedOut` is the one to sign in to again, if there is one.
+   * `signIn`: no provider that reaches the surface is signed in and lists a model, or not that of the model it would ask; `signedOut` is the one to sign in to again, if there is one.
    * `choose`: the surface has no model, and no default for new sessions reaches it: Exo waits there until somebody chooses one.
    * Null: nothing, or not known yet.
    */

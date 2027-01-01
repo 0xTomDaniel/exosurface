@@ -5,7 +5,7 @@ import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
 import { ErrorLine, useAction, useHeld, useMessages, useThing } from "@earendil-works/pi-roam/v1/web";
 import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useId, useMemo, useState } from "react";
 import { messages } from "./messages.ts";
 import styles from "./sign-in.module.css";
 
@@ -21,6 +21,7 @@ export interface Defaults {
 /**
  * The defaults that the person may choose the model of on `session`, else that it is an owner's to do. Undefined until all that the
  * question shows is there, and while nobody `asks`: then nothing is held for it.
+ * The nearest ones are found here, as Pi Roam finds them: its `useNearestDefaults` always holds them, and does not say who may edit.
  */
 export function useChoice(session: SessionId, asks: boolean): Defaults | "an owner's" | undefined {
   const params = useMemo(() => (asks ? { workspace: session, kind: SessionDefaultsKind.name, from: "" } as const : undefined), [session, asks]);
@@ -37,6 +38,7 @@ export function useChoice(session: SessionId, asks: boolean): Defaults | "an own
 
 export function Choose({ defaults: { home, thing } }: { readonly defaults: Defaults }): ReactNode {
   const { t } = useMessages(messages);
+  const question = useId();
   const hold = useThing(SessionDefaultsKind, home, thing, TICKS_ONLY);
   const action = useAction(hold.kind === "ready" ? hold.held : undefined);
   const offered = useSessionModels(home, "new");
@@ -44,8 +46,8 @@ export function Choose({ defaults: { home, thing } }: { readonly defaults: Defau
   const edit = hold.kind === "ready" ? hold.held.can.edit : undefined;
   const error = [hold, offered].find((one) => one.kind === "failed")?.error ?? action.error;
   return (
-    <div className={styles["needed"]} data-exo-above="" data-exo-choose="">
-      <p>{t("choose")}</p>
+    <div className={styles["needed"]} data-exo-above="" data-exo-choose="" role="group" aria-labelledby={question}>
+      <p id={question}>{t("choose")}</p>
       <ModelPicker models={offered.kind === "ready" ? offered.rows : undefined} onChange={setPicked} value={picked} />
       <button className="exo-button" disabled={picked === null || edit === undefined || action.pending} onClick={() => { void action.run(async (ctx) => edit?.setFields({ model: picked }, ctx)); }} type="button">{t("use")}</button>
       {error !== undefined && <ErrorLine text={error} />}

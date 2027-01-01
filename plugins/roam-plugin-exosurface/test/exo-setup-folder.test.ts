@@ -45,7 +45,7 @@ async function setup(t: TestContext) {
     /** A surface, made as the New surface button makes it. */
     newSurface: () => asPerson(async (client) => {
       const home = await client.get(MyHome, {}, context);
-      const { session } = await home.newSurface({ act: randomUUID(), model: null }, context);
+      const { session } = await home.newSurface({ act: randomUUID() }, context);
       assert.ok(session !== null);
       await home.opened({ session }, context); // as its window does, or the next press gives this one again
       return session;

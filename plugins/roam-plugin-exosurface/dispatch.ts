@@ -48,7 +48,7 @@ import type { CauseId, CauseState } from "./editor/exo-on-surface.ts";
 import { firstWords } from "./naming/first-words.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerHost } from "./server-host.ts";
-import { hasModel } from "./sign-in/ready.ts";
+import { Ready } from "./sign-in/ready.ts";
 
 const members = {
   session: SessionId,
@@ -165,18 +165,18 @@ const Watching = surfacesPlugin.job("watching", {
   persist: { resume: "rerun" },
 });
 
-/** Whether a person may act on a session now. */
+/** Whether a person may act on a session now; `no model`: Exo cannot ask one there before somebody does something for it (sign-in/). */
 const Right = surfacesPlugin.local("right", {
   version: 1,
   params: { session: SessionId, person: PersonId },
-  members: { given: oneOf("yes", "no", "no answer") },
+  members: { given: oneOf("yes", "no", "no answer", "no model") },
 });
 
 /** What the rows' way to Pi Roam needs of the server facet, once, beside the store that keeps them. */
 export function serveDispatch(host: ServerHost): void {
   host.serve(Right, ({ session, person }, self) => ({
     // Who it is, is the id alone. A yes comes only once Exo has a model to ask there: until then the act waits.
-    given: self.derive([mayLive(self, session, { kind: "person", person, name: "" }, "edit"), hasModel(self, session)], ([given, isReady]) => (given === "yes" && !isReady ? "no answer" : given)),
+    given: self.derive([mayLive(self, session, { kind: "person", person, name: "" }, "edit"), self.get(Ready, { session }).is], ([given, ready]) => (given !== "yes" || ready === "yes" ? given : ready === "waits" ? "no model" : "no answer")),
   }));
 }
 
@@ -249,6 +249,18 @@ export function dispatchesOf(self: RowStore, isPaused: IsPaused, stopIsDue: Stop
   /** The looks to be called back, also those a Resume gave up. */
   const looksToCallBack = async (tx: Tx, session: SessionId): Promise<Dispatch[]> =>
     [...((await isPaused(tx, session)) ? await looksNotBegun(tx, session) : []), ...(await listed(tx, session)).filter(isGivenUp)];
+  /** As looks end that were taken back before Exo began them: as if they were never made. */
+  const gone = { end: "stopped", waiting: false, acceptedAt: undefined, listed: false } as const;
+  /** Until when what was kept for a session waited for a model; for ever: it still does. */
+  const noModelUntil = new Map<SessionId, EpochMs>();
+  const STILL = Infinity as EpochMs;
+  /** Takes back the looks that wait for a model, but the newest `left`: nobody asked for them, and Exo looks at the surface as it is then. Pi Roam never had them, so no worker is asked. */
+  const fewerLooks = async (tx: Tx, session: SessionId, left: 0 | 1): Promise<void> => {
+    const waiting = query(Dispatches).where((row) => and(eq(row.session, session), eq(row.waiting, true)));
+    const looks: CauseId[] = [];
+    for await (const { kind, begun, cause } of tx.rows(rows, waiting.orderBy((row) => row.place, "desc"))) if (kind === "edit" && !begun) looks.push(cause);
+    for (const cause of looks.slice(left)) tx.update(rows, { session, cause }, { ...gone, endedAt: epochNow() });
+  };
   /** The sessions with a look that is just being handed to Pi Roam: until it is known what became of that, it cannot be called back. */
   const handing = new Set<SessionId>();
   /** Hands the look `row` over by `start`, unless Exo was paused before: then it is false, and the look stays to be called back. */
@@ -329,16 +341,24 @@ export function dispatchesOf(self: RowStore, isPaused: IsPaused, stopIsDue: Stop
     run: async ({ session }, ctx) => {
       for (;;) {
         const row = await self.tx((tx) => firstWaiting(tx, session), ctx);
-        if (!row) return {};
+        if (!row) {
+          if (noModelUntil.get(session) === STILL) noModelUntil.delete(session);
+          return {};
+        }
+        const waitsForModel = async (waits: boolean) => {
+          noModelUntil.set(session, waits ? STILL : epochNow());
+          if (waits) await self.tx((tx) => fewerLooks(tx, session, 1), ctx);
+        };
         const isBehind = await self.tx((tx) => isBehindBroken(tx, row), ctx);
         const over = await self.tx((tx) => overBefore(tx, row), ctx);
         const asked = over.length === 0 ? row : { ...row, text: withData(row.text, "surface-over", { acts: over, say: OVER }) };
         const areOver = async (causes: readonly CauseId[]) => (await self.tx((tx) => openOf(tx, session, causes), ctx)).length === 0;
         underWay.add(session);
-        const passed = await unlessDying(runtime.value, session, (own, wakes) => passOn(runtime.value, asked, isBehind ? areOver : undefined, stopIsDue, (start) => handOver(row, start, own), wakes, own), () => self.tx((tx) => calledBack(tx, row), ctx), ctx)
+        const passed = await unlessDying(runtime.value, session, (own, wakes) => passOn(runtime.value, asked, isBehind ? areOver : undefined, stopIsDue, (start) => handOver(row, start, own), waitsForModel, wakes, own), () => self.tx((tx) => calledBack(tx, row), ctx), ctx)
           .finally(() => { underWay.delete(session); });
         if (passed === "called back") continue;
-        if (passed.dropped === undefined) await firstWords(row, ctx);
+        // A name is one more paid request: none for what waited for a model, or each surface would bring one at the same moment. The next words name it.
+        if (passed.dropped === undefined && row.savedAt > (noModelUntil.get(session) ?? 0)) await firstWords(row, ctx);
         await self.tx(async (tx) => {
           if (await isCalledBack(tx, row)) return;
           tx.update(rows, { session, cause: row.cause }, { waiting: false, ...passed });
@@ -404,6 +424,7 @@ export function dispatchesOf(self: RowStore, isPaused: IsPaused, stopIsDue: Stop
       };
       // Trying again is a new act: it clears what failed of the same person's, in the same thread, whose line may be another by now, or on the same block outside all threads.
       for (const last of before) if (isCleared(last)) unlist(tx, last);
+      if (kind === "edit" && noModelUntil.get(session) === STILL) await fewerLooks(tx, session, 0);
       tx.put(rows, row);
       tx.start(sending, { session }, { key: session });
       return row;
@@ -445,7 +466,6 @@ export function dispatchesOf(self: RowStore, isPaused: IsPaused, stopIsDue: Stop
     looksFound: async (tx: Tx, session: SessionId, { back, begun, over }: Readonly<Record<"back" | "begun" | "over", readonly CauseId[]>>): Promise<string | undefined> => {
       const looks = await looksToCallBack(tx, session);
       const of = (causes: readonly CauseId[]) => looks.filter(({ cause }) => causes.includes(cause));
-      const gone = { end: "stopped", waiting: false, acceptedAt: undefined, listed: false } as const;
       for (const { cause, endedAt = epochNow() } of [...of(back), ...of(over).filter(isGivenUp)]) tx.update(rows, { session, cause }, { ...gone, endedAt });
       // How the turn of one that is not given up ended is told as ever.
       return began(tx, session, [...of(begun), ...of(over).filter((look) => !isGivenUp(look))].map(({ cause }) => cause));
@@ -537,13 +557,14 @@ const FOR_GOOD: ReadonlySet<string> = new Set(["invalid", "forbidden", "too_larg
 /** How often an input may break the session's own code before the acts behind it go on without it. */
 const BREAKS = 5;
 
-/** Has Pi Roam accept the row, however often a reply is lost or the session cannot be reached, or says why it never will. `areOver`: given behind a turn that broke. `handOver`: hands a look over, unless Exo is paused. */
+/** Has Pi Roam accept the row, however often a reply is lost or the session cannot be reached, or says why it never will. `areOver`: given behind a turn that broke. `handOver`: hands a look over, unless Exo is paused. `waitsForModel`: told when it begins to wait for one, and when that is over. */
 async function passOn(
   runtime: Pick<ServerRuntime, "host">,
   row: Dispatch,
   areOver: ((causes: readonly CauseId[]) => Promise<boolean>) | undefined,
   stopIsDue: StopIsDue,
   handOver: (start: () => Promise<void>) => Promise<boolean>,
+  waitsForModel: (waits: boolean) => Promise<void>,
   wakes: () => void,
   ctx: Context,
 ): Promise<Pick<Dispatch, "acceptedAt" | "dropped"> | "called back"> {
@@ -551,8 +572,15 @@ async function passOn(
   for (let wait = 1_000; ; wait = Math.min(wait * 2, LONGEST_WAIT)) {
     try {
       // While Pi Roam does not say, the act waits: only a real no drops it.
-      const given = await runtime.host.root(async (root) =>
-        until((await root.get(Right, { session: row.session, person: row.person })).given, (access) => access !== "no answer", root), ctx);
+      const given = await runtime.host.root(async (root) => {
+        const right = await root.get(Right, { session: row.session, person: row.person });
+        const first = await until(right.given, (access) => access !== "no answer", root);
+        if (first !== "no model") return first;
+        await waitsForModel(true);
+        const then = await until(right.given, (access) => access === "yes" || access === "no", root);
+        await waitsForModel(false);
+        return then;
+      }, ctx);
       // Nobody may on a surface that is in Trash or archived: that is no right the person lost.
       if (given === "no") return { dropped: (await isPutAway(runtime, row.session, ctx)) ? "notStarted" : "noAccess" };
       wakes(); // Not before: nobody without the right starts a worker.

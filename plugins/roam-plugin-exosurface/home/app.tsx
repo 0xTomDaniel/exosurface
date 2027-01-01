@@ -132,7 +132,7 @@ function NewHeldSurface({ held, inView }: { readonly held: Held<typeof MyHome, t
       // Here, as a second click while the first is out does not run: Try again is for the one that did.
       setAsked(press);
       if (unopened !== null && unopened === inView) await held.plain.opened({ session: unopened }, ctx);
-      const { session } = await held.plain.newSurface({ ...press, model: null }, ctx);
+      const { session } = await held.plain.newSurface(press, ctx);
       setAsked(undefined);
       // Someone who went to another surface meanwhile is not pulled back: this one is in the sidebar.
       if (session !== null && (inView === undefined || now.current === inView)) links.open({ kind: "workspace", workspace: session });
