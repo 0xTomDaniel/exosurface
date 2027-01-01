@@ -4,13 +4,13 @@ import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, until, uuidv7, withTicks } from "@earendil-works/pi-roam/v1";
+import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
 import { SurfaceReport } from "../contract.ts";
 import { mainOf, TOOLS } from "../demo/estimate.ts";
 import { follow } from "../demo/report-follower.ts";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import type { Answer } from "../demo/scripted-model.ts";
-import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
-import { thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { moving } from "./support/roam-window.ts";
 import { SurfaceThreads } from "../surface-threads-contract.ts";
 import { commenter } from "./comments/screen.ts";
@@ -357,16 +357,12 @@ void it("several comments sent the helper: an answer in any of them settles its 
   assert.deepEqual([surface.states()["one"], await left(surface)], ["answered", []]);
 });
 
-/** Kills the worker of Exo's turn at its open request, `times` in all. Once, the turn goes on by itself; three times, it breaks, and Exo says nothing of its end. */
+/** Kills the worker of Exo's turn at its open request, `times` in all, which Pi Roam starts again. Once, the turn goes on by itself; three times, it breaks, and Exo says nothing of its end. */
 async function isKilled(surface: Surface, times: number): Promise<void> {
-  const runner = (await exo.server.host.registry(ServerRuntime, context)).value;
   for (let left = times; left > 0; left--) {
     const now = (await exo.server.workers(context))[surface.session];
     assert.ok(now?.status === "running", "its worker runs");
     process.kill(now.pid, "SIGKILL");
-    // Longer than a look of dispatch.ts at the worker; its rest is not waited for.
-    await sleep(600);
-    (await runner.runner(context))?.retry(surface.session);
     if (left > 1) await surface.step();
   }
 }
@@ -410,6 +406,11 @@ for (const [how, isWaiting, isAgain] of [
     assert.deepEqual(await left(surface), [["his", "It goes at ten."]]);
   });
 
+/** Pi Roam has kept a part of the message that Exo writes. */
+const hasPart = async (surface: Surface) => (await exo.server.client(exo.ann, context)).root(async (ctx) => {
+  const { view } = withTicks(await mainOf(surface.session, ctx), "read") ?? assert.fail("she may not read there");
+  await until(view, (now) => JSON.stringify((now as ConversationView | null)?.docs["pi.live"]?.["generation"] ?? null).includes("Let me see."), within("a part of the message", ctx));
+}, context);
 for (const [when, isIn, isWriting] of [
   ["once Bob's had come into it", true, false],
   ["once Bob's had come into it, as Exo wrote", true, true],
@@ -421,8 +422,7 @@ for (const [when, isIn, isWriting] of [
     await surface.act("comment", "ask");
     let step = await surface.step();
     const isCut = async () => {
-      // A part of its message is kept by then: Pi Roam keeps one every 100 ms.
-      if (isWriting) { step.answer({ writes: "Let me see. ", rest: new Promise<never>(() => undefined) }); await sleep(1_000); }
+      if (isWriting) { step.answer({ writes: "Let me see. ", rest: new Promise<never>(() => undefined) }); await hasPart(surface); }
       await isKilled(surface, 1);
       step = await surface.step();
     };
@@ -630,6 +630,70 @@ void it("a turn with no act behind it, as the script that sent the helper was st
   await isAskedNoMore(surface);
   assert.deepEqual([surface.states(), await left(surface)], [ended, []]);
 });
+
+// Behind the restart above: these leave a helper at work, whose request would come again with it.
+const SEND = "tools.pi__subagents__tools__send";
+/** Longer than what Pi Roam keeps of a call's arguments, and before the name. */
+const UNREAD = `{ message: "${TASK} again ${"and again ".repeat(30)}", to: "scout" }`;
+for (const [how, run, isStopped] of [
+  ["a long message before the helper's name", `await ${SEND}(${UNREAD}); return {};`, false],
+  ["a script that was stopped", `await ${SEND}({ to: "scout", message: "${TASK} again" }); await tools.pi__subagents__tools__spawn({ name: "slow", task: "${TASK} slow", wait: true });`, true],
+] as const)
+  void it(`Bob's comment sent Ann's helper again, and the transcript does not tell it: ${how}: Exo's late words are never Ann's`, async () => {
+    const surface = await exo.surface();
+    const first = await waits(surface, "comment", "ask");
+    first.answer({ say: "At ten." });
+    (await surface.step()).answer(replies("t ask", "It opens at ten."));
+    (await surface.step()).answer(ends);
+    await rests(surface);
+    await (await commenter(exo.server, surface.session, await personAt(exo.server, "Bob"))).add("his", "tram", "When does it go?");
+    (await surface.step()).answer({ run });
+    const both = [await surface.step(), await surface.step()];
+    const helper = both.find(({ words }) => words.some((one) => one.includes(`${TASK} again`) && !one.includes("surface-act")));
+    assert.ok(helper);
+    if (isStopped) await stops(surface);
+    else {
+      both.find((one) => !isHelpers(one))?.answer(replies("t-his", "I am having it looked up."));
+      (await surface.step()).answer(ends);
+    }
+    await surface.ended("his");
+    const ended = surface.states();
+    helper.answer({ say: "At eleven." });
+    (await surface.step()).answer({ say: "It goes at eleven." });
+    const again = await surface.step();
+    assert.match(again.words.at(-1) ?? "", new RegExp(UNASKED));
+    again.answer({ say: "It goes at eleven." });
+    await surface.report.hears("Exo at rest", ({ working }) => !working);
+    await isAskedNoMore(surface);
+    assert.deepEqual([surface.states(), await left(surface)], [ended, []]);
+  });
+
+for (const [what, isNobodys] of [["sent another helper a message that the transcript does not tell", true], ["ran a script that sent nobody and was stopped", false]] as const)
+  void it(`while Ann's helper works, Bob's comment ${what}: Exo's late words to her helper's report are ${isNobodys ? "nobody's" : "hers"}`, async () => {
+    const surface = await exo.surface();
+    const helper = await waits(surface, "comment", "ask");
+    await (await commenter(exo.server, surface.session, await personAt(exo.server, "Bob"))).add("his", "tram", "When does it go?");
+    if (isNobodys) {
+      (await surface.step()).answer({ run: `await tools.pi__subagents__tools__spawn({ name: "guide", task: "${TASK} guide" }); await ${SEND}(${UNREAD.replace("scout", "guide")}); return {};` });
+      const both = [await surface.step(), await surface.step()];
+      both.find((one) => !isHelpers(one))?.answer(replies("t-his", "I am having it looked up."));
+      (await surface.step()).answer(ends);
+    } else {
+      (await surface.step()).answer({ run: `for (;;) await tools.${TOOLS}__read({ ref: "museum" });` });
+      await surface.report.hears("the script at work", ({ at }) => at?.ref === "museum");
+      await stops(surface);
+    }
+    await surface.ended("his");
+    helper.answer({ say: "At ten." });
+    (await surface.step()).answer({ say: "It opens at ten." });
+    const again = await surface.step();
+    assert.match(again.words.at(-1) ?? "", new RegExp(isNobodys ? UNASKED : CORRECTION));
+    again.answer({ say: "It opens at ten." });
+    if (!isNobodys) await surface.report.hears("them kept", ({ undelivered }) => undelivered.length > 0);
+    await surface.report.hears("Exo at rest", ({ working }) => !working);
+    await isAskedNoMore(surface);
+    assert.deepEqual(await left(surface), isNobodys ? [] : [["ask", "It opens at ten."]]);
+  });
 
 /** Ann writes to Exo in the chat itself. */
 async function writes(surface: Surface, text: string): Promise<void> {

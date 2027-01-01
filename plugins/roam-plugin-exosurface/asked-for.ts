@@ -3,11 +3,11 @@
 // further up, and before that call the acts of that very turn, whose begin the task tells that placed each input (`cameInto`). Nothing
 // of it is saved.
 //
-// Where the transcript does not tell, nobody asked: a script that was stopped keeps no calls, and of a message to a helper that was
-// there already Pi Roam keeps 200 letters of the arguments, which may lack the name.
+// Where the transcript does not tell, nobody asked, for the work may be another person's: a script that was stopped keeps no calls, and
+// of a message to a helper that was there already Pi Roam keeps 200 letters of the arguments, which may lack the name.
 import { agentTool, arr, checkValue, int, obj, opt, type Schema, str } from "@earendil-works/pi-roam/v1";
 import { drawnInput, type InputAuthor, inputAuthor } from "@earendil-works/pi-roam/v1/harness";
-import type { EntryId, EntryRecord, HookApi } from "@earendil-works/pi-roam/v1/worker";
+import { CODEMODE_TOOL_NAME, type EntryId, type EntryRecord, type HookApi } from "@earendil-works/pi-roam/v1/worker";
 import { ActEntry } from "./contract.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
 import { surfacesPlugin } from "./plugin.ts";
@@ -57,12 +57,19 @@ function receiverIn(args: string): string | undefined {
   try { return readAs(Sent, JSON.parse(whole))?.to; } catch { return undefined; }
 }
 type Helper = Extract<InputAuthor, { readonly kind: "subagent" | "conversation" }>;
-/** Whether an entry has a call of Exo's that sent this helper to work, or that began it. */
-function sentIn({ model = [] }: EntryRecord, { conversation, name }: Helper): "began" | "sent" | undefined {
+/** Whether an entry has a call of Exo's that sent this helper to work, or that began it. `untold`: one may have sent it, which the entry does not tell. */
+function sentIn({ model = [] }: EntryRecord, { conversation, name }: Helper): "began" | "sent" | "untold" | undefined {
   const calls = model.flatMap((message) => (message.role === "toolResult" ? readAs(Calls, message.details)?.calls ?? [] : [])).filter(({ status }) => status === "ok");
   if (calls.some((call) => call.name === SPAWN && call.subject?.conversation === conversation)) return "began";
-  return calls.some((call) => call.name === SEND && receiverIn(call.args) === name) ? "sent" : undefined;
+  const receivers = calls.filter((call) => call.name === SEND).map(({ args }) => receiverIn(args));
+  return receivers.includes(name) ? "sent" : receivers.includes(undefined) ? "untold" : undefined;
 }
+/** The scripts an entry has the results of without their calls. */
+const silentIn = ({ model = [] }: EntryRecord): readonly string[] =>
+  model.flatMap((message) => (message.role === "toolResult" && message.toolName === CODEMODE_TOOL_NAME && readAs(Calls, message.details) === undefined ? [message.toolCallId] : []));
+/** Whether an entry has one of these scripts, and it is about helpers. */
+const isAboutHelpers = ({ model = [] }: EntryRecord, scripts: ReadonlySet<string>): boolean =>
+  model.some((message) => message.role === "assistant" && message.content.some((part) => part.type === "toolCall" && scripts.has(part.id) && JSON.stringify(part.arguments).includes("subagents")));
 /** Words of Exo's that call nothing: a turn may end with them. */
 const isAnswer = ({ model = [] }: EntryRecord): boolean =>
   model.some((message) => message.role === "assistant" && !message.content.some(({ type }) => type === "toolCall"));
@@ -109,14 +116,17 @@ export async function askedFor(pageAt: PageAt, first: EntryId, last?: EntryId): 
     }
     return together(inputs);
   };
-  /** What a helper was at that says something in `id`: all that it was sent for since its last report, else what it was sent for last. */
+  /** What a helper was at that says something in `id`: all that it was sent for since its last report, else what it was sent for last. Where the newest sending may be one that is not told, nothing. */
   const sentFor = async (id: EntryId, helper: Helper): Promise<Origin> => {
     const calls: Origin[] = [];
+    const silent = new Set<string>();
     for await (const entry of before(id)) {
       const author = inputAuthor(entry);
       if (calls.length > 0 && author?.kind === "subagent" && author.conversation === helper.conversation) break;
+      for (const script of silentIn(entry)) silent.add(script);
       const how = sentIn(entry, helper);
-      if (how !== undefined) calls.unshift(await at(entry.id));
+      if (calls.length === 0 && (how === "untold" || isAboutHelpers(entry, silent))) return [];
+      if (how === "began" || how === "sent") calls.unshift(await at(entry.id));
       if (how === "began") break;
     }
     return together(calls);
