@@ -5,12 +5,13 @@ import { ModelProvider } from "@earendil-works/pi-roam/v1/providers";
 import { AddThing, useHeld, useMessages, useWatch, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useState } from "react";
 import "../editor/button.css";
+import { useBetweenPresses } from "./between-presses.ts";
 import { messages } from "./messages.ts";
 import { useNoModel } from "./no-model.ts";
 import styles from "./sign-in.module.css";
 
 export function SignIn({ session }: { readonly session: SessionId }): ReactNode {
-  const isNeeded = useNoModel(session);
+  const isNeeded = useBetweenPresses(useNoModel(session));
   /** Where the sign-in is made while its sheet is open: the Pi itself, so that it holds for every surface. */
   const [pi, setPi] = useState<WorkspaceId>();
   const close = () => { setPi(undefined); };

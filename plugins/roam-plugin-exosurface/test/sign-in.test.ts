@@ -5,7 +5,10 @@ import { after, afterEach, before, beforeEach, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, person, type TestServer } from "@earendil-works/pi-roam/v1/testing";
 import { type ScriptedModel, scriptedModel } from "../demo/scripted-model.ts";
+import { NARROW, openSurface, WIDE } from "../demo/surface-page.ts";
+import { line } from "./writing-live.ts";
 import { RoamWindow, setModel, setStartApp, startRoam } from "./support/roam-window.ts";
+import { providerOf } from "./support/compaction.ts";
 import { addModel, needed, notNeeded, openSignIn, signIn, signInClosed } from "./support/sign-in.ts";
 import { eventually } from "./rounds.ts";
 
@@ -70,4 +73,50 @@ void it("somebody who may not sign in for this Exo reads who can, with no button
   await setModel(server, tom, model.baseUrl);
   await notNeeded(window);
   assert.deepEqual([window.browser.errors, server.errors], [[], []]);
+});
+
+/** How far anything around the page scrolls, and where Exo's bar stands under the lines. */
+const LAID = `(() => {
+  let room = 0;
+  for (let one = document.querySelector(".exo-editor"); one !== null; one = one.parentElement) room = Math.max(room, one.scrollHeight - one.clientHeight);
+  const [lines, bar] = ["[data-exo-sign-in]", ".exo-bar"].map((one) => document.querySelector(one).getBoundingClientRect());
+  return { room, gap: Math.round(bar.top - lines.bottom) };
+})()`;
+void it("an empty surface with the words above it is as high as the window, in Exo's app and in Pi Roam's own view of the session, wide and narrow", async () => {
+  const { window } = await homeOf(tom);
+  const own = await openSurface([], undefined, server);
+  try {
+    for (const { browser } of [window, own])
+      for (const size of [WIDE, NARROW]) {
+        await browser.size(size);
+        await browser.wait(`document.querySelector("[data-exo-sign-in]") !== null && document.querySelector(".exo-bar") !== null`);
+        assert.deepEqual(await browser.evaluate(LAID), { room: 0, gap: 0 });
+      }
+  } finally {
+    await own.close();
+  }
+});
+
+void it("the words go neither while somebody presses nor before the click of a tap, and a line in sight stays where it is as they go", async () => {
+  const own = await openSurface(Array.from({ length: 60 }, (_, n) => line(`l${String(n)}`, `Line ${String(n)}`)), NARROW, server);
+  try {
+    const { browser } = own;
+    const isThere = () => browser.evaluate<boolean>(`document.querySelector("[data-exo-sign-in]") !== null`);
+    const place = () => browser.evaluate<{ readonly top: number }>(`(() => { const { top, left, height } = document.querySelector('.b[data-id="l30"] .txt').getBoundingClientRect(); return { top: Math.round(top), x: left + 9, y: top + height / 2 }; })()`);
+    await browser.wait(`document.querySelector("[data-exo-sign-in]") !== null`);
+    await browser.evaluate(`document.querySelector('.b[data-id="l30"]').scrollIntoView({ block: "center" })`);
+    const before = await place();
+    await browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [before] });
+    await setModel(server, tom, model.baseUrl);
+    await providerOf(server, "scripted");
+    // Long enough for the page to have heard of it.
+    await new Promise((done) => setTimeout(done, 1_000));
+    assert.equal(await isThere(), true, "while the finger is down");
+    await browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await browser.wait(`document.querySelector("[data-exo-sign-in]") === null`);
+    assert.equal((await place()).top, before.top);
+    assert.deepEqual(own.errors(), []);
+  } finally {
+    await own.close();
+  }
 });
