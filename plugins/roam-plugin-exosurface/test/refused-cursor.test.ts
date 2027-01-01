@@ -2,6 +2,7 @@
 // writes on where it began, and who has gone elsewhere stays there.
 import assert from "node:assert/strict";
 import { it, type TestContext } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { WIDE } from "../demo/surface-page.ts";
 import { dragWordsOn, type Letter } from "./drag-words-hands.ts";
 import { insert } from "./every-kind.ts";
@@ -14,10 +15,11 @@ const LINES = [line("a", "Pack the bags"), line("b", "Book the train"), line("c"
 const REFUSED = ["Pack the bags", "Book the train", "Locsk the door", "Leave the keys", "Go home now", "Seats"];
 type Ann = Awaited<ReturnType<typeof openSurface>>;
 type Hands = ReturnType<typeof dragWordsOn>;
+type Bob = Awaited<ReturnType<Ann["another"]>>;
 
 /** Ann's `acts` are on their way while Bob writes in the line that the Delete ends in, and does `meanwhile`; then they are refused. */
-async function refused(t: TestContext, acts: (mouse: Hands, ann: Ann) => Promise<unknown>, { lines = REFUSED, meanwhile, goes }: { readonly lines?: readonly string[]; readonly meanwhile?: (bob: Awaited<ReturnType<Ann["another"]>>) => Promise<unknown>; readonly goes?: (ann: Ann) => Promise<unknown> } = {}) {
-  const ann = await openSurface(LINES, WIDE), mouse = dragWordsOn(ann.browser);
+async function refused(t: TestContext, acts: (mouse: Hands, ann: Ann) => Promise<unknown>, { lines = REFUSED, blocks = LINES, meanwhile, goes }: { readonly lines?: readonly string[]; readonly blocks?: typeof LINES; readonly meanwhile?: (bob: Bob, ann: Ann, release: (but?: string) => Promise<unknown>) => Promise<unknown>; readonly goes?: (ann: Ann) => Promise<unknown> } = {}) {
+  const ann = await openSurface(blocks, WIDE), mouse = dragWordsOn(ann.browser);
   t.after(() => ann.close());
   await ann.putCaret("a", 5);
   const { release } = await hold(ann);
@@ -26,18 +28,28 @@ async function refused(t: TestContext, acts: (mouse: Hands, ann: Ann) => Promise
   await bob.putCaret("c", 3);
   await bob.typeEach("s");
   await ann.saved((now) => { assert.equal(now.get("c")?.words[""], "Locsk the door"); });
-  await meanwhile?.(bob);
+  await meanwhile?.(bob, ann, release);
   await goes?.(ann);
   const before = await standsAt(ann);
   await release();
   await shows(ann, lines);
-  return { ann, mouse, before };
+  return { ann, mouse, before, bob };
 }
 const shows = (ann: Ann, lines: readonly string[]) => until(`shown: ${lines.join(" | ")}`, async () => same(await drawn(ann), lines), async () => JSON.stringify(await drawn(ann)));
 /** What has the focus, with the cursor, and how far the page is scrolled. */
 const standsAt = ({ browser }: Ann) => browser.evaluate<readonly unknown[]>(`(() => { const one = document.activeElement; return [one.tagName, one.className, one.ariaLabel, one.closest(".b")?.dataset.id ?? null, one === document.body ? null : one.selectionStart ?? getSelection().focusOffset, [...document.querySelectorAll("*")].filter((box) => box.scrollTop > 0).map((box) => box.scrollTop)]; })()`);
+const removes = async (bob: Bob, ref: string) => {
+  await handleOn(bob.browser).press(ref);
+  await handleOn(bob.browser).choose("Delete");
+};
+/** Bob removes the line while Ann's acts wait, and her page has drawn that. */
+const removedBefore = (ref: string) => async (bob: Bob, ann: Ann, release: (but?: string) => Promise<unknown>) => {
+  await release(`"edits"`);
+  await removes(bob, ref);
+  await ann.wait(`document.querySelector('.sheet .b[data-id="${ref}"]') === null`);
+};
 /** The next letter, by its key, stands in the line and is saved. */
-async function writesOn({ ann, mouse }: Awaited<ReturnType<typeof refused>>, ref: string, caret: string, lines: readonly string[]) {
+async function writesOn({ ann, mouse }: Pick<Awaited<ReturnType<typeof refused>>, "ann" | "mouse">, ref: string, caret: string, lines: readonly string[]) {
   assert.equal(await ann.caret(), `${ref}: ${caret}`);
   await mouse.letter("q");
   const written = lines.map((words) => (words === caret.replace("|", "") ? caret.replace("|", "q") : words));
@@ -76,18 +88,68 @@ void it("rule: a refused Delete that began in a line not saved yet: the cursor i
   await release();
   const lines = [...REFUSED.slice(0, 2), "Buy bread", ...REFUSED.slice(2)];
   await shows(ann, lines);
-  await writesOn({ ann, mouse, before: [] }, made, "Buy |bread", lines);
+  await writesOn({ ann, mouse }, made, "Buy |bread", lines);
 });
 
-void it("rule: the line that a refused Delete began in was removed meanwhile: the cursor is in the nearest line", { skip }, async (t) => {
-  const lines = REFUSED.slice(1);
-  const one = await refused(t, async (mouse, ann) => { await mouse.selects(FROM_A); await ann.press("Delete"); }, { lines, meanwhile: async (bob) => {
-    const hand = handleOn(bob.browser);
-    await hand.press("a");
-    await hand.choose("Delete");
-    await until("Bob removed it", async () => (await bob.lines()).length === lines.length);
+/** A page long enough to scroll, and the person far down in it. */
+const MORE = Array.from({ length: 60 }, (_, n) => `More ${String(n)}`);
+const LONG = [...LINES, ...MORE.map((words, n) => line(`m${String(n)}`, words))];
+const SCROLLER = `(() => { for (let one = document.querySelector(".sheet"); one; one = one.parentElement) if (one.scrollHeight > one.clientHeight + 100 && ["auto", "scroll"].includes(getComputedStyle(one).overflowY)) return one; return document.scrollingElement; })()`;
+const scrolls = async ({ browser }: Ann) => { assert.ok(await browser.evaluate<number>(`((one) => { one.scrollTop = 900; return one.scrollTop; })(${SCROLLER})`) > 500, "the page scrolls"); };
+const DELETES = async (mouse: Hands, ann: Ann) => { await mouse.selects(FROM_A); await ann.press("Delete"); };
+const WITHOUT_A = REFUSED.slice(1);
+void it("rule: the line that a refused Delete began in was removed, and the page heard it before the answer: the cursor is in the nearest line", { skip }, async (t) => {
+  await writesOn(await refused(t, DELETES, { lines: WITHOUT_A, meanwhile: removedBefore("a") }), "b", "|Book the train", WITHOUT_A);
+});
+void it("rule: the line that a refused Delete began in was removed, and the page hears it right after the answer: the cursor is in the nearest line", { skip }, async (t) => {
+  let sends: (() => Promise<unknown>) | undefined;
+  const one = await refused(t, DELETES, { meanwhile: async (bob) => {
+    sends = (await hold(bob)).release;
+    await removes(bob, "a");
+  } });
+  await sends?.();
+  await shows(one.ann, WITHOUT_A);
+  await writesOn(one, "b", "|Book the train", WITHOUT_A);
+});
+void it("rule: the same while another act of the person's is taken between that news and the refusal: the cursor is in the nearest line", { skip }, async (t) => {
+  const lines = [...WITHOUT_A.slice(0, 3), "Good", "night", "Seats"];
+  const one = await refused(t, async (mouse, ann) => {
+    await ann.putCaret("e");
+    await ann.press("Enter");
+    await ann.typeEach("night");
+    await DELETES(mouse, ann);
+  }, { blocks: LINES.map((one) => (one.block.ref === "e" ? line("e", "Good") : one)), lines, meanwhile: async (bob, ann, release) => {
+    await removedBefore("a")(bob, ann, release);
+    await release(`"do":"join"`);
+    await ann.saved((now) => { assert.ok([...now.values()].some(({ words }) => words[""] === "night"), "the other act is taken"); });
   } });
   await writesOn(one, "b", "|Book the train", lines);
+});
+void it("rule: the line that has the cursor since a refusal is removed long after it: nothing takes the focus and nothing scrolls, as for any line", { skip }, async (t) => {
+  const { ann, bob } = await refused(t, DELETES, { blocks: LONG, lines: [...REFUSED, ...MORE] });
+  await sleep(4_000);
+  await scrolls(ann);
+  await removes(bob, "a");
+  await shows(ann, [...WITHOUT_A, ...MORE]);
+  await sleep(100);
+  assert.equal(await ann.browser.evaluate("document.activeElement === document.body"), true, "nothing took the focus");
+  assert.ok(await ann.browser.evaluate<number>(`${SCROLLER}.scrollTop`) > 500, "the page is where they read");
+});
+void it("rule: a person who has scrolled away from the line before their Delete is refused stays where they read, and the cursor is in the line", { skip }, async (t) => {
+  let before = 0;
+  const reads = ({ browser }: Ann) => browser.evaluate<number>(`document.querySelector('[data-id="m40"]').getBoundingClientRect().top`);
+  const one = await refused(t, DELETES, { blocks: LONG, lines: [...REFUSED, ...MORE], goes: async (ann) => {
+    await scrolls(ann);
+    before = await reads(ann);
+  } });
+  await sleep(100);
+  assert.ok(Math.abs(await reads(one.ann) - before) < 2, "the lines on the screen stay where they are");
+  await writesOn(one, "a", "Pack |the bags", [...REFUSED, ...MORE]);
+});
+void it("rule: a Backspace that joins two lines is refused, as the line above was removed: the cursor is in the nearest line", { skip }, async (t) => {
+  const lines = ["Pack the bags", "Locsk the door", "Leave the keys", "Go home now", "Seats"];
+  const one = await refused(t, async (_, ann) => { await ann.putCaret("c", 0); await ann.press("Backspace"); }, { lines, meanwhile: removedBefore("b") });
+  await writesOn(one, "a", "Pack the bags|", lines);
 });
 
 void it("rule: two Deletes on top of each other, both refused: the cursor is where the last one began, and the next letter is saved", { skip }, async (t) => {
@@ -118,9 +180,14 @@ const PLACES: Readonly<Record<string, (ann: Ann) => Promise<unknown>>> = {
   },
   "no field at all": ({ browser }) => browser.evaluate("document.activeElement.blur()"),
 };
-for (const [where, goes] of Object.entries(PLACES)) void it(`rule: a person who has gone to ${where} before their Delete is refused stays there, and nothing scrolls`, { skip }, async (t) => {
+for (const [where, goes] of Object.entries(PLACES)) void it(`rule: a person who has gone to ${where} before their Delete is refused stays there`, { skip }, async (t) => {
   const { ann, before } = await refused(t, async (mouse, one) => { await mouse.selects(FROM_A); await one.press("Delete"); }, { goes });
-  await ann.browser.evaluate("new Promise((done) => setTimeout(done, 100))");
+  await sleep(100);
   assert.deepEqual(await standsAt(ann), before);
   assert.deepEqual(ann.errors(), []);
+});
+for (const where of ["the title", "the field to Exo"]) void it(`rule: the line with the cursor was removed while the Delete waits, and the person has gone to ${where}: refused, they stay there`, { skip }, async (t) => {
+  const { ann, before } = await refused(t, DELETES, { lines: WITHOUT_A, meanwhile: removedBefore("a"), goes: PLACES[where] ?? assert.fail() });
+  await sleep(100);
+  assert.deepEqual(await standsAt(ann), before);
 });

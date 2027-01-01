@@ -613,10 +613,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     const was = cursor(), at = shown.findIndex(({ ref }) => ref === was?.ref);
     return was?.slot === "" && at >= 0 ? { was, at } : undefined;
   };
-  /** The same of a line that went with the cursor in it while an act on it waits for its answer. */
-  let fell: ReturnType<typeof stood>;
-  /** The line that had the cursor at the last refusal, until the person presses anything: the news that it is gone can come after the answer. */
-  let putIn: Ref | undefined;
+  /** The same, of a line that went with the cursor in it while the act `by` on it waited; or, without `by`, of one where a refusal left the cursor: the news that it is gone can come after that, `until` then. */
+  let fell: { readonly stood: NonNullable<ReturnType<typeof stood>>; readonly by?: string; readonly until: number } | undefined;
   /** One of a long paste, or that the person was at, now far from the screen and with nothing typed that its text has not: the page holds its words, and opens its text when it comes near. */
   const isLeft = (ref: Ref, { line, saved }: Early) => saved !== undefined && saved <= copy.revision && !line.typed && !near.has(ref) && ref !== lineIn();
   /** Lets go of the lines the person has left. Not at once: the focus goes out of one line before it is in the next, which a press may have just opened. */
@@ -725,8 +723,9 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     void answer.then((revision) => {
       if (revision === undefined || closed()) return;
       // Once the letters that wait for this answer too are given back (`takeWords`).
-      if (revision === null) queueMicrotask(keepingCursor(stood() ?? fell, began));
-      fell = undefined;
+      const left = revision === null ? stood() ?? (fell?.by === id ? fell.stood : undefined) : undefined;
+      if (left) queueMicrotask(() => { putAgain(left, began); });
+      if (left || fell?.by === id) fell = left && { stood: left, until: performance.now() + COMES_MS };
       if (revision !== null) done.saved(revision);
       else done.refused();
       for (const [ref, one] of lines) {
@@ -913,17 +912,22 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     getSelection()?.collapse(line.firstChild ?? line, Math.min(at, line.textContent.length));
     if (isSought) line.scrollIntoView({ block: "nearest" });
   };
-  /** The cursor as it stands, for after a refusal: the browser takes it out of a line that is no field for a moment, or goes. Not behind where what comes back `began`. */
-  const keepingCursor = (before: ReturnType<typeof stood>, began?: CursorPlace) => () => {
-    if (!before || closed()) return;
-    const { was, at } = before;
-    putIn = was.ref;
-    if (document.activeElement?.contains(box) === false || lineIn() !== undefined) return;
-    const near = shown.map(({ ref }, now) => ({ ref, far: now < at ? at - now : now - at + 1, at: now < at ? Infinity : 0 })).sort((one, other) => one.far - other.far);
-    const place = takesCursor(was.ref) ? { ref: was.ref, at: began?.ref === was.ref ? Math.min(was.at, began.at) : was.at } : near.find(({ ref }) => takesCursor(ref));
-    if (!place) return;
-    typeEarly(place.ref);
-    putCaret(place.ref, place.at, "", place.ref !== was.ref);
+  /** Puts the cursor at the end of the nearest line above the place after `at` blocks; is there none, at the start of the one below. */
+  const putNear = (at: number) => {
+    const refs = shown.map(({ ref }) => ref), above = refs.slice(0, at).findLast(takesCursor), line = above ?? refs.slice(at).find(takesCursor);
+    if (line === undefined) return;
+    typeEarly(line);
+    putCaret(line, above === undefined ? 0 : Infinity);
+  };
+  /** The cursor as it stood before a refusal: the browser takes it out of a line that is no field for a moment, or goes. Not behind where what comes back `began`. */
+  const putAgain = ({ was: { ref, at }, at: after }: NonNullable<ReturnType<typeof stood>>, began?: CursorPlace) => {
+    if (closed() || document.activeElement?.contains(box) === false || lineIn() !== undefined) return;
+    if (!takesCursor(ref)) {
+      putNear(after);
+      return;
+    }
+    typeEarly(ref);
+    putCaret(ref, began?.ref === ref ? Math.min(at, began.at) : at, "", false);
   };
   /** One act of the handles; `moved`: the blocks it moves, as Exo hears of them. */
   const byHandle = (edits: readonly (Edit | ValueEdit)[], moved: readonly Ref[], caret?: Ref, at = 0) => {
@@ -1389,8 +1393,11 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       }
     const there = new Set(now.map(({ ref }) => ref));
     for (const key of typings.keys()) if (!there.has(key.slice(0, key.indexOf(" ")))) part(key);
-    if (left && !there.has(left.was.ref) && early.has(left.was.ref) && waitsFor.has(left.was.ref)) fell = left;
-    if (left && !there.has(left.was.ref) && putIn === left.was.ref) queueMicrotask(keepingCursor(left));
+    if (left && !there.has(left.was.ref)) {
+      const { ref } = left.was, line = early.get(ref), by = line && line.saved === undefined ? waitsFor.get(ref) : undefined;
+      if (by !== undefined) fell = { stood: left, by, until: Infinity };
+      else if (fell?.by === undefined && fell?.stood.was.ref === ref && performance.now() < fell.until) queueMicrotask(() => { putAgain(left); });
+    }
     // Removed before its text was open. When it comes back it is a line like any other.
     for (const [ref, { saved }] of early) if (saved !== undefined && saved <= copy.revision && !copy.block(ref)) giveUp(ref, "gone");
     for (const [key, { ref, field }] of writing)
@@ -1446,7 +1453,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     if (sight) person.again(sight);
   };
   comments.drawnBy(() => { show(); });
-  for (const what of ["pointerdown", "keydown", "beforeinput"] as const) box.addEventListener(what, () => { comingBack = putIn = undefined; }, { capture: true, signal: life.signal });
+  for (const what of ["pointerdown", "keydown", "beforeinput"] as const) box.addEventListener(what, () => { comingBack = undefined; }, { capture: true, signal: life.signal });
   /** From when a button or finger goes down until its click is over; "waits": Exo's rows are to be drawn then. */
   let button: "none" | "down" | "waits" = "none";
   // A tap's mouse events come after its pointer is up.
