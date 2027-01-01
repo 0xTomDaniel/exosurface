@@ -30,6 +30,15 @@ export interface Limits {
   readonly requests: number;
   readonly all: number;
 }
+/** When what a call is given came, in milliseconds from the request on. All null: it came at once with its end. */
+interface Arrival {
+  readonly name: string;
+  readonly pieces: number;
+  readonly first: number | null;
+  /** When the first of its `blocks` was there whole. */
+  readonly block: number | null;
+  readonly last: number | null;
+}
 /** One request as it went out and what the server gave back. */
 interface Exchange {
   readonly request: unknown;
@@ -39,6 +48,8 @@ interface Exchange {
   readonly status: number;
   /** The items of the answer: words, calls, reasoning. */
   readonly output: readonly unknown[];
+  /** When the input of each call came, in the order of the calls. */
+  readonly calls: readonly Arrival[];
   /** The model that answered, by the server's word. */
   readonly model: string | undefined;
   /** The tokens it cost, as the server counts them. */
@@ -202,11 +213,11 @@ export async function doorTo(named: string, models: string, limits: Limits, allo
         return;
       }
       // Whole before any of it goes on, so that a call that is not allowed never comes back.
-      const text = await answer.text();
+      const { text, calls } = await arriving(answer, began);
       const { output, usage, failed, model: answered } = read(text);
       // A limit may also be told inside an answer that began well.
       if (failed !== undefined) { stopped ??= `the server broke off: ${failed}`; status = /rate|limit|quota/i.test(failed) ? 429 : 500; }
-      exchanges.push({ request: JSON.parse(body) as unknown, began, ended: Date.now(), status, model: answered, output, usage });
+      exchanges.push({ request: JSON.parse(body) as unknown, began, ended: Date.now(), status, model: answered, output, calls, usage });
       const foreign = notCalled(output, allowed);
       if (foreign !== undefined) { refuse(response, `the model called ${foreign}`); return; }
       response.writeHead(200, { "content-type": answer.headers.get("content-type") ?? "text/event-stream" });
@@ -235,6 +246,54 @@ export async function doorTo(named: string, models: string, limits: Limits, allo
     counts,
     close: () => new Promise((resolve) => { server.close(() => { resolve(); }); server.closeAllConnections(); }),
   };
+}
+
+const Piece = z.looseObject({ type: z.string(), output_index: z.number().optional(), delta: z.unknown().optional(), item: z.looseObject({ type: z.string(), name: z.string().optional() }).optional() });
+/** All of an answer, and when the pieces of its calls' input came. */
+async function arriving(answer: Response, began: number): Promise<{ text: string; calls: readonly Arrival[] }> {
+  const decoder = new TextDecoder(), calls = new Map<number, Arrival>(), given = new Map<number, string>();
+  let text = "", read = 0;
+  const take = () => {
+    for (let end = text.indexOf("\n", read); end >= 0; end = text.indexOf("\n", read)) {
+      const line = text.slice(read, end);
+      read = end + 1;
+      if (!line.startsWith("data: {")) continue;
+      const { type, output_index: at = 0, delta, item } = Piece.parse(JSON.parse(line.slice("data: ".length)));
+      if (item?.type === "function_call" && !calls.has(at)) calls.set(at, { name: item.name ?? "", pieces: 0, first: null, block: null, last: null });
+      const call = calls.get(at);
+      if (type !== "response.function_call_arguments.delta" || typeof delta !== "string" || call === undefined) continue;
+      const now = Date.now() - began, input = (given.get(at) ?? "") + delta;
+      given.set(at, input);
+      calls.set(at, { ...call, pieces: call.pieces + 1, first: call.first ?? now, block: call.block ?? (hasBlock(input) ? now : null), last: now });
+    }
+  };
+  for await (const chunk of answer.body ?? []) {
+    text += decoder.decode(chunk, { stream: true });
+    take();
+  }
+  text += decoder.decode();
+  take();
+  return { text, calls: [...calls.values()] };
+}
+/** Whether the first of `blocks` stands whole in the beginning of a call's input. */
+function hasBlock(input: string): boolean {
+  let depth = 0, name = "", from = -1;
+  for (let at = 0; at < input.length; at++) {
+    const letter = input.charAt(at);
+    if (from >= 0) {
+      if (letter === "\\") at++;
+      else if (letter === '"') {
+        if (depth === 1) name = input.slice(from, at);
+        from = -1;
+      }
+    } else if (letter === '"') from = at + 1;
+    else if (letter === "{" || letter === "[") depth++;
+    else if (letter === "}" || letter === "]") {
+      depth--;
+      if (letter === "}" && depth === 2 && name === "blocks") return true;
+    }
+  }
+  return false;
 }
 
 const Event = z.looseObject({ type: z.string(), item: z.unknown().optional(), message: z.string().optional(), response: z.looseObject({ model: z.string().optional(), usage: z.unknown().optional(), error: z.looseObject({ code: z.string().nullish(), message: z.string().nullish() }).nullish() }).optional() });

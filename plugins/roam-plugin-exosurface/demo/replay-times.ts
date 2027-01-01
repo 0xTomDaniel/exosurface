@@ -57,6 +57,10 @@ export interface Times {
   readonly sign: number | null;
   /** The first words or block of Exo's on the page, or its first comment. */
   readonly first: { readonly after: number; readonly what: "block" | "comments"; readonly now: string } | null;
+  /** The first of Exo's blocks that says something: not a heading, nor what only holds others. */
+  readonly says: { readonly after: number; readonly now: string } | null;
+  /** What came onto the page between the end of one request and the next, each with its first moment: the parts of what Exo made. */
+  readonly parts: readonly { readonly after: number; readonly blocks: readonly string[] }[];
   /** The requests to the model while Exo was at it, each from when to when. */
   readonly requests: readonly { readonly from: number; readonly to: number }[];
   readonly ended: number | null;
@@ -66,7 +70,8 @@ const LISTENS = "Listening";
 /** A frame or two: the page shows Exo's last act a moment after the server knows its end. */
 const LATE_MS = 1_000;
 
-export function timesOf({ letters, seen }: Recorded, looks: readonly Look[], requests: readonly Asked[]): readonly Times[] {
+/** `made`: the blocks of Exo's, each with whether it says something. */
+export function timesOf({ letters, seen }: Recorded, looks: readonly Look[], requests: readonly Asked[], made: ReadonlyMap<string, boolean>): readonly Times[] {
   return looks.map(({ cause, at, ended }) => {
     const from = letters.findLast((one) => one <= at) ?? at;
     const end = ended ?? Infinity;
@@ -74,11 +79,16 @@ export function timesOf({ letters, seen }: Recorded, looks: readonly Look[], req
     const stood = lines.findLast((one) => one.at <= from);
     const sign = lines.find((one) => one.at > from && one.at <= end + LATE_MS && one.now !== "" && one.now !== LISTENS);
     const first = seen.find((one) => one.what !== "line" && one.at >= at && one.at <= end + LATE_MS && one.now !== "");
+    const shown = seen.filter(({ what, ref, at: shownAt, now }) => what === "block" && ref !== undefined && made.has(ref) && shownAt >= at && shownAt <= end + LATE_MS && now !== "");
+    const says = shown.find(({ ref = "" }) => made.get(ref) === true);
+    const parts = Map.groupBy(shown, (one) => requests.filter((request) => request.ended <= one.at).length);
     return {
       cause, from, look: at - from,
       listening: stood?.now === LISTENS ? stood.at - from : null,
       sign: sign === undefined ? null : sign.at - from,
       first: first === undefined || first.what === "line" ? null : { after: first.at - from, what: first.what, now: first.now },
+      says: says === undefined ? null : { after: says.at - from, now: says.now },
+      parts: [...parts.values()].map((part) => ({ after: (part[0]?.at ?? at) - from, blocks: part.map(({ now }) => now) })),
       requests: requests.filter(({ began }) => began >= at && began <= end).map((one) => ({ from: one.began - from, to: one.ended - from })),
       ended: ended === undefined ? null : ended - from,
     };

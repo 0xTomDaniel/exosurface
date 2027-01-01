@@ -2,11 +2,12 @@
 // tools allowed does not reach it, and an answer that calls anything else does not come back.
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { doorTo, EXOS } from "../demo/replay-model.ts";
 
 const OURS = "exosurface__surfaces__tools";
@@ -20,15 +21,16 @@ const good = offering([`- ${OURS}: The surface.`, "- pi__things__workspace: Plac
 const inTalk = (item: object) => ({ model: "m", input: [...good.input, item] });
 const calling = (code: string, name = "codemode") => ({ type: "function_call", name, arguments: JSON.stringify({ code }) });
 
-/** What `requests` get at the door, one after the other, when the server answers with `item`, and how many reached the server. */
-async function through(item: object, ...requests: readonly object[]) {
+/** What `requests` get at the door, one after the other, when the server answers with `item`, or as it is told, and how many reached the server. */
+async function through(item: object | ((response: ServerResponse) => Promise<void>), ...requests: readonly object[]) {
   const folder = await mkdtemp(join(tmpdir(), "replay-door-"));
   let reached = 0;
   const server = createServer((incoming, response) => {
     incoming.resume().on("end", () => {
       reached++;
       response.writeHead(200, { "content-type": "text/event-stream" });
-      response.end(`data: ${JSON.stringify({ type: "response.output_item.done", item })}\n\ndata: ${JSON.stringify({ type: "response.completed", response: {} })}\n\n`);
+      if (typeof item === "function") void item(response);
+      else response.end(`data: ${JSON.stringify({ type: "response.output_item.done", item })}\n\ndata: ${JSON.stringify({ type: "response.completed", response: {} })}\n\n`);
     });
   });
   await new Promise<void>((resolve) => { server.listen(0, "127.0.0.1", resolve); });
@@ -44,7 +46,7 @@ async function through(item: object, ...requests: readonly object[]) {
     }
     const counted = (await readFile(file, "utf8").catch(() => "")).split("\n").filter(Boolean).length;
     assert.equal(counted, reached, "each that reached it is counted");
-    return { got, reached, stopped: door.stopped };
+    return { got, reached, stopped: door.stopped, exchanges: door.exchanges };
   } finally {
     await door.close();
     server.close();
@@ -114,4 +116,34 @@ void it("rule: Exo's usual tools pass also where they stand in the talk, beside 
   ];
   const { reached, stopped } = await through(calling("return 1"), { model: "m", input: talk });
   assert.deepEqual([reached, stopped], [1, undefined]);
+});
+
+void it("rule: the door says when each piece of a call's input came and when the first whole block was there, and passes the answer on whole", async () => {
+  const input = JSON.stringify({ why: "a } in \"blocks\": [{}]", blocks: [{ ref: "a", words: { "": "One, \"two\" ] }" } }, { ref: "b", words: { "": "Three" } }] });
+  const whole = input.indexOf(',{"ref":"b"');
+  const pieces = [input.slice(0, whole - 1), input.slice(whole - 1, whole + 5), input.slice(whole + 5)];
+  const name = `${OURS}__insert`, item = { type: "function_call", name, arguments: input };
+  const of = (event: object) => `data: ${JSON.stringify(event)}\n\n`;
+  const sent = [of({ type: "response.output_item.added", output_index: 1, item: { ...item, arguments: "" } }), ...pieces.map((delta) => of({ type: "response.function_call_arguments.delta", output_index: 1, delta })), of({ type: "response.output_item.done", output_index: 1, item }) + of({ type: "response.completed", response: {} })];
+  const { got: [answer = ""], exchanges: [one] } = await through(async (response) => {
+    for (const text of sent) {
+      // A piece of the network ends where it likes, also within a line.
+      response.write(text.slice(0, 30));
+      await sleep(60);
+      response.write(text.slice(30));
+    }
+    response.end();
+  }, offering([`- ${OURS}: The surface.`], ["codemode", name]));
+  assert.equal(answer, `200 ${sent.join("")}`);
+  const [call, ...more] = one?.calls ?? [];
+  assert.ok(call !== undefined && more.length === 0 && one !== undefined);
+  assert.deepEqual([call.name, call.pieces], [name, 3]);
+  const { first, block, last } = call;
+  assert.ok(first !== null && block !== null && last !== null && first >= 100 && block >= first + 40 && last >= block + 40 && last <= one.ended - one.began, JSON.stringify(call));
+});
+
+void it("rule: of an input that came at once, or that holds no blocks, the door says so", async () => {
+  const code = JSON.stringify({ code: "return 1" }), item = { type: "function_call", name: "codemode", arguments: code };
+  const { exchanges: [atOnce] } = await through(item, good);
+  assert.deepEqual(atOnce?.calls, [{ name: "codemode", pieces: 0, first: null, block: null, last: null }]);
 });
