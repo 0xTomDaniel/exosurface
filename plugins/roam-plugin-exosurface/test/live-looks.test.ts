@@ -349,6 +349,7 @@ void it("rule: while Exo listens to what a person types its worker is awake, and
     await bob.typeEach(" hotel");
     await surface.says("b2", "book hotel");
     await pass(20_000);
+    // A worker that was woken starts by the server's clock, which the page's does not move.
     await sleep(2000);
     assert.equal(await isAwake(surface), false);
     assert.deepEqual(asked(surface), []);

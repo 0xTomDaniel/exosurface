@@ -16,6 +16,7 @@ import { z } from "zod/v4";
 import { SurfaceToolsKind } from "../contract.ts";
 import { DIRECT } from "../direct-tools.ts";
 
+// Loose, here and in the other files of demo/replay: pi, Pi Roam and the provider own these forms and add fields to them, and a run need not end for one it does not read.
 const Models = z.looseObject({
   providers: z.record(z.string(), z.looseObject({ baseUrl: z.string().optional(), apiKey: z.string().optional(), models: z.array(z.looseObject({ id: z.string(), api: z.string().optional() })).optional() })),
 });
