@@ -196,10 +196,18 @@ export function takeOut(lines: Lines, selected: readonly SelectedPart[]): TakenO
   for (const { ref, parent } of blocks) if (held.has(parent)) held.add(ref);
   if (blocks.some((block) => held.has(block.ref) && isKept(block))) return "kept";
 
+  /** Before what is left of the last one, or the next line, where the first is the title of a column that goes with all it holds. */
+  const caretAfter = (): TakenOut["caret"] | undefined => {
+    const line = byRef.get(first.ref);
+    if (!line || !isColumn(lines, line) || left(first.ref, "").trim() !== "" || blocks.some(({ ref, parent }) => parent === first.ref && !goes.has(ref))) return undefined;
+    const now: Lines = { blocks, words: left };
+    const next = blocks.slice(end).find((block) => block.ref !== first.ref && (block.ref === last.ref && last.slot !== "" ? true : block.text && !isLayout(now, block)));
+    return next && (next.ref === last.ref ? { ref: last.ref, slot: last.slot, at: last.from } : { ref: next.ref, slot: "", at: 0 });
+  };
   const between = blocks.flatMap(({ ref, parent }) => (goes.has(ref) && !goes.has(parent) ? [ref] : []));
   const parts = selected.filter(({ ref, from, to }) => !goes.has(ref) && to > from);
-  const caret = { ref: first.ref, slot: first.slot, at: first.from };
   const left = (ref: Ref, slot: string) => parts.filter((part) => part.ref === ref && part.slot === slot).reduceRight((words, { from, to }) => words.slice(0, from) + words.slice(to), lines.words(ref, slot));
+  const caret = caretAfter() ?? { ref: first.ref, slot: first.slot, at: first.from };
   const how = first.slot === "" && last.slot === "" ? joining({ blocks: blocks.filter(({ ref }) => !goes.has(ref)), words: left }, first.ref, last.ref) : undefined;
   const removed = between.map((ref): Edit => ({ do: "remove", ref }));
   const cut = (those: readonly SelectedPart[]) => those.map((part) => cutEdit(lines.words(part.ref, part.slot), part));

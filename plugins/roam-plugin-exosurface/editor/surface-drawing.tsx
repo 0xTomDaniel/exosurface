@@ -754,8 +754,10 @@ export function openDrawing({ box, words, framed, picked, moved = () => undefine
   const inner = new Set<Frame>();
   /** Whether a button of the mouse is down: no line moves under it, or the press would miss. */
   let isPressed = false;
+  /** The titles emptied by what the page does right now, which may put the cursor in them yet. */
+  const emptied = new Set<Frame>();
   /** A title that is emptied keeps its line while the cursor is in it, and under a press. */
-  const isHeaded = ({ head }: Frame) => head !== undefined && (head.line?.words.trim() !== "" || head.contains(document.activeElement) || (isPressed && head.isConnected));
+  const isHeaded = ({ head }: Frame) => head !== undefined && (head.line?.words.trim() !== "" || emptied.has(head) || head.contains(document.activeElement) || (isPressed && head.isConnected));
   const headsGo = () => {
     if (!closed.signal.aborted && [...frames.values()].some((frame) => frame.head && !isHeaded(frame))) steadily(arrange);
   };
@@ -779,6 +781,10 @@ export function openDrawing({ box, words, framed, picked, moved = () => undefine
       if (head.p) column.p = head.p;
       head.addEventListener("focusout", () => { queueMicrotask(headsGo); });
       framed(ref, head);
+    }
+    if (title.trim() === "" && (head.line?.words.trim() ?? "") !== "") {
+      if (emptied.size === 0) queueMicrotask(() => { emptied.clear(); headsGo(); });
+      emptied.add(head);
     }
     head.line = { type: "title", words: title };
     settle(head);

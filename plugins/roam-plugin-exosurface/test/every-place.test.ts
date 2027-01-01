@@ -575,7 +575,7 @@ void it("a column's title of spaces alone is none: its line goes once the cursor
     await surface.putCaret("am");
     for (let left = "Morning".length; left > 0; left--) await surface.press("Backspace");
     await surface.typeEach("  ");
-    await surface.saved((now) => { assert.equal(now.get("am")?.words[""]?.length, 2); });
+    await surface.saved((now) => { assert.equal(now.get("am")?.words[""], "  "); });
     assert.equal(await surface.browser.evaluate(`${title} !== null`), true);
     await surface.putCaret("bag");
     await surface.browser.wait(`${title} === null`);

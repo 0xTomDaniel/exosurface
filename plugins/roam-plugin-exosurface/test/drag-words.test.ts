@@ -5,7 +5,7 @@ import { it, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { owner, person, thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import { WIDE } from "../demo/surface-page.ts";
+import { NARROW, WIDE } from "../demo/surface-page.ts";
 import type { BlockBody } from "../editor/blocks.ts";
 import { EXO, FIELD } from "./asking-hands.ts";
 import { dragWordsOn, type Letter } from "./drag-words-hands.ts";
@@ -1045,3 +1045,112 @@ for (const [where, way, left] of [
     }
     noErrors();
   });
+
+const TITLED_LINES = ["Pack the bags", "Morning!", "Water the plants", "Feed the cat", "Evening", "Take the lamp", "Go home"];
+/** Where the selection goes, whose line Bob writes in so that it is refused, what both read then, and what she sees until then. */
+const OVER_TITLE: readonly (readonly [name: string, way: readonly [Letter, Letter], bobs: readonly ["p" | "left", number], after: readonly string[], meanwhile: readonly string[]])[] = [
+  ["from a line above over the title into the column, where another wrote", [["a", 5], ["p", 6]], ["p", 3], TITLED_LINES.with(2, "Watser the plants"), ["Pack ", "the plants"]],
+  ["from a line above over the title, where another wrote, into the column", [["a", 5], ["p", 6]], ["left", 3], TITLED_LINES.with(1, "Morsning!"), ["Pack ", "the plants"]],
+  ["over the title alone, from the end of the line above", [["a", 13], ["left", 8]], ["left", 3], TITLED_LINES.with(1, "Morsning!"), ["Pack the bags", "Water the plants"]],
+  ["from the title's start into the column", [["left", 0], ["p", 6]], ["p", 3], TITLED_LINES.with(2, "Watser the plants"), ["Pack the bags", "", "the plants"]],
+];
+for (const [name, way, [bobs, at], after, meanwhile] of OVER_TITLE)
+  for (const typed of ["", "xy"]) void it(`block-range-join: a delete ${name}, is refused${typed ? " after letters were typed on it" : ""}: the title and the lines are back once, ${typed ? "the letters are offered or in their line, " : ""}Undo takes back what was typed before it alone, and a reload shows the same`, { skip }, async (t) => {
+    const { ann, bob, mouse, both, undo, redo, noErrors } = await openTwo(t, TITLED);
+    await ann.putCaret("left");
+    await ann.typeEach("!");
+    await both(TITLED_LINES);
+    const { release } = await hold(ann);
+    await mouse.selects(way);
+    await ann.press("Delete");
+    await ann.typeEach(typed);
+    const first = way[0][0] === "a" ? 0 : 1;
+    await ann.wait(`${SEEN} === ${JSON.stringify(JSON.stringify([...meanwhile.with(first, (meanwhile[first] ?? "") + typed), ...TITLED_LINES.slice(3)]))}`);
+    await bob.putCaret(bobs, at);
+    await bob.typeEach("s");
+    await ann.saved((now) => { assert.equal(now.get(bobs)?.words[""], after[bobs === "left" ? 1 : 2]); });
+    await release();
+    // What is typed in a line that the act did not write stays there, as anywhere.
+    const stays = typed !== "" && way[0][1] === 13;
+    const now = stays ? after.with(0, `${after[0] ?? ""}${typed}`) : after;
+    await both(now);
+    assert.deepEqual(await offeredBy(ann), typed === "" || stays ? [] : [typed]);
+    if (stays) {
+      await undo();
+      await both(after);
+    }
+    await undo();
+    await both(after.with(1, after[1]?.replace("!", "") ?? ""));
+    await redo();
+    await both(after);
+    await ann.browser.reload();
+    await both(after);
+    for (const ref of ["a", "left", "p"]) {
+      await ann.putCaret(ref);
+      await ann.typeEach("?");
+    }
+    await both(after.map((one, n) => (n < 3 ? `${one}?` : one)));
+    noErrors();
+  });
+
+/** What is selected from the first letter of a column's title, and then what stands with "xy" typed, and the line and letter the cursor is at. */
+const FROM_TITLE: readonly (readonly [name: string, way: readonly [Letter, Letter], lines: readonly string[], caret: string])[] = [
+  ["into its column", [["left", 0], ["p", 6]], ["Pack the bags", "xy", "the plants", "Feed the cat", "Evening", "Take the lamp", "Go home"], "left: xy|"],
+  ["from its column up to there", [["p", 6], ["left", 0]], ["Pack the bags", "xy", "the plants", "Feed the cat", "Evening", "Take the lamp", "Go home"], "left: xy|"],
+  // All of the first column goes: what is typed stands before what is left, as with two lines.
+  ["into the next column", [["left", 0], ["r", 5]], ["Pack the bags", "xythe lamp", "Go home"], "r: xy|the lamp"],
+  ["to below the columns", [["left", 0], ["z", 3]], ["Pack the bags", "xyhome"], "z: xy|home"],
+];
+const HOW: Readonly<Record<string, readonly [undos: number, does: (on: Awaited<ReturnType<typeof openTwo>>) => Promise<unknown>]>> = {
+  "typed after Delete": [2, async ({ ann, mouse }) => { await ann.press("Delete"); for (const letter of "xy") await mouse.letter(letter); }],
+  "typed over them": [1, async ({ mouse }) => { for (const letter of "xy") await mouse.letter(letter); }],
+  "typed after a cut": [2, async ({ mouse }) => { await mouse.cut(); for (const letter of "xy") await mouse.letter(letter); }],
+  "typed over them by an input method": [1, async ({ ann: { browser } }) => {
+    await browser.call("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Process", code: "KeyX", windowsVirtualKeyCode: 229 });
+    for (const text of ["x", "xy"]) await browser.call("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+    await browser.call("Input.insertText", { text: "xy" });
+  }],
+};
+for (const width of [WIDE, NARROW])
+  for (const [at, [name, way, lines, caret]] of FROM_TITLE.entries())
+    for (const [how, [undos, does]] of Object.entries(HOW).slice(...(width === WIDE ? (at === 0 ? [0] : [0, 2]) : at === 0 ? [1, 3] : [0, 0]))) void it(`acceptance-drag-words-delete: words from the first letter of a column's title ${name}, and letters ${how}, at ${String(width.width)}: the letters stand where the cursor is and are saved, and Undo brings all back`, { skip }, async (t) => {
+      const on = await openTwo(t, TITLED);
+      await on.ann.browser.size(width);
+      await on.mouse.selects(way);
+      await does(on);
+      await on.both(lines);
+      assert.equal(await on.ann.caret(), caret);
+      for (let left = undos; left > 0; left--) await on.undo();
+      await on.both(["Pack the bags", "Morning", "Water the plants", "Feed the cat", "Evening", "Take the lamp", "Go home"]);
+      on.noErrors();
+    });
+
+void it("acceptance-drag-words-delete: letters typed over the words from the first letter of a column's title into the next one's title stand before what is left of that", { skip }, async (t) => {
+  const { ann, mouse, noErrors } = await open(t, TITLED);
+  await mouse.selects([["left", 0], ["right", 4]]);
+  await mouse.letter("x");
+  const saved = (words: string) => ann.saved((now) => { assert.deepEqual([...now.values()].flatMap((one) => one.words[""] ?? []), ["Pack the bags", words, "Take the lamp", "Go home"]); });
+  await saved("xing");
+  // The column is alone now, and has a new line for its title.
+  await mouse.letter("y");
+  await saved("xying");
+  assert.equal(await ann.caret(), "right: xy|ing");
+  noErrors();
+});
+
+void it("a title emptied by a delete over its column keeps its line while the cursor is in it; then the line goes, and the one she goes to stays where it is", { skip }, async (t) => {
+  const many = (name: string) => Array.from({ length: 40 }, (_, n) => line(`${name}${String(n)}`, `Line ${String(n)}`));
+  const { ann, mouse, noErrors } = await open(t, [...many("above"), ...TITLED, ...many("below")]);
+  const top = (ref: string) => ann.browser.evaluate<number>(`Math.round(${ann.part(ref, ".txt")}.getBoundingClientRect().top)`);
+  await ann.browser.evaluate(`${ann.part("q", ".txt")}.scrollIntoView({ block: "center" })`);
+  await mouse.selects([["left", 0], ["p", 6]]);
+  await ann.press("Delete");
+  await ann.saved((now) => { assert.deepEqual(["left", "p"].map((ref) => now.get(ref)?.words[""]), ["", "the plants"]); });
+  assert.equal(await ann.caret(), "left: |");
+  await ann.browser.evaluate(`${ann.part("q", ".txt")}.scrollIntoView({ block: "center" })`);
+  const stood = await top("q");
+  await ann.click(ann.part("q", ".txt"));
+  await ann.wait(`${ann.part("left", ".txt")} === null`);
+  assert.equal(await top("q"), stood);
+  noErrors();
+});
