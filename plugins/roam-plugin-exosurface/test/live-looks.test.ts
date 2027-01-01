@@ -2,7 +2,9 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { changesIn } from "../demo/itinerary.ts";
+import { asleep } from "../demo/saved-surface.ts";
 import { NARROW, WIDE } from "../demo/surface-page.ts";
 import type { InputBlock } from "../editor/blocks.ts";
 import { insert, plain } from "./every-kind.ts";
@@ -265,6 +267,52 @@ void it("for a person who may edit no more nothing listens and no look is asked 
     await untilAsked(surface, 1);
     await pass(20_000);
     assert.deepEqual(asked(surface), [["b1"]]);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+/** Whether Exo's session has a worker. */
+const isAwake = async ({ page, session }: Surface) => Object.hasOwn(await page.server.workers(context), session);
+/** Until it has one. */
+async function awake(surface: Surface): Promise<void> {
+  for (const end = Date.now() + 10_000; !(await isAwake(surface));) {
+    if (Date.now() > end) assert.fail("Exo's worker sleeps on");
+    await sleep(50);
+  }
+}
+void it("rule: while Exo listens to what a person types its worker is awake, and sleeps again once nothing waits, or the person may edit no more; paused, a letter wakes nothing", { skip }, async () => {
+  const surface = await openSurface([line("b1", "pack"), line("b2", "book")]);
+  try {
+    const bob = await surface.another("Bob");
+    const { pass } = await pageClock(bob.browser);
+    await asleep(surface.page.server, surface.session);
+    await bob.putCaret("b1");
+    await bob.typeEach(" a");
+    await lineIs(bob, "Listening");
+    await awake(surface);
+    for (let n = 0; n < 2; n++) await bob.press("Backspace");
+    await lineIs(bob, null);
+    await asleep(surface.page.server, surface.session);
+
+    await bob.typeEach(" and");
+    await awake(surface);
+    await surface.role(bob, "viewer");
+    await lineIs(bob, null);
+    await asleep(surface.page.server, surface.session);
+    await surface.role(bob, "editor");
+    await awake(surface);
+    await press(surface, "Pause Exo");
+    await lineIs(bob, null);
+    await asleep(surface.page.server, surface.session);
+    await bob.putCaret("b2");
+    await bob.typeEach(" hotel");
+    await surface.says("b2", "book hotel");
+    await pass(20_000);
+    await sleep(2000);
+    assert.equal(await isAwake(surface), false);
+    assert.deepEqual(asked(surface), []);
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();

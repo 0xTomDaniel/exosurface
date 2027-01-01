@@ -21,12 +21,12 @@ const STANDS_MS = 1_000;
 const LONGEST = 40;
 
 /**
- * What Exo is at now; undefined: nothing, or not known. Held from the moment the report says that Exo works or has something waiting,
- * until nothing goes on any more: to hold it would start a worker that sleeps.
+ * What Exo is at now; undefined: nothing, or not known. Held from the moment Exo listens to the reader, or the report says that it works
+ * or has something waiting, until nothing goes on any more: to hold it starts a worker that sleeps, so the look finds it awake.
  */
-export function useActivity(session: SessionId, { working, causes }: Pick<ExoOnSurface, "working" | "causes">): Activity | undefined {
+export function useActivity(session: SessionId, { working, causes }: Pick<ExoOnSurface, "working" | "causes">, listens: boolean): Activity | undefined {
   const [goesOn, setGoesOn] = useState(false);
-  const isAwaited = working || causes.some(({ state }) => state === "saved" || state === "taken");
+  const isAwaited = listens || working || causes.some(({ state }) => state === "saved" || state === "taken");
   const hold = useHeld(ExoActivity, isAwaited || goesOn ? { session } : undefined, ["now"]);
   const now = hold.kind === "ready" ? hold.held.data.now ?? undefined : undefined;
   if ((now !== undefined) !== goesOn) setGoesOn(now !== undefined);

@@ -383,7 +383,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   const isRead = useLate(versions.said, READ_MS);
   const mayAsk = versions.said === undefined || (questions.open.length > 0 && (versions.undo !== null || isRead));
   const looks = waiting.filter(({ kind }) => kind === "look");
-  const activity = useActivity(session, exo);
+  const activity = useActivity(session, exo, listens);
   const status = { exo, sending: looks.some(({ state }) => state !== "again"), shortens: activity?.kind === "shortens" };
   // While the page has no delivery, as when it takes the surface back, a look would go nowhere; of a person who may not edit it would be refused.
   const isLookOpen = delivery === undefined || live.mayEdit !== true || looks.length > 0;

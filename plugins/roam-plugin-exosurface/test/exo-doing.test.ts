@@ -501,6 +501,31 @@ void it("rule: a page that is only open starts no worker, and one that showed a 
   }
 });
 
+void it("rule: Exo's worker wakes at the first letter a person types, its model is asked nothing for it, and the line says no more than that Exo listens", { skip }, async () => {
+  const trip = await presence();
+  try {
+    const { ann, server, session } = trip;
+    await ann.wait(`document.querySelector('.b[data-id="castle"] .txt').isContentEditable`);
+    await asleep(server, session);
+    await listens(ann);
+    await ann.clickLine("castle");
+    await ann.end();
+    await ann.type(" and");
+    const end = Date.now() + 10_000;
+    while (!Object.hasOwn(await server.workers(context), session)) {
+      if (Date.now() > end) assert.fail("Exo's worker sleeps on");
+      await new Promise((done) => setTimeout(done, 50));
+    }
+    // Long enough for a turn to reach the model, and shorter than the wait in the middle of a sentence (15 s).
+    await new Promise((done) => setTimeout(done, 3_000));
+    assert.equal(trip.asked().length, 0);
+    assert.deepEqual([await lines(ann), await heard(ann)], [["", "Listening"], [""]]);
+    assert.deepEqual(trip.errors(), []);
+  } finally {
+    await trip.close();
+  }
+});
+
 for (const [how, ends] of [["breaks", "Exo stopped before it finished"], ["is stopped", null]] as const)
   void it(`rule: a round that ${how} leaves no line behind, and the next one does not begin with its words`, { skip }, async () => {
     const trip = await presence({ first: own("read", { ref: "sunday" }), breaks: { refuse: "the model is out of order" }, again: { run: "return await tools.bash({ command: \"true\" });" }, ends: { say: "" } });
