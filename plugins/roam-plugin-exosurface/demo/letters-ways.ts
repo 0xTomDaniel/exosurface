@@ -1,4 +1,5 @@
 // The ways a person leaves with letters not saved, and what is there when they come back: for demo/letters and its test.
+import type { Why } from "../editor/letters.ts";
 import type { Roam } from "./letters-roam.ts";
 
 /** 40 letters, each once, and none of them in the words before. */
@@ -19,6 +20,13 @@ export const WAYS: readonly Way[] = [
 ];
 export const named = ({ how, link, meanwhile }: Way) =>
   `${how}, Roam ${link === "answers lost" ? "well but its answers lost" : link}${meanwhile === undefined ? "" : `, then ${meanwhile}`}`;
+
+/**
+ * Why words are offered for copying on return. Where Pi Roam took the first batch and then gave all letters new names, or
+ * forgot the page, nobody can tell whether they are saved: they are offered, though they may be there.
+ */
+export const offersOf = ({ link, meanwhile }: Way): readonly Why[] =>
+  meanwhile === "client forgotten" || (link === "answers lost" && meanwhile === "ids made anew") ? ["unknown"] : [];
 
 /** How `typed` came through in `text`. A letter offered for copying is not lost. */
 export function counted(text: string, typed: string, offered = "") {

@@ -79,8 +79,8 @@ function serveMyHome(host: ServerHost): void {
           const session = await awaitWithContext(home, ctx);
           return session !== undefined && (await canRead(session, ctx)) ? { kind: "open", session } : { kind: "unreadable" };
         },
-        newSurface: async ({ act: id, model }, ctx) =>
-          ({ session: (await awaitWithContext(inTurn((asServer) => makeSurface({ person, act: id, model }, asPerson, asServer)), ctx)) ?? null }),
+        newSurface: async ({ act: id }, ctx) =>
+          ({ session: (await awaitWithContext(inTurn((asServer) => makeSurface({ person, act: id }, asPerson, asServer)), ctx)) ?? null }),
         opened: ({ session }, ctx) => store.openedAct({ person, session }, ctx),
       };
     },

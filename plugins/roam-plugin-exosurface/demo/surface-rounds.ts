@@ -88,6 +88,8 @@ export async function rounds(pictures: string): Promise<void> {
       await exo(2, { do: "remove", ref: "shop" });
       await exo(3, { do: "text", ref: "lunch", old: "one", new: "two" });
       await both("Exo removes a line, and changes another in its next round", title, museum, `Lunch at two [Exo changed this Was: ${lunch}]`, dinner, walk);
+      // His page is narrow: there the button waits under the dots.
+      await his.click("More");
       for (const one of [hers, his]) {
         await one.click("Removed 1");
         await one.click(`Show ${shop}`);

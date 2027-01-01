@@ -71,6 +71,7 @@ import { commentedServer, commenter, screenOf } from "../test/comments/screen.ts
 import { everyKind, insert, plain } from "../test/every-kind.ts";
 import { clientOf, exoOf, personAt } from "../test/support.ts";
 import { openItinerary } from "./itinerary.ts";
+import { limited, runDemo } from "./limits.ts";
 import { answers } from "./surface-answers.ts";
 import { begins } from "./surface-begins.ts";
 import { drag } from "./surface-drag.ts";
@@ -349,12 +350,23 @@ async function exo(): Promise<void> {
 }
 
 const STEPS: Readonly<Record<string, () => Promise<void>>> = { helpers: () => helpers(pictures), pause: () => pause(pictures), presence: () => presence(pictures), open, comments, exo, values, typing, writing: () => writing(pictures), drag: () => drag(pictures), dragging: () => dragging(pictures), title: () => title(pictures), blank: () => blank(pictures), asked: () => asked(pictures), answers: () => answers(pictures), ask: () => ask(pictures), circle: () => circle(pictures), keep: () => keeping(pictures), looks: () => looks(pictures), menu: () => menu(pictures), range: () => range(pictures), outline: () => outline(pictures), rounds: async () => rounds(pictures), begins: () => begins(pictures), resolves: () => resolving(pictures), rows: () => rows(pictures), suggestion: () => suggestion(pictures), responses: () => responses(pictures), words: () => words(pictures), undo: () => undoing(pictures), versions: () => versions(pictures) };
-const step = STEPS[process.argv[2] ?? ""];
+/** The longest a whole step takes: what has no limit of its own, as an answer of the server, ends here. */
+const STEP_MS = 15 * 60_000;
+const name = process.argv[2] ?? "";
+const step = STEPS[name];
 if (step === undefined) {
   console.error(`surface: one of ${Object.keys(STEPS).join(", ")}`);
   process.exitCode = 2;
-} else if (process.env["CHROMIUM_BIN"]) await step();
-else {
+} else if (process.env["CHROMIUM_BIN"]) {
+  runDemo(async () => {
+    try {
+      await limited(`the whole step ${name}`, step, undefined, STEP_MS);
+    } catch (error) {
+      console.error(`FAILED: demo/surface ${name}, after the last line above`);
+      throw error;
+    }
+  });
+} else {
   console.error("surface: no headless Chromium shell in PLAYWRIGHT_BROWSERS_PATH");
   process.exitCode = 77;
 }

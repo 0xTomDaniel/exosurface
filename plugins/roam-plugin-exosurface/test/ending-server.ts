@@ -13,6 +13,7 @@ import { serveNaming } from "../naming/server.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import { serveReport } from "../report.ts";
 import { serveHome } from "../home/server.ts";
+import { serveFirstModel } from "../sign-in/server.ts";
 import { serveWayBack } from "../way-back/server.ts";
 import { having } from "./silent-server.ts";
 
@@ -91,6 +92,7 @@ export default defineFacet((host) => {
   serveNaming(host);
   serveReport(host);
   serveWayBack(host);
+  serveFirstModel(host);
   serveHome(host);
   /** Of the server's own objects, which have no caller: the store that sends the acts is one. */
   const sending = (factory: Factory): Factory => (params, ...rest) => factory(params, ...(rest.length === 1 ? rest.map(saysSends) : rest));

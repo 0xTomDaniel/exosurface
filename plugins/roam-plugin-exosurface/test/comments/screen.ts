@@ -5,6 +5,7 @@ import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/p
 import { type Browser, DESKTOP, targetPath, type TestServer, thingsStore, type Viewport } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs, SurfaceView } from "../../contract.ts";
 import { dataIn, startSession, TOOLS } from "../../demo/estimate.ts";
+import { limited } from "../../demo/limits.ts";
 import { scriptedModel, wordsOf } from "../../demo/scripted-model.ts";
 import { signedIn } from "../browsers.ts";
 import { opened, type personAt, startServer } from "../support.ts";
@@ -86,10 +87,7 @@ export async function screenOf(server: TestServer, who: Person, session: Session
     };
   }`;
   /** Waits, but no longer than a person would. */
-  const wait = async (what: string) => {
-    const over = AbortSignal.timeout(20_000);
-    await Promise.race([browser.wait(what), new Promise((_, reject) => { over.addEventListener("abort", () => { reject(new Error(`${name} never saw ${what}`)); }); })]);
-  };
+  const wait = (what: string) => limited(`${name} to see ${what}`, () => browser.wait(what), { browser }, 20_000);
   const open = async () => {
     await browser.open(address);
     await wait(`document.querySelector(".sheet .b .marks button")`);
