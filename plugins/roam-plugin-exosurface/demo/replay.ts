@@ -207,27 +207,31 @@ async function played(called: string, { surface, own = [], remark, acts, checks,
         });
       };
       const turns: Done["turns"][number][] = [];
-      /** Keeps the surface after each turn of Exo's, with pictures from a page of the person's beside the one they type on. */
+      /**
+       * From a page of the person's beside the one they type on: pictures of each part that comes while Exo is at work, and after each of
+       * its turns the surface with pictures. A turn that began and ended within the pictures of one part would be missed.
+       */
       const watched = async () => {
-        const beside = await page.openedAnew();
-        let [isOver, wasWorking] = [false, false];
+        const { browser: on } = await page.openedAnew();
+        const refs = () => on.evaluate<string>(`[...document.querySelectorAll(".sheet .b[data-id]")].map((one) => one.dataset.id).join()`);
+        const pictures = async (name: string) => { for (const size of [WIDE, NARROW]) await wholePicture(on, SHEET, join(folder, `${name}-${String(size.width)}.png`), size); };
+        let [isOver, wasWorking, was, parts] = [false, false, await refs(), 0];
         const all = (async () => {
           while (!isOver) {
-            const { working } = report.exo.value;
+            const { working } = report.exo.value, now = await refs();
             if (wasWorking && !working) {
               const { blocks } = await page.exo.read();
               turns.push({ blocks, said: said() });
-              const name = `turn-${String(turns.length)}`;
-              json(`${name}.json`, blocks);
-              for (const size of [WIDE, NARROW]) await wholePicture(beside.browser, SHEET, join(folder, `${name}-${String(size.width)}.png`), size);
-            }
-            wasWorking = working;
+              json(`turn-${String(turns.length)}.json`, blocks);
+              await pictures(`turn-${String(turns.length)}`);
+            } else if (working && now !== was) await pictures(`part-${String(++parts)}`);
+            [wasWorking, was] = [working, now];
             await sleep(50);
           }
         })();
         // Told of when it is waited for.
         all.catch(() => undefined);
-        return { browser: beside.browser, over: () => { isOver = true; return all; } };
+        return { browser: on, over: () => { isOver = true; return all; } };
       };
       const sent: Door["exchanges"][number][] = [];
       const keep = () => {
@@ -250,28 +254,7 @@ async function played(called: string, { surface, own = [], remark, acts, checks,
         if (!saved.ok) throw new Error(saved.say);
         return person.look({ cause, page: "a page", at: saved.revision, finished: [ref] }, context);
       };
-      /** Keeps pictures of each part that comes while Exo is at work, from a page of its own, so that the turns are not missed for them. */
-      const inParts = async () => {
-        const { browser: on } = await page.openedAnew();
-        const state = { isOver: false };
-        const refs = () => on.evaluate<string>(`[...document.querySelectorAll(".sheet .b[data-id]")].map((one) => one.dataset.id).join()`);
-        const all = (async () => {
-          let [was, count] = [await refs(), 0];
-          while (!state.isOver) {
-            await sleep(100);
-            const now = await refs();
-            if (now === was) continue;
-            was = now;
-            if (!report.exo.value.working) continue;
-            count++;
-            for (const size of [WIDE, NARROW]) await wholePicture(on, SHEET, join(folder, `part-${String(count)}-${String(size.width)}.png`), size);
-          }
-        })();
-        all.catch(() => undefined);
-        return { over: () => { state.isOver = true; return all; } };
-      };
       const watching = hasTyped ? await watched() : undefined;
-      const parts = hasTyped ? await inParts() : undefined;
       if (hasTyped) await recordTimes(browser);
       for (const [at, act] of acts.entries()) {
         const { after } = act;
@@ -302,7 +285,6 @@ async function played(called: string, { surface, own = [], remark, acts, checks,
       }
       try { await rest(); } finally { keep(); }
       await watching?.over();
-      await parts?.over();
       const all = [...sent, ...door.exchanges];
       if (hasTyped) {
         const times = timesOf(await recordedTimes(browser), storedActs(server.dataDir, page.session).map(({ cause }) => {
