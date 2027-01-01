@@ -570,13 +570,22 @@ async function passOn(
     } catch (error) {
       if (ctx.abortSignal?.aborted) throw error; // The server stops, and the run goes on when it is back; or `unlessDying` gave up.
       if (isChordError(error) ? FOR_GOOD.has(error.code) : ++breaks === BREAKS) {
-        reportError("exosurface: an act starts no turn", error, ctx);
+        // Deleted or archived while the act was on its way, Pi Roam takes nothing more there: no fault of anyone's.
+        if (!(await runtime.host.root(async (root) => isAway(row.session, await thingsIn(root), root), ctx).catch(() => false))) reportError("exosurface: an act starts no turn", error, ctx);
         return { dropped: "notStarted" };
       }
     }
     await sleep(wait, ctx);
   }
 }
+
+/** Whether the session is archived or deleted. */
+async function isAway(session: SessionId, things: Pick<Awaited<ReturnType<typeof thingsIn>>, "archivedOf">, root: Root): Promise<boolean> {
+  const [place] = await things.archivedOf({ workspaces: [session] }, root);
+  return place === undefined || place.archived;
+}
+type Root = Parameters<Parameters<ServerRuntime["host"]["root"]>[0]>[0];
+const thingsIn = (root: Root) => root.get(Things, {});
 
 /**
  * Waits until nothing of before a Delete can go on, so that what is sent next is no part of what is stopped; false when that is
@@ -755,7 +764,7 @@ interface Acts {
 function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: SessionId, acts: Acts, ctx: Context): Promise<{ looked: EpochMs }> {
   return runtime.host.root(async (root) => {
     const began = epochNow();
-    const things = await root.get(Things, {});
+    const things = await thingsIn(root);
     const hold = () => root.get(SessionControl, { session });
     let control: Awaited<ReturnType<typeof hold>> | undefined;
     const talk = () => root.get(ExoConversation, { session });
@@ -819,8 +828,7 @@ function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: Session
         return { looked: began }; // So an act that was accepted by then but not yet saved as accepted is watched anew.
       }
       // Pi Roam refuses a held session that is archived and starts its worker anew each time; to a deleted one it answers nothing.
-      const [place] = await things.archivedOf({ workspaces: [session] }, root);
-      if (place === undefined || place.archived) return { looked: epochNow() };
+      if (await isAway(session, things, root)) return { looked: epochNow() };
       deaths ??= deathsOf(runtime, session, root);
       if (!isDead && !asking) {
         asking = true;

@@ -5,16 +5,21 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, it } from "node:test";
-import { AllPeople, ArchivedList, BACKGROUND_CONTEXT as context, type PiRoamPrincipal, type SessionId, until, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
+import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { AllPeople, ArchivedList, BACKGROUND_CONTEXT as context, forbidden, type PiRoamPrincipal, type SessionId, until, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
+import { SurfaceActs } from "../contract.ts";
 import { type InTrash, Trash } from "../home/trash/contract.ts";
+import { SurfaceName } from "../naming/contract.ts";
 import { leanServer } from "./lean-server.ts";
 import { filled, gone, pressNew } from "./removal.ts";
-import { addDeletion, ownPlacesOf, storedRows } from "./stored.ts";
+import { having } from "./silent-server.ts";
+import { addDeletion, ownPlacesOf, storedRows, waitingActs } from "./stored.ts";
 import { agentWithAdmin, archive, copyStoppingBefore, ITS_LINES, livesIn, makeSession, putItinerary, savedAs, startRoam, thingOf } from "./support/roam-window.ts";
 import { HomeKeeperKind } from "../home/stays/contract.ts";
 import { type ServerClock, serverClock } from "./support/server-clock.ts";
-import { personAt, startServer } from "./support.ts";
+import { clientOf, personAt, startServer } from "./support.ts";
 
 const HOUR = 3_600_000;
 const WEEK = 168 * HOUR;
@@ -98,6 +103,41 @@ void it("roam-home#acceptance-trash-gone: listed one millisecond before 168 hour
   assert.equal(await isThere(ann.session), false);
   assert.deepEqual(await inTrash(ann.who), [later]);
   assert.ok(await isThere(later));
+  assert.deepEqual(said(), []);
+});
+
+/** Has `then` happen once as the plugin hands an act to Pi Roam, which refuses it as it does when a session ends while its worker takes one. */
+async function endsAtSend(then: () => Promise<void>): Promise<void> {
+  const runtime = (await server.host.registry(ServerRuntime, context)).value;
+  const { host } = runtime;
+  const root: typeof host.root = (run, ctx) => host.root((own) => {
+    const get = own.get.bind(own);
+    const first = async (...asked: Parameters<typeof get>) => {
+      const got = await get(...asked);
+      if (asked[0].name !== SessionControl.name) return got;
+      return having(got, "send", async () => {
+        Object.defineProperty(runtime, "host", { configurable: true, value: host });
+        await then();
+        throw forbidden("sessions: this session's work ended");
+      });
+    };
+    Object.defineProperty(own, "get", { configurable: true, value: first });
+    return run(own);
+  }, ctx);
+  Object.defineProperty(runtime, "host", { configurable: true, value: { root, hold: host.hold.bind(host) } });
+}
+
+void it("rule: an act that is on its way to Exo as its surface is archived, as Delete does first, is over without an error in the log", async () => {
+  server = await startServer();
+  const ann = await withSurface("Ann");
+  await clientOf(server, ann.who, ann.session);
+  const named = await (await server.client(ann.who, context)).get(SurfaceName, { session: ann.session }, context);
+  assert.deepEqual(await named.rename({ name: "Trip" }, context), { ok: true }); // No model is asked for a name.
+  let isArchived = false;
+  await endsAtSend(async () => { await setArchived(ann.session, ann.place, true); isArchived = true; });
+  const acts = await (await server.client(ann.who, context)).get(SurfaceActs, { session: ann.session }, context);
+  assert.deepEqual(await acts.request({ page: "a page", cause: "ask", text: "Work", ref: null }, context), { ok: true });
+  await comes("the end of the act", () => isArchived && waitingActs(server.dataDir, ann.session) === 0);
   assert.deepEqual(said(), []);
 });
 
