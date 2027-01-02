@@ -393,7 +393,7 @@ for (const first of ["before", "after"]) for (const gap of [0, 3000])
     await shows(ann, EMPTIED);
     const his = await writesIn(ann, "p");
     await pressUnder(ann, "left", false);
-    const letters = [..."feedthefishandthebirdsnow"];
+    const letters = Array.from("feedthefishandthebirdsnow");
     if (first === "before") await mouse.letter(letters.shift() ?? "");
     await sleep(gap);
     await release();
