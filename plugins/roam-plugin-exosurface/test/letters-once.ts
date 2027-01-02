@@ -19,7 +19,7 @@ export async function decided(ann: Surface, hasLine: (words: string) => boolean 
   await ann.typeEach("Late");
   // In the turn of a letter the device has it: so the record is where it is looked for, and when it is gone later, all is saved.
   assert.ok(((await waiting(ann, `document.execCommand("insertText", false, "r")`)) ?? 0) > 0, "the device keeps a letter as it is typed");
-  await until("a later act is saved", async () => (await saved(ann)).includes("Later"));
+  await until("a later act is saved", async () => (await saved(ann)).includes("Later"), async () => JSON.stringify({ saved: await saved(ann), offered: await ann.browser.evaluate(OFFERED) }));
   const lines = (await saved(ann)).map((words) => words ?? "").filter((words) => words !== "Later");
   await until("the page shows what is saved", async () => same((await drawn(ann)).filter((words) => words !== "Later" && hasLine(words)), lines.filter(hasLine)));
   await until("the device keeps nothing to bring home", async () => ((await waiting(ann)) ?? 0) === 0);

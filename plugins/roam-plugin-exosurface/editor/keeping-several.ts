@@ -161,10 +161,16 @@ export function openSeveral({ box, scroller, frames, blocks, mayChange, offered,
     box, none, takeOut, signal,
     isBlock: (ref) => places().has(ref),
     choose(one, other) {
+      const first = lineBy(one, 1), last = lineBy(other, -1), now = places(), refs = [...now.keys()];
+      // From title to title, with no line between.
+      if (refs.indexOf(first) > refs.indexOf(last)) {
+        none();
+        return;
+      }
       // Out of one column into another: the set of them, as one.
-      const run = between(places(), lineBy(one, 1), lineBy(other, -1));
+      const run = between(now, first, last);
       const set = run && run.from !== run.to ? places().get(run.beside[run.from]?.parent ?? "")?.block : undefined;
-      [from, to] = set && isColumns(set) ? [set.ref, set.ref] : [lineBy(one, 1), lineBy(other, -1)];
+      [from, to] = set && isColumns(set) ? [set.ref, set.ref] : [first, last];
       draw();
     },
   });

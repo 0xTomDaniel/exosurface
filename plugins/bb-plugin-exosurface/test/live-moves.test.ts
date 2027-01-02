@@ -368,8 +368,10 @@ void test("acceptance-columns-close: a titled column closes with its title when 
     assert.equal(page.shown, closed, 'redo');
   }
   const page = new Page('k columns\n  k1 stack\n    a\n  k3 example\n    c\nd');
-  page.act(ann, move('c', null));
+  const marked = page.act(ann, move('c', null));
   assert.equal(page.shown, 'k(k1(a) k3) d c');
+  page.undo(ann, marked);
+  assert.equal(page.shown, 'k(k1(a) k3(c)) d');
   const both = new Page('k columns\n  k1 stack\n    a\n  k2 stack\n    b\nd');
   both.words.set('k1', 'To pack').set('k2', 'To do');
   both.act(ann, remove('a'));

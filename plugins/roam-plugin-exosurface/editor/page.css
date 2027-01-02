@@ -129,7 +129,7 @@ button.main{background:var(--pi);border-color:var(--pi);color:var(--on);font-wei
 .col{flex:1 1 0;min-width:0;padding-bottom:12px;cursor:text}
 /* Under a title alone there is an empty line to write on, which a press begins: for who may write. */
 .sheet.writes .col:not(:has(>.b:not([data-type=title])))>[data-type=title]{margin-bottom:calc(1.5em + 4px)}
-.sheet.writes .col:not(:has(>.b:not([data-type=title])))>[data-type=title]::after{content:"Write, / for blocks, @Exo to ask";position:absolute;top:calc(100% + 2px);left:4px;right:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim);opacity:.75;font-weight:400;pointer-events:none}
+.sheet.writes .col:not(:has(>.b:not([data-type=title])))>[data-type=title]>.ln>.txt::after{content:attr(data-ph) / "";position:absolute;top:calc(100% + 2px);left:4px;right:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim);opacity:.75;font-weight:400;pointer-events:none}
 @media (max-width:640px){.cols{display:block}.sheet{padding-left:32px;padding-right:12px}}
 .dim{color:var(--dim);font-size:13px}
 }

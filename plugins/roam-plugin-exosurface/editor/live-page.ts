@@ -658,8 +658,12 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     asked ||= asks;
     return withDraft();
   };
-  /** The blocks shown, and the draft where it stands. */
-  const withDraft = (): readonly SurfaceBlock[] => (draft === undefined ? shown : shown.toSpliced(shown.findIndex(({ ref }) => ref === draftIn) + 1 || shown.length, 0, { ...PLAIN, ref: draft, parent: draftIn }));
+  /** The blocks shown, and the draft where its first letter makes it: below all that its column holds. */
+  const withDraft = (): readonly SurfaceBlock[] => {
+    if (draft === undefined) return shown;
+    const inColumn = new Set(draftIn === null ? [] : withHeld([draftIn]));
+    return shown.toSpliced(shown.findLastIndex(({ ref }) => inColumn.has(ref)) + 1 || shown.length, 0, { ...PLAIN, ref: draft, parent: draftIn });
+  };
   /** Whether `ref` is a column with a title and nothing under it: there is an empty line to write in, which is in no document. */
   const isBareTitle = (ref: Ref | undefined): ref is Ref => ref !== undefined && mayType && isTitle(ref) && !shown.some(({ parent }) => parent === ref);
   /** Puts the cursor in that line. */
@@ -1423,8 +1427,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     const last = [...box.children].findLast((one) => one.checkVisibility());
     const below = event.target.contains(box) && !(last && event.clientY < last.getBoundingClientRect().bottom);
     // The title too (title.tsx), but where it is a field itself.
-    const isTitle = event.target instanceof HTMLElement && event.target.closest(".surface-name") !== null && !event.target.isContentEditable;
-    if (!below && !(shown.length === 0 && (event.target.contains(box) || box.contains(event.target) || isTitle))) {
+    const isOnName = event.target instanceof HTMLElement && event.target.closest(".surface-name") !== null && !event.target.isContentEditable;
+    if (!below && !(shown.length === 0 && (event.target.contains(box) || box.contains(event.target) || isOnName))) {
       pressBeside(event);
       return;
     }

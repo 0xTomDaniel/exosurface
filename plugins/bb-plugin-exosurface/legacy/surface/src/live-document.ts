@@ -148,7 +148,7 @@ export type Edit =
   /** Sets the block's priority, which moves nothing. Keep on the words leaves it open to Exo. `seen`: a person began to choose it on that revision, as for a value. */
   | {do: 'priority'; ref: Ref; priority: Block['priority']; seen?: number};
 /** All of `edits` or none. The author's side makes `id` and sends the same one on every retry; the host gives `time`. */
-export interface Operation {id: string; author: Author; time: string; seen: number; /** Exo's always, a person's never: the id of the first transcript entry of Exo's run, which names it within the session. */ round?: number; cause?: CauseId; /** Why, in a few words of Exo's. */ why?: string | undefined; edits: readonly Edit[]}
+export interface Operation {id: string; author: Author; time: string; seen: number; /** Exo's always, a person's never: the id of the first transcript entry of Exo's run, which names it within the session. */ round?: number; cause?: CauseId; /** Why, in a few words of Exo's. */ why?: string | undefined; /** It makes the surface as a version has it: what stands empty after it stood so then. */ asWas?: true; edits: readonly Edit[]}
 export interface Refusal {ok: false; code: Refused['code']; say: string; revision: number; /** Exo's values that stand beside a person's now, by this very refusal. */ suggests?: Suggestion[]}
 /**
  * What an accepted operation saves: all of it in one commit, or none. `order` is null when it stays as it is;
@@ -227,8 +227,9 @@ class Working {
   }
   /** Ends the operation: closes columns, and answers what is saved of it besides the order and the blocks. */
   end(): Pick<Save, 'removed' | 'back' | 'words'> & {changed: ChangedBlock[]; suggests: Suggestion[]} {
-    // Only a person empties a titled column. Exo's marks could not bring it back whole, and an undo puts the blocks back where they stood.
-    closeColumns(this.#places, new Set(this.#operation.author.kind === 'person' && this.#undone === null ? [...this.#surface.blocks.values()].map(({parent}) => parent) : []));
+    // Only a person empties a titled column. Exo's marks could not bring it back whole, and an undo and a version make the surface as it was.
+    const empties = this.#operation.author.kind === 'person' && this.#undone === null && this.#operation.asWas !== true;
+    closeColumns(this.#places, new Set(empties ? [...this.#surface.blocks.values()].map(({parent}) => parent) : []));
     this.#settle();
     this.#regroup();
     if (this.#refusal !== null) throw this.#refusal;

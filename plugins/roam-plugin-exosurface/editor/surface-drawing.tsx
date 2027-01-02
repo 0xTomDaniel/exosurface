@@ -491,7 +491,7 @@ const CATALOG = exoCatalog({
 
 const WRITE = "Write, / for blocks, @Exo to ask";
 const HINTS: Readonly<Record<string, string>> = {
-  view: "Caption", text: WRITE, small: WRITE, h1: "Page title", h2: "Heading", bullet: "List item",
+  view: "Caption", text: WRITE, small: WRITE, h1: "Page title", h2: "Heading", bullet: "List item", title: WRITE,
   todo: "To-do", time: "What happens?", amount: "What for?", callout: "Callout",
 };
 const NAMES: Readonly<Record<string, string>> = {

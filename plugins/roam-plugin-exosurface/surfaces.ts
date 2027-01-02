@@ -440,7 +440,7 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
             if (isTaken) return { ok: true as const, revision: now.revision, repeated: false, refs: [] };
             continue;
           }
-          const operation = { id, seen: now.revision, edits: told.edits };
+          const operation = { id, seen: now.revision, asWas: true as const, edits: told.edits };
           // What the document refuses here it refuses whatever the words are, so nothing is recorded for it.
           const { outcome } = await store.foresee(session, { ...operation, author, time: "" }, ctx);
           if (outcome.revision > now.revision + (outcome.ok ? 1 : 0)) continue;
