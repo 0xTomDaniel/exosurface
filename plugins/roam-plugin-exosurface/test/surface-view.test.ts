@@ -176,6 +176,11 @@ void it("a diagram of Exo's has a quiet place until it is drawn, never its sourc
     await sleep(300);
     assert.deepEqual(await browser.evaluate("window.read"), [], "nor when Exo changes it");
     assert.equal(await browser.evaluate("window.heights.length"), 1, "a change of a word moves nothing below it");
+    // Words in a line are played letter by letter; of a source each step but the last would be half-written.
+    assert.ok((await exo.act({ do: "text", ref: "way", slot: "source", old: "train[Train]", new: "train[Train]\n  train --> late{Late?}\n  late -->|yes| taxi[Taxi]" })).ok);
+    await browser.wait(`${WAY_DRAWN}?.textContent.includes("Taxi")`);
+    await sleep(300);
+    assert.deepEqual(await browser.evaluate("window.read"), [], "nor while it adds to it");
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();
