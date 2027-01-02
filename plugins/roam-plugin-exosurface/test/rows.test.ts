@@ -413,3 +413,26 @@ void it("acceptance-item: with comments open a row is dropped above and below th
   await rightUnder(ann, "a-1", "a-3");
   noErrors();
 });
+
+void it("the cursor in a row's name or cell stays at its letter when Exo gives the table another field; in a cell whose field goes it is let go, and is not pulled back when the field returns", { skip }, async (t) => {
+  const [who, cost, paid] = [{ id: "who", holds: "words" }, { id: "cost", holds: "number" }, { id: "paid", holds: "state" }] as const;
+  const { ann, noErrors } = await two(t, [drawing("costs", "table", [who, cost], "Costs"), rowOf("costs", "fly", "Flights", { cost: { number: 1200, unit: "$" } }, { "cell:who": "Ann" })]);
+  const isOut = () => ann.browser.evaluate("document.activeElement === document.body");
+  const gives = async (...fields: readonly (typeof who | typeof cost | typeof paid)[]) => {
+    await ann.browser.evaluate(`window.was = ${ann.part("fly", ".txt")}`);
+    assert.ok((await ann.exo.act({ do: "value", ref: "costs", field: "fields", value: fields })).ok);
+    await ann.wait("!window.was.isConnected");
+  };
+  await ann.putCaret("fly", 3);
+  await gives(who, cost, paid);
+  assert.equal(await ann.caret(), "fly: Fli|ghts");
+  await intoCell(ann, "fly", "who");
+  await gives(who, cost);
+  assert.equal(await ann.caret(), "fly: Ann|");
+  await gives(cost);
+  assert.equal(await isOut(), true);
+  await gives(who, cost);
+  await ann.wait(`${ann.part("fly", '[data-slot="cell:who"]')}?.contentEditable === "plaintext-only"`);
+  assert.equal(await isOut(), true);
+  noErrors();
+});

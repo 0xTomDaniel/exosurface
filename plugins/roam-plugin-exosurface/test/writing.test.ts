@@ -174,6 +174,18 @@ void it("rule: under a group with a title or a table the cursor goes to that tit
   assert.equal(page.act(BACKSPACE, "e2"), "t 5");
 });
 
+void it("rule: a column's title takes no cursor: Backspace in the empty first line of a column, in its only one, and under the columns goes to the nearest line", () => {
+  const page = open(
+    insert("a", plain, said("one")), insert("cols", columns, {}), insert("c1", stack, said("Morning"), "cols"), insert("l", plain, said(""), "c1"), insert("l2", plain, said("left"), "c1"),
+    insert("c2", stack, said("Evening"), "cols"), insert("r", plain, said(""), "c2"), insert("c3", stack, said("Night"), "cols"), insert("n", plain, said("right"), "c3"), insert("e", plain, said("")),
+  );
+  assert.equal(page.act(BACKSPACE, "l"), "a 3");
+  assert.equal(page.act(BACKSPACE, "r"), "l2 4");
+  assert.equal(page.act(BACKSPACE, "e"), "n 5");
+  assert.equal(page.act(ENTER, "c1", 3), null);
+  assert.deepEqual(page.shows(), ['plain "one"', "columns", '  stack "Morning"', '    plain "left"', '  stack "Night"', '    plain "right"']);
+});
+
 void it("rule: Backspace in the empty first or only line of a card, a toggle or a tab does nothing: their titles take no cursor", () => {
   const tabs = insert("tabs", { type: "group", text: false, value: { as: "tabs" } }, {});
   for (const holder of [

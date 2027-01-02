@@ -1,6 +1,6 @@
 // The blocks of two states of a surface as a person is told of them: by which words, and which are in one of them alone. For the list of
 // the versions, on the server, and for looking at one, on the page.
-import type { Ref } from "./blocks.ts";
+import { hasNoLine, type Ref } from "./blocks.ts";
 import type { State } from "./exo-marks.ts";
 import { withoutMarks } from "./word-marks.ts";
 
@@ -11,8 +11,6 @@ export type Blocks = readonly Standing[];
 
 /** The longest name of a block in one line. */
 const LONGEST = 80;
-/** Columns and what stands in them: only places for other blocks. */
-const isLayout = ({ type, value }: Standing): boolean => type === "group" && (value["as"] === "columns" || value["as"] === "stack");
 
 /** A block by its own words, else by the first there are inside it; null when there are none. */
 export function nameOf(ref: Ref, blocks: Blocks): string | null {
@@ -37,7 +35,7 @@ export function onlyIn(blocks: Blocks, others: Blocks): readonly Ref[] {
       spokenFor.add(ref);
       return [];
     }
-    if (isLayout(block) && nameOf(ref, [block]) === null) return [];
+    if (hasNoLine(block, nameOf(ref, [block]) ?? "")) return [];
     spokenFor.add(ref);
     return [ref];
   });

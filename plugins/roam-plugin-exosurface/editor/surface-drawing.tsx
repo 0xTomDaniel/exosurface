@@ -47,8 +47,8 @@ interface Parts {
   /** The drawing area. */
   readonly viz: HTMLElement;
 }
-/** A block's element: `p` are its parts, which a row of columns and a column have not; `row` those of a step or a table's row beside them. */
-type Frame = HTMLElement & { p?: Parts; row?: RowParts; line?: Line; drawnAs?: string; locked?: boolean };
+/** A block's element: `p` are its parts, which a row of columns and a column without a title have not; `row` those of a step or a table's row beside them; `head` the line of a column's title, whose parts the column has. */
+type Frame = HTMLElement & { p?: Parts; layout?: "cols" | "col"; head?: Frame; row?: RowParts; line?: Line; drawnAs?: string; locked?: boolean };
 
 /** An element of the page's own among the blocks: beside a block, or in a column (null: the page) that holds none. */
 export type Beside = { readonly element: HTMLElement } & ({ readonly before: Ref } | { /** Right under this step or row, where that is drawn. */ readonly under?: Ref; readonly after: Ref } | { readonly in: Ref | null });
@@ -145,7 +145,7 @@ function Block({ id, children }: { readonly id: string; readonly children: React
   const ref = refOf(id);
   const type = surface?.componentsModel.get(id)?.type ?? "";
   if (type === "List") return <Holds.Provider value="bullets">{children}</Holds.Provider>;
-  if (ref === undefined) return null; // A column's title: today's columns have none.
+  if (ref === undefined) return null; // A column's title: a line that the column's frame has.
   if (type === "Row") {
     frameOf(ref, "cols");
     return <Holds.Provider value="columns">{children}</Holds.Provider>;
@@ -494,7 +494,7 @@ const CATALOG = exoCatalog({
 
 const WRITE = "Write, / for blocks, @Exo to ask";
 const HINTS: Readonly<Record<string, string>> = {
-  view: "Caption", text: WRITE, small: WRITE, h1: "Page title", h2: "Heading", bullet: "List item",
+  view: "Caption", text: WRITE, small: WRITE, h1: "Page title", h2: "Heading", bullet: "List item", title: WRITE,
   todo: "To-do", time: "What happens?", amount: "What for?", callout: "Callout",
 };
 const NAMES: Readonly<Record<string, string>> = {
@@ -507,10 +507,13 @@ function element<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, className: s
   return made;
 }
 
-function newFrame(ref: Ref, layout?: string, form?: RowForm): Frame {
+function newFrame(ref: Ref, layout?: "cols" | "col", form?: RowForm): Frame {
   const frame: Frame = element(form ? tagOf(form) : "div", layout ?? "b");
   frame.dataset["id"] = ref;
-  if (layout !== undefined) return frame;
+  if (layout !== undefined) {
+    frame.layout = layout;
+    return frame;
+  }
   const parts: Parts = {
     ln: element("div", "ln"), title: element("div", ""), dot: element("span", "dotb"), ck: element("input", "ck"), when: element("input", "when"), t: element("div", "txt"),
     track: element("div", "track"), val: element("input", "val"), rule: element("div", "rule"), viz: element("div", "viz"),
@@ -642,6 +645,7 @@ function fill(frame: Frame): void {
     p.t.dataset["ph"] = HINTS[type] ?? "";
     p.t.setAttribute("aria-label", NAMES[type] ?? "Text");
     p.t.role = WHOLE.has(type) ? null : "textbox";
+    if (type === "title") for (const name of ["role", "aria-label"]) p.t.removeAttribute(name); // Words to read, as any text.
   }
   write(p.t, words);
   // Unseen it is only a name for the buttons beside it, and in what is unseen a mark would be read too.
@@ -737,7 +741,8 @@ export function openDrawing({ box, words, framed, picked, moved = () => undefine
 
   const frameOf: Inside["frameOf"] = (ref, layout, form) => {
     const there = frames.get(ref);
-    if (there && there.row?.form === (form && formOf(form))) return there;
+    // A column that is left alone is a block like any other, and the other way round.
+    if (there && there.layout === layout && there.row?.form === (form && formOf(form))) return there;
     const made = newFrame(ref, layout, form);
     frames.set(ref, made);
     if (layout === undefined) framed(ref, made);
@@ -749,7 +754,28 @@ export function openDrawing({ box, words, framed, picked, moved = () => undefine
   let mayType: (ref: Ref, slot?: string) => boolean = () => true;
   /** Those of the lines inside drawings: React holds their places. */
   const inner = new Set<Frame>();
+  /** Makes a column show its title, if it has one, above what it holds. */
+  const settleHead = (column: Frame) => {
+    const ref = column.dataset["id"] ?? "";
+    const title = words(ref, "");
+    if (title.trim() === "") {
+      delete column.head;
+      delete column.p;
+      return;
+    }
+    if (!column.head) {
+      const head = column.head = newFrame(ref);
+      if (head.p) column.p = head.p;
+      framed(ref, head);
+    }
+    column.head.line = { type: "title", words: title };
+    settle(column.head);
+  };
   const settle = (frame: Frame) => {
+    if (frame.layout === "col") {
+      settleHead(frame);
+      return;
+    }
     if (frame.row) {
       const ref = frame.dataset["id"] ?? "";
       if (frame.line?.row) fillRow(frame.row, frame.line.row, { words: (slot) => words(ref, slot), write, mayType: (slot) => mayType(ref, slot), mayChange });
@@ -810,12 +836,13 @@ export function openDrawing({ box, words, framed, picked, moved = () => undefine
       const ids = childrenOf(surface, id);
       const held = ids.flatMap((one) => (one.startsWith("list_") ? childrenOf(surface, one) : [one])).flatMap((one) => refOf(one) ?? []);
       const own = (one: Ref) => frames.get(one) ?? [];
-      plan.push([into, held.length === 0 ? at("in", ref) : held.flatMap((one) => [...at("before", one), own(one), ...at("after", one)].flat())]);
+      const head = frames.get(ref ?? "")?.head ?? [];
+      plan.push([into, [head, held.length === 0 ? at("in", ref) : held.flatMap((one) => [...at("before", one), own(one), ...at("after", one)].flat())].flat()]);
       scale(held.flatMap(own));
       for (const one of held) {
         stand.add(one);
         const frame = frames.get(one);
-        if (frame && !frame.p) walk(frame, idOf(one), one);
+        if (frame && (!frame.p || frame.head)) walk(frame, idOf(one), one);
       }
     };
     walk(box, "root", null);

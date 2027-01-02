@@ -12,16 +12,16 @@ async function waiting({ browser }: Surface, first?: string): Promise<number | u
   return newest && Letters.parse(newest.value).sittings.length;
 }
 
-/** What stands and what is offered once all is decided: an act goes when all before it are decided and all letters are home. */
-export async function decided(ann: Surface) {
+/** What stands and what is offered once all is decided: an act goes when all before it are decided and all letters are home. `hasLine`: of which words the page shows a line. */
+export async function decided(ann: Surface, hasLine: (words: string) => boolean = () => true) {
   await ann.putCaret("a");
   await ann.press("Enter");
   await ann.typeEach("Late");
   // In the turn of a letter the device has it: so the record is where it is looked for, and when it is gone later, all is saved.
   assert.ok(((await waiting(ann, `document.execCommand("insertText", false, "r")`)) ?? 0) > 0, "the device keeps a letter as it is typed");
-  await until("a later act is saved", async () => (await saved(ann)).includes("Later"));
+  await until("a later act is saved", async () => (await saved(ann)).includes("Later"), async () => JSON.stringify({ saved: await saved(ann), offered: await ann.browser.evaluate(OFFERED) }));
   const lines = (await saved(ann)).map((words) => words ?? "").filter((words) => words !== "Later");
-  await until("the page shows what is saved", async () => same((await drawn(ann)).filter((words) => words !== "Later"), lines));
+  await until("the page shows what is saved", async () => same((await drawn(ann)).filter((words) => words !== "Later" && hasLine(words)), lines.filter(hasLine)));
   await until("the device keeps nothing to bring home", async () => ((await waiting(ann)) ?? 0) === 0);
   assert.deepEqual(ann.errors(), []);
   return { lines, offered: await ann.browser.evaluate<readonly string[]>(OFFERED) };

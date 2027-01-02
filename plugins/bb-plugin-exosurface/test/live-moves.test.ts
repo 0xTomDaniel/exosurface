@@ -355,14 +355,71 @@ void test('acceptance-columns-close: a block whose column has closed since goes 
   assert.equal(page.shown, 'x a b c y');
 });
 
-void test('acceptance-columns-close: a column with a title or an example mark stays when its last block leaves', () => {
-  const page = new Page('k columns\n  k1 stack\n    a\n  k2 stack\n    b\n  k3 example\n    c\nd');
-  page.words.set('k1', 'To pack');
-  const titled = page.act(ann, move('a', null)), marked = page.act(ann, move('c', null));
-  assert.equal(page.shown, 'k(k1 k2(b) k3) d a c');
+void test("acceptance-columns-close: a titled column closes with its title when a person's act takes its last block, and one undo brings column, title and block back; an example stays", () => {
+  for (const [who, leaves] of [[ann, remove('a')], [ann, move('a', null)], [ann, move('a', null, 'k2')]] as const) {
+    const page = new Page('k columns\n  k1 stack\n    a\n  k2 stack\n    b\n  k3 example\n    c\nd'), began = page.shown;
+    page.words.set('k1', 'To pack').set('k2', 'To do');
+    const out = page.act(who, leaves), closed = page.shown;
+    assert.ok(!page.at.order.includes('k1') && page.at.order.includes('k2'), closed);
+    page.words.delete('k1');
+    const back = page.undo(who, out);
+    assert.deepEqual([page.shown, page.words.get('k1')], [began, 'To pack']);
+    page.undo(who, back);
+    assert.equal(page.shown, closed, 'redo');
+  }
+  const page = new Page('k columns\n  k1 stack\n    a\n  k3 example\n    c\nd');
+  const marked = page.act(ann, move('c', null));
+  assert.equal(page.shown, 'k(k1(a) k3) d c');
   page.undo(ann, marked);
-  page.undo(ann, titled);
-  assert.equal(page.shown, 'k(k1(a) k2(b) k3(c)) d');
+  assert.equal(page.shown, 'k(k1(a) k3(c)) d');
+  const both = new Page('k columns\n  k1 stack\n    a\n  k2 stack\n    b\nd');
+  both.words.set('k1', 'To pack').set('k2', 'To do');
+  both.act(ann, remove('a'));
+  assert.equal(both.shown, 'k(k1 k2(b)) d', 'it stays where the other one would be left alone with its title');
+  both.act(ann, remove('b'));
+  assert.equal(both.shown, 'k(k1 k2) d');
+  for (const edits of [[remove('a'), remove('b')], [remove('b'), remove('a')]]) {
+    const all = new Page('k columns\n  k1 stack\n    a\n  k2 stack\n    b\nd');
+    all.words.set('k1', 'To pack').set('k2', 'To do');
+    const out = all.act(ann, ...edits);
+    assert.equal(all.shown, 'd', 'emptied by one act nobody is left alone');
+    all.words.clear();
+    const back = all.undo(ann, out);
+    assert.deepEqual([all.shown, all.words.get('k1'), all.words.get('k2')], ['k(k1(a) k2(b)) d', 'To pack', 'To do']);
+    all.undo(ann, back);
+    assert.equal(all.shown, 'd');
+  }
+  const beside = new Page('k columns\n  k1 stack\n    a\n  k2 stack\n    b\nd');
+  beside.words.set('k1', 'To pack');
+  const out = beside.act(ann, remove('a'));
+  assert.equal(beside.shown, 'b d');
+  beside.undo(ann, out);
+  assert.deepEqual([beside.shown, beside.words.get('k1')], ['k(k1(a) k2(b)) d', 'To pack']);
+});
+
+void test("acceptance-columns-close: an act of Exo's closes no titled column, whether it removes the last block or moves it out, and its undo brings the block back under the title", () => {
+  for (const leaves of [remove('a'), move('a', null)]) {
+    const page = new Page('k columns\n  k1 stack\n    a\n  k2 stack\n    b\nd'), began = page.shown;
+    page.words.set('k1', 'To pack');
+    const out = page.act(exo, leaves);
+    assert.equal(page.shown, leaves.do === 'remove' ? 'k(k1 k2(b)) d' : 'k(k1 k2(b)) d a');
+    page.undo(ann, out);
+    assert.equal(page.shown, began);
+  }
+});
+
+void test('acceptance-columns-close: a titled column that holds nothing stays until a person empties it: one Exo makes to fill next, one that was empty before, one that an undo empties again, and one that is kept', () => {
+  const page = new Page('k columns\n  k1 stack\n    a\n  k2 stack\nd');
+  page.words.set('k1', 'To pack').set('k2', 'Later');
+  page.act(exo, insert('k3', 'stack', null, 'k', 'New'));
+  page.act(ann, move('d', 'a', 'k1'));
+  assert.equal(page.shown, 'k(k1(d a) k2 k3)');
+  const filled = page.act(exo, insert('n', 'line', null, 'k3'));
+  page.undo(exo, filled);
+  assert.equal(page.shown, 'k(k1(d a) k2 k3)');
+  page.act(ann, {do: 'keep', ref: 'k1', keep: 'words'});
+  page.act(ann, remove('d'), remove('a'));
+  assert.equal(page.shown, 'k(k1 k2 k3)');
 });
 
 void test("acceptance-columns-close: the one column left takes the columns' place whole when it has a title or an example mark", () => {

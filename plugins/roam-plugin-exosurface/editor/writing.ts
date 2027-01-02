@@ -182,7 +182,12 @@ export function takeOut(lines: Lines, selected: readonly SelectedPart[]): TakenO
   /** The two ends, and all that they stand in. */
   const stays = new Set<Ref | null>();
   for (const { ref } of [first, last]) for (let one = byRef.get(ref); one; one = byRef.get(one.parent ?? "")) stays.add(one.ref);
-  const goes = new Set<Ref | null>(blocks.slice(start + 1, Math.max(start, end)).flatMap(({ ref }) => (stays.has(ref) ? [] : [ref])));
+  // Of columns that stay each column does: what becomes of one without a block is the document's to say.
+  const isOfThose = ({ parent }: Line) => {
+    const holder = byRef.get(parent ?? "");
+    return stays.has(parent) && holder?.type === "group" && holder.value.as === "columns";
+  };
+  const goes = new Set<Ref | null>(blocks.slice(start + 1, Math.max(start, end)).flatMap((block) => (stays.has(block.ref) || isOfThose(block) ? [] : [block.ref])));
   const held = new Set<Ref | null>([...goes, first.ref, last.ref]);
   // In reading order: what holds a block comes before it.
   for (const { ref, parent } of blocks) if (held.has(parent)) held.add(ref);

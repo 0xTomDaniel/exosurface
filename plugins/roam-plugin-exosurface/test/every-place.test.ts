@@ -6,10 +6,12 @@ import { NARROW, WIDE } from "../demo/surface-page.ts";
 import { unseen } from "../demo/unseen.ts";
 import type { BlockBody, ItemsBlock, Ref } from "../editor/blocks.ts";
 import { drawing, insert, type Insert, plain, rowOf } from "./every-kind.ts";
+import { inNextRound } from "./keeping-hands.ts";
 import { handleOn } from "./moving-hands.ts";
 import { oneServer, skip } from "./one-server.ts";
 import { undoingOn } from "./undoing-hands.ts";
 import { versionsOn } from "./versions-hands.ts";
+import { hold } from "./writing-live.ts";
 
 const openSurface = await oneServer();
 const text = (value: Extract<BlockBody, { type: "text" }>["value"]): BlockBody => ({ type: "text", text: true, value });
@@ -25,8 +27,8 @@ const HOLDERS: Readonly<Record<string, (ref: Ref, parent: Ref | null) => readonl
   card: (ref, parent) => [insert(ref, group("card"), { "": `${ref} itself` }, parent)],
   toggle: (ref, parent) => [insert(ref, { type: "group", text: true, value: { as: "toggle", open: true } }, { "": `${ref} itself` }, parent)],
   tab: (ref, parent) => [insert(`${ref}-tabs`, bare("tabs"), {}, parent), insert(ref, group("tab"), { "": `${ref} itself` }, `${ref}-tabs`)],
-  // A page shows no title of a column, and an empty one closes.
-  column: (ref, parent) => [insert(`${ref}-columns`, bare("columns"), {}, parent), insert(ref, group("stack"), { "": "" }, `${ref}-columns`), insert(`${ref}-first`, plain, { "": `${ref} first` }, ref), insert(`${ref}-other`, group("stack"), { "": "" }, `${ref}-columns`), insert(`${ref}-beside`, plain, { "": `${ref} beside` }, `${ref}-other`)],
+  // An empty column closes.
+  column: (ref, parent) => [insert(`${ref}-columns`, bare("columns"), {}, parent), insert(ref, group("stack"), { "": `${ref} itself` }, `${ref}-columns`), insert(`${ref}-first`, plain, { "": `${ref} first` }, ref), insert(`${ref}-other`, group("stack"), { "": "" }, `${ref}-columns`), insert(`${ref}-beside`, plain, { "": `${ref} beside` }, `${ref}-other`)],
   option: (ref, parent) => [insert(`${ref}-choice`, choice, { "": `${ref} choice` }, parent), insert(ref, { type: "option", text: true, value: { sends: "it" } }, { "": `${ref} itself` }, `${ref}-choice`)],
 };
 const drawn = (show: ItemsBlock["value"]["show"]) => (ref: Ref, parent: Ref | null) => [
@@ -157,6 +159,296 @@ void it("shared-page#acceptance-answer-blocks: a timeline saved in a bullet, as 
     await hands.press("added");
     await hands.sees("Back to now");
     for (const words of ["One weekend", "Second coat", "Buy tape"]) await hands.sees(words);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("shared-page#acceptance-answer-timeline: at 390 the words of a step have most of its width, on the page and in a bullet, with time and state above them; at 1100 time, words and state stand in one row", { skip }, async () => {
+  const steps = (by: string, parent: Ref | null) => [
+    drawing(by, "timeline", [{ id: "t", holds: "time" }, { id: "s", holds: "state" }], `${by} weekend`, parent),
+    ...(["now", "next", "later"] as const).map((state, at) => rowOf(by, `${by}-${state}`, "Let it dry for six hours, then wait until 07:00 to paint the second coat", { t: { time: ["Sat 14:00", "Sat 17:00", "Sun 7:00"][at] ?? "" }, s: { state } })),
+  ];
+  const surface = await openSurface([...steps("page", null), insert("front", text({ as: "bullet" }), { "": "Repaint the front" }), ...steps("bullet", "front")], WIDE);
+  try {
+    const { browser } = surface;
+    const places = () => browser.evaluate<readonly { readonly share: number; readonly time: number; readonly state: number; readonly lines: number }[]>(`[...document.querySelectorAll(".sheet .b[data-type=step]")].map((step) => {
+      const [words, time, state] = [".txt", ".when", ".exo-tl-state"].map((part) => step.querySelector(part).getBoundingClientRect());
+      return { share: words.width / step.getBoundingClientRect().width, time: words.top - time.bottom, state: words.top - state.bottom, lines: time.height };
+    })`);
+    const wide = await places();
+    assert.equal(wide.length, 6);
+    assert.ok(wide.every(({ time, state }) => time < 0 && state < 0), `one row at 1100: ${JSON.stringify(wide)}`);
+    await browser.size(NARROW);
+    const narrow = await places();
+    assert.ok(narrow.every(({ share }) => share > 0.7), `the words' share at 390: ${JSON.stringify(narrow)}`);
+    assert.ok(narrow.every(({ lines }) => lines < 30), `a time in one line at 390: ${JSON.stringify(narrow)}`);
+    assert.ok(narrow.every(({ time, state }) => time > -4 && state > -4), `above the words at 390: ${JSON.stringify(narrow)}`);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("shared-page#acceptance-answer-blocks: a column's title stands above what the column holds and is not typed in: a person comments on it and takes back Exo's change of it; taken away by Exo its line goes, and one without a title has no room for it", { skip }, async () => {
+  const surface = await openSurface([
+    insert("day", bare("columns"), {}), insert("am", group("stack"), { "": "Morning" }, "day"), insert("water", plain, { "": "Water the plants" }, "am"),
+    insert("pm", group("stack"), { "": "" }, "day"), insert("bag", plain, { "": "Pack the bag" }, "pm"),
+  ], WIDE);
+  try {
+    const { browser } = surface;
+    const title = `document.querySelector('.col > .b[data-id="am"] .txt')`;
+    const top = (ref: string) => browser.evaluate<number>(`document.querySelector('.b[data-id="${ref}"]').getBoundingClientRect().top - document.querySelector('.cols').getBoundingClientRect().top`);
+    const saved = (words: string) => surface.saved((now) => { assert.equal(now.get("am")?.words[""], words); });
+    assert.deepEqual(await leftUnseen(surface), []);
+    assert.ok((await top("am")) < (await top("water")), "above");
+    const bare = await top("bag");
+    assert.equal(await top("am"), bare, "no room above a column without a title");
+    assert.deepEqual(await browser.evaluate(`[${title}.isContentEditable, ${title}.role, ${title}.ariaLabel]`), [false, null, null]);
+    await browser.click('[aria-label="Comment on Morning"]');
+    await browser.wait(`document.activeElement.matches("textarea, [contenteditable]") && !document.activeElement.matches(".txt")`);
+    await surface.type("Before nine?");
+    await surface.press("Enter");
+    await browser.wait(`document.querySelector(".thread")?.textContent.includes("Before nine?") === true`);
+    await inNextRound(surface, { do: "text", ref: "am", old: "Morning", new: "Early" });
+    await browser.wait(`${title}.textContent === "Early"`);
+    await browser.wait(`document.querySelector('[aria-label="Change back: Early"]')?.checkVisibility() === true`);
+    await browser.click('[aria-label="Change back: Early"]');
+    await saved("Morning");
+    await browser.wait(`${title}.textContent === "Morning"`);
+    assert.ok((await surface.exo.act({ do: "text", ref: "am", old: "Morning", new: "" })).ok);
+    await browser.wait(`${title} === null`);
+    assert.equal(await top("water"), bare, "its line is gone");
+    assert.ok((await surface.exo.act({ do: "text", ref: "am", old: "", new: "Morning" })).ok);
+    await browser.wait(`${title}?.textContent === "Morning"`);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("shared-page#acceptance-retained: an older version says in the line of a column's title what the title is now", { skip }, async () => {
+  const surface = await openSurface([insert("day", bare("columns"), {}), insert("am", group("stack"), { "": "Morning" }, "day"), insert("water", plain, { "": "Water the plants" }, "am"), insert("pm", group("stack"), { "": "" }, "day"), insert("bag", plain, { "": "Pack the bag" }, "pm")], WIDE);
+  try {
+    assert.ok((await surface.exo.endRound(7)).ok);
+    assert.ok((await surface.exo.act({ do: "text", ref: "am", old: "Morning", new: "Morning at home" })).ok);
+    await surface.says("am", "Morning at home");
+    const hands = versionsOn(surface.browser);
+    await hands.look("added");
+    await hands.sees("Now:");
+    assert.deepEqual(await surface.browser.evaluate(`[...document.querySelectorAll(".now")].map((one) => [one.closest(".b")?.dataset.id ?? null, one.textContent])`), [["am", "Now:Morning at homeBring back"]]);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+for (const kind of ["column", "card"]) void it(`shared-page#change-ownership: Exo's ${kind} has a button that removes it with all it holds, and puts that back whole, but none while it holds a line that a person wrote or changed`, { skip }, async () => {
+  const held = kind === "column" ? [insert("day", bare("columns"), {}), insert("am", group("stack"), { "": "Morning" }, "day")] : [insert("am", group("card"), { "": "Morning" })];
+  const surface = await openSurface([insert("top", plain, { "": "Top" }), ...held, insert("water", plain, { "": "Water the plants" }, "am"), ...(kind === "column" ? [insert("pm", group("stack"), { "": "Evening" }, "day"), insert("bag", plain, { "": "Pack the bag" }, "pm"), insert("late", group("stack"), { "": "Night" }, "day"), insert("lamp", plain, { "": "Take the lamp" }, "late")] : [])], WIDE);
+  try {
+    const { browser } = surface;
+    assert.ok((await surface.exo.endRound(7)).ok);
+    const button = `[...document.querySelectorAll('.b[data-id="am"] .rm')].find((one) => one.ariaLabel === "Remove: Morning" && one.checkVisibility({ visibilityProperty: true }))`;
+    const may = (can: boolean) => browser.wait(`(${button} !== undefined) === ${String(can)} && document.querySelector('.b[data-id="am"]').matches(".add")`);
+    const said = (...words: string[]) => surface.saved((now) => { assert.deepEqual([...now.values()].flatMap((one) => one.words[""] ?? []), words); });
+    const rest = kind === "column" ? ["Evening", "Pack the bag", "Night", "Take the lamp"] : [];
+    await may(true);
+    await surface.putCaret("water");
+    await surface.press("Enter");
+    await surface.type("Call Mum");
+    await said("Top", "Morning", "Water the plants", "Call Mum", ...rest);
+    await may(false);
+    for (let left = "Call Mum ".length; left > 0; left--) await surface.press("Backspace");
+    await said("Top", "Morning", "Water the plants", ...rest);
+    await may(true);
+    await surface.typeEach("!");
+    await said("Top", "Morning", "Water the plants!", ...rest);
+    await may(false);
+    await surface.press("Backspace");
+    await said("Top", "Morning", "Water the plants", ...rest);
+    await may(true);
+    await browser.evaluate(`${button}.click()`);
+    await said("Top", ...rest);
+    await undoingOn(browser).undo();
+    await said("Top", "Morning", "Water the plants", ...rest);
+    await may(true);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+/** What a person reads of the lines, one after the other. */
+const LINES = `document.querySelector(".sheet").innerText.split(/\\n+/).map((one) => one.trim()).filter((one) => one !== "" && one !== "•")`;
+const TITLED = [
+  insert("top", plain, { "": "Top" }), insert("day", bare("columns"), {}), insert("am", group("stack"), { "": "Morning" }, "day"), insert("water", plain, { "": "Water the plants" }, "am"),
+  insert("pm", group("stack"), { "": "Evening" }, "day"), insert("bag", plain, { "": "Pack the bag" }, "pm"), insert("end", plain, { "": "End" }),
+];
+/** The same where the other column has no title: with its only line it goes, and the titled one is left alone. */
+const BESIDE = TITLED.map((one) => (one.block.ref === "am" ? { ...one, words: { "": "" } } : one));
+/** Presses the button that removes that line. */
+const removesOther = ({ browser }: Pick<Awaited<ReturnType<typeof openSurface>>, "browser">) =>
+  browser.evaluate(`[...document.querySelectorAll("button")].find((one) => one.ariaLabel === "Remove: Water the plants").click()`);
+for (const size of [WIDE, NARROW]) void it(`a titled column that is left alone when the other is removed shows what comes in it, as after a reload, and is a column to type in again when the other is back, at ${String(size.width)}`, { skip }, async () => {
+  const surface = await openSurface(BESIDE, size);
+  try {
+    const { browser, exo } = surface;
+    const reads = (...lines: string[]) => browser.wait(`((now) => ${JSON.stringify(lines)}.every((one, at) => now[now.length - ${String(lines.length)} + at] === one))(${LINES})`);
+    await surface.putCaret("bag");
+    await removesOther(surface);
+    await reads("Top", "Evening", "Pack the bag", "End");
+    assert.ok((await exo.act({ do: "text", ref: "bag", old: "the bag", new: "the big bag" })).ok);
+    assert.ok((await exo.act(insert("lamp", plain, { "": "Take the lamp" }, "pm"))).ok);
+    await reads("Top", "Evening", "Pack the big bag", "Take the lamp", "End");
+    const live = await browser.evaluate<readonly string[]>(LINES);
+    await browser.reload();
+    await reads(...live.slice(-5));
+    await surface.putCaret("end");
+    assert.ok((await exo.act(insert("new", group("stack"), { "": "Noon" }, null, "pm"), insert("walk", plain, { "": "Walk" }, "new"))).ok);
+    await reads("Top", "Noon", "Walk", "Evening", "Pack the big bag", "Take the lamp", "End");
+    // Both are blocks of their own here, and become columns.
+    assert.ok((await exo.act(insert("set", bare("columns"), {}, null, "end"), { do: "move", ref: "new", parent: "set", before: null }, { do: "move", ref: "pm", parent: "set", before: null })).ok);
+    await browser.wait(`document.querySelectorAll(".cols > .col > .b[data-type=title]").length === 2`);
+    await reads("Top", "Noon", "Walk", "Evening", "Pack the big bag", "Take the lamp", "End");
+    await surface.putCaret("bag");
+    await surface.typeEach("!");
+    await surface.saved((now) => { assert.equal(now.get("bag")?.words[""], "Pack the big bag!"); });
+    await reads("Noon", "Walk", "Evening", "Pack the big bag!", "Take the lamp", "End");
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("what a person types in a line of a titled column while another removes the column beside it is saved and shown, and so is what comes after", { skip }, async () => {
+  const surface = await openSurface(BESIDE, WIDE);
+  try {
+    const { browser } = surface;
+    const bob = await surface.another("Bob");
+    await surface.putCaret("bag");
+    const late = await hold(surface);
+    await surface.typeEach(" and go");
+    await removesOther(bob);
+    await bob.browser.wait(`document.querySelector(".cols") === null`);
+    await late.release();
+    await surface.saved((now) => { assert.equal(now.get("bag")?.words[""], "Pack the bag and go"); });
+    assert.ok((await surface.exo.act({ do: "text", ref: "bag", old: "the bag", new: "the big bag" }, insert("lamp", plain, { "": "Take the lamp" }, "pm"))).ok);
+    for (const one of [browser, bob.browser]) await one.wait(`JSON.stringify(${LINES}.slice(-5)) === ${JSON.stringify(JSON.stringify(["Top", "Evening", "Pack the big bag and go", "Take the lamp", "End"]))}`);
+    await surface.putCaret("pm");
+    await surface.typeEach("!");
+    await bob.browser.wait(`${LINES}.includes("Evening!")`);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("a titled column whose other column came back by undo takes letters in its lines, and none in its title, which took them while it was alone", { skip }, async () => {
+  const surface = await openSurface(BESIDE, WIDE);
+  try {
+    const { browser } = surface;
+    await surface.putCaret("bag");
+    await removesOther(surface);
+    await browser.wait(`document.querySelector(".cols") === null`);
+    await surface.putCaret("pm");
+    await surface.putCaret("end");
+    await undoingOn(browser).undo();
+    await browser.wait(`document.querySelectorAll(".cols > .col").length === 2`);
+    assert.equal(await browser.evaluate(`${surface.part("pm", ".txt")}.isContentEditable`), false);
+    await surface.putCaret("bag");
+    await surface.typeEach("!?");
+    await surface.saved((now) => { assert.equal(now.get("bag")?.words[""], "Pack the bag!?"); });
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+const TICKED = [
+  insert("day", bare("columns"), {}), insert("am", group("stack"), { "": "AM" }, "day"), insert("tick", input({ holds: "check", value: false }), { "": "Water the plants" }, "am"),
+  insert("pm", group("stack"), { "": "" }, "day"), insert("bag", plain, { "": "Pack the bag" }, "pm"),
+];
+const TITLE = `document.querySelector('.b[data-id="am"] .txt')`;
+void it("a column's title that Exo took away and gives again shows that it is kept and its priority", { skip }, async () => {
+  const surface = await openSurface(TICKED, WIDE);
+  try {
+    const { browser } = surface;
+    assert.ok((await surface.exo.act({ do: "text", ref: "am", old: "AM", new: "" })).ok);
+    await browser.wait(`${TITLE} === null`);
+    assert.ok((await surface.exo.act({ do: "text", ref: "am", old: "", new: "AM" })).ok);
+    await browser.wait(`${TITLE}?.textContent === "AM"`);
+    assert.ok((await surface.exo.act({ do: "priority", ref: "am", priority: "high" })).ok);
+    assert.ok((await surface.exo.act({ do: "keep", ref: "am", keep: "words" })).ok);
+    await browser.wait(`((line) => line?.querySelector(".pri")?.checkVisibility() === true && line.querySelector(".pin")?.checkVisibility() === true)(${TITLE}?.closest(".b"))`);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("a titled column has no button that removes it while that would leave one other titled column alone; it has one beside an untitled column, and beside two others", { skip }, async () => {
+  const surface = await openSurface(TITLED, WIDE);
+  try {
+    const { browser, exo } = surface;
+    const offers = (...names: string[]) => browser.wait(`JSON.stringify([...document.querySelectorAll(".rm")].filter((one) => /Morning|Evening|Night|Water/.test(one.ariaLabel) && one.checkVisibility({ visibilityProperty: true })).map((one) => one.ariaLabel.slice(8))) === ${JSON.stringify(JSON.stringify(names))}`);
+    const line = "Water the plants";
+    await offers(line);
+    assert.ok((await exo.act(insert("late", group("stack"), { "": "Night" }, "day"), insert("lamp", plain, { "": "Take the lamp" }, "late"))).ok);
+    await offers("Morning", line, "Evening", "Night");
+    assert.ok((await exo.act({ do: "remove", ref: "late" })).ok);
+    await offers(line);
+    assert.ok((await exo.act({ do: "text", ref: "pm", old: "Evening", new: "" })).ok);
+    await offers("Morning", line);
+    assert.ok((await exo.act({ do: "text", ref: "pm", old: "", new: "Evening" })).ok);
+    await offers(line);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+const rows = (name: string, count: number) => Array.from({ length: count }, (_, n) => insert(`${name}${String(n)}`, plain, { "": `Line ${name} ${String(n)}` }));
+const LONG = [...rows("above", 40), ...TITLED, ...rows("below", 50)];
+type OnPage = Awaited<ReturnType<typeof openSurface>>;
+const SCROLLED = `((one) => { while (one !== null && !["auto", "scroll"].includes(getComputedStyle(one).overflowY)) one = one.parentElement; return one ?? document.documentElement; })(document.querySelector(".sheet"))`;
+const topOf = ({ browser, part }: OnPage, ref: string) => browser.evaluate<number>(`Math.round(${part(ref, ".txt")}.getBoundingClientRect().top)`);
+/** Scrolls until that line is the first one in sight, and gives where it stands. */
+const atTop = async (surface: OnPage, ref: string) => {
+  await surface.browser.evaluate(`((one) => { one.scrollTop += ${surface.part(ref, ".txt")}.closest(".b").getBoundingClientRect().top - one.getBoundingClientRect().top - 2; })(${SCROLLED})`);
+  return topOf(surface, ref);
+};
+void it("the title at the top of the screen stays where it is when the column above it is removed, at 390", { skip }, async () => {
+  const surface = await openSurface(LONG, NARROW);
+  try {
+    const stood = await atTop(surface, "pm");
+    assert.ok((await surface.exo.act({ do: "remove", ref: "am" })).ok);
+    await surface.browser.wait(`document.querySelector(".cols") === null`);
+    await surface.upToDate();
+    assert.equal(await topOf(surface, "pm"), stood);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("the line with the cursor stays where it is when Exo takes the title above it away and gives it again", { skip }, async () => {
+  const surface = await openSurface(LONG, NARROW);
+  try {
+    const title = surface.part("am", ".txt");
+    await atTop(surface, "am");
+    // Not every browser holds the lines by itself.
+    await surface.browser.evaluate(`document.head.append(Object.assign(document.createElement("style"), { textContent: "* { overflow-anchor: none !important; }" }))`);
+    await surface.putCaret("water");
+    await surface.browser.evaluate(`${surface.part("water", ".txt")}.scrollIntoView({ block: "center" })`);
+    const stood = await topOf(surface, "water");
+    for (const [old, now] of [["Morning", ""], ["", "Morning"]] as const) {
+      assert.ok((await surface.exo.act({ do: "text", ref: "am", old, new: now })).ok);
+      await surface.browser.wait(`(${title} === null) === ${String(now === "")}`);
+      await surface.upToDate();
+      assert.equal(await topOf(surface, "water"), stood);
+    }
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();
