@@ -436,7 +436,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
         },
         view: async ({ round, since, causes }, ctx) => {
           if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo is shown the surface this way");
-          // The section in the view follows Exo's work, never a person's clicks (#744, ADR 0011).
+          // The view has the sections the turn is about, and beside them the one of Exo's last change; it follows no person's clicks (#744, ADR 0011).
           const workedOn: CallersSave<ReturnType<typeof rowsOf>, { readonly about: readonly string[]; readonly changed?: readonly string[] }> = async (tx, { dispatches, threads, turns }, now) => {
             const { blocks } = await now.surface();
             const thereOf = (refs: readonly string[] = []) => refs.filter((ref) => blocks.has(ref));
@@ -467,8 +467,8 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           const now = await surfaces.read(session, () => mayRead.value, ctx);
           if (!now.ok) throw invalid("args", now.reason);
           const { about, changed, others } = found.value;
-          const refs = changed === undefined ? about : workedIn(now.blocks, about, changed);
-          return { view: asData(starting((letters) => startPart(now, refs, letters, others.map((one) => ({ ...one, at: whenOf(one.at) }))))), ...(now.typed && { typed: now.typed }) };
+          const { refs, first } = workedIn(now.blocks, about, changed ?? []);
+          return { view: asData(starting((letters) => startPart(now, refs, letters, others.map((one) => ({ ...one, at: whenOf(one.at) })), first))), ...(now.typed && { typed: now.typed }) };
         },
         said: async ({ words, held, before = Infinity }, ctx) => {
           // It saves nothing: a save sees the comments and the surface at one moment, and asks for the right before and after.

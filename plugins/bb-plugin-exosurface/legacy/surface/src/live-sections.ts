@@ -312,10 +312,11 @@ class Filling {
       return row.more;
     });
   }
-  /** As `take`, for blocks with their rules of Keep: one that no part could hold is cut inside. */
-  takeBlocks(name: string, blocks: readonly Shown[], into: {blocks: BlockRead[]; keep: KeepRule[]}): string | null {
+  /** As `take`, for blocks with their rules of Keep: one that no part could hold is cut inside. Ends before the first block of `until`, as if that had no room. */
+  takeBlocks(name: string, blocks: readonly Shown[], into: {blocks: BlockRead[]; keep: KeepRule[]}, until?: ReadonlySet<Ref | null>): string | null {
     const known = new Set<Ref>();
     return this.#fill({name, order: blocks, rows: blocks.map(block => ({ref: block.ref, more: 0, block})), sizeOf: block => textsOf(block).of}, ({block}, given) => {
+      if (until?.has(block.ref) === true) return null;
       const rules = rulesOn(this.#blocks, block).filter(rule => !known.has(rule.ref)), ruled = rules.reduce((sum, rule) => sum + written(rule) + 1, 0);
       const whole = readOf(block), cost = written(whole) + 1, room = this.#left - ruled;
       const isCut = given > 0 || (this.#isEmpty && cost > room + this.#beyond);
@@ -360,11 +361,11 @@ const indexRun = (blocks: readonly Shown[], letters: number): Run<IndexRow & Row
 const rowOf = ({ref, path, level, changed}: IndexRow): IndexRow => ({ref, path, level, ...changed && {changed}});
 
 /** A part of `section` in `room` letters, from the block `from` on when it is one of its blocks: that one is cut when it has no room whole, for the part is given for its sake. `name`: the read's. */
-function partOf(saved: Saved, {ref, path, blocks}: Omit<Section, 'keep'>, place: Place, {room = place.letters, from, name = sectionName(ref)}: {room?: number; from?: Ref | undefined; name?: string} = {}): {filling: Filling; section: SectionPart; reason: string | null} {
+function partOf(saved: Saved, {ref, path, blocks}: Omit<Section, 'keep'>, place: Place, {room = place.letters, from, until, name = sectionName(ref)}: {room?: number; from?: Ref | undefined; until?: ReadonlySet<Ref | null>; name?: string} = {}): {filling: Filling; section: SectionPart; reason: string | null} {
   const filling = new Filling(saved, from === undefined ? place : {...place, letters: room}, room), section: SectionPart = {ref, path: pathWithin(path, pathRoom(room)), keep: [], blocks: []};
   filling.spend(section.path);
   const start = place.after === undefined && from !== undefined ? Math.max(0, blocks.findIndex(block => block.ref === from)) : 0;
-  return {filling, section, reason: filling.goesOnIn(name) ? filling.takeBlocks(name, blocks.slice(start), section) : OTHER_READ.reason};
+  return {filling, section, reason: filling.goesOnIn(name) ? filling.takeBlocks(name, blocks.slice(start), section, until) : OTHER_READ.reason};
 }
 /**
  * One part of a section: with `ref` a heading's own, any other block's innermost, or for null the opening content; with
@@ -467,33 +468,35 @@ function marksOf(sections: Sections, others: readonly OthersChange[]): ReadonlyM
 }
 
 /**
- * The blocks whose sections a turn about the blocks `about` is given once it has changed `changed`, those of its last change: the
- * last of them, as it works there. But a turn about several sections stays about all of them until it changes something outside.
+ * The blocks whose sections a turn about the blocks `about` is given once it has changed `changed`, those of its last change: where
+ * it works, the last of them outside the sections it is about, if any is, and these sections beside it. `first`: where it
+ * works, unless that is one of these sections itself.
  */
-export function workedIn(blocks: readonly Shown[], about: readonly Ref[], changed: readonly Ref[]): readonly Ref[] {
-  const sections = new Sections(blocks), isThere = (ref: Ref) => sections.homeOf(ref) !== undefined;
-  const last = changed.filter(isThere).slice(-1), homes = new Set(about.filter(isThere).map(ref => sections.homeOf(ref) ?? null));
-  if (last.length === 0) return about;
-  if (homes.size < 2) return last;
-  const within = new Set([...homes].flatMap(home => sections.section(home).blocks.map(({ref}) => ref)));
-  const outside = changed.filter(ref => isThere(ref) && !within.has(ref)).slice(-1);
-  return outside.length > 0 ? outside : [...last, ...about];
+export function workedIn(blocks: readonly Shown[], about: readonly Ref[], changed: readonly Ref[]): {refs: readonly Ref[]; first: Ref | undefined} {
+  const sections = new Sections(blocks), there = changed.filter(ref => sections.homeOf(ref) !== undefined);
+  const homes = new Set(about.map(ref => sections.homeOf(ref))), within = new Set([...homes].flatMap(home => home === undefined ? [] : sections.section(home).blocks.map(({ref}) => ref)));
+  const last = there.filter(ref => !within.has(ref)).at(-1) ?? there.at(-1);
+  return last === undefined ? {refs: about, first: last} : {refs: [last, ...about], first: homes.has(sections.homeOf(last)) ? undefined : last};
 }
 /** The part of a section a turn starts with. `from`: it starts at this block, as the section's first part would not reach it. */
 type StartSection = SectionPart & {from?: Ref; next: string | null};
+/** `refs`: those it is there for. `until`: the sections inside it that stand by themselves. */
+interface Asked {section: Section; refs: readonly Ref[]; until: ReadonlySet<Ref | null>}
 /** What a turn starts with. Each section has its own `next`; the one beside `index` goes on with the index. `sectionsLeft`: how many more there was no room for. */
 export interface Start {revision: number; sections: StartSection[]; sectionsLeft?: number; index: IndexRow[]; next: string | null}
 /**
  * The start of a turn about the blocks `refs`, in `letters`: the section of each that is there, each block once, in reading
  * order, and the index of all sections; whole when they fit together. Else the index has a quarter at least, and the
  * sections share the rest, a small one whole before a large one. Of each section the first of `refs` in it is there, and when
- * not all sections have room, those of the first `refs` are. `others`: what others changed, the oldest first, for the index to say.
+ * not all sections have room, those of the first `refs` are. Then the section of `first` has its room before the others, and leaves
+ * each of them the least a section gets, or all of it where it takes less; and a section inside another
+ * one stands by itself, and the outer one ends before it. `others`: what others changed, the oldest first, for the index to say.
  */
-export function startPart(saved: Saved, refs: readonly Ref[], letters: number, others: readonly OthersChange[] = []): Start {
+export function startPart(saved: Saved, refs: readonly Ref[], letters: number, others: readonly OthersChange[] = [], first?: Ref): Start {
   const {blocks, revision} = saved, sections = new Sections(blocks), homes = new Set(refs.map(ref => sections.homeOf(ref)));
   const all = sections.index().flatMap(({ref}) => homes.has(ref) ? [sections.section(ref)] : []);
   // A section inside another one of them is there already.
-  const about = all.filter(({ref}) => !all.some(other => other.ref !== ref && other.blocks.some(block => block.ref === ref)));
+  const around = all.filter(({ref}) => !all.some(other => other.ref !== ref && other.blocks.some(block => block.ref === ref)));
   const marks = marksOf(sections, others), plain = indexRun(blocks, letters);
   const run = {...plain, rows: plain.rows.map(row => { const changed = marks.get(row.ref); return changed === undefined ? row : {...row, changed}; })};
   const indexIn = (room: number) => {
@@ -502,24 +505,35 @@ export function startPart(saved: Saved, refs: readonly Ref[], letters: number, o
     return {index, next: filling.next, used: room - filling.left};
   };
   const isIn = (ref: Ref, within: readonly {ref: Ref}[]) => within.some(block => block.ref === ref);
-  const sectionIn = (section: Section, room: number): {part: StartSection; used: number} => {
-    const {filling, section: part} = partOf(saved, section, {letters}, {room}), from = refs.find(ref => isIn(ref, section.blocks));
+  const given = ({section, refs: [from], until}: Asked, room: number): {part: StartSection; used: number} => {
+    const {filling, section: part} = partOf(saved, section, {letters}, {room, until});
     if (from === undefined || isIn(from, part.blocks)) return {part: {...part, next: filling.next}, used: room - filling.left};
-    const there = partOf(saved, section, {letters}, {room, from});
+    const there = partOf(saved, section, {letters}, {room, from, until});
     return {part: {...there.section, from, next: there.filling.next}, used: room - there.filling.left};
   };
   const quarter = Math.max(LEAST, Math.floor(letters / 4)), least = indexIn(quarter);
   let left = letters - (least.next === null ? least.used : quarter);
-  const whole = about.map(section => ({section, ...sectionIn(section, letters)}));
-  const isAll = whole.every(({part}) => part.next === null) && whole.reduce((sum, {used}) => sum + used, 0) <= left;
-  const place = ({section}: {section: Section}) => refs.findIndex(ref => isIn(ref, section.blocks));
-  const some = isAll ? whole : [...whole].sort((one, two) => place(one) - place(two)).slice(0, Math.floor(left / LEAST));
-  const parts = new Map<Section, StartSection>();
-  for (const [n, {section, part, used}] of [...some].sort((one, two) => one.used - two.used).entries()) {
-    const share = Math.floor(left / (some.length - n)), given = part.next === null && used <= share ? {part, used} : sectionIn(section, share);
-    parts.set(section, given.part);
-    left -= given.used;
+  const home = first === undefined ? undefined : sections.homeOf(first), own = all.find(({ref}) => ref === home);
+  /** Each of these by itself: one ends where another inside it begins, and is there for none of the blocks in that. */
+  const asked = (ones: readonly Section[]) => ones.map(section => {
+    const inner = ones.filter(({ref}) => ref !== section.ref && section.blocks.some(block => block.ref === ref));
+    const own = refs.filter(ref => isIn(ref, section.blocks) && !inner.some(({blocks}) => isIn(ref, blocks)));
+    const one = {section, refs: own, until: new Set(inner.map(({ref}) => ref))};
+    return {...one, ...given(one, letters)};
+  });
+  const isNested = own !== undefined && around.length < all.length, together = asked(around);
+  const isAll = together.every(({part}) => part.next === null && !(isNested && part.from !== undefined)) && together.reduce((sum, {used}) => sum + used, 0) <= left;
+  const about = isAll || !isNested ? together : asked(all);
+  const place = ({refs: [one]}: Asked) => one === undefined ? refs.length : refs.indexOf(one), isFirst = ({section}: Asked) => section === own;
+  const leastOf = ({used}: {used: number}) => Math.min(LEAST, used), inTurn = [...about].sort((one, two) => place(one) - place(two));
+  const withRoom = (taken: typeof about, one: typeof about[number]) => [...taken, one].reduce((sum, each) => sum + leastOf(each), 0) <= left ? [...taken, one] : taken;
+  const some = isAll ? about : own === undefined ? inTurn.slice(0, Math.floor(left / LEAST)) : inTurn.reduce(withRoom, []);
+  const parts = new Map<Section, StartSection>(), kept = some.filter(one => !isFirst(one)).reduce((sum, one) => sum + leastOf(one), 0);
+  for (const [n, one] of [...some].sort((one, two) => Number(isFirst(two)) - Number(isFirst(one)) || one.used - two.used).entries()) {
+    const share = isFirst(one) ? left - kept : Math.floor(left / (some.length - n)), {part, used} = one.used <= share ? one : given(one, share);
+    parts.set(one.section, part);
+    left -= used;
   }
   const {index, next} = least.next === null ? least : indexIn(quarter + left);
-  return {revision, sections: about.flatMap(section => parts.get(section) ?? []), ...some.length < about.length ? {sectionsLeft: about.length - some.length} : {}, index, next};
+  return {revision, sections: about.flatMap(({section}) => parts.get(section) ?? []), ...some.length < about.length ? {sectionsLeft: about.length - some.length} : {}, index, next};
 }

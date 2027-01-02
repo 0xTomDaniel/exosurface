@@ -271,15 +271,161 @@ void test('rule: the index of a start names the newest change of others in each 
   assert.deepEqual(changedIn([{ref: 'x', was: {parent: 'gone', before: null}, by: 'Ann', at: at(1)}]), {}, 'a place that is gone');
 });
 
-void test('rule: a turn about one section goes where it last changed something; one about several stays with them all until that is outside of them', () => {
+void test('rule: a turn has all sections it is about, and where it last changed something outside of them, each once', () => {
   const blocks = [line('top', 'Hello'), heading('a', 'Rome'), line('a-1', 'Tram'), heading('b', 'Food', 2), line('b-1', 'Rice'), heading('c', 'Days'), line('c-1', 'Monday'), heading('d', 'Notes'), line('d-1', 'Visa')];
-  const inView = (about: string[], changed: string[]) => startPart({revision: 9, blocks}, workedIn(blocks, about, changed), 18_000).sections.map(({ref}) => ref);
-  assert.deepEqual(inView(['a-1'], ['b-1']), ['b'], 'one: a section inside it too');
-  assert.deepEqual(inView(['a-1', 'c-1'], ['b-1']), ['a', 'c'], 'several: a section inside one of them is none outside');
-  assert.deepEqual(inView(['a-1', 'c-1'], ['top']), [null]);
-  assert.deepEqual(inView(['a-1', 'c-1'], ['d-1', 'c-1']), ['d'], 'one change, in and outside of them');
+  const inView = (about: string[], changed: string[]) => startPart({revision: 9, blocks}, workedIn(blocks, about, changed).refs, 18_000).sections.map(({ref}) => ref);
+  assert.deepEqual(inView(['a-1'], ['c-1']), ['a', 'c']);
+  assert.deepEqual(inView(['a-1'], ['b-1']), ['a'], 'a section inside it is there with it');
+  assert.deepEqual(inView(['a-1', 'c-1'], ['b-1']), ['a', 'c'], 'of several too');
+  assert.deepEqual(inView(['a-1', 'c-1'], ['top']), [null, 'a', 'c']);
+  assert.deepEqual(inView(['a-1', 'c-1'], ['d-1', 'c-1']), ['a', 'c', 'd'], 'one change, in and outside of them');
   assert.deepEqual(inView(['a-1', 'c-1'], ['gone']), ['a', 'c'], 'what it removed is in none');
   assert.deepEqual(inView([], ['d-1']), ['d'], 'about the whole surface');
+});
+
+/** Lines of a page, each of a hundred letters or so, under a heading of that name. */
+const section = (name: string, level: number, count: number, more: Partial<Shown> = {}) => [heading(name, name, level, more), ...Array.from({length: count}, (_, n) => line(`${name}-${String(n)}`, 'word '.repeat(20), more))];
+/** What the view has in Pi Roam (`starting` in its exo-form.ts). */
+const ROOM = 17_200;
+
+void test('rule: a turn in which Exo has changed nothing starts as it did before its sections were kept beside where Exo works', () => {
+  // Each with the sections left out, and of each section given its first and last block: as written by the code before that change.
+  const pages: readonly (readonly [string, readonly (readonly [string, number, number])[], readonly string[], number, readonly (readonly string[])[]])[] = [
+    ['all fit', [['a', 1, 5], ['b', 2, 5], ['c', 1, 5]], ['a-1', 'c-2'], 0,
+      [['a', 'a', 'b-4'], ['c', 'c', 'c-4']]],
+    ['one long, her line near its start', [['a', 1, 160], ['b', 1, 3]], ['a-2'], 0,
+      [['a', 'a', 'a-84']]],
+    ['one long, her line at its end', [['a', 1, 160], ['b', 1, 3]], ['a-159'], 0,
+      [['a', 'a-159', 'a-159']]],
+    ['six small and a long one, her line at its end', [['a', 1, 1], ['b', 1, 1], ['c', 1, 1], ['d', 1, 1], ['e', 1, 1], ['f', 1, 1], ['long', 1, 160]], ['a-0', 'b-0', 'c-0', 'd-0', 'e-0', 'f-0', 'long-159'], 0,
+      [['a', 'a', 'a-0'], ['b', 'b', 'b-0'], ['c', 'c', 'c-0'], ['d', 'd', 'd-0'], ['e', 'e', 'e-0'], ['f', 'f', 'f-0'], ['long', 'long-159', 'long-159']]],
+    ['the same, the long one first', [['a', 1, 1], ['b', 1, 1], ['c', 1, 1], ['d', 1, 1], ['e', 1, 1], ['f', 1, 1], ['long', 1, 160]], ['long-159', 'a-0', 'b-0', 'c-0', 'd-0', 'e-0', 'f-0'], 0,
+      [['a', 'a', 'a-0'], ['b', 'b', 'b-0'], ['c', 'c', 'c-0'], ['d', 'd', 'd-0'], ['e', 'e', 'e-0'], ['f', 'f', 'f-0'], ['long', 'long-159', 'long-159']]],
+    ['four long ones', [['a', 1, 90], ['b', 1, 90], ['c', 1, 90], ['d', 1, 90]], ['d-80', 'b-3', 'a-1', 'c-2'], 0,
+      [['a', 'a', 'a-20'], ['b', 'b', 'b-19'], ['c', 'c', 'c-20'], ['d', 'd-80', 'd-89']]],
+    ['two small and two long', [['a', 1, 2], ['b', 1, 160], ['c', 1, 160], ['d', 1, 2]], ['b-1', 'c-150', 'a-0', 'd-0'], 0,
+      [['a', 'a', 'a-1'], ['b', 'b', 'b-57'], ['c', 'c-150', 'c-159'], ['d', 'd', 'd-1']]],
+    ['one inside the other, too long', [['a', 1, 60], ['b', 2, 120]], ['b-100', 'a-1'], 0,
+      [['a', 'b-100', 'b-119']]],
+    ['one inside the other, her first line behind it', [['a', 1, 100], ['b', 2, 20], ['c', 2, 20]], ['c-19', 'a-1'], 0,
+      [['a', 'c-19', 'c-19']]],
+    ['six long ones, more than there is room for', [['a', 1, 90], ['b', 1, 90], ['c', 1, 90], ['d', 1, 90], ['e', 1, 90], ['f', 1, 90]], ['f-1', 'b-3', 'a-1', 'c-2', 'd-1', 'e-1'], 2,
+      [['a', 'a', 'a-17'], ['b', 'b', 'b-17'], ['c', 'c', 'c-17'], ['f', 'f', 'f-16']]],
+    ['about the opening content', [['a', 1, 160]], ['top', 'a-150'], 0,
+      [['opening', 'top', 'top'], ['a', 'a-150', 'a-159']]],
+  ];
+  for (const [what, rows, about, left, wanted] of pages) {
+    const blocks = [line('top', 'Hello'), ...rows.flatMap(one => section(...one))], {refs, first} = workedIn(blocks, about, []);
+    const start = startPart({revision: 3, blocks}, refs, ROOM, [], first);
+    assert.deepEqual([start.sectionsLeft ?? 0, start.sections.map(one => [one.ref ?? 'opening', one.blocks[0]?.ref, one.blocks.at(-1)?.ref])], [left, wanted], what);
+  }
+});
+
+void test('rule: her section stands by itself beside the one Exo works in, when that is around it, behind it in it, or beside it in a third', () => {
+  const shownOf = (blocks: readonly Shown[], about: string[], changed: string) => {
+    const {refs, first} = workedIn(blocks, about, [changed]), start = startPart({revision: 3, blocks}, refs, ROOM, [], first), given = start.sections.flatMap(one => one.blocks.map(({ref}) => ref));
+    assert.ok(letters(start) <= ROOM, String(letters(start)));
+    assert.equal(new Set(given).size, given.length, 'nothing twice');
+    for (const ref of [...about, changed]) assert.ok(given.includes(ref), `${ref} is there`);
+    return start.sections.map(({ref}) => ref);
+  };
+  const page = [heading('title', 'Trip'), line('intro', 'An intro'), ...section('a', 2, 120), ...section('hers', 2, 3), ...section('last', 2, 40)];
+  assert.deepEqual(shownOf(page, ['hers-1'], 'intro'), ['title', 'hers'], 'Exo changes the intro');
+  assert.deepEqual(shownOf(page, ['hers-1'], 'title'), ['title', 'hers'], 'or the title');
+  assert.deepEqual(shownOf(page, ['hers-1'], 'a-60'), ['a', 'hers'], 'both in a third, hers behind');
+  assert.deepEqual(shownOf(page, ['a-60'], 'hers-1'), ['a', 'hers'], 'and before');
+  assert.deepEqual(shownOf(page, ['hers-1', 'last-30', 'a-1'], 'intro'), ['title', 'a', 'hers', 'last'], 'several of hers in it');
+  // Behind a card the outer section goes on.
+  const card = {parent: 'card'}, carded = [heading('title', 'Trip'), ...section('hers', 2, 130, card), line('tail', 'And home')];
+  carded.splice(1, 0, line('card', '', {type: 'group', value: {as: 'card'}}));
+  assert.deepEqual(shownOf(carded, ['hers-100'], 'tail'), ['title', 'hers'], 'Exo changes a line behind hers');
+  assert.deepEqual(shownOf(carded, ['tail'], 'hers-100'), ['title', 'hers'], 'and hers is the one behind');
+});
+
+void test('rule: on any page, while Exo works outside her sections, its last change is there and a line of each of hers, or it is said how many had no room', () => {
+  let seed = 11;
+  const upTo = (most: number) => { seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648; return Math.floor((seed / 2_147_483_648) * most); };
+  const pick = <T>(all: readonly T[]): T => { const one = all[upTo(all.length)]; assert.ok(one !== undefined); return one; };
+  let many = 0;
+  for (let n = 0; n < 2_000; n++) {
+    const blocks = Array.from({length: 1 + upTo(7)}, (_, at) => {
+      const inCard = upTo(4) === 0 ? {parent: `card-${String(at)}`} : {};
+      return [...inCard.parent === undefined ? [] : [line(inCard.parent, '', {type: 'group', value: {as: 'card'}})], ...section(`s${String(at)}`, 1 + upTo(3), pick([0, 1, 5, 30, 90, 160]), inCard), ...upTo(3) === 0 ? [line(`t${String(at)}`, 'And on')] : []];
+    }).flat();
+    const all = blocks.map(({ref}) => ref), about = Array.from({length: 1 + upTo(5)}, () => pick(all)), changed = pick(all), {refs, first} = workedIn(blocks, about, [changed]);
+    if (first === undefined) continue;
+    many++;
+    const start = startPart({revision: 3, blocks}, refs, ROOM, [], first), given = start.sections.flatMap(one => one.blocks.map(({ref}) => ref)), why = `page ${String(n)}, about ${about.join(' ')}, changed ${changed}`;
+    assert.ok(letters(start) <= ROOM && new Set(given).size === given.length, why);
+    assert.ok(given.includes(changed), `${why}: where Exo works`);
+    const homes = Map.groupBy(about, ref => contextOf(blocks, ref).section?.ref), missing = [...homes.values()].filter(own => !own.some(ref => given.includes(ref)));
+    assert.ok(missing.length <= (start.sectionsLeft ?? 0), `${why}: not there ${missing.join(' ')}`);
+  }
+  assert.ok(many > 400, String(many));
+});
+
+void test('rule: at the limit the section a turn works in has its room first, and each one it is about the least a section gets, with its line', () => {
+  const lineOf = (name: string, n: number) => line(`${name}-${String(n)}`, 'word '.repeat(20)), each = letters(startPart({revision: 3, blocks: [lineOf('exo', 10)]}, ['exo-10'], 18_000).sections[0]?.blocks[0]) + 1;
+  /** A section of about `size` letters as it is read. */
+  const row = (name: string, size: number) => [heading(name, name), ...Array.from({length: Math.round(size / each)}, (_, n) => lineOf(name, n))];
+  // What a section's room holds beside its frame.
+  const least = 4_000 - 1_000, lastOf = `exo-${String(row('exo', 8_000).length - 2)}`;
+  const startOf = (sizes: Readonly<Record<string, number>>, about: string[], changed: string) => {
+    const blocks = Object.entries(sizes).flatMap(([name, size]) => row(name, size)), saved = {revision: 3, blocks}, {refs, first} = workedIn(blocks, about, [changed]), start = startPart(saved, refs, 18_000, [], first);
+    assert.ok(letters(start) <= 18_000, String(letters(start)));
+    return (name: string) => {
+      const one = start.sections.find(({ref}) => ref === name), all = row(name, sizes[name] ?? 0).map(({ref}) => ref);
+      assert.ok(one, name);
+      const {next} = one, has = one.blocks.map(({ref}) => ref), rest = next === null ? [] : parts(() => 18_000, place => sectionPart(saved, {ref: name}, {...place, after: place.after ?? next}));
+      assert.deepEqual([...has, ...joined(rest).map(({ref}) => ref)], all.slice(all.indexOf(has[0] ?? '')), `${name} goes on where it is cut`);
+      return {has, letters: letters(one), isWhole: has.length === all.length};
+    };
+  };
+  for (const changed of [lastOf, 'exo-20']) {
+    const section = startOf({hers: 8_000, exo: 8_000}, ['hers-35'], changed);
+    assert.ok(section('exo').isWhole, `where Exo works, after ${changed}`);
+    assert.ok(section('hers').has.includes('hers-35') && !section('hers').isWhole);
+  }
+  const large = startOf({hers: 14_000, exo: 14_000}, ['hers-3'], 'exo-20'), [hers, exo] = [large('hers'), large('exo')];
+  assert.ok(hers.has.includes('hers-3') && hers.letters > least, String(hers.letters));
+  assert.ok(exo.has.includes('exo-20') && exo.letters > 2 * hers.letters, String(exo.letters));
+  const three = startOf({one: 14_000, two: 14_000, exo: 14_000}, ['one-3', 'two-3'], 'exo-3');
+  for (const name of ['one', 'two']) assert.ok(three(name).has.includes(`${name}-3`) && three(name).letters > least, name);
+  assert.ok(three('exo').letters > 1.5 * three('one').letters, String(three('exo').letters));
+});
+
+void test('rule: a section a turn works in inside the one it is about: both whole, once, while they fit; else it has its room as alone, and the other keeps its line', () => {
+  const lineOf = (name: string, n: number) => line(`${name}-${String(n)}`, 'word '.repeat(20)), each = letters(startPart({revision: 3, blocks: [lineOf('exo', 10)]}, ['exo-10'], 18_000).sections[0]?.blocks[0]) + 1;
+  // What the view has in Pi Roam (`starting` in its exo-form.ts).
+  const room = 17_200;
+  const row = (name: string, size: number, level: number) => [heading(name, name, level), ...Array.from({length: Math.round(size / each)}, (_, n) => lineOf(name, n))];
+  const shownOf = (blocks: ReturnType<typeof row>, about: string[], changed: string) => {
+    const {refs, first} = workedIn(blocks, about, [changed]), start = startPart({revision: 3, blocks}, refs, room, [], first), given = start.sections.flatMap(one => one.blocks.map(({ref}) => ref));
+    assert.ok(letters(start) <= room, String(letters(start)));
+    assert.equal(new Set(given).size, given.length, 'nothing twice');
+    return {given, start};
+  };
+  const exos = (given: readonly string[]) => given.filter(ref => ref.startsWith('exo')).length;
+  for (const [hers, size] of [[10_000, 4_000], [14_000, 4_000], [14_000, 8_000], [14_000, 11_400], [300, 12_000], [4_000, 11_400]] as const) {
+    const inner = row('exo', size, 2), blocks = [...row('hers', hers, 1), ...inner, ...row('later', 1_000, 2), heading('next', 'Next', 1)];
+    for (const changed of [inner.at(-1)?.ref ?? '', inner[Math.floor(inner.length / 2)]?.ref ?? '']) {
+      const why = `${String(hers)} with ${String(size)} inside, after ${changed}`, {given, start} = shownOf(blocks, ['hers-0'], changed);
+      assert.ok(given.includes('hers-0'), why);
+      assert.equal(exos(given), inner.length, why);
+      if (hers + size <= 14_000) assert.deepEqual([start.sections.length, start.sections[0]?.next, given.length], [1, null, blocks.length - 1], why);
+      else {
+        const [one] = start.sections, next = one?.next;
+        assert.deepEqual(start.sections.map(({ref}) => ref), ['hers', 'exo'], why);
+        assert.ok(one && typeof next === 'string', `${why}: how to read on`);
+        const rest = parts(() => room, place => sectionPart({revision: 3, blocks}, {ref: 'hers'}, {...place, after: place.after ?? next}));
+        assert.deepEqual([...one.blocks.map(({ref}) => ref), ...joined(rest).map(({ref}) => ref)], blocks.slice(0, -1).map(({ref}) => ref), why);
+      }
+    }
+  }
+  // Her line far into her own, and the innermost of several.
+  const inner = row('exo', 4_000, 3), deep = [...row('hers', 14_000, 1), ...row('between', 3_000, 2), ...inner];
+  const {given} = shownOf(deep, ['hers-70'], 'exo-3');
+  assert.ok(given.includes('hers-70') && exos(given) === inner.length, 'her line, and all of the innermost');
 });
 
 void test('rule: a start with marks keeps to its letters, and its index goes on', () => {
