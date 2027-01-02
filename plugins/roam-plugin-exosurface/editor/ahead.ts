@@ -4,7 +4,7 @@
 import type { MenuBlock } from "./block-menu.ts";
 import type { BlockBody, Ref } from "./blocks.ts";
 import { keptAs } from "./keeping.ts";
-import { columnsClosed, moved } from "./moving-ahead.ts";
+import { columnsClosed, isColumns, moved } from "./moving-ahead.ts";
 import type { Shown } from "./surface-copy.ts";
 import type { SurfaceBlock } from "./surface-page.ts";
 import { placed, type SharedText } from "./typed.ts";
@@ -12,21 +12,31 @@ import type { ValueEdit } from "./values.ts";
 import type { Edit } from "./writing.ts";
 
 interface Done {
-  readonly edits: readonly (Edit | ValueEdit)[];
+  edits: readonly (Edit | ValueEdit)[];
   /** The revision it is saved in. */
   saved?: number;
+  /** The block that each line it makes was made right behind. */
+  readonly behind: Map<Ref, Ref | undefined>;
+  /** An act before it was refused, so what it names may stand elsewhere again. */
+  strays?: boolean;
 }
+type Insert = Extract<Edit, { do: "insert" }>;
 
 export class Ahead {
   readonly #acts = new Set<Done>();
 
-  /** Shows `edits` until the page holds them, which `saved` says the revision of, or until they are `refused`. */
-  add(edits: Done["edits"]): { saved(revision: number): void; refused(): void } {
-    const act: Done = { edits };
+  /** Shows `edits` until the page holds them, which `saved` says the revision of, or until they are `refused`. `now`: with the places they have since an act before them was refused. */
+  add(edits: Done["edits"]): { saved(revision: number): void; refused(): void; now(): Done["edits"] } {
+    const act: Done = { edits, behind: new Map() };
     this.#acts.add(act);
     return {
       saved: (revision) => { act.saved = revision; },
-      refused: () => { this.#acts.delete(act); },
+      refused: () => {
+        this.#acts.delete(act);
+        // Acts are decided in their order: those still here came after it, or are saved.
+        for (const later of this.#acts) later.strays = later.saved === undefined;
+      },
+      now: () => act.edits,
     };
   }
   clear(): void {
@@ -40,12 +50,36 @@ export class Ahead {
       else {
         // What waits here is a person's: of Exo's acts the document closes no titled column.
         const held = new Set(all.map(({ parent }) => parent));
-        for (const edit of act.edits) change(all, edit);
+        act.edits = act.edits.map((edit) => {
+          const isLine = edit.do === "insert" && (edit.block.type === "text" || edit.block.type === "input");
+          const now = isLine && act.strays ? placedAgain(all, edit, act.behind.get(edit.block.ref)) : edit;
+          change(all, now);
+          if (isLine && !act.behind.has(edit.block.ref)) act.behind.set(edit.block.ref, beforeIt(all, edit.block.ref));
+          return now;
+        });
+        act.strays = false;
         columnsClosed(all, held);
       }
     }
     return all;
   }
+}
+
+/** The block right before this one in what both stand in. */
+function beforeIt(all: readonly SurfaceBlock[], ref: Ref): Ref | undefined {
+  const at = all.findIndex((block) => block.ref === ref), line = all[at];
+  return line && all.slice(0, at).findLast(({ parent }) => parent === line.parent)?.ref;
+}
+/** A new line where the person made it: right behind the block it was made `behind`, else before the one it names, wherever that stands now. Neither is there: as it is. */
+function placedAgain(all: readonly SurfaceBlock[], edit: Insert, behind: Ref | undefined): Insert {
+  const find = (ref: Ref | null | undefined) => all.find((one) => one.ref === ref);
+  const last = find(behind);
+  let beside = last ?? find(edit.before);
+  if (beside === undefined) return edit;
+  // Between columns no line can stand: then beside them all.
+  for (let around = find(beside.parent); around && isColumns(around); around = find(around.parent)) beside = around;
+  const { ref, parent } = beside, siblings = all.filter((one) => one.parent === parent);
+  return { ...edit, parent, before: last ? (siblings[siblings.indexOf(beside) + 1]?.ref ?? null) : ref };
 }
 
 function change(all: SurfaceBlock[], edit: Edit | ValueEdit): void {

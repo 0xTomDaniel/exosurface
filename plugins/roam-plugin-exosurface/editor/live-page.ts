@@ -89,6 +89,8 @@ export interface LivePageOptions {
   readonly putAside: (ref: Ref, act: string | undefined, how?: PutAside) => void;
   /** Keeps on the device what stands in the field of a value while the person writes there; "": nothing that would be lost (`Letters.writes`). */
   readonly keepValue: (ref: Ref, field: string, said: string) => void;
+  /** What stood in that field is in `act` now, as `said`: offered when that is refused (`Letters.sent`). */
+  readonly valueSent: (ref: Ref, field: string, act: string, said: string) => void;
   /** What stood in that field is given back to the person: its line is gone, or it could not be sent. */
   readonly valueLeft: (ref: Ref, field: string, why: "gone" | "refused") => void;
   /** That text is open: `use` types the words there. */
@@ -141,6 +143,12 @@ export interface LivePage {
   refused(ref: Ref, slot: string): void;
   /** Removes all that is not kept, as one act of the person's. Null: there is nothing to remove, or nothing can be sent now. */
   clear(): Cleared | null;
+  /**
+   * The edits of an act as they are to go: a line it makes may stand elsewhere since an act before it was refused. Of an act that `did` sent and
+   * that is not decided, once the page has done what the answers to those before it ask; those are decided by then, as the delivery goes in order.
+   * Any other act goes at once, as it is: the page does not know what stands before it, and what stands behind it waits for it.
+   */
+  toSend(id: string, edits: readonly SentEdit[]): Promise<readonly SentEdit[]>;
   /** An act of the person's that went out beside the page's own, on these blocks: one more they can take back. What it gives takes it back at once; whether it is. */
   acted(act: Did): () => Promise<boolean>;
   /** The surface as it is saved, with the words as they are now. */
@@ -231,7 +239,7 @@ export const isInEdgeRow = (line: HTMLElement, range: Range, edge: "first" | "la
   return !row || (edge === "first" ? row.top - all.top : all.bottom - row.bottom) < row.height * 0.8;
 };
 
-export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, behind, act, letGo, read, notDone, typedEarly, putAside, keepValue, valueLeft, movedIn, neverIn, askExo, newRef, above, comments, marks, inked = () => undefined }: LivePageOptions): LivePage {
+export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, behind, act, letGo, read, notDone, typedEarly, putAside, keepValue, valueSent, valueLeft, movedIn, neverIn, askExo, newRef, above, comments, marks, inked = () => undefined }: LivePageOptions): LivePage {
   const copy = new SurfaceCopy();
   const texts = new Map<string, NamedText>();
   const typings = new Map<string, Typing>();
@@ -265,8 +273,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   let suggested: Live["suggestions"] = [];
   /** What the person cleared comes back: its lines, then the row over them, until she types or presses among them. The cursor is there by the page's doing, not hers: at the top of the page what comes pushes the lines down, and nothing scrolls. */
   let comingBack: "lines" | "row" | undefined;
-  /** The times and amounts the person writes in, each with its block as it was at the first letter and the revision that was of, until what they wrote is decided. */
-  const writing = new Map<string, { readonly ref: Ref; readonly field: string; readonly block: SurfaceBlock; readonly since: number }>();
+  /** The times and amounts the person writes in, each with its block as it was at the first letter, what was held there and the revision that was of, until what they wrote is decided. */
+  const writing = new Map<string, { readonly ref: Ref; readonly field: string; readonly block: SurfaceBlock; readonly holds: string | undefined; readonly since: number }>();
   /** The questions that failed since the last answer, and the wait before the next one. */
   let failed = 0;
   let nextQuestion: ReturnType<typeof setTimeout> | undefined;
@@ -672,6 +680,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     show(true);
     if (draft !== undefined) putCaret(draft, 0);
   };
+  /** The acts of this page that are not decided, in the order they go: when the page has heard how each ended, and its edits as they are now. */
+  const onTheirWay = new Map<string, { readonly heard: Promise<void>; readonly now: () => readonly (Edit | ValueEdit)[] }>();
   /** The act that each of those lines waits for. */
   const waitsFor = new Map<Ref, string>();
   const typedIn = (ref: Ref, steps: readonly Step[]) => {
@@ -744,12 +754,16 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       }
       if (one?.line !== made || made === undefined) part(keyOf(ref, ""));
     }
-    void answer.then((revision) => {
+    const heard = answer.then((revision) => {
+      onTheirWay.delete(id);
       if (revision === undefined || closed()) return;
       // Once the letters that wait for this answer too are given back (`takeWords`).
-      const left = revision === null ? stood() ?? (fell?.by === id ? fell.stood : undefined) : undefined;
+      const at = revision === null ? stood() ?? (fell?.by === id ? fell.stood : undefined) : undefined;
+      // The person writes in a line that will not be, and its words are offered: the next letters are not for another line.
+      const isOffered = at && edits.some((edit) => edit.do === "insert" && edit.block.ref === at.was.ref) && lines.get(at.was.ref)?.line.now() !== "";
+      const left = isOffered ? undefined : at;
       if (left) queueMicrotask(() => { putAgain(left, began); });
-      if (left || fell?.by === id) fell = left && { stood: left, until: performance.now() + COMES_MS };
+      if (at || fell?.by === id) fell = left && { stood: left, until: performance.now() + COMES_MS };
       if (revision !== null) done.saved(revision);
       else done.refused();
       for (const [ref, one] of lines) {
@@ -767,16 +781,24 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       }
       show();
     });
+    onTheirWay.set(id, { heard, now: () => done.now() });
     return { id, saved: answer };
   };
   /** The edits that give the block, or a row's cell, what the person wrote; none: that changes nothing. */
   const editsOf = (block: SurfaceBlock, field: string, said: boolean | string | number, began?: SurfaceBlock) =>
     field === "value" ? valueEdits(block, said, began) : cellEdits(shown, block.ref, field.slice("cell:".length), String(said), began);
+  /** What a block, or a row's cell, holds: a number, a time; undefined: no value is there. */
+  const heldAt = (blocks: readonly SurfaceBlock[], ref: Ref, field: string) => {
+    const block = blocks.find((one) => one.ref === ref);
+    if (field === "value") return block?.type === "input" ? block.value.holds : undefined;
+    const drawing = blocks.find((one) => one.ref === block?.parent);
+    return drawing?.type === "items" ? drawing.value.fields.find(({ id }) => `cell:${id}` === field)?.holds : undefined;
+  };
   /** How the page hears that the person begins to write a value, goes on, and gives it up. */
   const writes = (ref: Ref, field: string) => ({
     begins: () => {
       const block = shown.find((one) => one.ref === ref);
-      if (block !== undefined) writing.set(keyOf(ref, field), { ref, field, block, since: copy.revision });
+      if (block !== undefined) writing.set(keyOf(ref, field), { ref, field, block, holds: heldAt(shown, ref, field), since: copy.revision });
     },
     wrote: (said: string) => {
       const began = writing.get(keyOf(ref, field)), now = said.trim();
@@ -916,10 +938,13 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       byPerson([ref], () => {
         // Exo's change of it that came while they wrote is one they had not seen.
         const sent = did(began === undefined || began.since >= copy.revision ? edits : edits.map((edit) => ({ ...edit, seen: began.since })));
-        if (began && sent === undefined) valueLeft(ref, field, "refused");
-        else if (began) keepValue(ref, field, ""); // The device has the act.
-        if (sent === undefined) decided();
-        else void sent.saved.finally(decided);
+        if (sent === undefined) {
+          if (began) valueLeft(ref, field, "refused");
+          decided();
+        } else {
+          if (began) valueSent(ref, field, sent.id, String(said));
+          void sent.saved.finally(decided);
+        }
         show();
       });
       return;
@@ -1469,10 +1494,11 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     }
     // Removed before its text was open. When it comes back it is a line like any other.
     for (const [ref, { saved }] of early) if (saved !== undefined && saved <= copy.revision && !copy.block(ref)) giveUp(ref, "gone");
-    for (const [key, { ref, field }] of writing)
-      if (!there.has(ref)) {
+    for (const [key, { ref, field, holds }] of writing)
+      // Or it is no number or time there any more.
+      if (!there.has(ref) || heldAt(now, ref, field) !== holds) {
         writing.delete(key);
-        valueLeft(ref, field, "gone");
+        valueLeft(ref, field, there.has(ref) ? "refused" : "gone");
       }
     const beside = [...marks.beside(now, words), ...comments.beside(now), ...handles.beside()];
     const draw = () => {
@@ -1688,6 +1714,16 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
           return true;
         },
       };
+    },
+    async toSend(id, edits) {
+      const own = onTheirWay.get(id);
+      if (own === undefined) return edits;
+      for (const [other, { heard }] of onTheirWay) {
+        if (other === id) break;
+        await heard.catch(() => undefined);
+      }
+      const now = own.now();
+      return edits.map((edit) => (edit.do === "insert" ? (now.find((one) => one.do === "insert" && one.block.ref === edit.block.ref) as typeof edit | undefined) ?? edit : edit));
     },
     acted(act) {
       const refs = withHeld(act.refs);

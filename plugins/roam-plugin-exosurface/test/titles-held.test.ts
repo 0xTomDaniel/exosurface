@@ -384,6 +384,49 @@ for (const isRefused of [false, true])
     assert.equal((await ann.exo.read()).blocks.find(({ words }) => words[""] === "Feed the fish")?.parent, "left");
   });
 
+for (const first of ["before", "after"]) for (const gap of [0, 3000])
+  void it(`rule: the delete that emptied a titled column is refused${gap ? ", the server out of reach for 3 s before" : ""}, her first letter under its title ${first} that, and she types on through it: her line stands in that column below what came back, with each letter once`, { skip }, async (t) => {
+    const { ann, hand, mouse } = await open(t, PAIR);
+    const { release } = await hold(ann);
+    await hand.press("p");
+    await hand.choose("Delete");
+    await shows(ann, EMPTIED);
+    const his = await writesIn(ann, "p");
+    await pressUnder(ann, "left", false);
+    const letters = [..."feedthefishandthebirdsnow"];
+    if (first === "before") await mouse.letter(letters.shift() ?? "");
+    await sleep(gap);
+    await release();
+    if (first === "after") await ann.wait(`${ann.part("p", ".txt")} !== null`);
+    for (const letter of letters) {
+      await mouse.letter(letter);
+      // A quick hand's pace: the refusal is to come between two of them.
+      await sleep(12);
+    }
+    const lines = ["Pack the bags", "Morning", his, "feedthefishandthebirdsnow", "Evening", "Take the lamp", "Go home"];
+    await until("saved", async () => same((await saved(ann)).filter((words) => words !== undefined), lines), async () => JSON.stringify([await saved(ann), await ann.browser.evaluate(OFFERED)]));
+    await shows(ann, lines);
+    assert.equal((await standing(ann)).find(([, , words]) => words === "feedthefishandthebirdsnow")?.[1], "left");
+    assert.deepEqual(await ann.browser.evaluate(OFFERED), []);
+    assert.deepEqual(ann.errors(), []);
+  });
+
+void it("rule: the line she wrote under an emptied title is on its way when Exo takes the column away: its words are offered, once, and stand nowhere else", { skip }, async (t) => {
+  const { ann, hand } = await open(t, PAIR);
+  const { release } = await hold(ann);
+  await hand.press("p");
+  await hand.choose("Delete");
+  await shows(ann, EMPTIED);
+  await pressUnder(ann, "left", false);
+  await ann.typeEach("Fish");
+  assert.ok((await ann.exo.act({ do: "remove", ref: "left" })).ok);
+  await release();
+  await until("offered", async () => same(await ann.browser.evaluate<readonly string[]>(OFFERED), ["Fish"]), async () => JSON.stringify([await ann.browser.evaluate(OFFERED), await seen(ann), await saved(ann)]));
+  await sleep(500);
+  assert.ok(![...(await saved(ann)), ...(await seen(ann))].some((words) => words?.includes("Fish")));
+  assert.deepEqual(ann.errors(), []);
+});
+
 void it("rule: the arrows go through the empty place under a column's title, which is there only while she is in it, and Backspace there takes nothing out", { skip }, async (t) => {
   const { ann } = await open(t, PAIR);
   await inNextRound(ann, { do: "remove", ref: "p" });

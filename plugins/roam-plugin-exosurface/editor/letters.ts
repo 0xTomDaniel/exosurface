@@ -310,6 +310,21 @@ export class Letters {
     });
   }
 
+  /** What was written there is in `act`, which the device has: is that refused, it is offered as it was written, by whichever page hears it. `said`: how the act has it. */
+  sent(ref: string, slot: string, act: string, said: string): void {
+    const place = `${ref} ${slot}`, hidden = this.#now.offered.find(({ id }) => id === this.#writing.get(place));
+    this.together(() => {
+      if (hidden !== undefined) this.dismiss(hidden.id);
+      this.#writing.delete(place);
+      const text = hidden?.words ?? said;
+      if (text === "") return;
+      // Put aside by that act, as letters are, and at no line: an act on the line's own letters is not to find it.
+      const key = this.sit("", "");
+      this.typed(key, { after: null, near: "", id: earlyId("", 0), text });
+      this.#change(key, (sitting) => ({ ...sitting, early: true, until: asideMark({ by: act, own: act }) }));
+    });
+  }
+
   /** Makes every change of `use` one write. */
   together(use: () => void): void {
     this.#holding = true;
