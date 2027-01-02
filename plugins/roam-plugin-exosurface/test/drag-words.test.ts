@@ -896,6 +896,93 @@ void it("block-range-words: let go, the selection stands while Exo and another p
   noErrors();
 });
 
+/** Another person takes the first letters of a line, as many, in one act. */
+async function takesFirst({ ann }: Awaited<ReturnType<typeof open>>) {
+  const bob = await ann.another("Bob");
+  return async (ref: string, many: number, left: string) => {
+    await dragWordsOn(bob.browser).selects([[ref, 0], [ref, many]]);
+    await bob.press("Delete");
+    await ann.says(ref, left);
+  };
+}
+/** The browser tells the page of its selection some milliseconds late: here not until `window.holds` is false. */
+const HOLDS = `void (() => { window.holds = true; addEventListener("selectionchange", (event) => { if (window.holds) event.stopImmediatePropagation(); }, true); })()`;
+/** The line in which the selection ends has lost its selected words, or all its words, to another person. */
+const TAKEN = ["Pack the bags", "Book ", " the keys", "Go home now"];
+for (const [way, act] of [[[MID_B, MID_D], "Delete"], [[MID_D, MID_B], "a letter"], [[MID_D, MID_B], "Cut"]] as const)
+  void it(`block-range-words: selected ${way[0] === MID_B ? "forward" : "in reverse"}, another person deletes the selected words of the last line: the selection ends with the line before, in the browser and in a copy too, and ${act} leaves the last line a line of its own; one undo brings all back`, { skip }, async (t) => {
+    const on = await open(t, FIVE), { ann, mouse, hers, selected, undo, noErrors } = on;
+    const takes = await takesFirst(on);
+    await ann.browser.evaluate(`void (() => { for (const name of ["copy", "cut"]) addEventListener(name, ({ clipboardData }) => { const { setData } = clipboardData; clipboardData.setData = function (type, words) { window.given = words; setData.call(this, type, words); }; }, true); })()`);
+    const given = () => ann.browser.evaluate<string>("window.given");
+    await mouse.selects(way);
+    await takes("d", 5, " the keys");
+    await selected("the train\nLock the door");
+    await hers.chosen(["b", "c"]);
+    await mouse.copy();
+    assert.equal(await given(), "the train\nLock the door");
+    const lines = ["Pack the bags", "Book the train", "Lock the door", " the keys", "Go home now"];
+    if (act === "Delete") await ann.press("Delete");
+    else if (act === "Cut") await mouse.cut();
+    else await mouse.letter("x");
+    if (act === "Cut") assert.equal(await given(), "the train\nLock the door");
+    await hers.shows(TAKEN.map((words) => (words === "Book " && act === "a letter" ? "Book x" : words)));
+    await on.saved("a b d e");
+    await undo();
+    await hers.shows(lines);
+    await on.saved("a b c d e");
+    noErrors();
+  });
+
+for (const act of ["Delete", "a letter"] as const)
+  void it(`block-range-words: another person deletes the selected words of the last line, and ${act} comes before the browser tells of the selection: the last line stays a line of its own; one undo brings all back`, { skip }, async (t) => {
+    const on = await open(t, FIVE), { ann, mouse, hers, undo, noErrors } = on;
+    const takes = await takesFirst(on);
+    await mouse.selects([MID_B, MID_D]);
+    await hers.chosen(["b", "c", "d"]);
+    await ann.browser.evaluate(HOLDS);
+    await takes("d", 5, " the keys");
+    if (act === "Delete") await ann.press("Delete");
+    else await mouse.letter("x");
+    await ann.browser.evaluate("void (window.holds = false)");
+    await hers.shows(TAKEN.map((words) => (words === "Book " && act === "a letter" ? "Book x" : words)));
+    await on.saved("a b d e");
+    await undo();
+    await hers.shows(["Pack the bags", "Book the train", "Lock the door", " the keys", "Go home now"]);
+    await on.saved("a b c d e");
+    noErrors();
+  });
+
+void it("block-range-words: another person deletes all words of the last line: the selection ends with the line before, and Delete leaves the empty one", { skip }, async (t) => {
+  const on = await open(t, FIVE), { ann, mouse, hers, selected, noErrors } = on;
+  const takes = await takesFirst(on);
+  await mouse.selects([MID_B, MID_D]);
+  await takes("d", 14, "");
+  await selected("the train\nLock the door");
+  await hers.chosen(["b", "c"]);
+  await ann.press("Delete");
+  await hers.shows(["Pack the bags", "Book ", "", "Go home now"]);
+  await on.saved("a b d e");
+  noErrors();
+});
+
+for (const isHeld of [false, true])
+  void it(`block-range-words: of two lines another person deletes the selected words of the last one: the words left in the first stay selected, and a letter${isHeld ? ", which comes before the browser tells of that," : ""} stands in their place`, { skip }, async (t) => {
+    const on = await open(t, FIVE), { ann, mouse, hers, selected, noErrors } = on;
+    const takes = await takesFirst(on);
+    await mouse.selects([MID_C, MID_D]);
+    await hers.chosen(["c", "d"]);
+    if (isHeld) await ann.browser.evaluate(HOLDS);
+    await takes("d", 5, " the keys");
+    await selected("the door");
+    await hers.chosen([]);
+    assert.equal(await mouse.switched(), false);
+    await mouse.letter("x");
+    await hers.shows(["Pack the bags", "Book the train", "Lock x", " the keys", "Go home now"]);
+    await ann.saved((now) => { assert.equal(now.get("c")?.words[""], "Lock x"); });
+    noErrors();
+  });
+
 for (const gone of ["b", "d"] as const)
   void it(`acceptance-drag-types-again: another person removes the line it ${gone === "b" ? "began" : "ends"} in: the selection ends, and the lines take letters`, { skip }, async (t) => {
     const { ann, mouse, hers, selected, types, saved, noErrors } = await open(t, FIVE);

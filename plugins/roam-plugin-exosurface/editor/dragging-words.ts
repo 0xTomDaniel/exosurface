@@ -116,6 +116,12 @@ export function openDragWords({ box, isBlock, choose, none, takeOut, signal }: D
     }
     return found instanceof HTMLElement ? found : undefined;
   };
+  /** Before the first letter of a line, as after a triple press, none of its words is selected: the end of the line before it, not before `first`. */
+  const lineBefore = (line: HTMLElement, first: HTMLElement): End | undefined => {
+    const { parentNode: around } = line;
+    const before = (around && nearest(around, [...around.childNodes].indexOf(line), "back")) ?? first;
+    return endIn(before, before.textContent.length);
+  };
   /** What the browser has selected, as far as it is words of lines. */
   const read = (): Selected | undefined => {
     const selection = getSelection();
@@ -125,16 +131,11 @@ export function openDragWords({ box, isBlock, choose, none, takeOut, signal }: D
     // The cursor alone is in a line or in none.
     if (selection.isCollapsed && !from) return undefined;
     const firstLine = from?.line ?? nearest(startContainer, startOffset, "on");
-    let lastLine = to?.line ?? nearest(endContainer, endOffset, "back");
+    const lastLine = to?.line ?? nearest(endContainer, endOffset, "back");
     if (!firstLine || !lastLine || firstLine.compareDocumentPosition(lastLine) & Node.DOCUMENT_POSITION_PRECEDING) return undefined;
-    let at = to ? letterAt(to.line, endContainer, endOffset) : lastLine.textContent.length;
-    // Before the first letter of a line, as after a triple press, none of its words is selected.
-    if (at === 0 && lastLine !== firstLine && lastLine.textContent !== "") {
-      const { parentNode: around } = lastLine;
-      lastLine = (around && nearest(around, [...around.childNodes].indexOf(lastLine), "back")) ?? firstLine;
-      at = lastLine.textContent.length;
-    }
-    const [first, last] = [endIn(firstLine, from ? letterAt(from.line, startContainer, startOffset) : 0), endIn(lastLine, at)];
+    const at = to ? letterAt(to.line, endContainer, endOffset) : lastLine.textContent.length;
+    const first = endIn(firstLine, from ? letterAt(from.line, startContainer, startOffset) : 0);
+    const last = at === 0 && lastLine !== firstLine && lastLine.textContent !== "" ? lineBefore(lastLine, firstLine) : endIn(lastLine, at);
     return first && last && { first, last, isBack: selection.anchorNode !== startContainer || selection.anchorOffset !== startOffset };
   };
   const put = ({ first, last, isBack }: Selected) => {
@@ -213,19 +214,28 @@ export function openDragWords({ box, isBlock, choose, none, takeOut, signal }: D
     const over = side === "first" ? from + words.length : from;
     return endIn(line, isBefore ? was.at : was.at >= to ? was.at + words.length - (to - from) : over);
   };
+  /** The same selection after the lines changed; undefined: the line of an end is gone. */
+  const now = (was: Selected): Selected | undefined => {
+    const [first, last] = [still(was.first, "first"), still(was.last, "last")];
+    if (!first || !last) return undefined;
+    // Others took its words there, all that the line had or not. An empty line that it ended in from the start it keeps.
+    const isLeft = last.at === 0 && (was.last.at > 0 || last.words !== "") && Boolean(first.line.compareDocumentPosition(last.line) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const end = isLeft ? lineBefore(last.line, first.line) : last;
+    return end && { first, last: end, isBack: was.isBack };
+  };
   // Before the browser tells that its selection lost its place in what was drawn anew.
   const changes = new MutationObserver(() => {
     if (!selected) return;
-    const [first, last] = [still(selected.first, "first"), still(selected.last, "last")];
-    if (!first || !last) {
+    selected = now(selected);
+    if (!selected) {
       breakOff();
       return;
     }
-    // They may have changed places.
+    const { first, last } = selected;
+    // They may have changed places, or be in one line now: that is typed in at once.
     const isTurned = Boolean(first.line.compareDocumentPosition(last.line) & Node.DOCUMENT_POSITION_PRECEDING);
-    selected = { first, last, isBack: selected.isBack };
     put(selected);
-    if (isTurned) look();
+    if (isTurned || isOne(selected)) look();
     else tell();
   });
   const leave = (line: HTMLElement) => {
@@ -349,8 +359,8 @@ export function openDragWords({ box, isBlock, choose, none, takeOut, signal }: D
     has: hasWords,
     parts() {
       // The lines may have changed just now, before the page is told.
-      const [first, last] = selected && hasWords() ? [still(selected.first, "first"), still(selected.last, "last")] : [];
-      return selected && first && last ? partsOf({ ...selected, first, last }) : [];
+      const its = selected && hasWords() ? now(selected) : undefined;
+      return its ? partsOf(its) : [];
     },
     end,
     cancel: breakOff,
