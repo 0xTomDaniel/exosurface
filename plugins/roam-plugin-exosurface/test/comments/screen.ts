@@ -13,11 +13,15 @@ import { opened, type personAt, startServer } from "../support.ts";
 type Person = Awaited<ReturnType<typeof personAt>>;
 /** Exo answers a comment that is for it, in its thread, and says nothing else. */
 const FOR_EXO = "Exo, ";
+/** Asked so, in a request or a line that a look names, it begins a thread on that line. */
+const COMMENTS = /Exo, comment on (line-\d+)/;
 /** A server, and Exo at work on it with a scripted model. */
 export async function commentedServer() {
   const model = await scriptedModel(({ messages }) => {
     const asked = messages.slice(messages.findLastIndex(({ role }) => role !== "user") + 1).map(wordsOf).filter((words) => words.includes(FOR_EXO));
     const threads = asked.flatMap((words) => (dataIn(words, "surface-act") as { thread?: string } | null)?.thread ?? []);
+    const on = asked.flatMap((words) => COMMENTS.exec(words)?.[1] ?? [])[0];
+    if (on !== undefined) return { run: `await tools.${TOOLS}__comment({ ref: "${on}", text: "Is that far?" });` };
     return threads.length === 0 ? { say: "" } : { run: threads.map((thread) => `await tools.${TOOLS}__reply({ thread: "${thread}", text: "Two is better." });`).join("\n") };
   });
   const server = await startServer();

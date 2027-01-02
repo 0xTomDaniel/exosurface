@@ -35,6 +35,8 @@ export class Arriving {
   #known: ReadonlySet<string> | null = null;
   /** Exo's newest, until it opens or gives way. */
   #heard: Message | null = null;
+  /** The person had asked for what Exo was at as it wrote that. */
+  #isAsked = false;
   #written: Time = -Infinity;
   #due: Time | null = null;
   #untouched: Ref | null = null;
@@ -49,14 +51,15 @@ export class Arriving {
     return this.#untouched;
   }
 
-  /** The comments as they are now. Only what comes after the first time can open by itself. */
-  told(at: Time, messages: readonly Message[]): void {
+  /** The comments as they are now. Only what comes after the first time can open by itself. `wasAsked`: whether Exo was at anything the person had asked for then. */
+  told(at: Time, messages: readonly Message[], wasAsked: (written: Time) => boolean): void {
     const known = this.#known;
     this.#known = new Set(messages.map(({ id }) => id));
     if (known === null) return;
     const newest = messages.filter(({ id, author }) => author.kind === "exo" && !known.has(id)).reduce<Message | null>((last, one) => (last && last.at > one.at ? last : one), null);
     if (newest === null) return;
     this.#heard = newest;
+    this.#isAsked = wasAsked(newest.at);
     this.#due = at;
   }
 
@@ -93,7 +96,7 @@ export class Arriving {
     // What the person has open stays, unless it is the same block's and they are not writing there.
     if (open && (open.thread === thread.id || open.block !== block || (open.writing && this.#untouched !== block))) return null;
     // Somebody at work there is not to have a remark nobody asked for come between their lines: its count tells of it.
-    if (thread.messages.every(({ author }) => author.kind === "exo") && isIn(block)) return null;
+    if (!this.#isAsked && thread.messages.every(({ author }) => author.kind === "exo") && isIn(block)) return null;
     this.#untouched = block;
     return { block, thread: thread.id };
   }

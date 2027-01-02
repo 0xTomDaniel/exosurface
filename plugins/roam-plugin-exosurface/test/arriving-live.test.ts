@@ -43,7 +43,7 @@ async function open(count = 40, { apart = false, columns = false, viewport }: { 
   const { reply, commentByExo } = await (await server.client(exoOf(session), context)).get(SurfaceActs, { session }, context);
   let said = 0;
   return {
-    hers,
+    hers, session,
     /** Exo's answer in the thread on lunch or on dinner. */
     exoSays: async (on: "lunch" | "dinner", text: string) => {
       const told = await reply({ id: `exo-${String(++said)}`, round: 7, asked: { thread: on === "lunch" ? "t-1" : "t-2", text } }, context);
@@ -179,3 +179,82 @@ for (const where of ["under a column's title", "below the last line"])
         await close();
       }
     });
+
+/** What has Exo begin a thread on that line (`commentedServer`). */
+const WANTS = "Exo, comment on line-1";
+type Hers = Awaited<ReturnType<typeof open>>["hers"];
+const WAYS = {
+  "from the circle": async (hers: Hers) => {
+    await hers.click("Ask Exo");
+    await hers.type(WANTS);
+    await hers.enter();
+  },
+  "by @Exo in a line": async (hers: Hers) => {
+    await hers.clickLine("line-3");
+    await hers.end();
+    await hers.enter();
+    await hers.type(`@Exo ${WANTS}`);
+    await hers.enter();
+  },
+};
+for (const viewport of [WIDE, NARROW])
+  for (const [how, asks] of Object.entries(WAYS))
+    for (const isTyping of [false, true])
+      void it(`shared-page#acceptance-comment-closed: ${String(viewport.width)} wide, a thread Exo begins for a request ${how} opens in the section the cursor of who asked is in, ${isTyping ? "after the pause as she types again, and her line stays" : "at once"}`, { skip }, async () => {
+        const { hers, focused, close } = await open(4, { viewport });
+        try {
+          await asks(hers);
+          await hers.clickLine("line-2");
+          if (isTyping) {
+            const isThere = () => hers.marks("line-1").then((marks) => marks === "1 new 1");
+            for (const end = Date.now() + 20_000; !(await isThere()); await sleep(300)) {
+              assert.ok(Date.now() < end, "Exo commented");
+              await hers.type("a");
+            }
+            const top = await hers.top("line-2");
+            for (let n = 0; n < 4; n++) {
+              assert.deepEqual(await hers.texts(), [], "not while she types");
+              await hers.type("b");
+              await sleep(1000);
+            }
+            await hers.shows("Exo: Is that far?New");
+            assert.ok(Math.abs((await hers.top("line-2")) - top) < 2, "her line stays");
+          } else await hers.shows("Exo: Is that far?New");
+          assert.deepEqual([await focused(), await hers.marks("line-1")], ["line-2", "1 new 1"]);
+        } finally {
+          await close();
+        }
+      });
+
+void it("shared-page#acceptance-comment-closed: a thread Exo begins for Ann's request opens for her and stays closed for Cat, whose cursor is in that section too", { skip }, async () => {
+  const { hers, session, close } = await open(4);
+  const his = await screenOf(server, cat, session);
+  try {
+    await his.clickLine("line-3");
+    await WAYS["from the circle"](hers);
+    await hers.clickLine("line-2");
+    await hers.shows("Exo: Is that far?New");
+    await his.marked("line-1", "1 new 1");
+    await sleep(PAUSE + 1000);
+    assert.deepEqual(await his.texts(), []);
+    assert.deepEqual(his.errors(), []);
+  } finally {
+    await his.close();
+    await close();
+  }
+});
+
+void it("shared-page#acceptance-comment-closed: a thread Exo begins as it looks at a finished edit of hers stays closed in the section her cursor is in", { skip }, async () => {
+  const { hers, close } = await open(4);
+  try {
+    await hers.clickLine("line-3");
+    await hers.end();
+    await hers.type(` ${WANTS}`);
+    await hers.clickLine("line-2");
+    await hers.marked("line-1", "1 new 1");
+    await sleep(PAUSE + 1000);
+    assert.deepEqual(await hers.texts(), []);
+  } finally {
+    await close();
+  }
+});

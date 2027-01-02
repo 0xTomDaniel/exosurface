@@ -3,6 +3,8 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { Arriving, type Here } from "../editor/arriving.ts";
+import type { CauseState } from "../editor/exo-on-surface.ts";
+import { wasAsked } from "../editor/receipt.ts";
 import type { Message, Threads } from "../editor/threads.ts";
 
 const ANN = "ann";
@@ -16,17 +18,17 @@ class Surface {
   now = 0;
 
   constructor() {
-    this.arriving.told(0, []);
+    this.arriving.told(0, [], () => false);
   }
   get threads(): Threads {
     return { messages: this.messages, resolved: this.resolved, readers: new Map([[ANN, { since: 0, upTo: new Map() }]]), acts: new Map() };
   }
   /** Someone's comment in the thread `t-<block>`, or in another. */
-  says(who: "exo" | "ann" | "bob", block: string, thread = `t-${block}`): void {
+  says(who: "exo" | "ann" | "bob", block: string, thread = `t-${block}`, causes: readonly CauseState[] = []): void {
     this.now += 10;
     const author = who === "exo" ? { kind: "exo", session: "s" } as const : { kind: "person", person: who, name: who } as const;
     this.messages = [...this.messages, { id: `m-${String(this.messages.length)}`, thread, block, author, text: "Words", at: this.now }];
-    this.arriving.told(this.now, this.messages);
+    this.arriving.told(this.now, this.messages, (at) => wasAsked(at, ANN, causes));
   }
   /** What opens within `ms`, and after how long; null: nothing. */
   opens(ms: number, here: Here = FREE): { readonly block: string; readonly after: number } | null {
@@ -58,7 +60,7 @@ void it("shared-page#acceptance-comment-opens, -comment-unread: Exo's comment op
 
 void it("rule: what was there when the surface opened, a person's comment, one in a resolved thread and one already read open nothing", () => {
   const before = new Arriving();
-  before.told(0, [{ id: "old", thread: "t", block: "dinner", author: { kind: "exo", session: "s" }, text: "Words", at: 1 }]);
+  before.told(0, [{ id: "old", thread: "t", block: "dinner", author: { kind: "exo", session: "s" }, text: "Words", at: 1 }], () => false);
   assert.equal(before.due, null);
   const surface = new Surface();
   surface.says("bob", "dinner");
@@ -113,4 +115,24 @@ void it("shared-page#acceptance-comment-closed: a thread only Exo has written in
   surface.arriving.wrote(surface.now);
   assert.equal(surface.opens(2900, inLunch), null);
   assert.equal(surface.opens(100)?.block, "lunch");
+});
+
+void it("shared-page#acceptance-comment-closed: what Exo begins while it is at a request of hers opens in her section too, and what it begins for a finished edit, for someone else's request, or before or after hers stays closed", () => {
+  const iso = (at: number) => new Date(at).toISOString();
+  const act = (kind: CauseState["kind"], more: Partial<CauseState> = {}): CauseState => ({ cause: kind, kind, author: { kind: "person", person: ANN, name: "Ann" }, ref: null, saved: iso(0), state: "taken", ...more });
+  const edit = act("edit"), bobs = { author: { kind: "person", person: "bob", name: "Bob" } } as const;
+  /** Whether the comment opens, written at 10 while the report has these acts. */
+  const opens = (...causes: readonly CauseState[]) => {
+    const surface = new Surface();
+    surface.says("exo", "lunch", "t-lunch", causes);
+    return surface.opens(60_000, { ...FREE, isIn: () => true }) !== null;
+  };
+  for (const kind of ["request", "comment", "press", "choice"] as const) assert.equal(opens(act(kind)), true, kind);
+  assert.equal(opens(edit, act("request")), true, "both in one turn");
+  assert.equal(opens(act("request", { state: "answered", ended: iso(10) })), true, "it ended with the comment");
+  assert.equal(opens(edit), false);
+  assert.equal(opens(act("request", bobs)), false);
+  assert.equal(opens(edit, act("request", { state: "saved" })), false, "Exo has not begun it");
+  assert.equal(opens(act("request", { state: "done", ended: iso(9) })), false, "it was over");
+  assert.equal(opens(act("request", { saved: iso(11) })), false, "she asked after it");
 });

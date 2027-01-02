@@ -20,7 +20,7 @@ import type { ExoMarks } from "./editor/exo-marks-drawing.ts";
 import { type AskResponses, useResponses } from "./editor/exo-marks-live.tsx";
 import { type Questions, Refused, refusedIn } from "./editor/exo-asks.tsx";
 import { InWords } from "./editor/in-words.tsx";
-import { actIn, receiptOf } from "./editor/receipt.ts";
+import { actIn, receiptOf, wasAsked } from "./editor/receipt.ts";
 import { ResponseRow } from "./editor/response-row.tsx";
 import { type Response, under } from "./editor/responses.ts";
 import { isAtTop, steady } from "./editor/steady.ts";
@@ -360,7 +360,7 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
   const newestOf = useLatest((thread: ThreadId) => threads.messages.filter((one) => one.thread === thread).reduce((last, one) => (one.at >= last.at ? one : last), { id: "", at: 0 }).id);
   const reads = useReading(live, threads, person, about?.ref ?? null, places.host, arriving);
   useLayoutEffect(() => { arriving.shows(open?.block ?? null); }, [arriving, open?.block]);
-  useArriving(arriving, threads.messages, places.host, (at, busy) => {
+  useArriving(arriving, threads.messages, places.host, (written) => wasAsked(written, person, props.causes), (at, busy) => {
     const cursor = cursorIn();
     const isIn = (block: Ref) => cursor !== undefined && props.sectionOf(block) === props.sectionOf(cursor);
     const to = arriving.toOpen(at, threads, { person: mine === null ? null : person, busy, open: open && { block: open.block, thread: open.thread, writing: target !== null }, isIn });
@@ -570,8 +570,8 @@ function newest({ messages }: Threads, thread: ThreadId): Time {
   return messages.reduce((latest, one) => (one.thread === thread ? Math.max(latest, one.at) : latest), 0);
 }
 /** Asks `look` whenever a comment of Exo's that has come may open by itself. */
-function useArriving(arriving: Arriving, messages: Threads["messages"], comments: HTMLElement, look: (at: Time, busy: boolean) => void): void {
-  const now = useLatest(look);
+function useArriving(arriving: Arriving, messages: Threads["messages"], comments: HTMLElement, asked: (written: Time) => boolean, look: (at: Time, busy: boolean) => void): void {
+  const now = useLatest(look), isAsked = useLatest(asked);
   const writing = useRef<Writing>(null);
   useEffect(() => {
     const watched = watchWriting(comments, () => { arriving.wrote(Date.now()); });
@@ -579,7 +579,7 @@ function useArriving(arriving: Arriving, messages: Threads["messages"], comments
     return () => { watched.close(); };
   }, [arriving, comments]);
   useEffect(() => {
-    arriving.told(Date.now(), messages);
+    arriving.told(Date.now(), messages, (written) => isAsked.current(written));
     let timer = 0;
     const again = () => {
       if (arriving.due === null) return;
@@ -590,7 +590,7 @@ function useArriving(arriving: Arriving, messages: Threads["messages"], comments
     };
     again();
     return () => { clearTimeout(timer); };
-  }, [arriving, messages, now]);
+  }, [arriving, messages, now, isAsked]);
 }
 
 /**

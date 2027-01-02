@@ -10,6 +10,10 @@ export type Receipt = "sent" | "seen" | { readonly done: Time } | { readonly fai
 export const actIn = (id: Thread["id"], person: PersonId, causes: readonly CauseState[]): CauseState | undefined =>
   causes.findLast(({ thread, author }) => thread === id && author.kind === "person" && author.person === person);
 
+/** Whether Exo, as it wrote something at that time, was at anything this person had asked for. A finished edit asks for nothing. */
+export const wasAsked = (at: Time, person: PersonId, causes: readonly CauseState[]): boolean =>
+  causes.some(({ kind, author, state, saved, ended }) => kind !== "edit" && author.kind === "person" && author.person === person && state !== "saved" && Date.parse(saved) <= at && (ended === undefined || at <= Date.parse(ended)));
+
 /** The receipt under the person's newest message in a thread; null: they wrote nothing in it. */
 export function receiptOf({ id, messages }: Thread, person: PersonId, causes: readonly CauseState[]): Receipt | null {
   const mine = messages.findLast((one) => isBy(one, person));
