@@ -598,7 +598,7 @@ async function passOn(
   ctx: Context,
 ): Promise<Pick<Dispatch, "acceptedAt" | "dropped"> | "called back"> {
   let breaks = 0;
-  const isGone = () => runtime.host.root(async (root) => isAway(row.session, await thingsIn(root), root), ctx);
+  const standsAt = () => runtime.host.root(async (root) => standingOf(row.session, await thingsIn(root), root), ctx);
   for (let wait = 1_000; ; wait = Math.min(wait * 2, LONGEST_WAIT)) {
     try {
       // While Pi Roam does not say, the act waits: only a real no drops it.
@@ -614,8 +614,8 @@ async function passOn(
           if (ctx.abortSignal?.aborted !== true) await waitsForModel(false);
         }
       }, ctx);
-      // Nobody may on a surface that is in Trash or archived: that is no right the person lost.
-      if (given === "no") return { dropped: (await isGone()) ? "notStarted" : "noAccess" };
+      // Nobody may on a surface that is in Trash or archived: that is no right the person lost. One that Pi Roam does not know is no such.
+      if (given === "no") return { dropped: (await standsAt())?.archived === true ? "notStarted" : "noAccess" };
       wakes(); // Not before: nobody without the right starts a worker.
       if (!(await stopped(runtime, row.session, stopIsDue, ctx))) {
         reportError("exosurface: an act starts no turn", "what Exo was at before the surface was deleted is not known to be stopped", ctx);
@@ -636,7 +636,7 @@ async function passOn(
       if (ctx.abortSignal?.aborted) throw error; // The server stops, and the run goes on when it is back; or `unlessDying` gave up.
       if (isChordError(error) ? FOR_GOOD.has(error.code) : ++breaks === BREAKS) {
         // Deleted or archived while the act was on its way, Pi Roam takes nothing more there: no fault of anyone's.
-        if (!(await isGone().catch(() => false))) reportError("exosurface: an act starts no turn", error, ctx);
+        if (!(await standsAt().then(isAway, () => false))) reportError("exosurface: an act starts no turn", error, ctx);
         return { dropped: "notStarted" };
       }
     }
@@ -644,11 +644,12 @@ async function passOn(
   }
 }
 
-/** Whether the session is archived or deleted. */
-async function isAway(session: SessionId, things: Pick<Awaited<ReturnType<typeof thingsIn>>, "archivedOf">, root: Root): Promise<boolean> {
-  const [place] = await things.archivedOf({ workspaces: [session] }, root);
-  return place === undefined || place.archived;
+/** Where the session stands; undefined: Pi Roam knows none such, as once it is deleted. */
+async function standingOf(session: SessionId, things: Pick<Awaited<ReturnType<typeof thingsIn>>, "archivedOf">, root: Root): Promise<{ readonly archived: boolean } | undefined> {
+  return (await things.archivedOf({ workspaces: [session] }, root))[0];
 }
+/** Whether the session is archived or deleted. */
+const isAway = (place: { readonly archived: boolean } | undefined): boolean => place === undefined || place.archived;
 type Root = Parameters<Parameters<ServerRuntime["host"]["root"]>[0]>[0];
 const thingsIn = (root: Root) => root.get(Things, {});
 
@@ -901,7 +902,7 @@ function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: Session
         return { looked: began }; // So an act that was accepted by then but not yet saved as accepted is watched anew.
       }
       // Pi Roam refuses a held session that is archived and starts its worker anew each time; to a deleted one it answers nothing.
-      if (await isAway(session, things, root)) return { looked: epochNow() };
+      if (isAway(await standingOf(session, things, root))) return { looked: epochNow() };
       deaths ??= deathsOf(runtime, session, root);
       if (!isDead && !asking) {
         asking = true;
