@@ -43,7 +43,7 @@ export function openLooking({ box, lines, look, listens }: LookingOptions): Look
     if (life.signal.aborted) return;
     const at = Date.now();
     const now = !exo.mayNot && changes.waits(at, lines);
-    const next = changes.due ?? (now ? changes.rests : null);
+    const next = now ? Math.min(changes.due ?? Infinity, changes.rests) : changes.due;
     if (next !== null && !exo.mayNot) timer = setTimeout(ask, Math.max(0, next - at));
     if (listening === now) return;
     listening = now;

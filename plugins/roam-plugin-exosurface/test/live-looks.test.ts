@@ -8,6 +8,7 @@ import { asleep } from "../demo/saved-surface.ts";
 import { NARROW, WIDE } from "../demo/surface-page.ts";
 import type { InputBlock } from "../editor/blocks.ts";
 import { insert, plain } from "./every-kind.ts";
+import { handleOn } from "./moving-hands.ts";
 import { oneServer, skip } from "./one-server.ts";
 import { pageClock } from "./page-clock.ts";
 import { storedTurns } from "./stored.ts";
@@ -353,6 +354,35 @@ void it("rule: while Exo listens to what a person types its worker is awake, and
     await sleep(2000);
     assert.equal(await isAwake(surface), false);
     assert.deepEqual(asked(surface), []);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("rule: a block menu that stays open holds the line and the worker for 15 s after the last change, and what was changed is looked at once it is closed", { skip }, async () => {
+  const surface = await openSurface([line("b1", "pack"), line("b2", "book")], WIDE);
+  try {
+    const { pass } = await pageClock(surface.browser);
+    await asleep(surface.page.server, surface.session);
+    await surface.putCaret("b1");
+    await surface.typeEach(" and");
+    await lineIs(surface, "Listening");
+    await awake(surface);
+    await handleOn(surface.browser).press("b2");
+    await surface.browser.wait(`document.querySelector("[role=menu]") !== null`);
+    await pass(14_000);
+    await lineIs(surface, "Listening");
+    await pass(3000);
+    await lineIs(surface, null);
+    await asleep(surface.page.server, surface.session);
+    await pass(60_000);
+    assert.deepEqual(asked(surface), []);
+    assert.equal(await surface.browser.evaluate(`document.querySelector("[role=menu]") !== null`), true, "the menu is open still");
+    await surface.press("Escape");
+    await pass(2000);
+    await untilAsked(surface, 1);
+    assert.deepEqual(asked(surface), [["b1"]]);
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();

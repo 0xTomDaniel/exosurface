@@ -165,6 +165,23 @@ void it("rule: no look comes later than with 6 seconds for every whole thought, 
     }
 });
 
+void it("is waited for no longer than 15 seconds after the last letter while a menu stays open or a look on its way, and is looked at once that is over", () => {
+  for (const hold of ["busy", "looking"] as const) {
+    const person = new Person();
+    person.type("anna", " too");
+    person.here = { ...person.here, [hold]: true };
+    person.wait(14_999);
+    assert.equal(person.waits, true, hold);
+    person.wait(1);
+    assert.equal(person.waits, false, hold);
+    person.wait(60_000);
+    assert.deepEqual([person.waits, person.looks], [false, []], hold);
+    person.here = { ...person.here, [hold]: false };
+    person.wait(4000);
+    assert.deepEqual(person.named, [["anna"]], hold);
+  }
+});
+
 void it("holds a line with an open request while the person is in it, and no other line", () => {
   for (const [open, next] of [[" @", "e"], [" @e", "x"], [" @Exo", " f"], [" @Exo find cheaper", "s"]] as const) {
     const person = new Person();

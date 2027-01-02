@@ -85,14 +85,14 @@ export class FinishedChanges {
     return this.#due;
   }
 
-  /** When what stands open with nothing timed for it, as an unsent request, is waited for no more, unless the person goes on. */
+  /** When what still stands open, as an unsent request or a line beside an open menu, is waited for no more, unless the person goes on. What is `due` is looked at all the same. */
   get rests(): Time {
     return this.#last + CUT;
   }
 
   /** Whether anything the person changed is still to be looked at. What says again what it said before is not. */
   waits(at: Time, now: Pick<Lines, "said">): boolean {
-    if (this.#due === null && at >= this.rests) return false;
+    if (at >= this.rests) return false;
     return this.#moved.size > 0 || [...this.#before].some(([ref, before]) => !sameSaid(before, now.said(ref)));
   }
 
