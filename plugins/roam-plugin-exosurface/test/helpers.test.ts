@@ -341,26 +341,6 @@ void it("shared-page#acceptance-helpers: a failed helper is listed with those it
   (await surface.step()).answer(ends);
 });
 
-void it("shared-page#acceptance-helpers: while Exo asks a person something the row stays, and the question comes before it in reading and by Tab", { skip }, async () => {
-  const surface = await exo.surface();
-  const page = await screenOf(exo.server, exo.ann, surface.session, NARROW);
-  try {
-    await surface.act("request", "first");
-    (await surface.step()).answer(sends("scout"));
-    const [own, scout] = await stepsOf(surface, "scout");
-    own?.answer({ run: `return await tools.pi__things__workspace__ask({ question: "Which day?" });` });
-    await page.wait(`document.querySelector(".exo-bar .asks") !== null`);
-    await rowIs(page, "1 helper at work", null, BEGAN);
-    const order = await page.browser.evaluate<readonly string[]>(`[...document.querySelectorAll("button")].filter((one) => one.checkVisibility() && one.tabIndex === 0 && one.matches(".exo-bar .asks, .helpers>button")).map((one) => one.matches(".asks") ? "question" : "helpers")`);
-    assert.deepEqual(order, ["question", "helpers"]);
-    assert.ok(await page.browser.evaluate(`[...document.querySelectorAll("[tabindex]")].every((one) => one.tabIndex <= 0)`), "nothing changes the order of the page");
-    // The question stands, so Exo's turn does too: this test is the last on its server.
-    scout?.answer(ends);
-  } finally {
-    await page.close();
-  }
-});
-
 void it("while a helper works and Exo itself rests, a person's first letters say Listening above the row, which stays where it is", { skip }, async () => {
   const surface = await exo.surface();
   const page = await pageOf(surface, "Eve", NARROW);
@@ -386,5 +366,25 @@ void it("while a helper works and Exo itself rests, a person's first letters say
   } finally {
     await page.close();
     await settled(surface);
+  }
+});
+
+void it("shared-page#acceptance-helpers: while Exo asks a person something the row stays, and the question comes before it in reading and by Tab", { skip }, async () => {
+  const surface = await exo.surface();
+  const page = await screenOf(exo.server, exo.ann, surface.session, NARROW);
+  try {
+    await surface.act("request", "first");
+    (await surface.step()).answer(sends("scout"));
+    const [own, scout] = await stepsOf(surface, "scout");
+    own?.answer({ run: `return await tools.pi__things__workspace__ask({ question: "Which day?" });` });
+    await page.wait(`document.querySelector(".exo-bar .asks") !== null`);
+    await rowIs(page, "1 helper at work", null, BEGAN);
+    const order = await page.browser.evaluate<readonly string[]>(`[...document.querySelectorAll("button")].filter((one) => one.checkVisibility() && one.tabIndex === 0 && one.matches(".exo-bar .asks, .helpers>button")).map((one) => one.matches(".asks") ? "question" : "helpers")`);
+    assert.deepEqual(order, ["question", "helpers"]);
+    assert.ok(await page.browser.evaluate(`[...document.querySelectorAll("[tabindex]")].every((one) => one.tabIndex <= 0)`), "nothing changes the order of the page");
+    // The question stands, so Exo's turn does too: this test is the last on its server.
+    scout?.answer(ends);
+  } finally {
+    await page.close();
   }
 });
