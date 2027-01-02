@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
 import type { Viewport } from "@earendil-works/pi-roam/v1/testing";
+import { SurfaceActs } from "../contract.ts";
 import { screenOf } from "../test/comments/screen.ts";
 import { insert, plain } from "../test/every-kind.ts";
 import { clientOf, exoOf, personAt, startServer } from "../test/support.ts";
@@ -41,8 +42,11 @@ export async function answeredTrip() {
   const exo = await clientOf(server, exoOf(session), session);
   const lines = Array.from({ length: 30 }, (_, n) => insert(`line-${String(n)}`, plain, { "": `Line ${String(n)}` }));
   assert.ok((await exo.act(insert("taxi", plain, { "": "Taxi 80" }), insert("bags", plain, { "": "Pack bags" }), ...lines)).ok);
+  const { commentByExo } = await (await server.client(exoOf(session), context)).get(SurfaceActs, { session }, context);
   return {
     server, model, session, ann, bob, does,
+    /** A thread that Exo begins by itself. */
+    begins: (ref: string, text: string) => commentByExo({ id: `begun ${ref}`, round: 1, asked: { ref, text } }, context),
     /** `last`: the server that runs now, after a restart. */
     close: async (last = server) => {
       try { await last.close(context); } finally { await model.close(); }
@@ -114,6 +118,17 @@ export async function answers(pictures: string): Promise<void> {
       assert.ok(Math.abs((await his.top("line-3")) - top) < 2);
       assert.equal(await his.browser.evaluate(`document.activeElement.closest(".b")?.dataset.id`), "line-3");
       check("Bob was typing: it opened after the pause, his cursor and his line where they were", "comment-end-typing");
+      await his.clickLine("line-3");
+      await his.shows();
+      await his.end();
+      assert.ok("thread" in await trip.begins("line-3", "Is that far?"));
+      await his.marked("line-3", "1 new 1");
+      await sleep(4000); // Longer than a comment waits for him.
+      assert.deepEqual(await his.texts(), []);
+      await his.enter();
+      await his.wait(`document.activeElement.closest(".b")?.previousElementSibling?.dataset.id === "line-3"`);
+      check("Exo began a comment on the line Bob's cursor is in: it stays closed and counts as new, and his next line stands right below", "comment-closed");
+      await picture("stays-closed", his, NARROW);
 
       free = trip.model.hold();
       await hers.click("Comment on Line 1");
