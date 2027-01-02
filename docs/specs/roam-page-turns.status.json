@@ -119,6 +119,10 @@
         "plugins/roam-plugin-exosurface/test/final-retry.test.ts"
       ]
     },
+    "acceptance-final-late": {
+      "status": "planned",
+      "pr": null
+    },
     "acceptance-final-text": {
       "status": "planned",
       "pr": null

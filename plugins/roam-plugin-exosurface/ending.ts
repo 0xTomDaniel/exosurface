@@ -9,10 +9,11 @@
 //
 // Whoever asked for it, a round that changed the surface leaves one version when it is over (`Seal`).
 //
-// Only a turn that a person's act on the surface started (dispatch.ts) is judged: a session's own chat, its coding work and
-// its subagents end in words as they should.
+// A turn that goes on by itself, as when a helper of Exo's reports, is for the acts the helper was sent for (asked-for.ts): one
+// answer settles a report, whichever of its acts it is for. With no act behind it nobody asked. A session's own chat, its coding
+// work and its subagents end in words as they should.
 import { bool, type Context, int, isChordError, type JsonValue, lit, nullable, obj, oneOf, reportError, type SessionId, sleep, type Static, union, withCancel } from "@earendil-works/pi-roam/v1";
-import { drawnInput, inputAuthor, inputDraft } from "@earendil-works/pi-roam/v1/harness";
+import { inputAuthor, inputDraft } from "@earendil-works/pi-roam/v1/harness";
 import {
   type AssistantMessage,
   chord,
@@ -36,15 +37,17 @@ import {
   UserEntry,
   type YieldDecision,
 } from "@earendil-works/pi-roam/v1/worker";
-import { ActEntry, Ended, Over, type Standing, SurfaceActs } from "./contract.ts";
+import { askedFor, type AskedFor, causeOf, entriesOf } from "./asked-for.ts";
+import { Ended, Over, type Standing, SurfaceActs } from "./contract.ts";
 import { SurfaceDocument } from "./document-contract.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
+import { KeptFromExo } from "./home/stays/contract.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { SurfaceModel } from "./way-back/contract.ts";
 
 /** What words come back with when someone asked for an answer; what follows names the acts that are open. */
 const CORRECTION = "Error: the person did not get that answer. Answer only on this surface: put just the answer itself there, nothing about the press, the message or this error. Then end the turn without any words. Not answered yet: ";
-/** What they come back with when only finished edits are in the turn: to say nothing is right too. */
+/** What they come back with when only finished edits are in the turn, or no act is behind it: to say nothing is right too. */
 const UNASKED = "Nobody asked for an answer in this turn, and the person sees only this surface. If they would miss these words, put them there; if not, end the turn without any words.";
 
 const settles = obj({ phase: lit("settle") });
@@ -111,8 +114,9 @@ export function endingExtension(session: () => SessionId, main: () => Conversati
   /** Tells the words a turn ends with and sends Exo back once. */
   const Settle = lastOf("ending", async ({ ended, told }: InputOf<"ending">, context) => {
     const late = sleep(HOLDS_MS, context).then(() => ({ kept: false, open: null }) as const);
-    const answer = await Promise.race([tell(session(), (acts, ctx) => acts.ended(ended, ctx), context), late]);
-    return answer && { ...(!answer.kept && { later: ended }), result: told || answer.open === null ? {} : { continue: answer.open === "unasked" ? UNASKED : CORRECTION + JSON.stringify(answer.open) } };
+    const isNoAct = ended.causes.length === 0;
+    const answer = await Promise.race([tell(session(), (acts, ctx) => (isNoAct ? unaskedOn(session(), ctx) : acts.ended(ended, ctx)), context), late]);
+    return answer && { ...(!answer.kept && !isNoAct && { later: ended }), result: told || answer.open === null ? {} : { continue: answer.open === "unasked" ? UNASKED : CORRECTION + JSON.stringify(answer.open) } };
   });
   /** Hands the end over. The next turn needs the server for its model and breaks when it is just closing, so it waits a moment. */
   const Close = lastOf("over", async (over: InputOf<"over">, context) => {
@@ -120,6 +124,18 @@ export function endingExtension(session: () => SessionId, main: () => Conversati
     if ((await Promise.race([tell(session(), () => Promise.resolve({ kept: true }), context), late])) === undefined) await late;
     return { later: over, result: {} };
   });
+  /** What a turn is for; a helper's own conversation is for no act. */
+  const behind = (api: Pick<HookApi, "conversationId" | "entries">, round: EntryId, last: EntryId | undefined, context: Context): Promise<AskedFor> =>
+    api.conversationId === main() ? askedFor((range, next) => api.entries(range, 100, next, context), round, last) : Promise.resolve({ asked: [], late: [], isInChat: false, isUnasked: false });
+  /** The same of a turn that is over, in whichever conversation. */
+  const actsIn = async (api: Pick<HookApi, "entries">, round: EntryId, last: EntryId | undefined, context: Context): Promise<CauseId[][]> =>
+    actsOfTurn(await askedFor((range, next) => api.entries(range, 100, next, context), round, last));
+  /** The acts a turn's words are for, one for each report. Not told in time it is the first that asked: the turn waits for no more. */
+  const owed = async (asked: AskedFor["asked"], context: Context): Promise<CauseId[]> => {
+    const late = sleep(HOLDS_MS, context).then(() => undefined);
+    const told = tell(session(), async (acts, ctx) => ({ kept: true, ...(await acts.owed({ asked: asked.map((one) => (typeof one === "string" ? one : [...one])) }, ctx)) }), context);
+    return (await Promise.race([told, late]))?.causes ?? [...new Set(asked.flatMap((one) => (typeof one === "string" ? one : one.slice(0, 1))))];
+  };
   return defineExtension({
     name: surfacesPlugin.id("ending"),
     tasks: [Settle, Close, Tell, seal],
@@ -137,29 +153,33 @@ export function endingExtension(session: () => SessionId, main: () => Conversati
         },
         // A task sees to the end of a turn that answered, so a stop of the server or the worker does not lose it.
         afterRun: async ({ first: round, last }, api, context) => {
-          const causes = await causesIn(api, round, last, context);
-          return causes.length === 0 ? undefined : { tasks: [hookTask(Close, { round, causes, how: "ended" })] };
+          const its = await actsIn(api, round, last, context);
+          return its.length === 0 ? undefined : { tasks: its.map((causes) => hookTask(Close, { round, causes, how: "ended" })) };
         },
         // Pi Roam starts no task when a turn was stopped or broke: this is told for as long as the worker lives, then by `tellBroken`.
         onRunEnd: async (end, api, context) => {
           const { first: round, last } = end;
           const reason = end.kind === "answered" ? end.cut : end.reason;
           if (reason === undefined || round === undefined) return;
-          const causes = await causesIn(api, round, last, context);
+          const its = await actsIn(api, round, last, context);
           const mayGoOn = end.kind === "unanswered" && api.conversationId === main();
-          if (causes.length === 0 && !mayGoOn) return;
+          if (its.length === 0 && !mayGoOn) return;
           const how = howOf(reason);
           telling = telling.then(async () => {
             if (mayGoOn && (await heard((ctx) => goesOn(session(), end, ctx), context))) return;
-            if (causes.length > 0) while ((await tell(session(), (acts, ctx) => acts.over({ round, causes, how }, ctx), context))?.kept !== true) await sleep(AGAIN_MS, context);
+            for (const causes of its) while ((await tell(session(), (acts, ctx) => acts.over({ round, causes, how }, ctx), context))?.kept !== true) await sleep(AGAIN_MS, context);
           }).catch(untold("end", context));
         },
         onYield: async (answer, api, context) => {
           const text = wordsOf(answer);
           if (text.trim() === "") return undefined;
           const { round, causes, told } = await roundOf(api, context);
-          if (round === undefined || causes.length === 0) return undefined;
-          return { kind: "tasks", tasks: [hookTask(Settle, { ended: { round, causes, text }, told })] };
+          if (round === undefined) return undefined;
+          const { asked, late, isInChat, isUnasked } = await behind(api, round, undefined, context);
+          // Words to somebody who wrote in the chat itself are not for whom a report goes back to.
+          const isLate = late.length > 0 && !isInChat;
+          if (!isLate && causes.length === 0 && (told || !isUnasked)) return undefined;
+          return { kind: "tasks", tasks: [hookTask(Settle, { ended: { round, causes: isLate ? await owed(asked, context) : causes, text }, told })] };
         },
       }),
     ],
@@ -179,11 +199,12 @@ export async function tellBroken(session: SessionId, conversation: Conversation,
     const { first: round, reason } = runFailure;
     failure = { ...runFailure };
     // In the same step: an act that comes after it is of another turn.
-    const entries: HookApi["entries"] = (range, limit, next) => tx.scanEntries({ ...range, conversationId: conversation.id }, limit, next);
-    return { round, how: howOf(reason), causes: await causesIn({ entries }, round, undefined, context) };
+    const its = actsOfTurn(await askedFor((range, next) => tx.scanEntries({ ...range, conversationId: conversation.id }, 100, next), round));
+    return { round, how: howOf(reason), its };
   }, context);
   if (failure !== undefined && (await goesOn(session, failure, context))) return { kept: false, broke: false };
-  const kept = last === undefined || last.causes.length === 0 || (await (await actsOf(session, context)).over(last, context)).kept;
+  let kept = true;
+  if (last !== undefined) for (const causes of last.its) kept = (await (await actsOf(session, context)).over({ round: last.round, how: last.how, causes }, context)).kept && kept;
   return { kept, broke: last?.how === "broke" };
 }
 
@@ -372,32 +393,19 @@ async function tell<Told extends { kept: boolean }>(session: SessionId, send: (a
   }
 }
 
+/** What `ended` answers for a turn with no act behind it: nobody asked, on a surface. Any other session's Exo speaks in its chat. Nothing is saved. */
+const unaskedOn = async (session: SessionId, ctx: ActsCtx) =>
+  ({ kept: true, open: (await (await ctx.get(KeptFromExo, { session })).isKept({}, ctx)) ? "unasked" : null } as const);
+
 /** Whether a call failed because the server, or this worker's link to it, is going or gone: not a refusal, which stays one. */
 const isAway = (error: unknown): boolean =>
   isChordError(error, "unavailable") || isChordError(error, "released") || isChordError(error, "aborted") || isChordError(error, "not_ready");
 
-type Entries = Awaited<ReturnType<HookApi["entries"]>>;
-/** Every entry of a round so far, oldest first; `pageAt` reads a page of them. */
-export async function* entriesOf(pageAt: (next: Entries["next"]) => Promise<Entries>): AsyncGenerator<EntryRecord> {
-  for (let page = await pageAt(undefined); ; page = await pageAt(page.next)) {
-    yield* page.items;
-    if (page.next === undefined) return;
-  }
-}
-/** The act an entry is, if it is one. Cast: only dispatch.ts writes this kind, always with its cause. */
-export const causeOf = (entry: EntryRecord): CauseId | undefined =>
-  entry.kind === ActEntry.kind ? (drawnInput(entry)?.data as { cause: CauseId }).cause : undefined;
+export { causeOf, entriesOf } from "./asked-for.ts";
 
-/** The acts a round that is over answered. */
-async function causesIn(api: Pick<HookApi, "entries">, first: EntryId, last: EntryId | undefined, context: Context): Promise<CauseId[]> {
-  const causes: CauseId[] = [];
-  const range = { minEntryId: first, ...(last !== undefined && { maxEntryId: last }), order: "ascending" } as const;
-  for await (const entry of entriesOf((next) => api.entries(range, 100, next, context))) {
-    const cause = causeOf(entry);
-    if (cause !== undefined) causes.push(cause);
-  }
-  return causes;
-}
+/** The acts whose ends a turn that is over tells of: its own, and by themselves those its reports go back to. */
+const actsOfTurn = ({ asked, late }: AskedFor): CauseId[][] =>
+  [asked.filter((one) => typeof one === "string"), [...new Set(late.flat())]].filter((causes) => causes.length > 0);
 
 /** The round under way: its name, the acts it answers, and whether Exo was sent back in it already since the newest of them came. */
 export async function roundOf(api: HookApi, context: Context): Promise<{ round?: EntryId; causes: CauseId[]; told: boolean }> {
@@ -415,21 +423,16 @@ export async function roundOf(api: HookApi, context: Context): Promise<{ round?:
 
 /**
  * The round a tool is called in, and the acts it answers so far. A change names one of them: `cause`, the first, unless Exo
- * says which; the first stays the same however the round goes on.
+ * says which; the first stays the same however the round goes on. `late`: the acts that its reports go back to, by report.
  */
-export async function roundIn(api: ToolExecutionApi, context: Context): Promise<{ readonly round: number; readonly cause?: CauseId; readonly causes: CauseId[] } | undefined> {
+export async function roundIn(api: ToolExecutionApi, context: Context): Promise<{ readonly round: number; readonly cause?: CauseId; readonly causes: CauseId[]; readonly late?: CauseId[][] } | undefined> {
   const { conversationId } = api;
   const round = (await api.snapshot(LiveDoc, conversationId, context))?.run?.first;
   if (round === undefined) return undefined;
-  const pageAt = (next: Entries["next"]) =>
-    api.commit((tx) => tx.scanEntries({ conversationId, minEntryId: round, order: "ascending" }, 100, next), context);
-  const causes: CauseId[] = [];
-  for await (const entry of entriesOf(pageAt)) {
-    const cause = causeOf(entry);
-    if (cause !== undefined) causes.push(cause);
-  }
+  const { asked, late } = await askedFor((range, next) => api.commit((tx) => tx.scanEntries({ ...range, conversationId }, 100, next), context), round);
+  const causes = asked.filter((one) => typeof one === "string");
   const [cause] = causes;
-  return { round, ...(cause !== undefined && { cause }), causes };
+  return { round, ...(cause !== undefined && { cause }), causes, ...(late.length > 0 && { late: late.map((acts) => [...acts]) }) };
 }
 
 /** Pi Roam places a hook's words, and nobody else's, as a `UserEntry`. */

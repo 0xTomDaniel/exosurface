@@ -29,6 +29,8 @@ import type { DiagramPlace } from "./editor/surface-drawing.tsx";
 import type { SurfaceEditorProps } from "./editor/surface-editor.ts";
 import { SurfaceOutline } from "./editor/outline.tsx";
 import { putInTitle, SurfaceTitle } from "./editor/title.tsx";
+import { actIn } from "./editor/receipt.ts";
+import type { CauseState } from "./editor/exo-on-surface.ts";
 import type { Suggested } from "./editor/suggestion.ts";
 import { type BringBack, useVersions } from "./editor/versions.tsx";
 import { Elsewhere, READ_MS, StatusLine, useClearLine, useLate, useNote, useReason, type Wrong } from "./editor/status-line.tsx";
@@ -36,7 +38,7 @@ import { messages } from "./messages.ts";
 import { type OperateCall, type Operation, operateCall, WrittenSince } from "./operate-call.ts";
 import { useModelLines, useSilence } from "./way-back/lines.tsx";
 import { OwnPage, type OwnPlace } from "./own-page.tsx";
-import { SurfaceComments } from "./surface-comments.tsx";
+import { againAfter, SurfaceComments } from "./surface-comments.tsx";
 import { AGAIN_MS } from "./surface-refused.tsx";
 
 type Doc = Held<typeof SurfaceDocument, ["live"]>;
@@ -477,10 +479,20 @@ function whyNot(end: Settled): string | undefined {
   return (end.answer as { readonly say?: string }).say;
 }
 
-/** Why the failed acts of `person` came to nothing, the newest first. A look that failed is the bar's to say, but Exo's words that answer one can be read here alone; and an act with a thread is its receipt's, while the block it is on `isThere`. */
+const isUndelivered = ({ state }: CauseState): boolean => typeof state === "object" && state.failed === "undelivered";
+/**
+ * Whether the receipt in a thread, which is of the person's `newest` act there, leaves no room for what became of an older one. Words of the
+ * older one never have any there; its own failure has none when the newest failed or was stopped, or is a try again of another.
+ */
+const standBehind = (older: CauseState, newest: CauseState | undefined): boolean =>
+  newest !== undefined && newest.cause !== older.cause && (isUndelivered(older)
+    || (!newest.cause.startsWith(againAfter(older.cause)) && (newest.cause.endsWith(againAfter("")) || newest.state === "stopped" || (typeof newest.state === "object" && !isUndelivered(newest)))));
+/** Why the failed acts of `person` came to nothing, the newest first. A look that failed is the bar's to say, but Exo's words that answer one can be read here alone; and an act with a thread is its receipt's, while the block it is on `isThere`, or its words `standBehind`. */
 const failuresOf = ({ causes, undelivered }: Report, person: string, isThere: (ref: Ref) => boolean): readonly Wrong[] =>
-  causes.flatMap(({ cause, author, kind, ref, thread, state }) => {
-    if (typeof state === "string" || author.kind !== "person" || author.person !== person || (thread !== undefined && ref !== null && isThere(ref))) return [];
+  causes.flatMap((act) => {
+    const { cause, author, kind, ref, thread, state } = act;
+    if (typeof state === "string" || author.kind !== "person" || author.person !== person || (thread !== undefined && ref !== null && isThere(ref) && !standBehind(act, actIn(thread, person, causes)))) return [];
     const words = undelivered.find((one) => one.cause === cause)?.text;
-    return kind === "edit" && words === undefined ? [] : [{ why: state.say, cause, words }];
+    // Without words here, an act in a thread has them with a newer one there.
+    return words === undefined && (kind === "edit" || (thread !== undefined && isUndelivered(act))) ? [] : [{ why: state.say, cause, words }];
   }).reverse();

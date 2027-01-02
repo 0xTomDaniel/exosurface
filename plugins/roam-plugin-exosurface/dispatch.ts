@@ -189,6 +189,8 @@ export type Changer = Pick<Dispatch, "cause" | "kind" | "name" | "ref" | "thread
 export interface KeptAct {
   readonly act: OpenAct;
   readonly changed: boolean;
+  /** Its own turn is over: a report that comes later goes back to it. */
+  readonly isOver?: boolean;
 }
 type Act = Pick<Dispatch, "session" | "cause" | "kind" | "person" | "name">;
 /** `again`: the words `text` begins with, when the person asks once more what they asked before. */
@@ -213,8 +215,11 @@ type StopIsDue = (session: SessionId, ctx: RunCtx) => Promise<boolean>;
 /** Whether Exo is paused on the session's surface, in that very save (pause.ts). */
 type IsPaused = (tx: Tx, session: SessionId) => Promise<boolean>;
 
-/** The rows, for the store that keeps the surface: it keeps an act in its own transaction, and that sends it. `stopIsDue`: none is, where nobody says. */
-export function dispatchesOf(self: RowStore, isPaused: IsPaused, stopIsDue: StopIsDue = () => Promise.resolve(false)) {
+/** Lets go of the words kept for these acts, in that very save (turns.ts). */
+type LetGo = (tx: Tx, session: SessionId, causes: readonly CauseId[]) => Promise<void>;
+
+/** The rows, for the store that keeps the surface: it keeps an act in its own transaction, and that sends it. `stopIsDue`: none is, where nobody says. `letGo`: nothing, where no words are kept. */
+export function dispatchesOf(self: RowStore, isPaused: IsPaused, stopIsDue: StopIsDue = () => Promise.resolve(false), letGo: LetGo = () => Promise.resolve()) {
   const rows = self.table(Dispatches);
   const runtime = self.registry(ServerRuntime);
   const firstWaiting = async (tx: Tx, session: SessionId): Promise<Dispatch | undefined> => {
@@ -227,6 +232,14 @@ export function dispatchesOf(self: RowStore, isPaused: IsPaused, stopIsDue: Stop
     const inReport = query(Dispatches).where((row) => and(eq(row.session, session), eq(row.listed, true)));
     for await (const row of tx.rows(rows, inReport.orderBy((row) => row.place, "asc"))) all.push(row);
     return all;
+  };
+  /** These acts, and after them the newest that is over in the thread of each: a thread shows what became of its person's last words alone, so a late answer belongs there. Not with one that failed or was stopped: that stays as it ended. */
+  const withNewest = async (tx: Tx, session: SessionId, causes: readonly CauseId[]): Promise<CauseId[]> => {
+    const acts = (await Promise.all(causes.map((cause) => tx.get(rows, { session, cause })))).filter((row) => row?.thread !== undefined);
+    if (acts.length === 0) return [...causes];
+    const there = (await listed(tx, session)).filter(isOver);
+    const newest = acts.flatMap((act) => there.findLast((one) => act !== undefined && placeOf(one) === placeOf(act) && one.place > act.place) ?? []).filter((one) => !isCleared(one) && one.end !== "stopped").map(({ cause }) => cause);
+    return [...new Set([...causes.filter((cause) => !newest.includes(cause)), ...newest])];
   };
   const unlist = (tx: Tx, { session, cause }: Dispatch) => { tx.update(rows, { session, cause }, { listed: false }); };
   const openOf = async (tx: Tx, session: SessionId, causes: readonly CauseId[]): Promise<Dispatch[]> =>
@@ -362,7 +375,7 @@ export function dispatchesOf(self: RowStore, isPaused: IsPaused, stopIsDue: Stop
     /** An act as Exo is told it, for a cause that was kept, and whether Exo `changed` the surface for it. */
     actOf: async (tx: Tx, session: SessionId, cause: CauseId): Promise<KeptAct | undefined> => {
       const row = await tx.get(rows, { session, cause });
-      return row && { act: { kind: row.kind, ref: row.ref, ...(row.thread !== undefined && { thread: row.thread }) }, changed: row.changed };
+      return row && { act: { kind: row.kind, ref: row.ref, ...(row.thread !== undefined && { thread: row.thread }) }, changed: row.changed, isOver: isOver(row) };
     },
     /** The blocks an act asks about by itself, without what goes with it; none for the whole surface. */
     askedOf: async (tx: Tx, session: SessionId, cause: CauseId): Promise<readonly string[]> => {
@@ -400,8 +413,11 @@ export function dispatchesOf(self: RowStore, isPaused: IsPaused, stopIsDue: Stop
         session, cause, kind, operation: uuidv7(), person, name, ...asked, ...(repeats.length > 0 && { repeats }), savedAt: epochNow(), place, waiting: true,
         begun: false, changed: false, listed: true,
       };
+      // In a thread an act takes the place of words that are not on the surface, if it asks the same again: what comes for that act later is new.
+      const undelivered = asked.thread === undefined ? [] : failed.filter((last) => !isCleared(last));
+      if (undelivered.length > 0) await letGo(tx, session, undelivered.map((last) => last.cause));
       // Trying again is a new act: it clears what failed of the same person's, in the same thread, whose line may be another by now, or on the same block outside all threads.
-      for (const last of before) if (isCleared(last)) unlist(tx, last);
+      for (const last of before) if (isCleared(last) || undelivered.includes(last)) unlist(tx, last);
       tx.put(rows, row);
       tx.start(sending, { session }, { key: session });
       return row;
@@ -463,10 +479,26 @@ export function dispatchesOf(self: RowStore, isPaused: IsPaused, stopIsDue: Stop
     drew: (tx: Tx, session: SessionId, cause: CauseId): void => {
       tx.update(rows, { session, cause }, { changed: true });
     },
-    /** The turn that answers these acts is over; `answerTo` says what each was left with (turns.ts). An act that ended before stays as it ended. */
+    withNewest,
+    /** Of the acts that a report goes back to, the one its words are for: the first without an answer of its own, else the first that asked. A finished edit asked nothing, and one that was stopped asks no more. */
+    owedOf: async (tx: Tx, session: SessionId, causes: readonly CauseId[]): Promise<Pick<Dispatch, "cause" | "kind" | "ref" | "about"> | undefined> => {
+      const acts = (await Promise.all(causes.map((cause) => tx.get(rows, { session, cause })))).filter((row) => row !== undefined).filter(({ end: its }) => its !== "stopped");
+      const asked = acts.filter(({ kind }) => kind !== "edit");
+      const its = asked.find(({ end }) => end !== "done" && end !== "answered") ?? asked[0] ?? acts[0];
+      const at = its && (await withNewest(tx, session, [its.cause])).at(-1);
+      return at === undefined || at === its?.cause ? its : tx.get(rows, { session, cause: at });
+    },
+    /** The turn that answers these acts is over; `answerTo` says what each was left with (turns.ts). An act that ended before stays as it ended, unless all of them did: then one that has words is told so. That is so when a report went back to them, when the end of their own turn is told again, and when they were told as broken before it was over (Trash, a worker that died). When it ended stays too: nothing of it goes on. */
     over: async (tx: Tx, session: SessionId, { causes, how }: Pick<Over, "causes" | "how">, answerTo: (act: Dispatch) => Promise<"reply" | "words" | undefined>): Promise<void> => {
       const acts = await openOf(tx, session, causes);
-      if (acts.length === 0) return;
+      if (acts.length === 0) {
+        for (const act of await Promise.all((await withNewest(tx, session, causes)).map((cause) => tx.get(rows, { session, cause })))) {
+          // One that left the report as it was asked again is back with words that came since: those of before were let go.
+          if (act === undefined || act.kind === "edit" || (await answerTo(act)) !== "words") continue;
+          tx.update(rows, { session, cause: act.cause }, { end: "undelivered", listed: true });
+        }
+        return;
+      }
       // Pi Roam runs the acts in their order, and the ends of turns that answered are told in it: an accepted act before this one is over, whatever was heard of it.
       const first = how === "ended" ? Math.min(...acts.map(({ place }) => place)) : 0;
       const left = (await listed(tx, session)).filter(({ waiting, endedAt, cause, place }) => !waiting && endedAt === undefined && place < first && !causes.includes(cause));

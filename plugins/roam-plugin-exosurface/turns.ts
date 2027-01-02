@@ -30,7 +30,7 @@ const Turns = surfacesPlugin.table("turns", {
     session: SessionId,
     /** The round, and one more for each act it had beside its first: below the next round, as each act is an entry of its own. */
     round: int(),
-    /** Exo answered each of these acts on the surface after it ended in words, or said newer ones for it, or nobody asked for the words: `text` is empty. */
+    /** Exo answered each of these acts on the surface after it ended in words, or said newer ones for it, or nobody asked for the words, or its person asked again: `text` is empty. */
     answered: bool(),
     /** The acts the words are for, in the order Exo got them. */
     causes: json(arr(str<CauseId>()), { version: 1 }),
@@ -85,6 +85,17 @@ export function turnsOf(self: Pick<StoreSelf, "table" | "queries">) {
       for (const thread of causes) tx.put(replies, { session, round, thread });
       settle(tx, await from(tx, session, round), causes);
     },
+    /**
+     * Exo answered what a report brought in `round`, in the transaction that keeps it: `beside` are the acts that the report goes back to, whose own turn is
+     * over. Words that another turn left for them stay. As in an act's own turn a change is an answer only to words that came before it.
+     */
+    landed: async (tx: Tx, session: SessionId, round: number, beside: readonly CauseId[], how: "drew" | "said"): Promise<void> => {
+      const its = await from(tx, session, round);
+      if (how === "said" || its.some((row) => !row.answered && row.causes.some((one) => beside.includes(one)))) for (const thread of beside) tx.put(replies, { session, round, thread });
+      settle(tx, its, beside);
+    },
+    /** The person asked these acts again, in the transaction that keeps that: the words of before are done with. */
+    letGo: async (tx: Tx, session: SessionId, causes: readonly CauseId[]): Promise<void> => { settle(tx, await from(tx, session, 0), causes); },
     /** Those of these acts that Exo has not answered in a comment in `round`. */
     unanswered: async (tx: Tx, session: SessionId, round: number, causes: readonly CauseId[], actOf: ActOf): Promise<CauseId[]> =>
       (await Promise.all(causes.map(async (cause) => ((await isAnswered(tx, session, round, cause, (await actOf(cause))?.act)) ? [] : [cause])))).flat(),
@@ -117,7 +128,8 @@ export function turnsOf(self: Pick<StoreSelf, "table" | "queries">) {
         return "unasked";
       }
       const its = [
-        open.filter(({ cause, known }) => known?.changed !== true && !waiting.has(cause)),
+        // What it changed in a turn before this one is no answer to what a report brings now.
+        open.filter(({ cause, known }) => (known?.changed !== true || known.isOver === true) && !waiting.has(cause)),
         open.filter(({ cause }) => newest.includes(cause)),
         open.filter(({ isNew }) => isNew),
       ].find((some) => some.length > 0);

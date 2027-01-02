@@ -37,14 +37,15 @@ type Words = SaveNow["words"];
 /** The rows that are saved with a change of the surface, or in a save of their own beside it. */
 const rowsOf = (self: RowsSelf) => {
   const pauses = pausesOf(self);
+  const turns = turnsOf(self);
   /** Every helper whose rows are a session's own: what is named here goes when the session is deleted. */
   const own = {
     cursors: cursorsOf(self),
-    dispatches: dispatchesOf(self, pauses.standing, async (session, ctx) => (await (await ctx.get(TrashStore, {})).due({ session }, ctx)) !== null),
+    dispatches: dispatchesOf(self, pauses.standing, async (session, ctx) => (await (await ctx.get(TrashStore, {})).due({ session }, ctx)) !== null, turns.letGo),
     known: knownOf(self),
     pages: openPagesOf(self),
     pauses,
-    turns: turnsOf(self),
+    turns,
     threads: threadsOf(self),
   };
   return {
@@ -113,26 +114,43 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
         return open.ok ? open.value : [];
       };
       /** The act a change is for: the one Exo names, else the only one of its turn that is not over. With none open it is the first, which is refused. */
-      const actFor = async (named: string | undefined, first: CauseId | undefined, causes: readonly CauseId[] = [], ctx: Parameters<typeof surfaces.save>[2]): Promise<CauseId | undefined> => {
-        if (named !== undefined) return actNamed(named, causes);
+      const actFor = async (named: string | undefined, first: CauseId | undefined, causes: readonly CauseId[] = [], ctx: Parameters<typeof surfaces.save>[2], late: Late = []): Promise<CauseId | undefined> => {
+        if (named !== undefined) return actNamed(named, [...causes, ...late.flat()]);
+        // In a turn with no act of its own it is for the one its report goes back to.
+        if (first === undefined && late.length > 0) {
+          const owed = await surfaces.save({ session }, () => mayEdit.value, ctx, (tx, { dispatches }) => owedIn(tx, dispatches, session, late));
+          const [one, ...more] = owed.ok ? owed.value.filter(({ kind }) => kind !== "edit") : [];
+          if (one !== undefined && more.length > 0) throw invalid("args", severalOpen([one, ...more]));
+          return one?.cause;
+        }
         const [one, ...more] = await openOf(causes, ctx);
         if (one !== undefined && more.length > 0) throw invalid("args", severalOpen([one, ...more]));
         return one?.cause ?? first;
       };
-      interface Draw<Asked> { readonly id: string; readonly round: number; readonly cause?: CauseId | undefined; readonly causes?: readonly CauseId[] | undefined; readonly asked: Asked }
+      /** The acts of its reports, each with the newest in its thread. */
+      const lateNow = async (late: Late | undefined, ctx: Parameters<typeof surfaces.save>[2]): Promise<Late> => {
+        if (late === undefined || late.length === 0) return [];
+        const now = await surfaces.save({ session }, () => mayEdit.value, ctx, (tx, { dispatches }) => Promise.all(late.map((causes) => dispatches.withNewest(tx, session, causes))));
+        return now.ok ? now.value : late;
+      };
+      interface Draw<Asked> { readonly id: string; readonly round: number; readonly cause?: CauseId | undefined; readonly causes?: readonly CauseId[] | undefined; readonly late?: Late | undefined; readonly asked: Asked }
       const draw = async <Asked extends { readonly revision: number; readonly answers?: string | undefined; readonly why?: string | undefined }>(
-        { id, round, cause: first, causes, asked }: Draw<Asked>, editsOf: (asked: Asked) => SurfaceEdit[], ctx: Parameters<typeof surfaces.operate>[2], on?: number,
+        { id, round, cause: first, causes, late: brought, asked }: Draw<Asked>, editsOf: (asked: Asked) => SurfaceEdit[], ctx: Parameters<typeof surfaces.operate>[2], on?: number,
       ) => {
         if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo draws this way");
-        const cause = await actFor(asked.answers, first, causes, ctx);
+        const late = await lateNow(brought, ctx);
+        const cause = await actFor(asked.answers, first, causes, ctx, late);
+        const beside = besideOf(cause, causes, late);
         const operation = { id, round, seen: asked.revision, why: asked.why, edits: editsOf(asked) };
-        const told = await surfaces.operate({ session, ...operation, ...(cause !== undefined && { cause }) }, () => mayEdit.value, ctx,
+        // One of a report is a doing of its own: what Exo did in the act's own turn is not taken back with it.
+        const told = await surfaces.operate({ session, ...operation, ...(cause !== undefined && beside === undefined && { cause }) }, () => mayEdit.value, ctx,
           async (tx, { cursors, dispatches, known, turns }, { revision }) => {
             // Its edits were worked out on revision `on`, and hold for no other.
             if (on !== undefined && revision !== on + 1) throw new Outrun();
-            if (cause !== undefined) await dispatches.stillOn(tx, session, cause);
+            if (cause !== undefined && beside === undefined) await dispatches.stillOn(tx, session, cause);
             known.know(tx, session, editedBy(operation.edits), revision);
-            if (cause !== undefined) {
+            if (beside !== undefined) await turns.landed(tx, session, operation.round, beside, "drew");
+            else if (cause !== undefined) {
               dispatches.drew(tx, session, cause);
               await turns.drew(tx, session, operation.round, cause);
             }
@@ -510,36 +528,43 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
         value: (change, ctx) => draw(change, valueEdits, ctx),
         write: (change, ctx) => write(change, ctx),
         mark: (change, ctx) => draw(change, markEdits, ctx),
-        reply: async ({ id, round, cause: first, causes, asked: { thread, text } }, ctx) => {
+        reply: async ({ id, round, cause: first, causes, late: brought, asked: { thread, text } }, ctx) => {
           if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo replies this way");
           const cause = (await openOf(causes, ctx))[0]?.cause ?? first;
+          const late = await lateNow(brought, ctx);
           const told = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, { cursors, dispatches, threads, turns }, now) => {
             if (cause !== undefined) await dispatches.stillOn(tx, session, cause);
             // It answers the comments that Exo has of its own thread, whichever act of the turn is open first, and is for the first open one without an answer.
             const its = (await Promise.all((causes ?? []).map(async (one) => ((await dispatches.actOf(tx, session, one))?.act.thread === thread ? [one] : [])))).flat();
             const open = (await dispatches.openOf(tx, session, its)).map((act) => act.cause);
+            // And what a report brought for one that is over: for the newest there.
+            const before = (await Promise.all([...new Set(late.flat())].map(async (one) => ((await dispatches.actOf(tx, session, one))?.act.thread === thread ? [one] : [])))).flat().at(-1);
             const answers = (await turns.unanswered(tx, session, round, open, (one) => dispatches.actOf(tx, session, one)))[0] ?? open.at(-1) ?? cause;
             const taken = await threads.take(tx, session, { do: "reply", id, at: Date.now(), author: { kind: "exo", session }, thread, message: id, text }, now, madeFor(answers, round));
             if (!taken.ok) throw invalid("args", taken.say);
             // In a thread that nobody wrote in this turn it answers a finished change, as a new comment does; words for a request or a press still go back to Exo.
             const isToEdit = its.length === 0 && cause !== undefined && (await dispatches.actOf(tx, session, cause))?.act.kind === "edit";
             await turns.answered(tx, session, round, isToEdit ? [cause] : its);
+            if (before !== undefined) await turns.landed(tx, session, round, besideOf(before, causes, late) ?? [before], "said");
             const about = await threads.about(tx, session, thread);
             if (about) cursors.put(tx, session, await now.standsAt(about.thread.block), "writing");
           });
           if (!told.ok) throw invalid("args", told.say);
           return { thread };
         },
-        commentByExo: async ({ id, round, cause: first, causes, asked: { ref, text, answers } }, ctx) => {
+        commentByExo: async ({ id, round, cause: first, causes, late: brought, asked: { ref, text, answers } }, ctx) => {
           if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo comments this way");
-          const cause = await actFor(answers, first, causes, ctx);
+          const late = await lateNow(brought, ctx);
+          const cause = await actFor(answers, first, causes, ctx, late);
+          const beside = besideOf(cause, causes, late);
           const told = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, { cursors, dispatches, threads, turns }, now) => {
-            if (cause !== undefined) await dispatches.stillOn(tx, session, cause);
-            const taken = await threads.take(tx, session, { do: "add", id, at: Date.now(), author: { kind: "exo", session }, block: ref, thread: id, message: id, text }, now, madeFor(cause, round));
+            if (cause !== undefined && beside === undefined) await dispatches.stillOn(tx, session, cause);
+            const taken = await threads.take(tx, session, { do: "add", id, at: Date.now(), author: { kind: "exo", session }, block: ref, thread: id, message: id, text }, now, madeFor(beside === undefined ? cause : undefined, round));
             if (!taken.ok) throw invalid("args", taken.code === "gone" ? `The block ${ref} is not on the surface. Nothing was added: find where it belongs now with search or read, and comment there.` : taken.say);
             cursors.put(tx, session, ref, "writing");
             // A person's comment is answered in its own thread alone.
-            if (cause !== undefined && (await dispatches.actOf(tx, session, cause))?.act.kind !== "comment") await turns.answered(tx, session, round, [cause]);
+            if (cause === undefined || (await dispatches.actOf(tx, session, cause))?.act.kind === "comment") return;
+            await (beside === undefined ? turns.answered(tx, session, round, [cause]) : turns.landed(tx, session, round, beside, "said"));
           });
           if (!told.ok) throw invalid("args", told.say);
           return { thread: id };
@@ -570,6 +595,16 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           const told = await ofTurn((tx, { dispatches, turns }) => turns.ended(tx, session, ended, (cause) => dispatches.actOf(tx, session, cause)), ctx);
           return { kept: told.kept, open: told.kept ? told.value : null };
         },
+        owed: async ({ asked }, ctx) => {
+          const told = await ofTurn(async (tx, { dispatches }) => {
+            const its = await Promise.all(asked.map(async (one) => (typeof one === "string" ? { cause: one, kind: undefined } : dispatches.owedOf(tx, session, one))));
+            const acts = its.filter((act) => act !== undefined);
+            const isAsked = acts.some(({ kind }) => kind !== "edit");
+            return [...new Set(acts.filter(({ kind }) => !isAsked || kind !== "edit").map(({ cause }) => cause))];
+          }, ctx);
+          if (!told.kept) throw new ChordError({ code: "unavailable", reason: "busy", message: "exosurface: whose the words are could not be read now" });
+          return { causes: told.value };
+        },
         began: async ({ causes }, ctx) => ({ kept: (await ofTurn(async (tx, { cursors, dispatches }) => { cursors.put(tx, session, await dispatches.began(tx, session, causes), "reading"); }, ctx)).kept }),
         looksToCallBack: async (_asked, ctx) => {
           const told = await ofTurn((tx, { dispatches }) => dispatches.toCallBack(tx, session), ctx);
@@ -588,6 +623,20 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
   );
   return surfaces;
 }
+
+/** For each report in a turn, the acts it goes back to. */
+type Late = readonly (readonly CauseId[])[];
+/** The act that each report's words are for, once. */
+async function owedIn(tx: ServerTx, dispatches: ReturnType<typeof dispatchesOf>, session: SessionId, late: Late) {
+  const its = (await Promise.all(late.map((causes) => dispatches.owedOf(tx, session, causes)))).filter((act) => act !== undefined);
+  return [...new Map(its.map((act) => [act.cause, act])).values()];
+}
+/** The acts that an answer to `cause` settles a report for, with it; undefined: it is of the turn itself, or of none. */
+const besideOf = (cause: CauseId | undefined, causes: readonly CauseId[] = [], late: Late = []): readonly CauseId[] | undefined => {
+  if (cause === undefined || causes.includes(cause)) return undefined;
+  const its = late.filter((acts) => acts.includes(cause)).flat();
+  return its.length === 0 ? undefined : [...new Set(its)];
+};
 
 const madeFor = (cause: CauseId | undefined, round: number) => (cause === undefined ? undefined : { cause, round });
 /** Why Exo may not resolve or reopen a thread by itself. A reply opens a thread, so only who would resolve it is told of one. */

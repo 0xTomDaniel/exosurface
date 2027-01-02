@@ -47,7 +47,7 @@ export default defineFacet((host) => {
       tool: "insert" | "change" | "remove" | "move" | "value" | "write" | "mark" | "reply" | "comment" | "resolve",
       parameters: Asked,
       told: Told,
-      send: (acts: Acts, change: { id: string; round: number; cause?: CauseId; causes: CauseId[]; asked: Static<Asked> }, ctx: ActsCtx) => Promise<Static<Told>>,
+      send: (acts: Acts, change: { id: string; round: number; cause?: CauseId; causes: CauseId[]; late?: CauseId[][]; asked: Static<Asked> }, ctx: ActsCtx) => Promise<Static<Told>>,
     ) =>
       defineTool({
         // One that has no switch goes by its own name (`own` below).
