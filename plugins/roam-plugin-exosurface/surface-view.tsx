@@ -57,7 +57,7 @@ type PageCalls = Readonly<{
 const NOTHING: readonly Waits[] = [];
 
 /** Sends the page's presses, looks and acts on the lines, and first what the pages before it left. None before the page's claim is answered. */
-function useDelivery(session: SessionId, { page, lost }: OwnPlace, document: Doc, acts: Acts, letters: RefObject<Letters | null>, revision: RefObject<number>, notTold: RefObject<(finished: readonly Ref[]) => void>, since: WrittenSince) {
+function useDelivery(session: SessionId, { page, lost }: OwnPlace, document: Doc, acts: Acts, letters: RefObject<Letters | null>, revision: RefObject<number>, notTold: RefObject<(finished: readonly Ref[]) => void>, since: WrittenSince, drawn: RefObject<LivePage | undefined>) {
   const host = useHost();
   const { plain } = acts;
   const { operate: send } = document.plain;
@@ -110,13 +110,18 @@ function useDelivery(session: SessionId, { page, lost }: OwnPlace, document: Doc
         return told;
       },
     };
-    const calls = { press, pick, bringBack, comment, request, look, operate: { ready, ...operateCall(send, page, own, since) } };
+    const placed: PageCalls["operate"]["ready"] = async (act) => {
+      await ready(act);
+      const edits = await drawn.current?.toSend(act.id, act.edits as unknown as readonly SentEdit[]);
+      return edits === undefined ? act : { ...act, edits: edits as unknown as Operation["edits"] };
+    };
+    const calls = { press, pick, bringBack, comment, request, look, operate: { ready: placed, ...operateCall(send, page, own, since) } };
     setDelivery(openDelivery<PageCalls>({ page, older: JSON.parse(older) as string[], recordOf: (one) => slotOf(host, WaitingActsSlot, `${session}:${one}`), calls }, context));
     return () => {
       setDelivery(undefined);
       cancel(new Error("the surface is no longer this page's"));
     };
-  }, [host, session, page, older, plain, send, letters, revision, notTold, since]);
+  }, [host, session, page, older, plain, send, letters, revision, notTold, since, drawn]);
   const waiting = useSyncExternalStore(delivery?.subscribe ?? (() => () => undefined), delivery?.waiting ?? (() => NOTHING));
   return { delivery, waiting };
 }
@@ -259,7 +264,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
     else untold.current = [...untold.current, ...finished];
   };
   const [since] = useState(() => new WrittenSince());
-  const { delivery, waiting } = useDelivery(session, place, document, acts, letters, revision, useLatest(notTold), since);
+  const { delivery, waiting } = useDelivery(session, place, document, acts, letters, revision, useLatest(notTold), since, useLatest(page));
   const press = useLatest(async (ref: Ref) => {
     const cause = uuidv7(), made = Date.now();
     // The buttons are drawn before the page's claim is answered: a press made then is dropped, and the person is told.
