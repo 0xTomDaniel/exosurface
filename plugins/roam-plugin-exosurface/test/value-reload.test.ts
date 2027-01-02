@@ -1,12 +1,12 @@
-// A number or a time that a person is writing in its field, and the page loaded again before they are done with it, in real browsers
-// on a surface in Pi Roam: what they wrote is offered with Copy, once, and only what would else be lost.
+// A number or a time that a person is writing in its field and the page loaded again before they are done with it, or that they sent
+// and the server refused, in real browsers on a surface in Pi Roam: what they wrote is offered with Copy, once, and only what would else be lost.
 import assert from "node:assert/strict";
 import { it, type TestContext } from "node:test";
 import { WIDE } from "../demo/surface-page.ts";
 import { insert } from "./every-kind.ts";
 import { OFFERED } from "./letters-once.ts";
 import { oneServer, skip } from "./one-server.ts";
-import { line, same, saved, type Surface, until } from "./writing-live.ts";
+import { hold, line, same, saved, type Surface, until } from "./writing-live.ts";
 
 const openSurface = await oneServer();
 const BLOCKS = [
@@ -138,3 +138,90 @@ void it("rule: another tab of the browser takes the surface while a number is be
   assert.ok(isOnce(await browser.evaluate(there)), "and stays there once");
   assert.deepEqual(on.ann.errors(), []);
 });
+
+type Did = Parameters<Surface["exo"]["act"]>[number];
+/** What another did meanwhile, so that the server refuses what was sent: to an input, and to a cell of a row. */
+const REFUSED: Readonly<Record<"its line is removed" | "it is no number or time any more", { readonly input: (ref: string) => Did; readonly cell: () => Did }>> = {
+  "its line is removed": { input: (ref: string) => ({ do: "remove", ref }), cell: () => ({ do: "remove", ref: "tram" }) },
+  "it is no number or time any more": {
+    input: (ref: string) => ({ do: "turn", ref, block: { type: "text", text: true, value: { as: "plain" } } }),
+    cell: () => ({ do: "value", ref: "trips", field: "fields", value: [] }),
+  },
+};
+const REFS: Readonly<Record<string, "rice" | "leave">> = { "a number": "rice", "a time": "leave" };
+type Sends = "Enter" | "leaving the field";
+/** Ann at a field, with all she sends kept back until `decides`. */
+async function sending(t: TestContext, what: keyof typeof KINDS) {
+  const [field] = KINDS[what], on = await at(t, field), { ann } = on, { browser } = ann;
+  await on.opens();
+  const { release } = await hold(ann);
+  return {
+    ...on, field, release,
+    sends: async (words: string, how: Sends = "Enter") => {
+      await on.writes(words);
+      if (how === "Enter") await ann.press("Enter");
+      else await browser.evaluate(`${field}.blur()`);
+      await ann.wait(`document.activeElement !== ${field}`);
+    },
+    refused: async (why: keyof typeof REFUSED) => {
+      const ref = REFS[what];
+      const told = await ann.exo.act(ref === undefined ? REFUSED[why].cell() : REFUSED[why].input(ref));
+      assert.ok(told.ok, JSON.stringify(told));
+    },
+    /** These and no others are offered, now and after the page is loaded again. */
+    stays: async (words: readonly string[]) => {
+      await on.offers(words);
+      await on.goesOn();
+      assert.deepEqual(await browser.evaluate(OFFERED), words);
+      await browser.reload();
+      await on.offers(words);
+      await on.goesOn();
+      assert.deepEqual(await browser.evaluate(OFFERED), words);
+      assert.deepEqual(ann.errors(), []);
+    },
+  };
+}
+for (const what of Object.keys(KINDS) as (keyof typeof KINDS)[]) {
+  const [, , written] = KINDS[what];
+  for (const [why, how] of [["its line is removed", "Enter"], ["its line is removed", "leaving the field"], ["it is no number or time any more", "Enter"]] as const)
+    void it(`rule: ${what} is sent by ${how} and refused, as ${why}: what was written is offered once, and after the page is loaded again`, { skip }, async (t) => {
+      const on = await sending(t, what);
+      await on.sends(written, how);
+      await on.refused(why);
+      await on.release();
+      await on.stays([written]);
+    });
+  void it(`rule: ${what} is sent, and the page is loaded again before it is refused: what was written is offered once`, { skip }, async (t) => {
+    const on = await sending(t, what);
+    await on.sends(written);
+    await on.refused("its line is removed");
+    await on.ann.browser.reload();
+    await on.stays([written]);
+  });
+  void it(`rule: ${what} is sent, and the page is loaded again before it is taken: nothing is offered`, { skip }, async (t) => {
+    const on = await sending(t, what), [now, then] = what.startsWith("a number") ? ["78 kg", "78 kg"] : ["4:45 pm", "16:45"];
+    await on.sends(now);
+    await on.ann.browser.reload();
+    await on.ann.wait(`${on.field}?.value === "${then}"`);
+    await on.loadedAgain(then, []);
+  });
+  for (const why of ["its line is removed", "it is no number or time any more"] as const) {
+    void it(`rule: ${what} is sent and another is being written when the first is refused, as ${why}: each is offered once`, { skip }, async (t) => {
+      const on = await sending(t, what);
+      await on.sends(written);
+      await on.writes("9");
+      await on.refused(why);
+      await on.release();
+      await until("both are offered", async () => same((await on.ann.browser.evaluate<readonly string[]>(OFFERED)).toSorted(), [written, "9"].toSorted()), () => on.ann.browser.evaluate<string>(`JSON.stringify(${OFFERED})`));
+      await on.stays(await on.ann.browser.evaluate<readonly string[]>(OFFERED));
+    });
+  }
+  void it(`rule: ${what} is sent twice, and both are refused: each is offered once`, { skip }, async (t) => {
+    const on = await sending(t, what);
+    await on.sends(written);
+    await on.sends("9");
+    await on.refused("its line is removed");
+    await on.release();
+    await on.stays([written, "9"]);
+  });
+}

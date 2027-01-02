@@ -362,6 +362,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
         movedIn: (ref, use) => { if (letters.current) letters.current.movedIn(ref, use); else use(); },
         neverIn: (ref, why) => { letters.current?.neverIn(ref, why); },
         keepValue: (ref, field, said) => { letters.current?.writes(ref, field, said); },
+        valueSent: (ref, field, act, said) => { letters.current?.sent(ref, field, act, said); },
         valueLeft: (ref, field, why) => { letters.current?.written(ref, field, why); },
         diagram: placed,
       });
