@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { apply, type Surface } from "../../roam-page-code/built/live-document.js";
 import type { BlockBody, Ref } from "../editor/blocks.ts";
-import { type Act, type Edit, type Lines, picksFor, type SelectedPart, takeOut, write } from "../editor/writing.ts";
+import { type Act, type Edit, type Lines, picksFor, write } from "../editor/writing.ts";
 import { type Insert, insert, plain, table } from "./every-kind.ts";
 
 const text = (value: Extract<BlockBody, { type: "text" }>["value"]) => ({ type: "text", text: true, value }) as BlockBody;
@@ -39,9 +39,8 @@ function open(...first: Insert[]) {
     for (const { ref, slot, text } of save.words) texts.set(`${ref} ${slot}`, text);
     for (const edit of edits)
       if (edit.do === "text") {
-        const slot = edit.slot ?? "";
-        assert.equal(words(edit.ref, slot).split(edit.old).length, 2, "the old words are there once");
-        texts.set(`${edit.ref} ${slot}`, words(edit.ref, slot).replace(edit.old, () => edit.new));
+        assert.equal(words(edit.ref, "").split(edit.old).length, 2, "the old words are there once");
+        texts.set(`${edit.ref} `, words(edit.ref, "").replace(edit.old, () => edit.new));
       }
     surface = { revision: save.head.revision, ordered: save.head.ordered, order: save.order ?? surface.order, blocks };
     return null;
@@ -82,18 +81,8 @@ function open(...first: Insert[]) {
       assert.ok(surface.blocks.has(caret.ref), "the cursor is in a line that is there");
       return caret.part === "value" ? `value of ${caret.ref}` : `${caret.ref} ${String(caret.at)}`;
     },
-    /** The person takes out these words, where the cursor goes into the lines `takes` alone. Answers the text it is in then, and its letter. */
-    takesOut: (selected: readonly (readonly [ref: Ref, slot: string, from: number, to: number])[], takes: readonly Ref[]) => {
-      const done = takeOut(lines(), selected.map(([ref, slot, from, to]): SelectedPart => ({ ref, slot, from, to })), (ref) => takes.includes(ref));
-      if (done === null || done === "kept") return done;
-      assert.equal(take(...asOperation(done.edits)), null);
-      if (done.caret.isLast) return "a new last line";
-      assert.ok(surface.blocks.has(done.caret.ref), "the cursor is in a line that is there");
-      return [done.caret.ref, done.caret.slot, done.caret.at];
-    },
     picks: (ref: Ref) => picksFor(lines(), ref),
-    keep: (ref: Ref, ...others: readonly Ref[]) => { assert.equal(take([{ do: "keep", ref, keep: "words", ...(others.length > 0 && { with: others }) }]), null); },
-    groupOf: (ref: Ref) => surface.blocks.get(ref)?.keep?.group,
+    keep: (ref: Ref) => { assert.equal(take([{ do: "keep", ref, keep: "words" }]), null); },
     revision: () => surface.revision,
   };
 }
@@ -185,41 +174,16 @@ void it("rule: under a group with a title or a table the cursor goes to that tit
   assert.equal(page.act(BACKSPACE, "e2"), "t 5");
 });
 
-void it("rule: Backspace in the empty first line of a column goes to the end of the column's title, and where it has none to the line before the column", () => {
+void it("rule: a column's title takes no cursor: Backspace in the empty first line of a column, in its only one, and under the columns goes to the nearest line", () => {
   const page = open(
     insert("a", plain, said("one")), insert("cols", columns, {}), insert("c1", stack, said("Morning"), "cols"), insert("l", plain, said(""), "c1"), insert("l2", plain, said("left"), "c1"),
-    insert("c2", stack, said(""), "cols"), insert("r", plain, said(""), "c2"), insert("r2", plain, said("right"), "c2"),
+    insert("c2", stack, said("Evening"), "cols"), insert("r", plain, said(""), "c2"), insert("c3", stack, said("Night"), "cols"), insert("n", plain, said("right"), "c3"), insert("e", plain, said("")),
   );
-  assert.equal(page.act(BACKSPACE, "l"), "c1 7");
+  assert.equal(page.act(BACKSPACE, "l"), "a 3");
   assert.equal(page.act(BACKSPACE, "r"), "l2 4");
-  assert.deepEqual(page.shows(), ['plain "one"', "columns", '  stack "Morning"', '    plain "left"', "  stack", '    plain "right"']);
-});
-
-void it("rule: Backspace leaves a titled column its only line; Enter in the title makes its first one", () => {
-  const page = open(insert("cols", columns, {}), insert("c1", stack, said("Morning"), "cols"), insert("l", plain, said(""), "c1"), insert("c2", stack, said("Evening"), "cols"));
-  assert.equal(page.act(BACKSPACE, "l"), null);
-  assert.equal(page.act(ENTER, "c1", 3), "new1 0");
-  assert.equal(page.act(ENTER, "c2"), "new2 0");
-  assert.deepEqual(page.shows(), ["columns", '  stack "Morning"', "    plain", "    plain", '  stack "Evening"', "    plain"]);
-  assert.equal(page.act(BACKSPACE, "l"), "new1 0", "not the only one");
-});
-
-void it("rule: in a kept group the line that Enter makes in a column's title is in the group, as one made beside its lines", () => {
-  const page = open(insert("top", plain, said("Top")), insert("cols", columns, {}), insert("c1", stack, said("Morning"), "cols"), insert("l", plain, said("left"), "c1"), insert("c2", stack, said("Evening"), "cols"), insert("r", plain, said("right"), "c2"));
-  page.keep("top", "cols");
-  const group = page.groupOf("c1");
-  assert.ok(group !== undefined);
-  assert.equal(page.act(ENTER, "l"), "new1 0");
-  assert.equal(page.act(ENTER, "c1"), "new2 0");
-  assert.deepEqual(["new1", "new2"].map((ref) => page.groupOf(ref)), [group, group]);
-});
-
-void it("rule: under columns the cursor goes to the last line of the last one, or to its title where it holds none", () => {
-  const page = open(insert("cols", columns, {}), insert("c1", stack, said("Morning"), "cols"), insert("l", plain, said("left"), "c1"), insert("c2", stack, said("Evening"), "cols"), insert("r", plain, said("right"), "c2"), insert("e", plain, said("")), insert("e2", plain, said("")));
-  assert.equal(page.act(BACKSPACE, "e2"), "e 0");
-  assert.equal(page.act(BACKSPACE, "e"), "r 5");
-  const empty = open(insert("cols", columns, {}), insert("c1", stack, said("Morning"), "cols"), insert("l", plain, said("left"), "c1"), insert("c2", stack, said("Evening"), "cols"), insert("e", plain, said("")));
-  assert.equal(empty.act(BACKSPACE, "e"), "c2 7");
+  assert.equal(page.act(BACKSPACE, "e"), "n 5");
+  assert.equal(page.act(ENTER, "c1", 3), null);
+  assert.deepEqual(page.shows(), ['plain "one"', "columns", '  stack "Morning"', '    plain "left"', '  stack "Night"', '    plain "right"']);
 });
 
 void it("rule: Backspace in the empty first or only line of a card, a toggle or a tab does nothing: their titles take no cursor", () => {
@@ -343,27 +307,4 @@ void it("rule: a paste has no limit: 5,000 lines arrive whole, in order, in one 
   assert.equal(page.act(paste(all.join("\n")), "e"), `new5000 ${String(all.at(-1)?.length)}`);
   assert.deepEqual(page.shows(), ['plain "before"', ...all.map((line) => `plain "${line}"`), 'plain "after"']);
   assert.equal(page.revision(), 2);
-});
-
-/** Two columns with titles, a line in the first, `next` in the second, and `below` them. */
-const titled = (next: readonly Insert[], ...below: Insert[]) => open(
-  insert("set", columns, {}), insert("left", stack, said("Morning"), "set"), insert("p", plain, said("Feed the cat"), "left"), insert("right", stack, said("Evening"), "set"), ...next, ...below,
-);
-const BOTH_TITLES = [["left", "", 0, 7], ["p", "", 0, 12], ["right", "", 0, 7]] as const;
-
-void it("rule: where a column's title and all it holds are taken out with the next one's title, the cursor is at the start of the next line that takes it, and in a new last line where none does", () => {
-  const lamp = insert("r", plain, said("Take the lamp"), "right");
-  const slider = insert("s", input({ holds: "number", value: 3, unit: "", slider: { min: 0, max: 10 } }), said("Nights"), "right");
-  assert.deepEqual(titled([lamp]).takesOut(BOTH_TITLES, ["left", "p", "right", "r"]), ["r", "", 0]);
-  assert.deepEqual(titled([slider], insert("z", plain, said("Go home"))).takesOut(BOTH_TITLES, ["left", "p", "right", "z"]), ["z", "", 0]);
-  const card = insert("card", { type: "group", text: true, value: { as: "card" } }, said("Trip"), "right");
-  assert.deepEqual(titled([card, insert("in", plain, said("Buy bread"), "card")]).takesOut(BOTH_TITLES, ["left", "p", "right", "in"]), ["in", "", 0]);
-  assert.deepEqual(titled([slider]).takesOut(BOTH_TITLES, ["left", "p", "right"]), "a new last line");
-});
-
-void it("rule: where a column's title and all it holds are taken out up to a letter in a table's cell, the cursor is in that cell before what is left", () => {
-  const costs = table("t");
-  const page = titled([], ...costs);
-  const upTo = [...BOTH_TITLES, ["t", "", 0, 5], ["t-1", "", 0, 7], ["t-1", "cell:who", 0, 1]] as const;
-  assert.deepEqual(page.takesOut(upTo, ["left", "p", "right", "t"]), ["t-1", "cell:who", 0]);
 });

@@ -1,7 +1,7 @@
 // What a key, a pick from the slash list or a paste does to the lines of a surface: the edits of one operation of the live
 // document, and where the cursor is after it. Pure: it knows no page and no host, and changes nothing itself.
 import type { Edit as DocumentEdit } from "../../roam-page-code/built/live-document.js";
-import { type BlockBody, hasNoLine, type Ref } from "./blocks.ts";
+import type { BlockBody, Ref } from "./blocks.ts";
 import { inGroup } from "./keeping.ts";
 import type { SurfaceBlock, Words } from "./surface-page.ts";
 import { timeOf } from "./values.ts";
@@ -41,10 +41,10 @@ export interface SelectedPart {
   readonly from: number;
   readonly to: number;
 }
-/** What takes selected words out: its edits, all of one operation, and the cursor before letter `at` of that text. `isLast`: that goes too with nothing below, so the cursor is in a new last line. */
+/** What takes selected words out: its edits, all of one operation, and the cursor before letter `at` of that text. */
 export interface TakenOut {
   readonly edits: readonly Edit[];
-  readonly caret: { readonly ref: Ref; readonly slot: string; readonly at: number; readonly isLast?: true };
+  readonly caret: { readonly ref: Ref; readonly slot: string; readonly at: number };
 }
 
 /** The line's words from letter `at` on become a new line `made` below it. The page gives the document its mark of that letter. */
@@ -95,12 +95,7 @@ export function picksFor(lines: Lines, ref: Ref): readonly Pick[] {
  */
 export function write(lines: Lines, selection: Selection, act: Act, newRef: () => Ref): Written | null {
   const line = lines.blocks.find(({ ref }) => ref === selection.ref);
-  if (line === undefined) return null;
-  if (act.do === "enter" && isColumn(lines, line)) {
-    const { edits, last } = inserted({ ...line, parent: line.ref }, lines.blocks.find(({ parent }) => parent === line.ref)?.ref ?? null, [[PLAIN, ""]], newRef);
-    return { edits, caret: last };
-  }
-  if (!takesLinesBeside(lines, line)) return null;
+  if (line === undefined || !takesLinesBeside(lines, line)) return null;
   /** New lines beside one of a kept group are in it. */
   const beside = (written: Written | null) => written && { ...written, edits: inGroup(line, written.edits) };
   switch (act.do) {
@@ -145,9 +140,6 @@ function backspace(lines: Lines, line: Line, { ref, at, to }: Selection, newRef:
     if (!isPlain(line)) return turned(lines, line, PLAIN, 0, newRef);
   }
   if (before && isDivider(before)) return { edits: [{ do: "remove", ref: before.ref }], caret };
-  const holder = holderOf(lines, line);
-  // As in a card: a title alone would be left.
-  if (holder && isColumn(lines, holder) && !isLayout(lines, holder) && beside(lines, line).length === 1) return null;
   const above = lines.words(ref, "") === "" ? lineAbove(lines, line) : undefined;
   return above ? { edits: [{ do: "remove", ref }], caret: { ref: above.ref, part: "words", at: lines.words(above.ref, "").length } } : null;
 }
@@ -179,9 +171,9 @@ function paste(lines: Lines, line: Line, { ref, at, to }: Selection, text: strin
 /**
  * Takes out words selected over several texts, `selected` in reading order. The blocks that stand whole between the first and the last go too,
  * and the rest of the last line joins the first wherever Backspace at its start would join them; else each stays a line of its own.
- * "kept": an end or a block between is kept, or holds a kept one, and nothing goes. `takesCursor`: whether the page has a line for the cursor there.
+ * "kept": an end or a block between is kept, or holds a kept one, and nothing goes.
  */
-export function takeOut(lines: Lines, selected: readonly SelectedPart[], takesCursor: (ref: Ref) => boolean): TakenOut | "kept" | null {
+export function takeOut(lines: Lines, selected: readonly SelectedPart[]): TakenOut | "kept" | null {
   const { blocks } = lines;
   const [first, last] = [selected[0], selected.at(-1)];
   const [start, end] = [first, last].map((part) => blocks.findIndex(({ ref }) => ref === part?.ref));
@@ -190,25 +182,21 @@ export function takeOut(lines: Lines, selected: readonly SelectedPart[], takesCu
   /** The two ends, and all that they stand in. */
   const stays = new Set<Ref | null>();
   for (const { ref } of [first, last]) for (let one = byRef.get(ref); one; one = byRef.get(one.parent ?? "")) stays.add(one.ref);
-  const goes = new Set<Ref | null>(blocks.slice(start + 1, Math.max(start, end)).flatMap(({ ref }) => (stays.has(ref) ? [] : [ref])));
+  // Of columns that stay each column does: what becomes of one without a block is the document's to say.
+  const isOfThose = ({ parent }: Line) => {
+    const holder = byRef.get(parent ?? "");
+    return stays.has(parent) && holder?.type === "group" && holder.value.as === "columns";
+  };
+  const goes = new Set<Ref | null>(blocks.slice(start + 1, Math.max(start, end)).flatMap((block) => (stays.has(block.ref) || isOfThose(block) ? [] : [block.ref])));
   const held = new Set<Ref | null>([...goes, first.ref, last.ref]);
   // In reading order: what holds a block comes before it.
   for (const { ref, parent } of blocks) if (held.has(parent)) held.add(ref);
   if (blocks.some((block) => held.has(block.ref) && isKept(block))) return "kept";
 
-  /** Before what is left of the last one, or the next line that takes the cursor, where the first is the title of a column that goes with all it holds. */
-  const caretAfter = (): TakenOut["caret"] | undefined => {
-    const line = byRef.get(first.ref);
-    if (!line || !isColumn(lines, line) || left(first.ref, "").trim() !== "" || blocks.some(({ ref, parent }) => parent === first.ref && !goes.has(ref))) return undefined;
-    const now: Lines = { blocks, words: left };
-    const next = blocks.slice(end).find((block) => block.ref !== first.ref && (block.ref === last.ref && last.slot !== "" ? true : takesCursor(block.ref) && !isLayout(now, block)));
-    if (!next) return { ref: first.ref, slot: "", at: 0, isLast: true };
-    return next.ref === last.ref ? { ref: last.ref, slot: last.slot, at: last.from } : { ref: next.ref, slot: "", at: 0 };
-  };
   const between = blocks.flatMap(({ ref, parent }) => (goes.has(ref) && !goes.has(parent) ? [ref] : []));
   const parts = selected.filter(({ ref, from, to }) => !goes.has(ref) && to > from);
+  const caret = { ref: first.ref, slot: first.slot, at: first.from };
   const left = (ref: Ref, slot: string) => parts.filter((part) => part.ref === ref && part.slot === slot).reduceRight((words, { from, to }) => words.slice(0, from) + words.slice(to), lines.words(ref, slot));
-  const caret = caretAfter() ?? { ref: first.ref, slot: first.slot, at: first.from };
   const how = first.slot === "" && last.slot === "" ? joining({ blocks: blocks.filter(({ ref }) => !goes.has(ref)), words: left }, first.ref, last.ref) : undefined;
   const removed = between.map((ref): Edit => ({ do: "remove", ref }));
   const cut = (those: readonly SelectedPart[]) => those.map((part) => cutEdit(lines.words(part.ref, part.slot), part));
@@ -323,13 +311,12 @@ function beforeOf(lines: Lines, line: Line): Line | undefined {
   return all[all.indexOf(line) - 1];
 }
 const holderOf = ({ blocks }: Lines, { parent }: Line) => blocks.find(({ ref }) => ref === parent);
-/** Whether it is one of some columns. */
-const isColumn = (lines: Lines, line: Line): boolean => {
+/** Columns, a column and tabs have no line of their own on the page. */
+function isLayout(lines: Lines, line: Line): boolean {
+  if (line.type !== "group") return false;
   const holder = holderOf(lines, line);
-  return holder?.type === "group" && holder.value.as === "columns";
-};
-/** Columns, a column without a title and tabs have no line of their own on the page. */
-const isLayout = (lines: Lines, line: Line): boolean => (isColumn(lines, line) ? hasNoLine(line, lines.words(line.ref, "")) : line.type === "group" && (line.value.as === "columns" || line.value.as === "tabs"));
+  return line.value.as === "columns" || line.value.as === "tabs" || (line.value.as === "stack" && holder?.type === "group" && holder.value.as === "columns");
+}
 /** The nearest line above with words, on the page as a person sees it. */
 function lineAbove(lines: Lines, line: Line): Line | undefined {
   const before = beforeOf(lines, line);
@@ -339,9 +326,8 @@ function lineAbove(lines: Lines, line: Line): Line | undefined {
     return holder?.type === "group" && ["card", "toggle", "tab"].includes(holder.value.as) ? undefined : holder; // Their titles take no cursor.
   }
   let above = before;
-  while (isLayout(lines, above) || isColumn(lines, above)) {
+  while (isLayout(lines, above)) {
     const inside = lines.blocks.findLast(({ parent }) => parent === above.ref);
-    if (inside === undefined && !isLayout(lines, above)) return above;
     if (inside === undefined) return lineAbove(lines, above);
     above = inside;
   }

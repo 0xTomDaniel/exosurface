@@ -148,14 +148,23 @@ export function openSeveral({ box, scroller, frames, blocks, mayChange, offered,
     menu.close();
     draw();
   };
+  /** The nearest block that way which is no set of columns and no column: words selected in a title touch what stands there. */
+  const lineBy = (ref: Ref, step: 1 | -1): Ref => {
+    const isPlace = (one: MenuBlock | undefined) => one !== undefined && (isColumns(one) || isColumns(places().get(one.parent ?? "")?.block ?? one));
+    if (!isPlace(places().get(ref)?.block)) return ref;
+    const all = blocks();
+    let at = all.findIndex((one) => one.ref === ref);
+    while (isPlace(all[at])) at += step;
+    return all[at]?.ref ?? ref;
+  };
   const words = openDragWords({
     box, none, takeOut, signal,
     isBlock: (ref) => places().has(ref),
     choose(one, other) {
       // Out of one column into another: the set of them, as one.
-      const run = between(places(), one, other);
+      const run = between(places(), lineBy(one, 1), lineBy(other, -1));
       const set = run && run.from !== run.to ? places().get(run.beside[run.from]?.parent ?? "")?.block : undefined;
-      [from, to] = set && isColumns(set) ? [set.ref, set.ref] : [one, other];
+      [from, to] = set && isColumns(set) ? [set.ref, set.ref] : [lineBy(one, 1), lineBy(other, -1)];
       draw();
     },
   });

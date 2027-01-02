@@ -237,7 +237,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   const typings = new Map<string, Typing>();
   const fields = new Map<Ref, HTMLTextAreaElement>();
   const near = new Set<Ref>();
-  const ahead = new Ahead((ref) => words(ref, ""));
+  const ahead = new Ahead();
   /** Until their text is open, and has the act. */
   const early = new Map<Ref, Early>();
   /** The marker of a priority that the person typed in a line and that is no tag yet. Any other stays text. */
@@ -428,10 +428,12 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     undoing.heard({ ref, slot: "" }, "opens");
     movedIn(ref, () => { line.goesOnIn(text); });
   };
+  /** The title of a column is shown, and nobody types in it. */
+  const isTitle = (ref: Ref) => drawing.frames.get(ref)?.head !== undefined;
   /** Where the words of a line, or of a row's cell, are typed. */
   const lineFor = (ref: Ref, slot: string) => {
     const frame = drawing.frames.get(ref);
-    return slot === "" ? frame?.p?.t : frame?.row?.texts.get(slot);
+    return slot === "" ? (isTitle(ref) ? undefined : frame?.p?.t) : frame?.row?.texts.get(slot);
   };
   /** Joins an open text to what it is typed in, once both are there. */
   const join = (ref: Ref, slot: string) => {
@@ -521,7 +523,6 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     diagram,
     picked: (choice, option) => { set(choice, option); },
     moved: (slider, to) => { set(slider, to); },
-    steadily: (draw) => { steady(box, scroller, draw); },
     framed: (ref, frame) => {
       const on = document.activeElement?.closest<HTMLElement>(".txt");
       const selected = getSelection();
@@ -579,8 +580,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     for (const { target, isIntersecting } of seen) {
       const ref = (target as HTMLElement).dataset["id"] ?? "";
       if (isIntersecting) near.add(ref);
-      // An emptied title has no line on the page, and is no farther from the screen for that: its text stays open, for an undo or a refusal.
-      else if (target.isConnected) near.delete(ref);
+      else near.delete(ref);
     }
     tellWanted();
     leave();
@@ -1107,11 +1107,12 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   const takeWords = (how: "delete" | "type"): boolean => {
     if (!mayType) return false;
     for (const typing of typings.values()) typing.hear();
-    for (const { ref } of several.wordParts()) showAll(ref);
-    const done = takeOut({ blocks: shown, words }, several.wordParts(), takesCursor);
+    const parts = several.wordParts().filter(({ ref }) => !isTitle(ref));
+    for (const { ref } of parts) showAll(ref);
+    const done = takeOut({ blocks: shown, words }, parts);
     if (done === "kept") notDone("keptStays");
     if (done === null || done === "kept") return false;
-    let { caret } = done;
+    const { caret } = done;
     several.end();
     const all = withHeld(refsOf(done.edits));
     // No act can name the words of a line that no text has: where it stays a line, they go as typing.
@@ -1192,10 +1193,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       return true;
     });
     if (!isDone) return false;
-    if (caret.isLast) {
-      show(true);
-      if (draft !== undefined) caret = { ref: draft, slot: "", at: 0 };
-    } else if (how === "type") undoing.goesOnIn(caret);
+    if (how === "type") undoing.goesOnIn(caret);
     putCaret(caret.ref, caret.at, caret.slot);
     return true;
   };
@@ -1217,7 +1215,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   };
   /** Whether a line is there for the cursor, its text open or not. */
   const takesCursor = (ref: Ref) => {
-    const line = drawing.frames.get(ref)?.p?.t;
+    const line = lineFor(ref, "");
     return line?.checkVisibility() === true && !line.closest(".unseen") && (typings.has(keyOf(ref, "")) || copy.block(ref)?.slots.includes("") === true);
   };
   /** Arrow up in the first row of a line and arrow down in its last one go to the line before and after it, to the same letter. */
@@ -1344,7 +1342,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   };
   /** A line whose text is not open yet is typed in on the page until it is. Unless something is typed, it is as before once the person is gone. */
   const typeEarly = (ref: Ref) => {
-    if (!mayType || shut.has(ref) || typings.has(keyOf(ref, "")) || copy.block(ref)?.slots.includes("") !== true) return;
+    if (!mayType || isTitle(ref) || shut.has(ref) || typings.has(keyOf(ref, "")) || copy.block(ref)?.slots.includes("") !== true) return;
     early.set(ref, { line: new EarlyLine(words(ref, ""), (steps) => { typedEarly(ref, undefined, steps); }), opens: true, saved: 0 });
     join(ref, "");
     allow(ref);

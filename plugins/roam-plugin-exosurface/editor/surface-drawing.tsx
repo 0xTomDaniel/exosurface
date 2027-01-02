@@ -61,8 +61,6 @@ export interface DrawingOptions {
   /** A block's new frame, for what the page itself adds to it. */
   readonly framed: (ref: Ref, frame: Frame) => void;
   readonly picked: (choice: Ref, option: Ref) => void;
-  /** Draws so that the line a person is in, or reads, stays where it is. */
-  readonly steadily?: (draw: () => void) => void;
   /** A person moved the slider to there. */
   readonly moved?: (slider: Ref, to: number) => void;
   /** A person pressed the button, which shows that it was taken until this ends. */
@@ -493,11 +491,11 @@ const CATALOG = exoCatalog({
 
 const WRITE = "Write, / for blocks, @Exo to ask";
 const HINTS: Readonly<Record<string, string>> = {
-  view: "Caption", title: "Column title", text: WRITE, small: WRITE, h1: "Page title", h2: "Heading", bullet: "List item",
+  view: "Caption", text: WRITE, small: WRITE, h1: "Page title", h2: "Heading", bullet: "List item",
   todo: "To-do", time: "What happens?", amount: "What for?", callout: "Callout",
 };
 const NAMES: Readonly<Record<string, string>> = {
-  view: "Caption", title: "Column title", text: "Text", h1: "Big heading", h2: "Heading", h3: "Heading", h4: "Heading", h5: "Heading", bullet: "Bullet", todo: "To-do", time: "Time and plan",
+  view: "Caption", text: "Text", h1: "Big heading", h2: "Heading", h3: "Heading", h4: "Heading", h5: "Heading", bullet: "Bullet", todo: "To-do", time: "Time and plan",
   amount: "Number or amount", callout: "Callout", divider: "Divider",
 };
 function element<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, className: string): HTMLElementTagNameMap[Tag] {
@@ -644,6 +642,7 @@ function fill(frame: Frame): void {
     p.t.dataset["ph"] = HINTS[type] ?? "";
     p.t.setAttribute("aria-label", NAMES[type] ?? "Text");
     p.t.role = WHOLE.has(type) ? null : "textbox";
+    if (type === "title") for (const name of ["role", "aria-label"]) p.t.removeAttribute(name); // Words to read, as any text.
   }
   write(p.t, words);
   // Unseen it is only a name for the buttons beside it, and in what is unseen a mark would be read too.
@@ -699,7 +698,7 @@ const SURFACE = "surface";
 const buttonOf = (event: Event) =>
   event.composedPath().find((one): one is A2uiWebComponentElement => (one as Partial<A2uiWebComponentElement>).node?.type === "Button");
 
-export function openDrawing({ box, words, framed, picked, moved = () => undefined, steadily = (draw) => { draw(); }, pressed, field, diagram }: DrawingOptions): SurfaceDrawing {
+export function openDrawing({ box, words, framed, picked, moved = () => undefined, pressed, field, diagram }: DrawingOptions): SurfaceDrawing {
   const frames = new Map<Ref, Frame>();
   /** The button the last click was on. */
   let clicked: A2uiWebComponentElement | undefined;
@@ -752,42 +751,22 @@ export function openDrawing({ box, words, framed, picked, moved = () => undefine
   let mayType: (ref: Ref, slot?: string) => boolean = () => true;
   /** Those of the lines inside drawings: React holds their places. */
   const inner = new Set<Frame>();
-  /** Whether a button of the mouse is down: no line moves under it, or the press would miss. */
-  let isPressed = false;
-  /** The titles emptied by what the page does right now, which may put the cursor in them yet. */
-  const emptied = new Set<Frame>();
-  /** A title that is emptied keeps its line while the cursor is in it, and under a press. */
-  const isHeaded = ({ head }: Frame) => head !== undefined && (head.line?.words.trim() !== "" || emptied.has(head) || head.contains(document.activeElement) || (isPressed && head.isConnected));
-  const headsGo = () => {
-    if (!closed.signal.aborted && [...frames.values()].some((frame) => frame.head && !isHeaded(frame))) steadily(arrange);
-  };
-  document.addEventListener("mousedown", () => { isPressed = true; }, first);
-  // One that came up unheard, as after a drag, shows with the next move. The click comes before the line goes.
-  for (const what of ["mouseup", "mousemove"] as const)
-    document.addEventListener(what, ({ buttons }) => {
-      if (!isPressed || buttons !== 0) return;
-      isPressed = false;
-      setTimeout(headsGo);
-    }, first);
-  /** Makes a column show its title in a line, the first time that it has one. */
+  /** Makes a column show its title, if it has one, above what it holds. */
   const settleHead = (column: Frame) => {
     const ref = column.dataset["id"] ?? "";
     const title = words(ref, "");
-    let { head } = column;
-    if (head === undefined) {
-      if (title.trim() === "") return;
-      head = newFrame(ref);
-      column.head = head;
+    if (title.trim() === "") {
+      delete column.head;
+      delete column.p;
+      return;
+    }
+    if (!column.head) {
+      const head = column.head = newFrame(ref);
       if (head.p) column.p = head.p;
-      head.addEventListener("focusout", () => { queueMicrotask(headsGo); });
       framed(ref, head);
     }
-    if (title.trim() === "" && (head.line?.words.trim() ?? "") !== "") {
-      if (emptied.size === 0) queueMicrotask(() => { emptied.clear(); headsGo(); });
-      emptied.add(head);
-    }
-    head.line = { type: "title", words: title };
-    settle(head);
+    column.head.line = { type: "title", words: title };
+    settle(column.head);
   };
   const settle = (frame: Frame) => {
     if (frame.layout === "col") {
@@ -854,9 +833,8 @@ export function openDrawing({ box, words, framed, picked, moved = () => undefine
       const ids = childrenOf(surface, id);
       const held = ids.flatMap((one) => (one.startsWith("list_") ? childrenOf(surface, one) : [one])).flatMap((one) => refOf(one) ?? []);
       const own = (one: Ref) => frames.get(one) ?? [];
-      const column = ref === null ? undefined : frames.get(ref);
-      const head = column?.head && isHeaded(column) ? [column.head] : [];
-      plan.push([into, [...head, ...(held.length === 0 ? at("in", ref) : held.flatMap((one) => [...at("before", one), own(one), ...at("after", one)].flat()))]]);
+      const head = frames.get(ref ?? "")?.head ?? [];
+      plan.push([into, [head, held.length === 0 ? at("in", ref) : held.flatMap((one) => [...at("before", one), own(one), ...at("after", one)].flat())].flat()]);
       scale(held.flatMap(own));
       for (const one of held) {
         stand.add(one);
@@ -867,12 +845,6 @@ export function openDrawing({ box, words, framed, picked, moved = () => undefine
     walk(box, "root", null);
     for (const [ref, frame] of frames) if (!stand.has(ref) && !inner.has(frame)) frames.delete(ref);
     place(plan);
-    // A title that comes back has a new line: who draws in a line lets go of one that left the page.
-    for (const frame of frames.values())
-      if (frame.head && !isHeaded(frame)) {
-        delete frame.head;
-        delete frame.p;
-      }
     if (was !== shell && outside.every(({ element: own }) => own !== was)) was?.remove();
   }
 
@@ -913,9 +885,7 @@ export function openDrawing({ box, words, framed, picked, moved = () => undefine
       page = { ...page, data: { ...page.data, [ref]: { ...page.data[ref], [name]: value } } };
       draw([{ version: "1.0", updateDataModel: { surfaceId: SURFACE, path, value } }]);
       const frame = frames.get(ref);
-      if (!frame) return;
-      settle(frame);
-      if (frame.head && frame.head.isConnected !== isHeaded(frame)) arrange();
+      if (frame) settle(frame);
     },
     allow({ line, values }, only) {
       mayType = line;

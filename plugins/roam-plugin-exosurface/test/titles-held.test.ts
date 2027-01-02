@@ -1,5 +1,5 @@
-// Columns with titles and what a person typed that the server has not got yet, in real browsers on a surface in Pi Roam: the words from a
-// title on are taken out or typed over, refused, undone, or the page is loaded again: each letter is in its line or offered, once.
+// The titles of columns, in real browsers on a surface in Pi Roam: a person sees them and nobody types in them. Whatever she takes out,
+// types or undoes around one, before and after the server has it, no title and no letter is lost.
 import assert from "node:assert/strict";
 import { it, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -7,122 +7,276 @@ import { WIDE } from "../demo/surface-page.ts";
 import type { BlockBody } from "../editor/blocks.ts";
 import { dragWordsOn, type Letter } from "./drag-words-hands.ts";
 import { insert, type Insert, plain } from "./every-kind.ts";
+import { inNextRound, keepingOn } from "./keeping-hands.ts";
 import { decided, isOnce, OFFERED } from "./letters-once.ts";
 import { handleOn } from "./moving-hands.ts";
 import { oneServer, skip } from "./one-server.ts";
 import { undoingOn } from "./undoing-hands.ts";
+import { versionsOn } from "./versions-hands.ts";
+import { done, named, versionsPage } from "./versions-page.ts";
 import { hold, line, same, saved, seen, type Surface, until } from "./writing-live.ts";
 
 const openSurface = await oneServer();
 const COLUMN: BlockBody = { type: "group", text: true, value: { as: "stack" } };
-const FIRST: readonly Insert[] = [
+/** Two columns between two lines, the second one's title as given. */
+const columns = (second: string): readonly Insert[] => [
   line("a", "Pack the bags"), insert("set", { type: "group", text: false, value: { as: "columns" } }, {}), insert("left", COLUMN, { "": "Morning" }, "set"),
-  insert("p", plain, { "": "Water the plants" }, "left"), insert("q", plain, { "": "Feed the cat" }, "left"), insert("right", COLUMN, { "": "Evening" }, "set"),
+  insert("p", plain, { "": "Water the plants" }, "left"), insert("q", plain, { "": "Feed the cat" }, "left"), insert("right", COLUMN, { "": second }, "set"),
+  insert("r", plain, { "": "Take the lamp" }, "right"), line("z", "Go home"),
 ];
-const TITLED = [...FIRST, insert("r", plain, { "": "Take the lamp" }, "right"), line("z", "Go home")];
-const NOTHING_BELOW = [...FIRST, insert("nights", { type: "input", text: true, value: { holds: "number", value: 3, unit: "", slider: { min: 0, max: 10 } } }, { "": "Nights" }, "right")];
+const TITLED = columns("Evening");
+const LINES = ["Pack the bags", "Morning", "Water the plants", "Feed the cat", "Evening", "Take the lamp", "Go home"];
 
 /** The set of columns and a column without a title have no line. */
 const hasLine = (words: string) => words !== "";
 /** The line with the cursor, when a person sees it. */
 const cursorIn = ({ browser }: Surface) => browser.evaluate<string | null>(`((line) => (line?.checkVisibility({ checkOpacity: true }) ? line.closest(".b").dataset.id : null))(document.activeElement.closest(".txt"))`);
-async function open(t: TestContext, blocks: readonly Insert[]) {
+async function open(t: TestContext, blocks: readonly Insert[] = TITLED) {
   const ann = await openSurface(blocks, WIDE);
   t.after(() => ann.close());
-  return { ann, mouse: dragWordsOn(ann.browser), hand: handleOn(ann.browser), ...undoingOn(ann.browser) };
+  return { ann, mouse: dragWordsOn(ann.browser), hand: handleOn(ann.browser), hers: keepingOn(ann.browser), ...undoingOn(ann.browser) };
 }
+/** Each block with what it stands in and its words, as the server has them. */
+const standing = async (ann: Surface) => (await ann.exo.read()).blocks.map(({ ref, parent, words }) => [ref, parent, words[""] ?? ""]);
+const asOpened = (blocks: readonly Insert[]) => blocks.map(({ block, parent, words }) => [block.ref, parent, words[""] ?? ""]);
+const stands = (ann: Surface, blocks: readonly (readonly unknown[])[]) => until("saved", async () => same(await standing(ann), blocks), async () => JSON.stringify(await standing(ann)));
+const shows = (ann: Surface, lines: readonly string[]) => until(`shown: ${lines.join(" | ")}`, async () => same(await seen(ann), lines), async () => JSON.stringify(await seen(ann)));
+/** The lines of each column on the page, its title first. */
+const inColumns = ({ browser }: Surface) => browser.evaluate<readonly (readonly string[])[]>(`[...document.querySelectorAll(".sheet > .cols > .col")].map((one) => [...one.querySelectorAll(":scope > .b > .ln > .txt")].map((line) => line.textContent))`);
 /** Bob writes an "s" behind the third letter of that line, so that what Ann takes out there is refused. */
 async function writesIn(ann: Surface, ref: string) {
   const bob = await ann.another("Bob");
   await bob.putCaret(ref, 3);
   await bob.typeEach("s");
-  const said = TITLED.find(({ block }) => block.ref === ref)?.words[""] ?? "";
-  const now = `${said.slice(0, 3)}s${said.slice(3)}`;
+  const said = TITLED.find(({ block }) => block.ref === ref)?.words[""] ?? "", now = `${said.slice(0, 3)}s${said.slice(3)}`;
   await ann.saved((all) => { assert.equal(all.get(ref)?.words[""], now); });
   return now;
 }
-const shows = (ann: Surface, lines: readonly string[]) => until(`shown: ${lines.join(" | ")}`, async () => same(await seen(ann), lines), async () => JSON.stringify(await seen(ann)));
 
-/** To where from the title's first letter, the line that has the cursor then ("new": one that was not there), the line Bob writes in, and the lines once it is taken. */
-const KINDS: readonly (readonly [name: string, blocks: readonly Insert[], to: Letter, caret: string, bobs: string, taken: readonly string[]])[] = [
-  ["into its column", TITLED, ["p", 6], "left", "p", ["Pack the bags", "ZZ", "the plants", "Feed the cat", "Evening", "Take the lamp", "Go home"]],
-  ["through its column", TITLED, ["r", 5], "r", "r", ["Pack the bags", "ZZthe lamp", "Go home"]],
-  ["to the end of the next title, with no line below", NOTHING_BELOW, ["right", 7], "new", "right", ["Pack the bags", "Nights", "ZZ"]],
+/** What is selected, the line Bob writes in, what stands once it is taken out, and with "ZZ" typed then. */
+const WAYS: readonly (readonly [name: string, way: readonly [Letter, Letter], bobs: string, left: readonly string[], typed: readonly string[]])[] = [
+  ["from the line above over the title into the column", [["a", 5], ["p", 6]], "p", ["Pack ", "Morning", "the plants", ...LINES.slice(3)], ["Pack ZZ", "Morning", "the plants", ...LINES.slice(3)]],
+  ["back from the column over its title to the line above", [["p", 6], ["a", 5]], "p", ["Pack ", "Morning", "the plants", ...LINES.slice(3)], ["Pack ZZ", "Morning", "the plants", ...LINES.slice(3)]],
+  ["from the title's first letter into its column", [["left", 0], ["p", 6]], "p", ["Pack the bags", "Morning", "the plants", ...LINES.slice(3)], ["Pack the bags", "Morning", "ZZthe plants", ...LINES.slice(3)]],
+  ["from the title's first letter through its column into the next", [["left", 0], ["r", 5]], "r", ["Pack the bags", "Morning", "", "Evening", "the lamp", "Go home"], ["Pack the bags", "Morning", "ZZ", "Evening", "the lamp", "Go home"]],
+  // No block of the first column is left in it: its title stays, as the other one's would be left alone.
+  ["from the line above over the whole first column into the next", [["a", 5], ["r", 5]], "r", ["Pack ", "Morning", "Evening", "the lamp", "Go home"], ["Pack ZZ", "Morning", "Evening", "the lamp", "Go home"]],
+  ["over everything", [["a", 0], ["z", 7]], "z", [""], ["ZZ"]],
 ];
-for (const [name, blocks, to, caret, bobs, taken] of KINDS) for (const isRefused of [false, true]) for (const isLoaded of [false, true])
-  void it(`rule: typed over the words from the first letter of a column's title ${name}, the title with letters not saved yet: ${isRefused ? "refused" : "taken"}, ${isLoaded ? "the page loaded again before the answer" : "the page left open"}: each letter is in its line or offered, once`, { skip }, async (t) => {
-    const { ann, mouse } = await open(t, blocks);
-    await ann.putCaret("left");
-    const { release } = await hold(ann);
-    await ann.typeEach("QQ");
-    await mouse.selects([["left", 0], to]);
-    for (const letter of "ZZ") await mouse.letter(letter);
-    const at = await cursorIn(ann);
-    assert.equal(at !== null && !blocks.some(({ block }) => block.ref === at) ? "new" : at, caret);
-    const his = isRefused ? await writesIn(ann, bobs) : undefined;
-    if (isLoaded) await ann.browser.reload();
-    else await release();
-    if (!isRefused) await until("taken", async () => same((await saved(ann)).filter(Boolean), taken), async () => JSON.stringify(await saved(ann)));
-    if (!isRefused && !isLoaded) {
-      await sleep(500);
-      assert.equal(await cursorIn(ann), at, "the cursor is still there");
+for (const [name, way, bobs, left, typed] of WAYS) {
+  void it(`shared-page#acceptance-drag-words-delete, -undo: ${name}, by Delete and by letters typed over the words: no title changes, the letters stand where they would without it, and one undo brings all back`, { skip }, async (t) => {
+    const { ann, mouse, undo, redo } = await open(t);
+    for (const isTyped of [false, true]) {
+      // As a hand does that reads first: the lines an undo brought back are at rest.
+      await sleep(600);
+      await mouse.selects(way);
+      if (isTyped) for (const letter of "ZZ") await mouse.letter(letter);
+      else await ann.press("Delete");
+      const now = isTyped ? typed : left;
+      await shows(ann, now);
+      await until("saved", async () => same((await saved(ann)).filter((words) => words !== undefined), now), async () => JSON.stringify(await saved(ann)));
+      await undo();
+      await stands(ann, asOpened(TITLED));
+      await shows(ann, LINES);
+      if (isTyped) continue;
+      await redo();
+      await shows(ann, left);
+      await undo();
+      await stands(ann, asOpened(TITLED));
     }
-    const now = await decided(ann, hasLine);
-    if (his === undefined) assert.deepEqual({ ...now, lines: now.lines.filter(hasLine) }, { lines: taken, offered: [] });
-    else {
-      isOnce(["QQ", "ZZ", "Morning", his, "Feed the cat"], now);
-      if (caret === "new") assert.deepEqual(now.offered, []);
+    assert.deepEqual(ann.errors(), []);
+  });
+  for (const isRefused of [false, true]) for (const isLoaded of [false, true])
+    void it(`rule: typed over the words ${name}, before the server has any of it: ${isRefused ? "refused" : "taken"}, ${isLoaded ? "the page loaded again before the answer" : "the page left open"}: the titles stand, and each letter is in its line or offered, once`, { skip }, async (t) => {
+      const { ann, mouse } = await open(t);
+      const { release } = await hold(ann);
+      await mouse.selects(way);
+      for (const letter of "ZZ") await mouse.letter(letter);
+      await shows(ann, typed);
+      const his = isRefused ? await writesIn(ann, bobs) : undefined;
+      if (isLoaded) await ann.browser.reload();
+      else await release();
+      if (!isRefused) await until("taken", async () => same((await saved(ann)).filter((words) => words !== undefined), typed), async () => JSON.stringify(await saved(ann)));
+      const now = await decided(ann, hasLine);
+      if (his === undefined) assert.deepEqual({ ...now, lines: now.lines.filter(hasLine) }, { lines: typed, offered: [] });
+      else isOnce(["ZZ", "Morning", "Evening", his, "Feed the cat"], now);
+    });
+}
+
+/** The server hears nothing for so long, from before the first Delete; undefined: it hears all. */
+for (const gap of [undefined, 300, 3000]) for (const second of ["", "Evening"]) for (const isFar of [false, true])
+  void it(`shared-page#acceptance-columns-close: the lines of a titled column are deleted one by one beside ${second ? "another titled one" : "one without a title"}${isFar ? ", two screens away from where she is then" : ""}, ${gap === undefined ? "the connection fine" : `the connection back after ${String(gap)} ms`}: as many Undos bring column, title and lines back, and Redo does it again`, { skip }, async (t) => {
+    const blocks = [...columns(second), ...(isFar ? Array.from({ length: 90 }, (_, n) => line(`f${String(n)}`, `Far line ${String(n)}`)) : [])];
+    const { ann, hand, undo, redo } = await open(t, blocks);
+    const all = blocks.map(({ words }) => words[""] ?? "").filter(hasLine);
+    const without = all.filter((words) => !["Water the plants", "Feed the cat", ...(second ? [] : ["Morning"])].includes(words));
+    const held = gap === undefined ? undefined : await hold(ann);
+    for (const ref of ["p", "q"]) {
+      await hand.press(ref);
+      await hand.choose("Delete");
+      await ann.wait(`${ann.part(ref, ".txt")} === null`);
     }
+    await shows(ann, without);
+    if (isFar) {
+      await ann.browser.evaluate(`${ann.part("f85", ".txt")}.scrollIntoView({ block: "center" })`);
+      await ann.click(ann.part("f85", ".txt"));
+    }
+    if (gap === undefined) await until("closed or not", async () => (await saved(ann)).filter((words) => words !== undefined && words !== "").length === without.length);
+    for (let n = 0; n < 2; n++) await undo();
+    if (gap) await sleep(gap);
+    await held?.release();
+    await shows(ann, all);
+    await stands(ann, asOpened(blocks));
+    for (let n = 0; n < 2; n++) await redo();
+    await shows(ann, without);
+    await until("saved", async () => same((await saved(ann)).filter((words) => words !== undefined && words !== ""), without), async () => JSON.stringify(await saved(ann)));
+    for (let n = 0; n < 2; n++) await undo();
+    await stands(ann, asOpened(blocks));
+    await shows(ann, all);
+    assert.deepEqual(await ann.browser.evaluate(OFFERED), []);
+    assert.deepEqual(ann.errors(), []);
   });
 
-for (const isLoaded of [false, true]) void it(`rule: a Delete from the line above over a column with a title whose letters are not saved yet, refused${isLoaded ? ", the page loaded again before the answer" : ""}: the title is back with its letters, once${isLoaded ? "" : ", and Undo and Redo take them out and bring them back"}`, { skip }, async (t) => {
-  const { ann, mouse, undo, redo } = await open(t, TITLED);
-  await ann.putCaret("left");
+for (const second of ["", "Evening"]) void it(`shared-page#acceptance-columns-close: a Delete over the first column ${second ? "with another titled one" : "with one without a title"} behind it is refused: the columns stand again with their blocks in their places, on the page as in the document`, { skip }, async (t) => {
+  const { ann, mouse } = await open(t, columns(second));
+  const before = await inColumns(ann);
+  assert.deepEqual(before, [["Morning", "Water the plants", "Feed the cat"], [...(second ? [second] : []), "Take the lamp"]]);
   const { release } = await hold(ann);
-  await ann.typeEach("QQ");
   await mouse.selects([["a", 5], ["r", 5]]);
   await ann.press("Delete");
-  await ann.says("a", "Pack ");
+  await shows(ann, ["Pack ", ...(second ? ["Morning", second] : []), "the lamp", "Go home"]);
   const his = await writesIn(ann, "r");
-  const all = (title: string) => ["Pack the bags", title, "Water the plants", "Feed the cat", "Evening", his, "Go home"];
-  if (isLoaded) await ann.browser.reload();
-  else {
-    await release();
-    await shows(ann, all("MorningQQ"));
-    await undo();
-    await shows(ann, all("Morning"));
-    await redo();
-    await shows(ann, all("MorningQQ"));
-  }
-  const now = await decided(ann, hasLine);
-  assert.deepEqual({ ...now, lines: now.lines.filter(hasLine) }, { lines: all("MorningQQ"), offered: [] });
+  await release();
+  await shows(ann, LINES.flatMap((words) => (words === "Take the lamp" ? [his] : words === "Evening" && !second ? [] : [words])));
+  assert.deepEqual(await inColumns(ann), before.map((lines) => lines.map((words) => (words === "Take the lamp" ? his : words))));
+  await stands(ann, asOpened(columns(second)).map(([ref, parent, words]) => [ref, parent, ref === "r" ? his : words]));
+  assert.deepEqual(ann.errors(), []);
 });
 
-for (const when of ["before it is saved", "once all is saved"] as const) void it(`acceptance-range-undo: the new last line, made by typing over two column titles, is deleted by the menu, Undo pressed ${when}: it is back with its words, once; Redo takes it out, and Undo brings it back`, { skip }, async (t) => {
-  const { ann, mouse, hand, undo, redo } = await open(t, NOTHING_BELOW);
-  const [left, all] = [["Pack the bags", "Nights"], ["Pack the bags", "Nights", "ZZ"]];
-  const { release } = await hold(ann);
-  await mouse.selects([["left", 0], ["right", 7]]);
-  for (const letter of "ZZ") await mouse.letter(letter);
-  await hand.press(await cursorIn(ann) ?? assert.fail("no cursor"));
-  await hand.choose("Delete");
-  const stands = async (lines: readonly string[]) => {
-    await until(`saved: ${lines.join(" | ")}`, async () => same((await saved(ann)).filter(Boolean), lines), async () => JSON.stringify(await saved(ann)));
-    await until("the page shows it", async () => same((await ann.lines()).map(({ words }) => words).filter(Boolean), lines), async () => JSON.stringify(await ann.lines()));
-  };
-  if (when === "before it is saved") await undo();
-  await release();
-  if (when === "once all is saved") {
-    await stands(left);
-    await undo();
+void it("rule: nobody types in a column's title: with a click in it letters, a paste and a composed word go nowhere, and no key leads the cursor there", { skip }, async (t) => {
+  const { ann, mouse } = await open(t);
+  const { browser } = ann, title = ann.part("left", ".txt");
+  const isIn = () => browser.evaluate<boolean>(`${title}.contains(document.activeElement)`);
+  await mouse.selects([["z", 3], ["z", 7]]);
+  await mouse.copy();
+  await ann.putCaret("a", 4);
+  await ann.click(title);
+  for (const letter of "xy") await mouse.letter(letter);
+  await mouse.paste();
+  for (const text of ["n", "ni"]) await browser.call("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+  await browser.call("Input.insertText", { text: "ni" });
+  for (const key of ["Enter", "Backspace", "Delete"] as const) await ann.press(key);
+  // Its own words selected.
+  await mouse.selects([["left", 1], ["left", 5]]);
+  for (const key of ["Delete", "Backspace"] as const) await ann.press(key);
+  await mouse.letter("x");
+  await mouse.cut();
+  assert.equal(await isIn(), false);
+  await ann.putCaret("a", 4);
+  await ann.press("ArrowDown");
+  assert.equal(await ann.caret(), "p: Wate|r the plants");
+  await ann.press("ArrowUp");
+  assert.equal(await ann.caret(), "a: Pack| the bags");
+  await ann.putCaret("p", 0);
+  await ann.press("Backspace");
+  assert.equal(await isIn(), false);
+  for (let n = 0; n < 12; n++) {
+    await ann.press("Tab");
+    assert.equal(await isIn(), false);
   }
-  await stands(all);
-  await redo();
-  await stands(left);
-  await undo();
-  await stands(all);
-  const now = await decided(ann, hasLine);
-  assert.deepEqual({ ...now, lines: now.lines.filter(hasLine) }, { lines: all, offered: [] });
+  await sleep(500);
+  await shows(ann, LINES);
+  await stands(ann, asOpened(TITLED));
+  assert.deepEqual(await browser.evaluate(OFFERED), []);
+  // A click opens nothing either that would hide what Exo writes there next.
+  await ann.click(title);
+  assert.ok((await ann.exo.act({ do: "text", ref: "left", old: "Morning", new: "Early" })).ok);
+  await ann.says("left", "Early");
+  assert.deepEqual(ann.errors(), []);
+});
+
+void it("rule: words selected from a title on choose the lines they touch and not the column", { skip }, async (t) => {
+  const { ann, mouse, hers } = await open(t);
+  for (const [way, refs] of [[[["left", 2], ["p", 5]], ["p"]], [[["p", 5], ["left", 2]], ["p"]], [[["q", 5], ["right", 3]], ["q"]], [[["a", 5], ["left", 3]], ["a"]]] as const) {
+    await mouse.selects(way);
+    await hers.chosen(refs);
+  }
+  assert.deepEqual(ann.errors(), []);
+});
+
+void it("rule: Exo changes a title while she selects across it: what she takes out then goes, and the title stands as Exo has it", { skip }, async (t) => {
+  const { ann, mouse } = await open(t);
+  await mouse.over([["a", 5], ["p", 6]]);
+  assert.ok((await ann.exo.act({ do: "text", ref: "left", old: "Morning", new: "Early morning" })).ok);
+  await ann.says("left", "Early morning");
+  await mouse.letGo();
+  await ann.press("Delete");
+  await shows(ann, ["Pack ", "Early morning", "the plants", ...LINES.slice(3)]);
+  await until("saved", async () => (await saved(ann)).includes("Early morning") && (await saved(ann)).includes("the plants"));
+  assert.deepEqual(ann.errors(), []);
+});
+
+void it("rule: a titled column that Exo makes empty and fills with its next act stands on the page all the while, also while an act of hers waits; so does one that holds nothing when another is emptied", { skip }, async (t) => {
+  const { ann, hand } = await open(t);
+  const { release } = await hold(ann);
+  // Her act alone is kept back.
+  await release("remove");
+  await hand.press("p");
+  await hand.choose("Delete");
+  assert.ok((await ann.exo.act(insert("noon", COLUMN, { "": "Noon" }, "set", "right"))).ok);
+  const lines = (...noon: string[]) => ["Pack the bags", "Morning", "Feed the cat", "Noon", ...noon, "Evening", "Take the lamp", "Go home"];
+  await shows(ann, lines());
+  await release();
+  await until("hers is saved", async () => !(await saved(ann)).includes("Water the plants"));
+  await shows(ann, lines());
+  assert.ok((await ann.exo.act(insert("n", plain, { "": "Eat" }, "noon"))).ok);
+  await shows(ann, lines("Eat"));
+  await hand.press("n");
+  await hand.choose("Delete");
+  await shows(ann, lines().filter((words) => words !== "Noon"));
+  await until("it closed in the document too", async () => !(await saved(ann)).includes("Noon"));
+  assert.deepEqual(ann.errors(), []);
+});
+
+for (const second of ["", "Evening"]) for (const back of ["Put back: Water the plants", "Take all back"]) void it(`shared-page#acceptance-put-back: Exo removes the last line of a titled column beside ${second ? "another titled one" : "one without a title"}: the title stays, and "${back}" puts the line under it again`, { skip }, async (t) => {
+  const blocks = columns(second).filter(({ block }) => block.ref !== "q");
+  const { ann } = await open(t, blocks);
+  const all = blocks.map(({ words }) => words[""] ?? "").filter(hasLine), before = await inColumns(ann);
+  // One more change where all is taken back: one alone has no button for all.
+  const isAll = back === "Take all back";
+  await inNextRound(ann, { do: "remove", ref: "p" }, ...(isAll ? [{ do: "text", ref: "a", old: "Pack", new: "Fill" } as const] : []));
+  await shows(ann, all.filter((words) => words !== "Water the plants").map((words) => (isAll ? words.replace("Pack", "Fill") : words)));
+  const button = `[...document.querySelectorAll(".sheet button")].find((one) => (one.ariaLabel || one.textContent) === ${JSON.stringify(back)} && one.checkVisibility())`;
+  await ann.wait(`${button} !== undefined`);
+  await ann.browser.evaluate(`${button}.click()`);
+  await shows(ann, all);
+  await stands(ann, asOpened(blocks));
+  assert.deepEqual(await inColumns(ann), before);
+  await ann.wait(`${ann.part("p", ".txt")}?.isContentEditable === true`);
+  assert.deepEqual(ann.errors(), []);
+});
+
+void it("shared-page#acceptance-version-back: a person deletes the last line of a titled column, which closes, and loads the page again: an older version brings column, title and line back whole", { skip }, async (t) => {
+  const ann = await openSurface([], WIDE);
+  t.after(() => ann.close());
+  const blocks = columns("").filter(({ block }) => block.ref !== "q"), hand = handleOn(ann.browser), versions = versionsOn(ann.browser);
+  const page = await versionsPage(ann.page.server, ann.page.as, ann.session);
+  done(await page.act(...blocks));
+  named(await page.finish("first"));
+  await ann.upToDate();
+  await hand.press("p");
+  await hand.choose("Delete");
+  const left = ["Pack the bags", "Take the lamp", "Go home"];
+  await until("closed", async () => same(await saved(ann), left));
+  await ann.browser.reload();
+  await shows(ann, left);
+  await versions.look("added ");
+  await versions.press("Bring this version back");
+  await shows(ann, ["Pack the bags", "Morning", "Water the plants", "Take the lamp", "Go home"]);
+  await stands(ann, asOpened(blocks));
+  // The version is still drawn until the page has left it.
+  await until("in their columns", async () => same(await inColumns(ann), [["Morning", "Water the plants"], ["Take the lamp"]]));
+  assert.deepEqual(ann.errors(), []);
 });
 
 const FIELDS = {
@@ -149,46 +303,8 @@ for (const [what, [value, part, written, sent]] of Object.entries(FIELDS)) for (
     assert.deepEqual(ann.errors(), []);
   });
 
-/** Empties the first column's title with Backspace, nothing of it sent until `release`, and waits until its line is gone and the page had the time to see that. */
-async function emptied(ann: Pick<Surface, "browser" | "part" | "press" | "putCaret" | "wait">) {
-  await ann.putCaret("q");
-  await ann.putCaret("left");
-  const { release } = await hold(ann);
-  for (let left = "Morning".length; left > 0; left--) await ann.press("Backspace");
-  await ann.putCaret("q");
-  await ann.wait(`${ann.part("left", ".txt")} === null`);
-  await ann.browser.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 100))))");
-  return release;
-}
-const titleIs = ({ browser, part }: Pick<Surface, "browser" | "part">, words: string) =>
-  until(`the title is ${words}`, () => browser.evaluate<boolean>(`${part("left", ".txt")}?.textContent === ${JSON.stringify(words)}`));
-void it("rule: a column's title is emptied and its line goes while nothing reaches the server: Undo brings it back at once, a press in it and a letter are taken, and all is saved once the connection is back", { skip }, async (t) => {
-  const { ann, undo } = await open(t, TITLED);
-  const release = await emptied(ann);
-  await undo();
-  await titleIs(ann, "Morning");
-  await ann.click(ann.part("left", ".txt"));
-  await ann.typeEach("K");
-  await ann.says("left", "MorningK");
-  await release();
-  const now = await decided(ann, hasLine);
-  assert.deepEqual({ ...now, lines: now.lines.filter(hasLine) }, { lines: TITLED.flatMap(({ words }) => words[""] ?? []).map((words) => (words === "Morning" ? "MorningK" : words)), offered: [] });
-});
-
-void it("rule: a column's title is emptied by one who may not edit any more before it is saved: it is back in its line without a reload", { skip }, async (t) => {
-  const { ann } = await open(t, TITLED);
-  const bob = await ann.another("Bob");
-  const release = await emptied(bob);
-  await ann.role(bob, "viewer");
-  await bob.wait(`${bob.part("q", ".txt")}.contentEditable === "false"`);
-  await release();
-  await titleIs(bob, "Morning");
-  assert.equal((await ann.exo.read()).blocks.find(({ ref }) => ref === "left")?.words[""], "Morning");
-  assert.deepEqual(ann.errors(), []);
-});
-
-void it("rule: a Delete from the line above into the column behind, whose title goes with it: what is left there is a line to type in before the answer too, and a line written above it meanwhile is saved, with the cursor in it", { skip }, async (t) => {
-  const { ann, mouse } = await open(t, TITLED);
+void it("rule: a Delete from the line above into the second column: what is left there is a line to type in before the answer too, and a line written above it meanwhile is saved, with the cursor in it", { skip }, async (t) => {
+  const { ann, mouse } = await open(t, columns(""));
   const { release } = await hold(ann);
   await mouse.selects([["a", 5], ["r", 5]]);
   await ann.press("Delete");
@@ -205,33 +321,4 @@ void it("rule: a Delete from the line above into the column behind, whose title 
   assert.equal(await cursorIn(ann), at);
   const now = await decided(ann);
   assert.deepEqual(now, { lines: all, offered: [] });
-});
-
-void it("rule: a column's title is emptied and its line goes, and Undo brings it back: a press in it and a letter as soon as its line is there are taken, and every letter is there once", { skip }, async (t) => {
-  const { ann, undo } = await open(t, TITLED);
-  await ann.putCaret("left");
-  for (let left = "Morning".length; left > 0; left--) await ann.press("Backspace");
-  await ann.saved((now) => { assert.equal(now.get("left")?.words[""], ""); });
-  await ann.putCaret("q");
-  await ann.wait(`${ann.part("left", ".txt")} === null`);
-  // In the next turn after the line is there: no hand is quicker.
-  await ann.browser.evaluate(`void (() => {
-    const title = () => document.querySelector('.b[data-id="left"] .txt');
-    const seen = new MutationObserver(() => {
-      if (!title()?.textContent) return;
-      seen.disconnect();
-      setTimeout(() => {
-        const line = title();
-        line.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
-        line.focus();
-        getSelection().collapse(line.firstChild, line.textContent.length);
-        window.isTyped = document.execCommand("insertText", false, "K");
-      });
-    });
-    seen.observe(document.querySelector(".sheet"), { childList: true, subtree: true, characterData: true });
-  })()`);
-  await undo();
-  await ann.wait("window.isTyped");
-  const now = await decided(ann, hasLine);
-  assert.deepEqual({ ...now, lines: now.lines.filter(hasLine) }, { lines: TITLED.flatMap(({ words }) => words[""] ?? []).map((words) => (words === "Morning" ? "MorningK" : words)), offered: [] });
 });

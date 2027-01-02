@@ -227,7 +227,8 @@ class Working {
   }
   /** Ends the operation: closes columns, and answers what is saved of it besides the order and the blocks. */
   end(): Pick<Save, 'removed' | 'back' | 'words'> & {changed: ChangedBlock[]; suggests: Suggestion[]} {
-    closeColumns(this.#places);
+    // Only a person empties a titled column. Exo's marks could not bring it back whole, and an undo puts the blocks back where they stood.
+    closeColumns(this.#places, new Set(this.#operation.author.kind === 'person' && this.#undone === null ? [...this.#surface.blocks.values()].map(({parent}) => parent) : []));
     this.#settle();
     this.#regroup();
     if (this.#refusal !== null) throw this.#refusal;

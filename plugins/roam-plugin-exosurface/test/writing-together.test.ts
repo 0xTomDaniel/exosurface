@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { insert, plain } from "./every-kind.ts";
 import { oneServer } from "./one-server.ts";
-import { drawn, hold, line, offeredBy, same, saved, seen, skip, type Surface, until } from "./writing-live.ts";
+import { drawn, hold, line, offeredBy, same, saved, skip, type Surface, until } from "./writing-live.ts";
 
 const openSurface = await oneServer();
 
@@ -187,34 +187,8 @@ const column = (ref: string, words: string) => insert(ref, { type: "group", text
 const TITLED = [
   line("a", "Pack"), insert("set", { type: "group", text: false, value: { as: "columns" } }, {}), column("left", "Morning"), insert("p", plain, { "": "Water the plants" }, "left"), column("right", "Evening"), insert("r", plain, { "": "Take the lamp" }, "right"),
 ];
-for (const held of [false, true]) void it(`one empties a column's title while another types in it, ${held ? "both at once" : "with the cursor in it"}: what the other typed stands as the title on both pages`, { skip }, async () => {
-  const surface = await openSurface(TITLED);
-  try {
-    const bob = await surface.another("Bob");
-    await surface.putCaret("left");
-    const late = held ? await hold(surface) : undefined;
-    if (held) await surface.typeEach(" at home");
-    await bob.putCaret("left");
-    for (let left = "Morning".length; left > 0; left--) await bob.press("Backspace");
-    await until("it is empty", async () => (await surface.exo.read()).blocks.find(({ ref }) => ref === "left")?.words[""] === "");
-    if (late) await late.release();
-    else {
-      await surface.says("left", "");
-      assert.equal(await surface.caret(), "left: |", "her line stays while the cursor is in it");
-      await surface.typeEach("Early");
-    }
-    const title = held ? " at home" : "Early";
-    await until("it is the title", async () => (await surface.exo.read()).blocks.find(({ ref }) => ref === "left")?.words[""] === title);
-    for (const one of [surface, bob]) await until("both see it", async () => same(await seen(one), ["Pack", title, "Water the plants", "Evening", "Take the lamp"]));
-    assert.equal(await surface.caret(), `left: ${title}|`);
-    assert.deepEqual(surface.errors(), []);
-  } finally {
-    await surface.close();
-  }
-});
-
-for (const [what, ref, words, rest] of [["a column", "left", "Morning", ["Pack", "Take the lamp"]], ["a line", "a", "Pack", ["Morning", "Water the plants", "Evening", "Take the lamp"]]] as const) void it(`one removes ${what} while another types in ${what === "a column" ? "its title" : "it"}: it is gone on both pages, and the other is offered the words that were not saved`, { skip }, async () => {
-  const surface = await openSurface(ref === "left" ? TITLED.map((one) => (one.block.ref === "right" ? { ...one, words: { "": "" } } : one)) : TITLED);
+for (const [what, ref, words, rest] of [["a column", "p", "Morning", ["Pack", "Take the lamp"]], ["a line", "a", "Pack", ["Morning", "Water the plants", "Evening", "Take the lamp"]]] as const) void it(`one removes ${what} while another types in ${what === "a column" ? "a line of it" : "it"}: it is gone on both pages, and the other is offered the words that were not saved`, { skip }, async () => {
+  const surface = await openSurface(ref === "p" ? TITLED.map((one) => (one.block.ref === "right" ? { ...one, words: { "": "" } } : one)) : TITLED);
   try {
     const bob = await surface.another("Bob");
     await surface.putCaret(ref);
