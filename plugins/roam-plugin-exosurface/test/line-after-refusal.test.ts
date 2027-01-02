@@ -104,6 +104,7 @@ for (const [what, story] of Object.entries(STORIES)) {
     for (const letter of "rabcdefghijklmnopqrstuvwxyz") {
       await mouse.letter(letter);
       typed += letter;
+      // A quick hand's pace, no wait for anything: the refusal is to come between two of them.
       await sleep(12);
     }
     await stands(ann, having(story.now, typed), story.offered);
@@ -117,7 +118,7 @@ for (const [what, story] of Object.entries(STORIES)) {
     await release(`"do":"insert"`);
     await until("refused", async () => same((await seen(ann)).filter((one) => story.now.includes(one)), story.now.filter((one) => one !== NEW)), async () => JSON.stringify(await seen(ann)));
     await mouse.letter("r");
-    await sleep(200);
+    await until("the letter is in her line", async () => (await at(ann)) === "later|", () => at(ann));
     await mouse.letter("s");
     assert.equal(await at(ann), "laters|");
     assert.deepEqual(withWords(await seen(ann)), having(story.now, "laters"));
@@ -145,10 +146,12 @@ void it("rule: a line made in a column, which another takes away with all in it 
   await meanwhile();
   await release();
   await until("it is offered", async () => same(await ann.browser.evaluate(OFFERED), ["late"]), async () => JSON.stringify([await ann.browser.evaluate(OFFERED), await seen(ann)]));
+  await until("the page has heard of the refusal", async () => (await at(ann)) === "no line", () => at(ann));
   for (const letter of "more") await mouse.letter(letter);
-  await sleep(500);
   assert.equal(await at(ann), "no line");
-  await stands(ann, ["Pack the bags", "Go home"], ["late"]);
+  // Something that comes after those letters: by then they would be saved too.
+  assert.ok((await ann.exo.act(line("last", "From Exo"))).ok);
+  await stands(ann, ["Pack the bags", "Go home", "From Exo"], ["late"]);
 });
 void it("rule: the line made while a delete was refused is taken back by Ctrl+Z, and comes again where it stood", { skip }, async (t) => {
   const { ann, release, meanwhile } = await onItsWay(t, A_DELETE, ["late"]), { undo, redo } = undoingOn(ann.browser);

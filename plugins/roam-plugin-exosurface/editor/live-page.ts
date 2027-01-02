@@ -143,7 +143,11 @@ export interface LivePage {
   refused(ref: Ref, slot: string): void;
   /** Removes all that is not kept, as one act of the person's. Null: there is nothing to remove, or nothing can be sent now. */
   clear(): Cleared | null;
-  /** The edits of an act as they are to go: the lines it makes may stand elsewhere since an act before it was refused. Waits until the page has heard of those. */
+  /**
+   * The edits of an act as they are to go: a line it makes may stand elsewhere since an act before it was refused. Of an act that `did` sent and
+   * that is not decided, once the page has done what the answers to those before it ask; those are decided by then, as the delivery goes in order.
+   * Any other act goes at once, as it is: the page does not know what stands before it, and what stands behind it waits for it.
+   */
   toSend(id: string, edits: readonly SentEdit[]): Promise<readonly SentEdit[]>;
   /** An act of the person's that went out beside the page's own, on these blocks: one more they can take back. What it gives takes it back at once; whether it is. */
   acted(act: Did): () => Promise<boolean>;
@@ -1669,11 +1673,13 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       };
     },
     async toSend(id, edits) {
+      const own = onTheirWay.get(id);
+      if (own === undefined) return edits;
       for (const [other, { heard }] of onTheirWay) {
         if (other === id) break;
         await heard.catch(() => undefined);
       }
-      const now = onTheirWay.get(id)?.now() ?? [];
+      const now = own.now();
       return edits.map((edit) => (edit.do === "insert" ? (now.find((one) => one.do === "insert" && one.block.ref === edit.block.ref) as typeof edit | undefined) ?? edit : edit));
     },
     acted(act) {
