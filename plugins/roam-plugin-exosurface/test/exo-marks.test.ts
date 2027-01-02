@@ -101,6 +101,29 @@ void it("a choice Exo added stays added once someone picked in it, and nothing t
   assert.deepEqual(marked(round, { ...now, meal: choice([]) }).on["meal"]?.covers, ["meal"], "nobody picked: it goes back whole");
 });
 
+void it("a column's title is marked as Exo's where Exo added or changed it; a column without one is no line and has no mark", () => {
+  const column = (title: string) => state({ type: "group", text: true, value: { as: "stack" } }, { "": title }, "cols");
+  const cols = state({ type: "group", text: false, value: { as: "columns" } }, {});
+  const now = { cols, left: column("Morning"), a: line("A", "left"), right: column(""), b: line("B", "right") };
+  const { on, summary } = marked(Object.entries(now).map(([ref, one]) => added(ref, one)), now);
+  assert.deepEqual(Object.keys(on), ["left", "a", "b"]);
+  assert.equal(summary?.words, "added 3 blocks");
+  assert.deepEqual(marked([changed("left", column("Early"), column("Morning"))], now).on["left"], { what: "changed", moved: false, was: "Early", covers: ["left"] });
+});
+
+void it("what holds something the round did not add, or that someone changed since, is mixed, at any depth; a table with such a row is not, but what holds the table is", () => {
+  const group = (as: "card" | "stack", title: string, parent: Ref | null = null) => state({ type: "group", text: true, value: { as } }, { "": title }, parent);
+  const row = (words: string) => state({ type: "item", text: true, value: { fields: {} } }, { "": words }, "costs");
+  const now = { trip: group("card", "Trip"), day: group("stack", "", "trip"), a: line("A", "day"), costs: state({ type: "items", text: true, value: { show: "table", fields: [] } }, { "": "Costs" }, "trip"), taxi: row("Taxi"), end: line("End") };
+  const round = Object.entries(now).filter(([ref]) => ref !== "end").map(([ref, one]) => added(ref, one));
+  const mixed = (blocks: Record<Ref, State>, by = round) => [...marksOf(by, Object.entries(blocks).map(([ref, one]) => ({ ref, ...one }))).mixed].toSorted();
+  assert.deepEqual(mixed(now), []);
+  assert.deepEqual(mixed({ ...now, mine: line("Mine", "day") }), ["day", "trip"], "written by a person");
+  assert.deepEqual(mixed({ ...now, a: line("A!", "day") }), ["day", "trip"], "changed by a person");
+  assert.deepEqual(mixed({ ...now, old: line("Old", "day") }, [...round, moved("old", line("Old"), line("Old", "day"))]), ["day", "trip"], "moved in by Exo");
+  assert.deepEqual(mixed({ ...now, taxi: row("Tram") }), ["trip"], "a row");
+});
+
 void it("the faint line stands where the block was, in its column, at the end or on an empty surface", () => {
   const stack = state({ type: "group", text: true, value: { as: "stack" } }, { "": "" }, "cols");
   const now = { cols: state({ type: "group", text: false, value: { as: "columns" } }, {}), left: stack, a: line("A", "left"), right: stack, end: line("End") };

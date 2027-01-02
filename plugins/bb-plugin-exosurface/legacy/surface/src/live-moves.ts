@@ -189,13 +189,19 @@ export function join(on: Places, ref: Ref, into: Ref): void {
 const isBare = (on: Places, column: Ref) => on.acting.words(column, '').trim() === '' && on.block(column).value['example'] !== true;
 
 /**
- * Columns as every act leaves them. A bare column with no block goes. When one column is left it takes the columns'
- * place: its blocks alone if it is bare, else the whole of it, so no title or example mark is ever lost.
+ * Columns as every act leaves them. A bare column with no block goes, and with its title one that a person's act took the last
+ * block from: `held` has what held a block before that act, and nothing for any other act. That one stays where it is an example or kept, and where one
+ * column alone would be left that is not bare (#870). When one column is left it takes the columns' place: its blocks alone
+ * if it is bare, else the whole of it, so no title or example mark is lost.
  */
-export function closeColumns(on: Places): void {
+export function closeColumns(on: Places, held: ReadonlySet<Ref | null>): void {
   // The last first, so columns inside a column are done before the ones around them.
   for (const columns of on.order.filter(ref => isColumns(on.block(ref))).reverse()) {
-    for (const column of on.children(columns)) if (on.children(column).length === 0 && isBare(on, column)) on.drop(column, 'closed');
+    const empty = on.children(columns).filter(column => on.children(column).length === 0);
+    for (const column of empty) if (isBare(on, column)) on.drop(column, 'closed');
+    const emptied = empty.filter(column => on.stands(column) && held.has(column) && on.block(column).value['example'] !== true && on.block(column).keep === null);
+    const [alone, other] = on.children(columns).filter(column => !emptied.includes(column));
+    if (alone === undefined || other !== undefined || isBare(on, alone)) for (const column of emptied) on.drop(column, 'closed');
     const [column, second] = on.children(columns);
     if (second !== undefined) continue;
     for (const ref of column === undefined ? [] : isBare(on, column) ? on.children(column) : [column]) {

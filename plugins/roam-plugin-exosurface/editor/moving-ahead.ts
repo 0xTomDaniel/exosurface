@@ -10,9 +10,9 @@ import type { Edit } from "./writing.ts";
 export function moved(all: SurfaceBlock[], edit: Extract<Edit, { do: "move" }>): void {
   work(all, (places) => { move(places, edit.ref, edit); });
 }
-/** Closes the columns in `all` that the document closes at the end of every act. */
-export function columnsClosed(all: SurfaceBlock[]): void {
-  if (all.some(isColumns)) work(all, closeColumns);
+/** Closes the columns in `all` that the document closes at the end of every act; `held`: what held a block before it. */
+export function columnsClosed(all: SurfaceBlock[], held: ReadonlySet<Ref | null>): void {
+  if (all.some(isColumns)) work(all, (places) => { closeColumns(places, held); });
 }
 export const isColumns = ({ type, value }: SurfaceBlock) => type === "group" && value.as === "columns";
 

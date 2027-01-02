@@ -48,6 +48,8 @@ export class Ahead {
     for (const act of this.#acts) {
       if (act.saved !== undefined && act.saved <= revision) this.#acts.delete(act);
       else {
+        // What waits here is a person's: of Exo's acts the document closes no titled column.
+        const held = new Set(all.map(({ parent }) => parent));
         act.edits = act.edits.map((edit) => {
           const isLine = edit.do === "insert" && (edit.block.type === "text" || edit.block.type === "input");
           const now = isLine && act.strays ? placedAgain(all, edit, act.behind.get(edit.block.ref)) : edit;
@@ -56,7 +58,7 @@ export class Ahead {
           return now;
         });
         act.strays = false;
-        columnsClosed(all);
+        columnsClosed(all, held);
       }
     }
     return all;

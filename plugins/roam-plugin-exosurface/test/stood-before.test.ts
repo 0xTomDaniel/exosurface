@@ -85,7 +85,8 @@ const only = ({ before: { found } }: Searched): Hit => {
   return hit;
 };
 const compact = async (session: SessionId) => {
-  const name = randomUUID();
+  // Without digits: a search for a number would find it.
+  const name = randomUUID().replaceAll(/\d/g, "");
   const client = await server.client(ann, context);
   await client.root(async (ctx) => {
     const main = await mainOf(session, ctx);

@@ -29,6 +29,17 @@
 /* A step without a detail shows the place for one to whoever is in the step. */
 .b[data-type=step]:not(:focus-within) .exo-tl-detail:empty{display:none}
 .b[data-type=step] .exo-tl-detail:empty::before{content:"Detail"}
+/* On a phone time and state stand above the words, which have the width. */
+@media (max-width:640px){
+.b[data-type=step]{grid-template-columns:1.4rem minmax(0,1fr);position:relative}
+.b[data-type=step] .exo-tl-when{grid-area:1/2;text-align:left;padding-right:5.5rem}
+.b[data-type=step] .exo-tl-mark{grid-area:1/1}
+.b[data-type=step]:has(.exo-tl-state) .exo-tl-when{min-height:1.4rem}
+.b[data-type=step] .when{text-align:left}
+.b[data-type=step]>:is(.exo-tl-body,.exo-did){grid-column:2}
+.b[data-type=step] .exo-tl-state{position:absolute;top:0;right:0}
+.viz .exo-timeline.rows>li:not(:last-child)::before{left:calc(.7rem - 1px)}
+}
 .b[data-type=bar]{margin:6px 0}
 .b[data-type=bar] .ln{align-items:center}
 .b[data-type=bar] .txt{flex:0 0 clamp(70px,30%,130px)}

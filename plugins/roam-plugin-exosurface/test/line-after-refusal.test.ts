@@ -20,6 +20,8 @@ const COLUMNS: readonly Insert[] = [
   insert("p", plain, { "": "Water the plants" }, "left"), insert("q", plain, { "": "Feed the cat" }, "left"), insert("right", COLUMN, { "": "" }, "set"),
   insert("r", plain, { "": "Take the lamp" }, "right"), line("z", "Go home"),
 ];
+/** The first column with a title: it closes with that, beside one without. */
+const titled = (gone = "") => COLUMNS.filter(({ block }) => block.ref !== gone).map((one) => (one.block.ref === "left" ? { ...one, words: { "": "Morning" } } : one));
 const LINES = [line("a", "Pack the bags"), line("b", "Book the train"), line("c", "Lock the door"), line("d", "Leave the keys"), line("e", "Go home now")];
 type Hands = ReturnType<typeof dragWordsOn>;
 interface Story {
@@ -51,6 +53,8 @@ const IN_COLUMNS = ["Pack the bags", NEW, "Water the plants", "Feed the cat", "T
 const A_DELETE: Story = { blocks: COLUMNS, does: selects(["a", 5], ["r", 5]), bobs: "r", now: IN_COLUMNS };
 const STORIES: Readonly<Record<string, Story>> = {
   "a delete into a column": A_DELETE,
+  "a delete that closes a titled column": { blocks: titled(), does: selects(["a", 5], ["r", 5]), bobs: "r", now: ["Pack the bags", NEW, "Morning", ...IN_COLUMNS.slice(2)] },
+  "a titled column's only block that is deleted by its menu": { blocks: titled("q"), does: deletes("p"), bobs: "p", from: "r", now: ["Pack the bags", "Morning", "Watser the plants", "Take the lamp", NEW, "Go home"] },
   "words typed over a selection into a column": { blocks: COLUMNS, does: selects(["a", 5], ["r", 5], "zz"), bobs: "r", offered: ["zz"], now: IN_COLUMNS },
   "a delete over plain lines": { blocks: LINES, does: selects(["a", 5], ["c", 5]), bobs: "c", now: ["Pack the bags", NEW, "Book the train", "Locsk the door", "Leave the keys", "Go home now"] },
   "a block that is moved out of a column": {

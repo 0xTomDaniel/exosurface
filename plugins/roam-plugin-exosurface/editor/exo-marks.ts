@@ -1,7 +1,7 @@
 // What Exo did in its latest round, as the surface shows it: which block carries which mark, what it said before, where a
 // removed one stood, and the summary above the first. Made anew each time from the document's record of that round and the
 // blocks as they stand now, so nothing of it is kept here. It draws nothing and has no clock.
-import type { BlockBody, FieldValue, Ref } from "./blocks.ts";
+import { type BlockBody, type FieldValue, hasNoLine, type Ref } from "./blocks.ts";
 import type { Beside } from "./surface-drawing.tsx";
 import { withoutMarks } from "./word-marks.ts";
 
@@ -52,6 +52,8 @@ export interface Marks {
   readonly on: ReadonlyMap<Ref, Mark>;
   /** The blocks with the edge of a mark, also those that a heading's mark speaks for. */
   readonly lit: ReadonlySet<Ref>;
+  /** The blocks that hold something the round did not add, or that someone changed since. A table's rows and a choice's options are theirs to speak for. */
+  readonly mixed: ReadonlySet<Ref>;
   /** The blocks Exo removed, in the round's order. */
   readonly gone: readonly { readonly ref: Ref; readonly words: string; readonly why?: string | undefined; readonly at: Place }[];
   /** null: the round did one thing, which says so itself. Drawn before a faint line at the same place. */
@@ -120,7 +122,7 @@ export function allSaid({ on, gone }: Pick<Marks, "on" | "gone">): string {
 const levelOf = ({ type, value }: State): number => (type === "text" && value["as"] === "heading" ? Number(value["level"]) : Infinity);
 /** Drawn by the block they are in: they have no line to carry a mark. */
 const PARTS: readonly string[] = ["item", "option", "tab"];
-const isLayout = ({ type, value }: State) => type === "group" && (value["as"] === "columns" || value["as"] === "stack");
+const isLayout = (block: State) => hasNoLine(block, block.words[""] ?? "");
 
 const because = (why: string | undefined) => (why === undefined ? {} : { why });
 
@@ -145,6 +147,13 @@ export function marksOf(round: readonly RoundBlock[], blocks: readonly Standing[
     if (isExos && !isAsBefore) standing.set(ref, { what: "changed", moved, was: lineOf(before) || EMPTY, ...(isMarked && { marks }), ...because(why), before });
     // Where Exo had changed the contents too, `why` is of those, which are not its own any more: then the marks have none.
     else if (moved || isMarked) standing.set(ref, { what: moved ? "moved" : "marked", moved, was: null, ...(isMarked && { marks }), ...because(moved ? whyMoved : isAsBefore ? why : undefined), before });
+  }
+
+  const mixed = new Set<Ref>();
+  for (const block of blocks) {
+    if (isLayout(block) || standing.get(block.ref)?.what === "added") continue;
+    const own = outOf(block.ref);
+    for (let up = ["item", "option"].includes(block.type) ? outOf(own) : own; up !== null; up = outOf(up)) mixed.add(up);
   }
 
   const made = new Set(round.filter(({ before }) => before === null).map(({ ref }) => ref));
@@ -195,7 +204,7 @@ export function marksOf(round: readonly RoundBlock[], blocks: readonly Standing[
   const gone = round.flatMap(({ ref, before, after, place, why }) =>
     after !== null || before === null || place === null || now.has(ref) || isBlank(before) || isLayout(before) ? [] : [{ ref, words: lineOf(before) || EMPTY, ...because(why), at: placeOf(place) }]);
 
-  return { on, lit, gone, summary: on.size + gone.length > (sums ? 0 : 1) ? summaryOf() : null };
+  return { on, lit, mixed, gone, summary: on.size + gone.length > (sums ? 0 : 1) ? summaryOf() : null };
 
   function summaryOf(): Marks["summary"] {
     const count = (what: Mark["what"]) => [...on.values()].filter((mark) => mark.what === what).length;

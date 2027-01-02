@@ -34,14 +34,14 @@ class Desk {
     return read.surface;
   }
   /** `seen`: the revision the author made the edits on. */
-  take(author: Author, edits: readonly Edit[], seen = this.head.revision) {
+  take(author: Author, edits: readonly Edit[], seen = this.head.revision, as: {asWas?: true} = {}) {
     const [first] = edits, gone = (ref: Ref) => json(this.removed[ref] ?? null);
     const act = first?.do === 'undo' && 'operation' in first ? this.acts.find(({id}) => id === first.operation) ?? null : first?.do === 'putBack' ? this.acts.find(({id}) => id === this.removed[first.ref]?.operation) ?? null : null;
     const since = first?.do === 'undo' && 'rounds' in first ? 0 : act?.revision ?? Math.min(seen, ...edits.flatMap(edit => edit.do === 'bringBack' ? this.acts.find(({id}) => id === this.removed[edit.block.ref]?.operation)?.revision ?? [] : []).map(revision => revision - 1));
     const past = act === null || first?.do !== 'undo' ? null : goneBefore(act);
     if (act !== null && past !== null) this.acts.filter(({revision}) => revision < act.revision).reverse().some(past.isLast);
     const known = {before: null, ...past !== null && {went: past.went}, used: (ref: Ref) => gone(ref) !== null, removed: gone, cut: null, act, later: this.acts.filter(({revision}) => revision > since)};
-    const outcome = apply(this.#surface(), {id: `op${String(this.head.revision + 1)}`, author, time: new Date(Date.UTC(2026, 11, 28, 10, this.head.revision)).toISOString(), seen, edits, ...author.kind === 'exo' ? {round: 1, why: 'So it is complete'} : {}}, known, (ref, slot) => this.words[`${ref} ${slot}`] ?? '');
+    const outcome = apply(this.#surface(), {id: `op${String(this.head.revision + 1)}`, author, time: new Date(Date.UTC(2026, 11, 28, 10, this.head.revision)).toISOString(), seen, edits, ...as, ...author.kind === 'exo' ? {round: 1, why: 'So it is complete'} : {}}, known, (ref, slot) => this.words[`${ref} ${slot}`] ?? '');
     this.standing = suggestionsAfter(this.standing, outcome);
     if (!outcome.ok) return outcome;
     const {save} = outcome;
@@ -91,7 +91,9 @@ class Desk {
   back(version: readonly VersionBlock[], ref?: Ref): string {
     const told = this.edits(version, ref);
     assert.ok(told.ok, told.ok ? '' : told.reason);
-    return this.act(...told.edits);
+    const outcome = this.take(ann, told.edits, this.head.revision, {asWas: true});
+    assert.ok(outcome.ok, outcome.ok ? '' : outcome.say);
+    return this.acts.at(-1)?.id ?? '';
   }
   undo(operation: string): string { return this.act({do: 'undo', operation}); }
   /** All that stands, with Keep and priority, what the Removed list has, the newest first, and the line that has the words and comments of each joined one. */
@@ -622,4 +624,15 @@ void test('rule: from any surface with kept rows, groups, joins and columns that
   }
   assert.ok(whole > 100 && alone > 60, `${String(whole)} whole, ${String(alone)} alone`);
   assert.ok(apart <= 5, `${String(apart)} refused`);
+});
+
+void test('acceptance-version-back: a version where a titled column holds nothing comes back with that column, though what it holds now goes', () => {
+  for (const others of [['Evening', 'Night'], ['Evening'], ['']]) {
+    const desk = deskOf(put('k', columns, {}), put('k0', group('stack'), {'': 'Morning'}, 'k'), say('p', 'Water', 'k0'), ...others.flatMap((title, n) => [put(`k${String(n + 1)}`, group('stack'), {'': title}, 'k'), say(`r${String(n)}`, 'Lamp', `k${String(n + 1)}`)]));
+    desk.by(exo, {do: 'remove', ref: 'p'});
+    const version = desk.version(), was = desk.holds();
+    desk.act(say('fish', 'Feed the fish', 'k0'));
+    desk.back(version);
+    assert.deepEqual(desk.holds(), was);
+  }
 });
