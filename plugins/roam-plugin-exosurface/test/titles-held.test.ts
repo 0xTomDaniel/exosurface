@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { it, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { WIDE } from "../demo/surface-page.ts";
+import { NARROW, WIDE } from "../demo/surface-page.ts";
 import type { BlockBody } from "../editor/blocks.ts";
 import { dragWordsOn, type Letter } from "./drag-words-hands.ts";
 import { insert, type Insert, plain } from "./every-kind.ts";
@@ -277,6 +277,125 @@ void it("shared-page#acceptance-version-back: a person deletes the last line of 
   // The version is still drawn until the page has left it.
   await until("in their columns", async () => same(await inColumns(ann), [["Morning", "Water the plants"], ["Take the lamp"]]));
   assert.deepEqual(ann.errors(), []);
+});
+
+/** What a person reads in the empty place under a column's title before any press; undefined: nothing. */
+const offers = ({ browser, part }: Surface, ref: string) => browser.evaluate<string>(`getComputedStyle(${part(ref, ".txt")}.closest(".b"), "::after").content`);
+/** Presses the empty place under a column's title, on a phone with a finger. */
+async function pressUnder({ browser, part }: Surface, ref: string, isPhone: boolean) {
+  const at = await browser.evaluate<{ readonly x: number; readonly y: number }>(`((title) => { title.scrollIntoView({ block: "center" }); const { left, bottom } = title.closest(".b").getBoundingClientRect(); return { x: left + 30, y: bottom + 14 }; })(${part(ref, ".txt")})`);
+  if (isPhone) for (const type of ["touchStart", "touchEnd"]) await browser.call("Input.dispatchTouchEvent", { type, touchPoints: type === "touchStart" ? [at] : [] });
+  else for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
+  await until("the cursor is there", () => browser.evaluate<boolean>(`document.activeElement.closest(".col")?.dataset.id === ${JSON.stringify(ref)}`));
+}
+const PAIR = TITLED.filter(({ block }) => block.ref !== "q");
+const EMPTIED = ["Pack the bags", "Morning", "Evening", "Take the lamp", "Go home"];
+const FISH = ["Pack the bags", "Morning", "Feed the fish", "Evening", "Take the lamp", "Go home"];
+for (const view of [WIDE, NARROW]) for (const isExos of [false, true])
+  void it(`shared-page#acceptance-columns-close: ${isExos ? "Exo" : "a person"} takes the last line of one of two titled columns at ${String(view.width)}: she writes under its title again at once, nothing is saved before her first letter, and Undo goes back to the start`, { skip }, async (t) => {
+    const ann = await openSurface(PAIR, view);
+    t.after(() => ann.close());
+    const hand = handleOn(ann.browser), { undo } = undoingOn(ann.browser), isPhone = view === NARROW;
+    if (isExos) await inNextRound(ann, { do: "remove", ref: "p" });
+    else {
+      await hand.press("p");
+      await hand.choose("Delete");
+    }
+    await shows(ann, EMPTIED);
+    await until("saved", async () => (await saved(ann)).length === PAIR.length - 1);
+    const { revision } = await ann.exo.read();
+    assert.match(await offers(ann, "left"), /^"Write, /);
+    assert.equal(await offers(ann, "right"), "none");
+    await pressUnder(ann, "left", isPhone);
+    await sleep(500);
+    assert.equal((await ann.exo.read()).revision, revision, "nothing is saved before she writes");
+    await ann.typeEach("Feed the fish");
+    await shows(ann, FISH);
+    await until("saved", async () => same((await saved(ann)).filter((words) => words !== undefined), FISH), async () => JSON.stringify(await saved(ann)));
+    assert.equal((await ann.exo.read()).blocks.find(({ words }) => words[""] === "Feed the fish")?.parent, "left");
+    await undo();
+    await shows(ann, EMPTIED);
+    if (!isExos) {
+      await undo();
+      await stands(ann, asOpened(PAIR));
+      await shows(ann, PAIR.map(({ words }) => words[""] ?? "").filter(hasLine));
+      await hand.press("p");
+      await hand.choose("Delete");
+    }
+    await shows(ann, EMPTIED);
+    // Loaded again, the place is there too.
+    await until("saved", async () => (await saved(ann)).length === PAIR.length - 1);
+    await ann.browser.reload();
+    await shows(ann, EMPTIED);
+    await ann.wait(`${ann.part("r", ".txt")}?.isContentEditable === true`);
+    await pressUnder(ann, "left", isPhone);
+    await ann.typeEach("Feed the fish");
+    await until("saved", async () => same((await saved(ann)).filter((words) => words !== undefined), FISH), async () => JSON.stringify(await saved(ann)));
+    await ann.browser.reload();
+    await shows(ann, FISH);
+    assert.deepEqual(ann.errors(), []);
+  });
+
+for (const isRefused of [false, true])
+  void it(`rule: she writes under the title of a column while the delete that emptied it is on its way, and it is ${isRefused ? "refused" : "taken"}: each letter is there, once`, { skip }, async (t) => {
+    const { ann, hand } = await open(t, PAIR);
+    const { release } = await hold(ann);
+    await hand.press("p");
+    await hand.choose("Delete");
+    await shows(ann, EMPTIED);
+    await pressUnder(ann, "left", false);
+    await ann.typeEach("Feed the fish");
+    await shows(ann, FISH);
+    const his = isRefused ? await writesIn(ann, "p") : undefined;
+    await release();
+    const now = await decided(ann, hasLine);
+    isOnce(["Feed the fish", "Morning", "Evening", "Take the lamp", ...(his === undefined ? [] : [his])], now);
+    assert.ok(now.lines.includes("Feed the fish"));
+    assert.equal((await ann.exo.read()).blocks.find(({ words }) => words[""] === "Feed the fish")?.parent, "left");
+  });
+
+void it("rule: the arrows go through the empty place under a column's title, which is there only while she is in it, and Backspace there takes nothing out", { skip }, async (t) => {
+  const { ann } = await open(t, PAIR);
+  await inNextRound(ann, { do: "remove", ref: "p" });
+  await shows(ann, EMPTIED);
+  const before = await standing(ann);
+  const isIn = () => ann.browser.evaluate<boolean>(`document.activeElement.closest(".col")?.dataset.id === "left"`);
+  await ann.putCaret("a", 4);
+  await ann.press("ArrowDown");
+  assert.ok(await isIn());
+  await ann.press("ArrowDown");
+  assert.match(await ann.caret(), /^r: /);
+  await ann.press("ArrowUp");
+  assert.ok(await isIn());
+  await ann.press("Backspace");
+  await ann.putCaret("z", 0);
+  await shows(ann, EMPTIED);
+  await sleep(500);
+  assert.deepEqual(await standing(ann), before);
+  await ann.putCaret("a", 4);
+  await ann.press("ArrowDown");
+  await ann.press("ArrowUp");
+  assert.match(await ann.caret(), /^a: /);
+  assert.deepEqual(ann.errors(), []);
+});
+
+void it("rule: under the titles of two empty columns the arrows lead from one line to the other; and when Exo takes the column away that she is about to write in, her letters stand on the page, once", { skip }, async (t) => {
+  // With a third, so that none is left alone.
+  const { ann } = await open(t, [...PAIR.slice(0, -1), insert("night", COLUMN, { "": "Night" }, "set"), insert("s", plain, { "": "Sleep" }, "night"), line("z", "Go home")]);
+  await inNextRound(ann, { do: "remove", ref: "p" }, { do: "remove", ref: "r" });
+  await shows(ann, ["Pack the bags", "Morning", "Evening", "Night", "Sleep", "Go home"]);
+  await ann.putCaret("a", 4);
+  for (const ref of ["left", "right"]) {
+    await ann.press("ArrowDown");
+    assert.equal(await ann.browser.evaluate(`document.activeElement.closest(".col")?.dataset.id`), ref);
+  }
+  await ann.typeEach("Read");
+  await until("saved", async () => (await ann.exo.read()).blocks.some(({ parent, words }) => parent === "right" && words[""] === "Read"));
+  await pressUnder(ann, "left", false);
+  assert.ok((await ann.exo.act({ do: "remove", ref: "left" })).ok);
+  await ann.wait(`${ann.part("left", ".txt")} === null || !${ann.part("left", ".txt")}.textContent.includes("Morning")`);
+  await ann.typeEach("Soap");
+  isOnce(["Soap", "Read"], await decided(ann, hasLine));
 });
 
 const FIELDS = {

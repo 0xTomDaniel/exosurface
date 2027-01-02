@@ -248,6 +248,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   const again = new Map<Ref, number>();
   /** The line that is there to be typed in and in no document: its first letter makes it. */
   let draft: Ref | undefined;
+  /** The column it is in, under a title with nothing below; null: it is the page's last line. */
+  let draftIn: Ref | null = null;
   /** The person pressed for it. Else it is there as nothing else was: once something is, it is not seen, and still takes their letters. */
   let asked = false;
   /** The blocks as drawn, without the draft. */
@@ -631,10 +633,12 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   /** The blocks to draw. A surface with none has a draft, and so has one where the person `asks` for a line, while they are in it. */
   const blocksNow = (asks: boolean): readonly SurfaceBlock[] => {
     shown = ahead.over(copy.blocks, copy.revision);
+    if (!shown.some(({ ref }) => ref === draftIn)) draftIn = null;
     const stays = draft !== undefined && (lineIn() === draft || early.get(draft)?.line.now() !== "");
     if (!known || !mayType || !(shown.length === 0 || stays || asks)) {
       if (draft !== undefined) early.delete(draft);
       draft = undefined;
+      draftIn = null;
       return shown;
     }
     if (draft === undefined) {
@@ -644,7 +648,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       const line: EarlyLine = new EarlyLine("", (steps) => {
         if (ref === draft) {
           draft = undefined;
-          if (did([{ do: "insert", block: { ...PLAIN, ref }, words: { "": "" }, parent: null, before: null }], line) === undefined) draft = ref;
+          if (did([{ do: "insert", block: { ...PLAIN, ref }, words: { "": "" }, parent: draftIn, before: null }], line) === undefined) draft = ref;
           show();
         }
         typedIn(ref, steps);
@@ -652,9 +656,18 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       early.set(ref, { line, opens: true });
     }
     asked ||= asks;
-    return [...shown, draftBlock(draft)];
+    return withDraft();
   };
-  const draftBlock = (ref: Ref): SurfaceBlock => ({ ...PLAIN, ref, parent: null });
+  /** The blocks shown, and the draft where it stands. */
+  const withDraft = (): readonly SurfaceBlock[] => (draft === undefined ? shown : shown.toSpliced(shown.findIndex(({ ref }) => ref === draftIn) + 1 || shown.length, 0, { ...PLAIN, ref: draft, parent: draftIn }));
+  /** Whether `ref` is a column with a title and nothing under it: there is an empty line to write in, which is in no document. */
+  const isBareTitle = (ref: Ref | undefined): ref is Ref => ref !== undefined && mayType && isTitle(ref) && !shown.some(({ parent }) => parent === ref);
+  /** Puts the cursor in that line. */
+  const writeUnder = (column: Ref) => {
+    draftIn = column;
+    show(true);
+    if (draft !== undefined) putCaret(draft, 0);
+  };
   /** The act that each of those lines waits for. */
   const waitsFor = new Map<Ref, string>();
   const typedIn = (ref: Ref, steps: readonly Step[]) => {
@@ -1004,7 +1017,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   const handles = openHandles({ box, scroller, frames: drawing.frames, chosen: () => several.chosen(), mayChange: () => mayType, signal: life.signal, ...menuPage });
   /** Does what the rules (writing.ts) say of a key, a pick or a paste; false: nothing. */
   const press = (what: Act, selection: Selection): boolean => {
-    const blocks = draft === undefined ? shown : [...shown, draftBlock(draft)];
+    const blocks = withDraft();
     // Here, not by the document: were it kept no more by then, the words would go.
     if (what.do === "backspace" && isKept(blocks, selection.ref)) {
       notDone("keptStays");
@@ -1223,7 +1236,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     if (event.shiftKey || event.ctrlKey || event.metaKey) return;
     const up = event.key === "ArrowUp";
     if (!isInEdgeRow(line, range, up ? "first" : "last")) return;
-    const order = [...shown.map((block) => block.ref), ...(draft === undefined ? [] : [draft])].filter((one) => one === ref || takesCursor(one));
+    const order = withDraft().map((block) => block.ref).filter((one) => one === ref || takesCursor(one) || (one !== draftIn && isBareTitle(one)));
     const next = order[order.indexOf(ref) + (up ? -1 : 1)];
     const at = startIn(line, range);
     if (next === undefined) {
@@ -1231,6 +1244,10 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       return;
     }
     event.preventDefault();
+    if (isBareTitle(next)) {
+      writeUnder(next);
+      return;
+    }
     typeEarly(next);
     putCaret(next, besideMarks(words(next, ""), at));
   };
@@ -1398,6 +1415,11 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   /** A press on the empty part of the page and around it: below the last line it is there to write on, on a blank surface anywhere. */
   around.addEventListener("click", whileSeen(() => box, (event: MouseEvent) => {
     if (!(event.target instanceof Node) || !mayType || !known || inWords) return;
+    const column = event.target instanceof HTMLElement && event.target.matches(".col") ? event.target.dataset["id"] : undefined;
+    if (isBareTitle(column)) {
+      writeUnder(column);
+      return;
+    }
     const last = [...box.children].findLast((one) => one.checkVisibility());
     const below = event.target.contains(box) && !(last && event.clientY < last.getBoundingClientRect().bottom);
     // The title too (title.tsx), but where it is a field itself.
@@ -1426,6 +1448,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   const show = (asks = false) => {
     for (const typing of typings.values()) typing.hear();
     inOld = undefined;
+    box.classList.toggle("writes", mayType);
     const before = draft, left = stood();
     const now = blocksNow(asks);
     for (const [ref, one] of early)
