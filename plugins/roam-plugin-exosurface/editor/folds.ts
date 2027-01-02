@@ -28,6 +28,8 @@ export class Folds {
   readonly #host: FoldsHost;
   readonly #folded = new Set<Ref>();
   #folding = new Folding([]);
+  /** The same with the empty line that is in no document, when one is there. */
+  #withEmpty = this.#folding;
   /** The block each block stands in. */
   #around: ReadonlyMap<Ref, Ref | null> = new Map();
   #hidden: ReadonlySet<Ref> = new Set();
@@ -46,9 +48,10 @@ export class Folds {
     this.#host = host;
   }
 
-  /** These blocks are drawn right after this. True: others are hidden now than were. */
-  prepare(blocks: readonly SurfaceBlock[]): boolean {
+  /** These blocks are drawn right after this, `drawn` with the empty line that is in no document: no heading holds that one. True: others are hidden now than were. */
+  prepare(blocks: readonly SurfaceBlock[], drawn: readonly SurfaceBlock[]): boolean {
     this.#folding = new Folding(blocks);
+    this.#withEmpty = drawn === blocks ? this.#folding : new Folding(drawn);
     this.#around = new Map(blocks.map(({ ref, parent }) => [ref, parent]));
     // A heading that went, is none any more or has nothing left under it hides nothing: what stands there later is seen.
     for (const ref of this.#folded) if (!this.#folding.holds(ref)) this.#folded.delete(ref);
@@ -217,7 +220,10 @@ export class Folds {
   current(): Ref | null {
     const top = this.#host.box.parentElement?.querySelector(".exo-bar")?.getBoundingClientRect().bottom ?? 0;
     const ref = this.#host.here() ?? [...this.#host.box.querySelectorAll<HTMLElement>(".b")].find((one) => one.getBoundingClientRect().bottom > top)?.dataset["id"];
-    if (ref === undefined) return null;
-    return this.#folding.isHeading(ref) ? ref : this.#folding.homeOf(ref);
+    return ref === undefined ? null : this.sectionOf(ref);
+  }
+  /** The heading of the section a block is in, its own for a heading; null: before the first one. */
+  sectionOf(ref: Ref): Ref | null {
+    return this.#withEmpty.isHeading(ref) ? ref : this.#withEmpty.homeOf(ref);
   }
 }

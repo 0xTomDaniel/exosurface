@@ -66,6 +66,8 @@ interface Props {
   readonly onTarget: (now: TargetNow | undefined) => void;
   /** The person goes to a block's replies by the bar: opens the folds around it. */
   readonly leadsTo?: (block: Ref) => void;
+  /** The heading of the section a block is in; null: none. */
+  readonly sectionOf: (block: Ref) => Ref | null;
   /** Where the button stands that leads to what the person has not read. */
   readonly news?: HTMLElement | null;
   /** Gets what that button says, before it is drawn; "": it is gone and its place is kept; undefined: there is nothing to lead to. */
@@ -359,7 +361,9 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
   const reads = useReading(live, threads, person, about?.ref ?? null, places.host, arriving);
   useLayoutEffect(() => { arriving.shows(open?.block ?? null); }, [arriving, open?.block]);
   useArriving(arriving, threads.messages, places.host, (at, busy) => {
-    const to = arriving.toOpen(at, threads, { person: mine === null ? null : person, busy, open: open && { block: open.block, thread: open.thread, writing: target !== null } });
+    const cursor = cursorIn();
+    const isIn = (block: Ref) => cursor !== undefined && props.sectionOf(block) === props.sectionOf(cursor);
+    const to = arriving.toOpen(at, threads, { person: mine === null ? null : person, busy, open: open && { block: open.block, thread: open.thread, writing: target !== null }, isIn });
     if (to !== null) show(to.block, to.thread);
   });
 
@@ -554,6 +558,8 @@ function reveal(one: Element): void {
   const by = at.bottom > end ? at.bottom - end : Math.min(0, Math.max(at.top - top, at.bottom - end));
   if (by !== 0) (scrollerOf(one as HTMLElement) ?? document.documentElement).scrollBy({ top: by, behavior: "instant" });
 }
+/** The block whose line or field the cursor is in, not one of its buttons. */
+const cursorIn = (): Ref | undefined => document.activeElement?.closest(".sheet :is(.txt, .when, .val, textarea)")?.closest<HTMLElement>(".b")?.dataset["id"];
 /** The try after a failed act: always the same one, so that two presses or two windows ask once. */
 const againAfter = (failed: string): string => `${failed}+`;
 function readTo({ readers }: Threads, thread: ThreadId, person: PersonId): Time {

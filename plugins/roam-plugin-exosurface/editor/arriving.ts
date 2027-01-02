@@ -17,6 +17,8 @@ export interface Here {
     /** Their box has unsent words or the cursor. */
     readonly writing: boolean;
   } | null;
+  /** Whether the person's cursor is in the section this block is in. */
+  readonly isIn: (block: Ref) => boolean;
 }
 export interface ToOpen {
   readonly block: Ref;
@@ -76,7 +78,7 @@ export class Arriving {
   }
 
   /** The thread to open now, without the focus. null: none, or not yet, and then `due` says when to ask again. */
-  toOpen(at: Time, threads: Threads, { person, busy, open }: Here): ToOpen | null {
+  toOpen(at: Time, threads: Threads, { person, busy, open, isIn }: Here): ToOpen | null {
     const heard = this.#heard;
     if (heard === null) return null;
     const until = person === null || busy ? at + BUSY : this.#written + PAUSE;
@@ -90,6 +92,8 @@ export class Arriving {
     if (!thread || unreadIn(threads, thread, person) === 0) return null;
     // What the person has open stays, unless it is the same block's and they are not writing there.
     if (open && (open.thread === thread.id || open.block !== block || (open.writing && this.#untouched !== block))) return null;
+    // Somebody at work there is not to have a remark nobody asked for come between their lines: its count tells of it.
+    if (thread.messages.every(({ author }) => author.kind === "exo") && isIn(block)) return null;
     this.#untouched = block;
     return { block, thread: thread.id };
   }

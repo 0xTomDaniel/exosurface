@@ -3,8 +3,9 @@
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import type { TestServer } from "@earendil-works/pi-roam/v1/testing";
+import type { TestServer, Viewport } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../contract.ts";
+import { NARROW, WIDE } from "../demo/surface-page.ts";
 import { commentedServer, commenter, screenOf } from "./comments/screen.ts";
 import { insert, plain } from "./every-kind.ts";
 import { clientOf, exoOf, personAt } from "./support.ts";
@@ -26,24 +27,31 @@ if (skip === false) {
 const PAUSE = 3000;
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-/** Ann's screen, with threads of Cat's on lunch and dinner, for Exo to answer in. Lines enough to scroll, unless told otherwise. */
-async function open(count = 40) {
+/** Ann's screen, with threads of Cat's on lunch and dinner, for Exo to answer in. Lines enough to scroll, unless told otherwise; `apart`: under a heading of their own, `columns` with two titled columns below them, the first one empty. */
+async function open(count = 40, { apart = false, columns = false, viewport }: { readonly apart?: boolean; readonly columns?: boolean; readonly viewport?: Viewport } = {}) {
   const session = await running.session(ann);
   const exo = await clientOf(server, exoOf(session), session);
   const lines = Array.from({ length: count }, (_, n) => insert(`line-${String(n)}`, plain, { "": `Line ${String(n)}` }));
-  assert.ok((await exo.act(insert("lunch", plain, { "": "Lunch at one" }), insert("dinner", plain, { "": "Dinner at eight" }), ...lines)).ok);
+  const column = (ref: string, title: string) => insert(ref, { type: "group", text: true, value: { as: "stack" } }, { "": title }, "set");
+  const set = [insert("set", { type: "group", text: false, value: { as: "columns" } }, {}), column("am", "Morning"), column("pm", "Evening"), insert("lamp", plain, { "": "Take the lamp" }, "pm")];
+  assert.ok((await exo.act(insert("lunch", plain, { "": "Lunch at one" }), insert("dinner", plain, { "": "Dinner at eight" }), insert("tea", plain, { "": "Tea at four" }), ...(apart ? [insert("plan", { type: "text", text: true, value: { as: "heading", level: 1 } }, { "": "Plan" })] : []), ...lines, ...(columns ? set : []))).ok);
   const threads = await commenter(server, session, cat);
   await threads.add("1", "lunch", "Soup?");
   await threads.add("2", "dinner", "Fish?");
-  const hers = await screenOf(server, ann, session);
+  const hers = await screenOf(server, ann, session, viewport);
   await Promise.all([hers.marked("lunch", "1"), hers.marked("dinner", "1")]);
-  const { reply } = await (await server.client(exoOf(session), context)).get(SurfaceActs, { session }, context);
+  const { reply, commentByExo } = await (await server.client(exoOf(session), context)).get(SurfaceActs, { session }, context);
   let said = 0;
   return {
     hers,
     /** Exo's answer in the thread on lunch or on dinner. */
     exoSays: async (on: "lunch" | "dinner", text: string) => {
       const told = await reply({ id: `exo-${String(++said)}`, round: 7, asked: { thread: on === "lunch" ? "t-1" : "t-2", text } }, context);
+      assert.ok("thread" in told, JSON.stringify(told));
+    },
+    /** A thread that Exo begins by itself. */
+    exoBegins: async (on: string, text: string) => {
+      const told = await commentByExo({ id: `exo-${String(++said)}`, round: 7, asked: { ref: on, text } }, context);
       assert.ok("thread" in told, JSON.stringify(told));
     },
     focused: () => hers.browser.evaluate<string>(`document.activeElement.closest(".b")?.dataset.id ?? document.activeElement.nodeName`),
@@ -94,25 +102,80 @@ void it("roam-page-turns#acceptance-answer-here, shared-page#acceptance-comment-
   }
 });
 
-for (const [page, lines] of [["a long page", 40], ["a page too short to scroll", 4]] as const) void it(`shared-page#acceptance-comment-end-typing: on ${page} a comment that comes while the person types opens after the pause, and the cursor and the line stay`, { skip }, async () => {
-  const { hers, exoSays, focused, close } = await open(lines);
+for (const [page, lines] of [["a long page", 40], ["a page too short to scroll", 4]] as const)
+  for (const [whose, where] of [["a comment Exo begins in another section", "tea"], ["Exo's answer to someone in her own section", "dinner"]] as const)
+    void it(`shared-page#acceptance-comment-end-typing: on ${page} ${whose}, which comes while the person types, opens after the pause, and the cursor and the line stay`, { skip }, async () => {
+      const { hers, exoSays, exoBegins, focused, close } = await open(lines, { apart: where === "tea" });
+      const [marks, ...shown] = where === "tea" ? ["1 new 1", "Exo: Fish is in.New"] : ["2 new 1", "Cat: Fish?", "Exo: Fish is in.New"];
+      try {
+        await hers.clickLine("line-3");
+        await hers.type("a");
+        const top = await hers.top("line-3");
+        await (where === "tea" ? exoBegins(where, "Fish is in.") : exoSays(where, "Fish is in."));
+        await hers.marked(where, marks);
+        for (let n = 0; n < 4; n++) {
+          await sleep(1000);
+          await hers.type("b");
+          assert.deepEqual(await hers.texts(), [], "not while she types");
+        }
+        await hers.shows(...shown);
+        assert.deepEqual([await focused(), Math.abs((await hers.top("line-3")) - top) < 2, await hers.marks(where)], ["line-3", true, marks]);
+        await hers.type("c");
+        const words = await hers.browser.evaluate<string>(`document.querySelector('.b[data-id="line-3"] .txt').textContent`);
+        assert.ok(words.includes("abbbbc"), words);
+      } finally {
+        await close();
+      }
+    });
+
+for (const viewport of [WIDE, NARROW]) void it(`shared-page#acceptance-comment-closed: ${String(viewport.width)} wide, a comment Exo begins where the person's cursor is stays closed and counts as new, her next line stands right below hers, and it opens only by a press`, { skip }, async () => {
+  const { hers, exoBegins, focused, close } = await open(4, { viewport });
   try {
-    await hers.clickLine("line-3");
-    await hers.type("a");
-    const top = await hers.top("line-3");
-    await exoSays("dinner", "Fish is in.");
-    await hers.marked("dinner", "2 new 1");
-    for (let n = 0; n < 4; n++) {
-      await sleep(1000);
-      await hers.type("b");
-      assert.deepEqual(await hers.texts(), [], "not while she types");
-    }
-    await hers.shows("Cat: Fish?", "Exo: Fish is in.New");
-    assert.deepEqual([await focused(), Math.abs((await hers.top("line-3")) - top) < 2, await hers.marks("dinner")], ["line-3", true, "2 new 1"]);
-    await hers.type("c");
-    const words = await hers.browser.evaluate<string>(`document.querySelector('.b[data-id="line-3"] .txt').textContent`);
-    assert.ok(words.includes("abbbbc"), words);
+    const step = (await hers.top("line-2")) - (await hers.top("line-1"));
+    await hers.clickLine("line-1");
+    await hers.end();
+    await exoBegins("line-1", "Is that far?");
+    await hers.marked("line-1", "1 new 1");
+    await hers.waitFor("1 new reply");
+    await sleep(PAUSE + 1000);
+    assert.deepEqual([await hers.texts(), await focused()], [[], "line-1"]);
+    await hers.enter();
+    await hers.wait(`!["line-1", undefined].includes(document.activeElement.closest(".b")?.dataset.id)`);
+    const below = (await hers.top(await focused())) - (await hers.top("line-1"));
+    assert.ok(Math.abs(below - step) < 2, `${String(below)} px below hers, a line takes ${String(step)}`);
+    await hers.browser.evaluate("document.activeElement.blur()");
+    await sleep(PAUSE + 1000);
+    assert.deepEqual([await hers.texts(), await hers.marks("line-1")], [[], "1 new 1"], "nor once she has left");
+    await hers.click("Comments on Line 1, 1 new");
+    await hers.shows("Exo: Is that far?New");
+    await hers.marked("line-1", "1");
   } finally {
     await close();
   }
 });
+
+for (const where of ["under a column's title", "below the last line"])
+  for (const [whose, on, opens] of [["her own section", "line-1", false], ["another one", "tea", true]] as const)
+    void it(`shared-page#acceptance-comment-closed: with the cursor in the empty line ${where}, which is in no document, a comment Exo begins in ${whose} ${opens ? "opens" : "stays closed"}`, { skip }, async () => {
+      const { hers, exoBegins, close } = await open(4, { apart: true, columns: true });
+      try {
+        if (where === "below the last line") {
+          const at = await hers.browser.evaluate<{ x: number; y: number }>(`(({ left, bottom }) => ({ x: left + 60, y: bottom + 30 }))(document.querySelector(".cols").getBoundingClientRect())`);
+          for (const type of ["mousePressed", "mouseReleased"]) await hers.browser.call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
+        } else {
+          await hers.clickLine("line-3");
+          await hers.end();
+          await hers.down();
+        }
+        const line = `document.activeElement.closest(".txt")`;
+        await hers.wait(`${line}?.textContent === "" && ${line}.closest(".col")?.dataset.id === ${where === "below the last line" ? "undefined" : '"am"'}`);
+        await exoBegins(on, "Is that far?");
+        await hers.marked(on, "1 new 1");
+        if (opens) await hers.shows("Exo: Is that far?New");
+        else await sleep(PAUSE + 1000);
+        assert.deepEqual(await hers.texts(), opens ? ["Exo: Is that far?New"] : []);
+        assert.equal(await hers.browser.evaluate(`${line}?.checkVisibility()`), true, "the cursor is there still");
+      } finally {
+        await close();
+      }
+    });

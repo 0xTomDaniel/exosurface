@@ -6,7 +6,7 @@ import { Arriving, type Here } from "../editor/arriving.ts";
 import type { Message, Threads } from "../editor/threads.ts";
 
 const ANN = "ann";
-const FREE: Here = { person: ANN, busy: false, open: null };
+const FREE: Here = { person: ANN, busy: false, open: null, isIn: () => false };
 
 /** Ann's surface, open since 0, whose clock runs only when told. */
 class Surface {
@@ -95,4 +95,22 @@ void it("shared-page#acceptance-comment-end-typing: it opens three seconds after
   assert.equal(surface.opens(5000, { ...FREE, busy: true }), null);
   assert.equal(surface.opens(5000, { ...FREE, person: null }), null);
   assert.equal(surface.opens(700)?.block, "tea");
+});
+
+void it("shared-page#acceptance-comment-closed: a thread only Exo has written in stays closed in the section the person's cursor is in when it would open, and does not open later; a thread a person wrote in opens there, and Exo's own in another section", () => {
+  const surface = new Surface();
+  const inLunch: Here = { ...FREE, isIn: (block) => block === "lunch" };
+  surface.says("exo", "lunch");
+  assert.equal(surface.opens(60_000, inLunch), null);
+  assert.equal(surface.opens(60_000), null, "nor once she has left");
+  surface.says("exo", "dinner");
+  assert.equal(surface.opens(0, inLunch)?.block, "dinner");
+  surface.says("bob", "lunch", "t-bob");
+  surface.says("exo", "lunch", "t-bob");
+  assert.equal(surface.opens(0, inLunch)?.block, "lunch");
+  // Where she is counts when it would open, not when it came.
+  surface.says("exo", "lunch", "t-late");
+  surface.arriving.wrote(surface.now);
+  assert.equal(surface.opens(2900, inLunch), null);
+  assert.equal(surface.opens(100)?.block, "lunch");
 });

@@ -1506,7 +1506,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       folds.drawn(beside);
       if (comments.about !== null) comments.host.hidden = folds.hides(comments.about);
     };
-    if (folds.prepare(shown)) steady(box, scroller, draw);
+    if (folds.prepare(shown, now)) steady(box, scroller, draw);
     else draw();
     keptLook.drawn();
     tags.drawn();

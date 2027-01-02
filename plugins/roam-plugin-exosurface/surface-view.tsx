@@ -447,7 +447,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       <SurfaceTitle {...title} field={name} said={setSaid} toLines={(at) => page?.toFirst(at) ?? false} />
       <div ref={setBox} className="sheet" />
       {presence.cursor}
-      <SurfaceComments opener={opener} field={field} onField={setField} onTarget={setTarget} leadsTo={openFolds} news={news} newsSay={setNewsSays} session={session} place={place} places={comments} causes={exo.causes} undelivered={exo.undelivered} asked={questions.closed} post={acts.plain.comment} did={{ marks, responses: document.plain.responses, newest: live.other, mayEdit: mayType }} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
+      <SurfaceComments opener={opener} field={field} onField={setField} onTarget={setTarget} leadsTo={openFolds} sectionOf={(block) => page?.folds.sectionOf(block) ?? null} news={news} newsSay={setNewsSays} session={session} place={place} places={comments} causes={exo.causes} undelivered={exo.undelivered} asked={questions.closed} post={acts.plain.comment} did={{ marks, responses: document.plain.responses, newest: live.other, mayEdit: mayType }} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
         saved={async () => {
           await delivery?.allSettled();
           await letters.current?.allSaved();
