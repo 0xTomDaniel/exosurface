@@ -62,6 +62,18 @@ void test('rule: a section that fits comes in one part, whole, with what is kept
   assert.deepEqual(read.ok && read.section.keep, [{ref: 'one', ...rule}, {ref: 'two', ...rule, open: 'always'}], 'and what is kept as one, with its open lines');
 });
 
+void test("rule: a turn about a line in a titled column has that section with the columns whole, and a title takes its room like any words", () => {
+  const column = (ref: string, title: string) => line(ref, title, {type: 'group', value: {as: 'stack'}, parent: 'set'});
+  const blocksWith = (title: string) => [heading('h', 'Saturday'), block('set', {}, {type: 'group', value: {as: 'columns'}}), column('left', title), line('p', 'Water the plants', {parent: 'left'}),
+    column('right', 'Evening'), line('r', 'Take the lamp', {parent: 'right'}), heading('h2', 'Sunday'), line('s', 'Rest')];
+  const start = startPart({revision: 3, blocks: blocksWith('Morning')}, ['p'], 16_000), [section] = start.sections;
+  assert.deepEqual([start.sections.length, section?.next, section?.blocks.map(({ref, words}) => [ref, words['']])],
+    [1, null, [['h', 'Saturday'], ['set', undefined], ['left', 'Morning'], ['p', 'Water the plants'], ['right', 'Evening'], ['r', 'Take the lamp']]]);
+  const long = startPart({revision: 3, blocks: blocksWith('Morning '.repeat(2_000))}, ['p'], 16_000);
+  assert.ok(letters(long) <= 16_000, String(letters(long)));
+  assert.ok(long.sections[0]?.blocks.some(({ref}) => ref === 'p'), 'the line it is about is there');
+});
+
 void test('rule: a block larger than the budget is cut inside, says so, and is whole again when its pieces are joined; its neighbours are not cut', () => {
   const long = '\u{1F600}"<\n'.repeat(6_000), names = Array.from({length: 900}, (_, n) => `input-${String(n)}`);
   const blocks = [heading('h', 'Budget'), line('a', 'x'.repeat(2_000)), block('long', {'': long, title: '', value: 'end'}), line('b', 'after'),

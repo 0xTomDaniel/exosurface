@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { holdBackAfter, letGo, NARROW, WIDE } from "../demo/surface-page.ts";
 import { drawing, insert, plain, rowOf, table } from "./every-kind.ts";
+import { inNextRound } from "./keeping-hands.ts";
 import { oneServer, skip } from "./one-server.ts";
 import { calm, seenOf, seenUntil, watch } from "./words-seen.ts";
 
@@ -55,6 +56,26 @@ for (const [where, viewport] of WIDTHS)
         const astray = coming.filter(({ off }) => off === null || off[0] < 0 || off[0] > 2 || Math.abs(off[1]) > 1);
         assert.deepEqual(astray.map(({ eye, off }) => [eye.length, off]), [], `Exo's cursor in ${ref}`);
       }
+      assert.deepEqual(page.errors(), []);
+    } finally {
+      await page.close();
+    }
+  });
+
+for (const [what, ref, old, kept] of [["a column's title that Exo changes comes as if typed from the first letter that differs", "left", "ning", "Mor"], ["a title that Exo gives a column without one comes as if typed", "right", "", ""]] as const)
+  void it(`rule: ${what}, and has its mark`, { skip }, async () => {
+    const column = (one: string, title: string) => insert(one, { type: "group", text: true, value: { as: "stack" } }, { "": title }, "set");
+    const page = await openSurface([insert("set", { type: "group", text: false, value: { as: "columns" } }, {}), column("left", "Morning"), insert("p", plain, { "": "Water the plants" }, "left"), column("right", ""), insert("r", plain, { "": "Take the lamp" }, "right")]);
+    try {
+      // Words that come just as a text opens are there at once, in any line: so not before the last line's is open.
+      await page.browser.wait(`document.querySelector('.b[data-id="r"] .txt').contentEditable === "plaintext-only"`);
+      await watch(page.browser, ref);
+      const words = `${kept}${PARAGRAPH}`;
+      await inNextRound(page, { do: "text", ref, old, new: PARAGRAPH });
+      const coming = (await seenUntil(page.browser, words)).filter(({ eye, all }) => all === words && eye !== words);
+      assert.ok(coming.length > 5, `it came in ${String(coming.length)} steps`);
+      assert.ok(coming.every(({ eye }) => words.startsWith(eye) && eye.startsWith(kept)));
+      await page.browser.wait(`document.querySelector('.col > .b[data-id="${ref}"].add [aria-label^="Change back: "]')?.checkVisibility() === true`);
       assert.deepEqual(page.errors(), []);
     } finally {
       await page.close();
